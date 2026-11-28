@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   rns_token_source:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     name: RNS Token source compatibility
     runs-on: ubuntu-latest
     steps:
@@ -44,6 +45,7 @@ jobs:
           retention-days: 7
 
   rns_lxmf_core:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     name: RNS and LXMF source regressions (${{ matrix.suite }})
     runs-on: ubuntu-latest
     strategy:
