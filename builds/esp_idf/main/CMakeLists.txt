@@ -43,6 +43,13 @@ if(TRAIL_MATE_IDF_TARGET MATCHES "_lr2021$")
         "${TRAILMATE_ROOT}/platform/esp/idf_common/src/platform_ui_radio_iq_runtime.cpp")
 endif()
 
+# ESP-IDF 6 moved cJSON out of the built-in json component. The component
+# manifest supplies espressif/cjson there; IDF 5 retains its built-in provider.
+set(TRAILMATE_ESP_IDF_JSON_REQUIRES)
+if(IDF_VERSION_MAJOR LESS 6)
+    list(APPEND TRAILMATE_ESP_IDF_JSON_REQUIRES json)
+endif()
+
 idf_component_register(
     SRCS
         "idf_entry.cpp"
@@ -78,7 +85,7 @@ idf_component_register(
         esp_timer
         espcoredump
         fatfs
-        json
+        ${TRAILMATE_ESP_IDF_JSON_REQUIRES}
         m5stack_tab5
         mbedtls
         nvs_flash

@@ -1,4 +1,8 @@
 dependencies:
+  espressif/cjson:
+    version: "^1.7.19"
+    rules:
+      - if: "idf_version >=6.0"
   espressif/esp_serial_slave_link: "^1.0.1"
   espressif/esp_tinyusb:
     version: "1.7.6~2"

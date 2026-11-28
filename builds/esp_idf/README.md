@@ -16,9 +16,17 @@ component assets stored here.
 Correct invocation examples:
 
 ```bash
+idf.py -B build.tab5 -DTRAIL_MATE_IDF_TARGET=tab5 build
 idf.py -B build.t_display_p4_tft -DTRAIL_MATE_IDF_TARGET=t_display_p4_tft build
 idf.py -B build.t_display_p4_amoled -DTRAIL_MATE_IDF_TARGET=t_display_p4_amoled build
 ```
+
+The main component manifest is `builds/esp_idf/main/idf_component.yml`, rather
+than a root `main/` directory. ESP-IDF 5 uses its built-in `json` component;
+ESP-IDF 6 and later obtain `espressif/cjson` through the manifest's version
+condition. Existing `cJSON.h` includes and board features use the same API.
+Dependency resolution runs during `idf.py reconfigure` or `idf.py build` from
+the repository root; no manual `idf.py add-dependency json` step is needed.
 
 Removed historical component root:
 
