@@ -85,3 +85,21 @@ signature/content, and damaged-input rejection. Captured private material belong
 only to generated fixture ratchets. These wire checks do not reproduce a
 specific third-party application report, transport or device configuration.
 The original ESP/Linux reference-driver mode remains separate.
+
+## Source-only publication profile
+
+This source branch retains the previously public call implementation and does
+not publish the later LXST call-integration changes. Configure with
+`TRAIL_MATE_RNS_SOURCE_ONLY=ON` (the default here) and run
+`network_stamp_actual_esp --rns-source <frames.json>`. Pass `--rns-source` to
+the ordinary ESP/Linux oracle and the root reference-suite runner as well.
+The result explicitly records that call integration is excluded.
+
+This profile retains the ANN, PR, non-call LR, key cancellation/erasure and
+ordinary delivery controls. Key erasure runs against an actual pending Delivery
+preparation. The two later call-preparation scenarios, the corresponding call
+LR oracle and the call-dependent lifecycle fixture are excluded. The Linux Link
+target likewise retains its RNS checks and excludes its call-preparation block.
+These exclusions do not establish call compatibility or repeat the separate
+local call acceptance. The original full-profile controls remain in the test
+sources for the separately retained combined implementation.

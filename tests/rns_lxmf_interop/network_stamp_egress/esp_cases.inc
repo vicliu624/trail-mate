@@ -195,6 +195,8 @@ int main(int argc, char** argv)
 {
     if (argc == 2 && std::string(argv[1]) == "--ifac-mtu") return ifacMtuControls();
     if (argc >= 2 && std::string(argv[1]) == "--f02") return f02SenderControls(argc == 3 ? argv[2] : nullptr);
+    const bool source_only = argc >= 2 && std::string(argv[1]) == "--rns-source";
+    const char* frame_output = source_only ? (argc == 3 ? argv[2] : nullptr) : (argc == 2 ? argv[1] : nullptr);
     call::set_media_hooks({[] { return true; }, nullptr, nullptr, nullptr, nullptr});
     call::RealtimeHooks hooks;
     hooks.begin_exclusive = [](const uint8_t*) { ++exclusive_begins; return true; };
@@ -297,11 +299,19 @@ int main(int argc, char** argv)
     }
     {
         Adapter adapter; bind(adapter);
-        chat::lxmf::LxmfIdentity remote; peer(adapter, remote);
+        chat::lxmf::LxmfIdentity remote; auto& remote_peer = peer(adapter, remote);
         const auto destination = chat::makeReticulumPeerIdentity(remote.destinationHash(), remote.identityHash());
-        check(adapter.startReticulumAudioCall(destination).ok);
+        if (source_only)
+        {
+            route(adapter, remote_peer.destination_hash);
+            bool admitted = false;
+            check(!adapter.ensureOutboundLinkSession(remote_peer, Adapter::LocalDestinationKind::Delivery, &admitted) && admitted);
+        }
+        else check(adapter.startReticulumAudioCall(destination).ok);
         r::NetworkLinkKeyView keys;
-        check(adapter.prepareNetworkLinkKeys(adapter.network_link_.destination, Adapter::LocalDestinationKind::CallAudio, nullptr, keys) == r::NetworkEgressState::Pending);
+        check(adapter.prepareNetworkLinkKeys(adapter.network_link_.destination,
+            source_only ? Adapter::LocalDestinationKind::Delivery : Adapter::LocalDestinationKind::CallAudio,
+            source_only ? &remote_peer : nullptr, keys) == r::NetworkEgressState::Pending);
         adapter.network_stamp_egress_.poll(clock_ms,
             [](void*, uint8_t* out, size_t size) { chat::lxmf::fillRandomBytes(out, size); return true; },
             [](void*, uint8_t* pub, uint8_t* priv) { Curve25519::dh1(pub, priv); return true; }, nullptr);
@@ -348,6 +358,7 @@ int main(int argc, char** argv)
         adapter.pumpNetworkStampEgress(adapter.fixture_budget);
         check(!adapter.network_link_.live && adapter.link_manager_.size() == 0 && adapter.interfaces_.frames.empty());
     }
+    if (!source_only)
     {
         Adapter adapter; bind(adapter);
         chat::lxmf::LxmfIdentity remote;
@@ -370,6 +381,7 @@ int main(int argc, char** argv)
         check(!std::memcmp(real_id, ready.link_id, 16) && !std::memcmp(ready.peer_destination_hash, destination.destination_hash, 16));
         call::hangup(); call::notify_link_closed(real_id); call::service_ui_runtime();
     }
+    if (!source_only)
     {
         Adapter adapter; bind(adapter);
         chat::lxmf::LxmfIdentity remote; peer(adapter, remote);
@@ -383,10 +395,10 @@ int main(int argc, char** argv)
         adapter.pumpNetworkLinkPreparation();
         check(!adapter.network_link_.live && !call::snapshot().preparing && adapter.interfaces_.frames.empty());
     }
-    lifecycleControls();
-    if (argc == 2)
+    if (!source_only) lifecycleControls();
+    if (frame_output)
     {
-        std::ofstream output(argv[1]);
+        std::ofstream output(frame_output);
         output << '{'; bool first = true;
         constexpr char digits[] = "0123456789abcdef";
         for (const auto& frame : emitted)

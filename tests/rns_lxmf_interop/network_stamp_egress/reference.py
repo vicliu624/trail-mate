@@ -80,6 +80,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--esp-frames', type=Path, required=True)
 parser.add_argument('--linux-frames', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
+parser.add_argument('--rns-source', action='store_true', help='Validate RNS ANN/PR/LR frames without the separately retained call integration')
 args = parser.parse_args()
 assert importlib.metadata.version('rns') == '1.6.0'
 frames = json.loads(args.esp_frames.read_text())
@@ -158,7 +159,7 @@ peer_identity = RNS.Identity()
 direct = packet(bytes.fromhex(frames['link']))
 routed = packet(bytes.fromhex(frames['link_routed']))
 assert RNS.Link.link_id_from_lr_packet(direct) == RNS.Link.link_id_from_lr_packet(routed)
-for name in ('link', 'link_routed', 'call_link'):
+for name in (('link', 'link_routed') if args.rns_source else ('link', 'link_routed', 'call_link')):
     raw = bytes.fromhex(frames[name])
     source = packet(raw)
     cost = 0 if name == 'call_link' else 1.5
@@ -185,6 +186,7 @@ for name in ('link', 'link_routed', 'call_link'):
                    registrations=len(registered), proof_packets=len(proofs))
 
 report = dict(oracle=importlib.metadata.version('rns'), cases=cases,
+              call_integration_included=not args.rns_source,
               compatible=sum(case['compatible'] for case in cases), total=len(cases),
               inputs_sha256={str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in (args.esp_frames, args.linux_frames)},
               scope='Actual ESP B ANN/PR/noncallLR/callLR and Linux ANN emitted bytes. Real official Identity signature+stamp/cost validation, Transport PR enforcement/replay and Link LR enforcement/X25519/HKDF/proof run. Hardware/interface I/O is native fixture ports; official receiving identity/register/send/watchdog are isolated ports. No whole sender return-proof, sockets, device, timing or aggregate memory acceptance.')

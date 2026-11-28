@@ -42,3 +42,64 @@ jobs:
           path: .codex-build/rns-token/results/
           if-no-files-found: ignore
           retention-days: 7
+
+  rns_lxmf_core:
+    name: RNS and LXMF production source regressions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install native and pinned upstream dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ pkg-config libssl-dev libsqlite3-dev zlib1g-dev libbz2-dev libcurl4-openssl-dev libjpeg-dev libpng-dev libarchive-dev libbluetooth-dev libgps-dev libmbedtls-dev libcodec2-dev libopus-dev libasound2-dev libpulse-dev libxml2-dev
+          python -m venv .codex-build/rns-lxmf-reference
+          .codex-build/rns-lxmf-reference/bin/python -m pip install -r tests/rns_lxmf_interop/requirements-reference.txt
+          npm ci --prefix site
+      - name: Build and verify RNS and LXMF production paths
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          cmake -S tests/rns_lxmf_interop -B .codex-build/rns-lxmf-interop -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTRAIL_MATE_RNS_SOURCE_ONLY=ON -DPython3_EXECUTABLE="$PWD/.codex-build/rns-lxmf-reference/bin/python"
+          cmake --build .codex-build/rns-lxmf-interop --parallel 2 -- -d keepdepfile
+          ctest --test-dir .codex-build/rns-lxmf-interop --output-on-failure
+          .codex-build/rns-lxmf-reference/bin/python tools/test_reticulum_lxmf_cli.py -v
+          .codex-build/rns-lxmf-reference/bin/python tests/rns_lxmf_interop/run_reference_suite.py --build .codex-build/rns-lxmf-interop --output .codex-build/rns-lxmf-interop/results --rns-source
+          node --test tests/site/config-collections.test.mjs tests/site/config-interface-capabilities.test.mjs tests/site/reticulum-identity-import.test.mjs tests/site/identity-backup-payload.test.mjs tests/site/identity-backup-file.test.mjs tests/site/identity-backup-export.test.mjs tests/site/identity-backup-preview.test.mjs
+      - name: Verify actual consumer allocation failure handling
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          cmake -S tests/rns_lxmf_interop/esp_consumer_memory -B .codex-build/esp-consumer-memory -G Ninja -DPython3_EXECUTABLE="$PWD/.codex-build/rns-lxmf-reference/bin/python"
+          cmake --build .codex-build/esp-consumer-memory --target esp_consumer_actual esp_consumer_pn --parallel 2
+          mkdir -p .codex-build/rns-lxmf-interop/results/consumer
+          for author in known unknown; do
+            .codex-build/rns-lxmf-reference/bin/python tests/rns_lxmf_interop/reference_esp_consumer_memory.py --probe .codex-build/esp-consumer-memory/esp_consumer_actual --probe-local-file .codex-build/esp-consumer-memory/esp_consumer_actual --source-revision "$(git rev-parse HEAD)" --author-state "$author" --output ".codex-build/rns-lxmf-interop/results/consumer/$author.json"
+          done
+          .codex-build/rns-lxmf-reference/bin/python tests/rns_lxmf_interop/esp_consumer_memory/pn_fault_reference.py --probe .codex-build/esp-consumer-memory/esp_consumer_pn --probe-local-file .codex-build/esp-consumer-memory/esp_consumer_pn --source-revision "$(git rev-parse HEAD)" --output .codex-build/rns-lxmf-interop/results/consumer/pn.json
+      - name: Verify actual IFAC carrier boundaries
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          cmake -S tests/reticulum_gateway -B .codex-build/reticulum-gateway -G Ninja
+          cmake --build .codex-build/reticulum-gateway --target reticulum_gateway reticulum_ifac reticulum_access_config reticulum_carrier_ifac --parallel 2
+          ctest --test-dir .codex-build/reticulum-gateway --output-on-failure
+          .codex-build/rns-lxmf-reference/bin/python tests/reticulum_gateway/ifac_reference.py --carrier-probe .codex-build/reticulum-gateway/reticulum_carrier_ifac > .codex-build/rns-lxmf-interop/results/ifac-carrier.log
+      - name: Retain RNS and LXMF source evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rns-lxmf-source-evidence
+          path: .codex-build/rns-lxmf-interop/results/
+          if-no-files-found: ignore
+          retention-days: 7

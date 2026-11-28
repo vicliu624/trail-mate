@@ -70,6 +70,7 @@ int main()
         links.closePropagation(pn, now_ms, Frames::send, &frames);
         check(owner.occupied() == 0 && !owner.linkPendingFor(pn) && frames.values.empty());
 
+#if !defined(TRAIL_MATE_RNS_SOURCE_ONLY)
         Blob blob; chat::MeshPeerDirectoryCore peers(blob); check(peers.begin().succeeded());
         const auto target = chat::makeReticulumPeerIdentity(remote.destinationHash().data(), remote.identityHash().data());
         chat::MeshPeerRecord record; record.identity = chat::makeMeshPeerReticulumIdentity(target);
@@ -106,6 +107,7 @@ int main()
         check(calls.dial(target, route, now_ms, Frames::send, &frames, real_id).ok);
         calls.tick(now_ms, false, Frames::send, &frames);
         check(!call::snapshot().preparing && call::snapshot().state == call::State::Failed && frames.values.empty() && owner.occupied() == 0);
+#endif
     }
     std::filesystem::remove_all(directory);
     std::printf("{\"linux_actual_links_calls_checks\":%u}\n", checks);

@@ -211,6 +211,7 @@ class LxmfAdapter
     using PeerInfo = runtime::PeerInfo;
     using LinkSession = runtime::LinkSession;
     using PathEntry = runtime::PathEntry;
+    using PendingPathRequest = runtime::PendingPathRequest;
     using LocalDestinationKind = runtime::LocalDestinationKind;
     using LinkState = runtime::LinkState;
     struct OutboundLxmfDispatch

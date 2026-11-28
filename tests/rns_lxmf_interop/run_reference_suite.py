@@ -14,6 +14,7 @@ parser.add_argument('--wsl-distribution')
 parser.add_argument('--source-revision')
 parser.add_argument('--runtime-build', type=Path, help='Reuse the existing common-runtime probes instead of building a second archive')
 parser.add_argument('--select', action='append', default=[], help='Run only named entries; repeat for an affected-entry validation')
+parser.add_argument('--rns-source', action='store_true', help='Exclude the separately retained call-integration controls from the source-only profile')
 args = parser.parse_args()
 args.build = args.build.resolve()
 args.output = args.output.resolve()
@@ -213,14 +214,17 @@ for name, script, executable, extra in (
 
 # These are the existing actual-endpoint frame exports and their pinned oracle.
 esp_frames, linux_frames = core / 'egress/esp-frames.json', core / 'egress/linux-frames.json'
-run_entry('network_stamp_esp_frames', [args.build / 'network_stamp_egress/network_stamp_actual_esp', esp_frames])
+run_entry('network_stamp_esp_frames', [args.build / 'network_stamp_egress/network_stamp_actual_esp',
+    *(['--rns-source'] if args.rns_source else []), esp_frames])
 run_entry('network_stamp_linux_frames', [args.build / 'network_stamp_egress/network_stamp_linux_announce', linux_frames])
 run_entry('network_stamp_egress_oracle', [sys.executable, base / 'network_stamp_egress/reference.py',
-    '--esp-frames', esp_frames, '--linux-frames', linux_frames, '--output', core / 'egress/oracle.json'])
+    '--esp-frames', esp_frames, '--linux-frames', linux_frames, '--output', core / 'egress/oracle.json',
+    *(['--rns-source'] if args.rns_source else [])])
 f02_frames = core / 'egress/f02-frames.json'
 run_entry('esp_f02_sender', [args.build / 'network_stamp_egress/network_stamp_actual_esp', '--f02', f02_frames])
 run_entry('esp_f02_sender_oracle', [sys.executable, base / 'network_stamp_egress/reference.py',
     '--f02-frames', f02_frames, '--output', core / 'egress/f02-oracle.json'])
+run_entry('esp_ifac_mtu', [args.build / 'network_stamp_egress/network_stamp_actual_esp', '--ifac-mtu'])
 
 for name, script, executable, destination, extra in (
     ('portable_delivery_postage', 'linux_esp_delivery_postage/reference.py', 'linux_esp_delivery_postage/linux_esp_delivery_postage', 'portable/result.json', []),
@@ -277,6 +281,7 @@ if unknown:
     success = False
 manifest['selected_entries'] = sorted(executed_entries)
 manifest['runtime_build'] = str(runtime_build)
+manifest['call_integration_included'] = not args.rns_source
 after = sources()
 manifest['source_after_sha256'] = after
 manifest['source_stable'] = before == after
