@@ -1,10 +1,9 @@
 #pragma once
 
+#include "platform/sync/resource_lock.h"
 #include "platform/ui/screen_runtime.h"
 #include <cstdint>
-#if defined(ESP_PLATFORM)
-#include <freertos/FreeRTOS.h>
-#else
+#if !defined(ESP_PLATFORM)
 #include <mutex>
 #endif
 
@@ -15,9 +14,7 @@ namespace platform::ui::reticulum_network_work
 // balanced screen lease; owners only publish their original job deadline.
 struct State
 {
-#if defined(ESP_PLATFORM)
-    portMUX_TYPE mutex = portMUX_INITIALIZER_UNLOCKED;
-#else
+#if !defined(ESP_PLATFORM)
     std::mutex mutex;
 #endif
     const void* owner = nullptr;
@@ -31,7 +28,7 @@ struct Lock
     Lock()
     {
 #if defined(ESP_PLATFORM)
-        portENTER_CRITICAL(&state.mutex);
+        sync::enter(sync::Resource::ReticulumNetworkWork);
 #else
         state.mutex.lock();
 #endif
@@ -39,7 +36,7 @@ struct Lock
     ~Lock()
     {
 #if defined(ESP_PLATFORM)
-        portEXIT_CRITICAL(&state.mutex);
+        sync::leave(sync::Resource::ReticulumNetworkWork);
 #else
         state.mutex.unlock();
 #endif

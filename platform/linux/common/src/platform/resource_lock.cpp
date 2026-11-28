@@ -8,7 +8,7 @@ namespace platform::sync
 // uses scheduler-aware mutexes; ESP uses its own critical-section adapter.
 namespace
 {
-std::atomic_flag locks[] = {ATOMIC_FLAG_INIT, ATOMIC_FLAG_INIT};
+std::atomic_flag locks[] = {ATOMIC_FLAG_INIT, ATOMIC_FLAG_INIT, ATOMIC_FLAG_INIT};
 }
 void enter(Resource resource)
 {
@@ -20,7 +20,7 @@ void leave(Resource resource) { locks[static_cast<unsigned>(resource)].clear(std
 #else
 namespace
 {
-std::mutex locks[2];
+std::mutex locks[3];
 }
 void enter(Resource resource) { locks[static_cast<unsigned>(resource)].lock(); }
 void leave(Resource resource) { locks[static_cast<unsigned>(resource)].unlock(); }
