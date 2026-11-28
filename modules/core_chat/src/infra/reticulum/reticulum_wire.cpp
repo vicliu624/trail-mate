@@ -38,7 +38,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 namespace chat::reticulum
@@ -101,8 +103,8 @@ constexpr std::array<uint8_t, 256> kAesInvSbox = {
     0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63,
     0x55, 0x21, 0x0c, 0x7d};
 
-constexpr std::array<uint8_t, 8> kAesRcon = {
-    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40};
+constexpr std::array<uint8_t, 11> kAesRcon = {
+    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36};
 
 uint8_t aesXtime(uint8_t value)
 {
@@ -129,27 +131,29 @@ class SoftwareAes256
   public:
     bool setKey(const uint8_t* key, size_t len)
     {
-        if (!key || len != kKeySize)
+        memset(round_keys_, 0, sizeof(round_keys_));
+        rounds_ = 0;
+        if (!key || (len != 16 && len != kKeySize))
         {
-            memset(round_keys_, 0, sizeof(round_keys_));
             return false;
         }
 
-        memcpy(round_keys_, key, kKeySize);
-        size_t generated = kKeySize;
+        rounds_ = static_cast<uint8_t>(len / 4U + 6U);
+        memcpy(round_keys_, key, len);
+        size_t generated = len;
         uint8_t rcon = 1;
         uint8_t temp[4] = {};
 
-        while (generated < sizeof(round_keys_))
+        while (generated < kAesBlockSize * (rounds_ + 1U))
         {
             memcpy(temp, round_keys_ + generated - sizeof(temp), sizeof(temp));
-            if ((generated % kKeySize) == 0)
+            if ((generated % len) == 0)
             {
                 rotateWord(temp);
                 subWord(temp);
                 temp[0] ^= kAesRcon[rcon++];
             }
-            else if ((generated % kKeySize) == 16)
+            else if (len == kKeySize && (generated % len) == 16)
             {
                 subWord(temp);
             }
@@ -157,7 +161,7 @@ class SoftwareAes256
             for (uint8_t index = 0; index < sizeof(temp); ++index)
             {
                 round_keys_[generated] =
-                    static_cast<uint8_t>(round_keys_[generated - kKeySize] ^ temp[index]);
+                    static_cast<uint8_t>(round_keys_[generated - len] ^ temp[index]);
                 ++generated;
             }
         }
@@ -171,7 +175,7 @@ class SoftwareAes256
         memcpy(state, in, sizeof(state));
 
         addRoundKey(state, 0);
-        for (uint8_t round = 1; round < kRounds; ++round)
+        for (uint8_t round = 1; round < rounds_; ++round)
         {
             subBytes(state);
             shiftRows(state);
@@ -180,7 +184,7 @@ class SoftwareAes256
         }
         subBytes(state);
         shiftRows(state);
-        addRoundKey(state, kRounds);
+        addRoundKey(state, rounds_);
 
         memcpy(out, state, sizeof(state));
     }
@@ -190,8 +194,8 @@ class SoftwareAes256
         uint8_t state[kAesBlockSize] = {};
         memcpy(state, in, sizeof(state));
 
-        addRoundKey(state, kRounds);
-        for (int round = static_cast<int>(kRounds) - 1; round >= 1; --round)
+        addRoundKey(state, rounds_);
+        for (int round = static_cast<int>(rounds_) - 1; round >= 1; --round)
         {
             invShiftRows(state);
             invSubBytes(state);
@@ -341,6 +345,7 @@ class SoftwareAes256
     }
 
     uint8_t round_keys_[kAesBlockSize * (kRounds + 1)] = {};
+    uint8_t rounds_ = 0;
 };
 #endif
 
@@ -502,7 +507,8 @@ class Aes256CbcCipher
 
     void setKey(const uint8_t* key, size_t len)
     {
-        valid_ = (key != nullptr && len == 32);
+        valid_ = (key != nullptr && (len == 16 || len == 32));
+        key_len_ = valid_ ? len : 0;
         if (valid_)
         {
 #if defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
@@ -520,7 +526,7 @@ class Aes256CbcCipher
                 AES_set_encrypt_key(key, static_cast<int>(len * 8U), &encrypt_) == 0 &&
                 AES_set_decrypt_key(key, static_cast<int>(len * 8U), &decrypt_) == 0;
 #else
-            valid_ = aes_.setKey(key, len);
+            valid_ = len == 16 ? aes128_.setKey(key, len) : aes_.setKey(key, len);
 #endif
         }
     }
@@ -559,7 +565,10 @@ class Aes256CbcCipher
         {
             return false;
         }
-        aes_.encryptBlock(out, in);
+        if (key_len_ == 16)
+            aes128_.encryptBlock(out, in);
+        else
+            aes_.encryptBlock(out, in);
         return true;
 #endif
     }
@@ -593,7 +602,10 @@ class Aes256CbcCipher
         {
             return false;
         }
-        aes_.decryptBlock(out, in);
+        if (key_len_ == 16)
+            aes128_.decryptBlock(out, in);
+        else
+            aes_.decryptBlock(out, in);
         return true;
 #endif
     }
@@ -611,8 +623,10 @@ class Aes256CbcCipher
     AES_KEY decrypt_{};
 #else
     AESSmall256 aes_;
+    AESSmall128 aes128_;
 #endif
     bool valid_ = false;
+    size_t key_len_ = 0;
 };
 
 void hmacSha256(const uint8_t* key, size_t key_len,
@@ -1364,8 +1378,18 @@ bool tokenEncrypt(const uint8_t derived_key[kDerivedTokenKeySize],
                   const uint8_t* plaintext, size_t plaintext_len,
                   uint8_t* out_token, size_t* inout_len)
 {
+    return tokenEncrypt(derived_key, kDerivedTokenKeySize, iv,
+                        plaintext, plaintext_len, out_token, inout_len);
+}
+
+bool tokenEncrypt(const uint8_t* key, size_t key_len,
+                  const uint8_t iv[kTokenIvSize],
+                  const uint8_t* plaintext, size_t plaintext_len,
+                  uint8_t* out_token, size_t* inout_len)
+{
 #if defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
-    (void)derived_key;
+    (void)key;
+    (void)key_len;
     (void)iv;
     (void)plaintext;
     (void)plaintext_len;
@@ -1376,7 +1400,9 @@ bool tokenEncrypt(const uint8_t derived_key[kDerivedTokenKeySize],
     }
     return false;
 #else
-    if (!derived_key || !iv || !out_token || !inout_len)
+    if (!key || (key_len != 32 && key_len != 64) || !iv || !out_token || !inout_len ||
+        (!plaintext && plaintext_len != 0) ||
+        plaintext_len > SIZE_MAX - kTokenOverhead - kAesBlockSize)
     {
         return false;
     }
@@ -1389,25 +1415,27 @@ bool tokenEncrypt(const uint8_t derived_key[kDerivedTokenKeySize],
         return false;
     }
 
-    std::vector<uint8_t> padded(padded_len, 0);
-    if (padded.empty())
+    std::unique_ptr<uint8_t, decltype(&std::free)> padded(
+        static_cast<uint8_t*>(std::malloc(padded_len)), &std::free);
+    if (!padded)
     {
-        padded.resize(kAesBlockSize, 0);
+        return false;
     }
-    if (pkcs7Pad(plaintext, plaintext_len, padded.data(), padded.size()) != padded_len)
+    if (pkcs7Pad(plaintext, plaintext_len, padded.get(), padded_len) != padded_len)
     {
         return false;
     }
 
     memcpy(out_token, iv, kTokenIvSize);
-    if (!aesCbcEncrypt(derived_key + 32, 32, iv, padded.data(), padded_len,
+    const size_t half_key_len = key_len / 2U;
+    if (!aesCbcEncrypt(key + half_key_len, half_key_len, iv, padded.get(), padded_len,
                        out_token + kTokenIvSize))
     {
         return false;
     }
 
     uint8_t mac[kFullHashSize] = {};
-    hmacSha256(derived_key, 32, out_token, kTokenIvSize + padded_len, mac);
+    hmacSha256(key, half_key_len, out_token, kTokenIvSize + padded_len, mac);
     memcpy(out_token + kTokenIvSize + padded_len, mac, sizeof(mac));
     *inout_len = total_len;
     return true;
@@ -1418,8 +1446,17 @@ bool tokenDecrypt(const uint8_t derived_key[kDerivedTokenKeySize],
                   const uint8_t* token, size_t token_len,
                   uint8_t* out_plaintext, size_t* inout_len)
 {
+    return tokenDecrypt(derived_key, kDerivedTokenKeySize, token, token_len,
+                        out_plaintext, inout_len);
+}
+
+bool tokenDecrypt(const uint8_t* key, size_t key_len,
+                  const uint8_t* token, size_t token_len,
+                  uint8_t* out_plaintext, size_t* inout_len)
+{
 #if defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
-    (void)derived_key;
+    (void)key;
+    (void)key_len;
     (void)token;
     (void)token_len;
     (void)out_plaintext;
@@ -1429,7 +1466,8 @@ bool tokenDecrypt(const uint8_t derived_key[kDerivedTokenKeySize],
     }
     return false;
 #else
-    if (!derived_key || !token || token_len <= kTokenOverhead || !out_plaintext || !inout_len)
+    if (!key || (key_len != 32 && key_len != 64) || !token ||
+        token_len <= kTokenOverhead || !out_plaintext || !inout_len)
     {
         return false;
     }
@@ -1445,7 +1483,8 @@ bool tokenDecrypt(const uint8_t derived_key[kDerivedTokenKeySize],
     const uint8_t* received_hmac = token + kTokenIvSize + cipher_len;
 
     uint8_t expected_hmac[kFullHashSize] = {};
-    hmacSha256(derived_key, 32, token, kTokenIvSize + cipher_len, expected_hmac);
+    const size_t half_key_len = key_len / 2U;
+    hmacSha256(key, half_key_len, token, kTokenIvSize + cipher_len, expected_hmac);
     if (!constantTimeEquals(received_hmac, expected_hmac, sizeof(expected_hmac)))
     {
         return false;
@@ -1457,11 +1496,73 @@ bool tokenDecrypt(const uint8_t derived_key[kDerivedTokenKeySize],
         return false;
     }
 
-    if (!aesCbcDecrypt(derived_key + 32, 32, iv, ciphertext, cipher_len, padded.data()))
+    if (!aesCbcDecrypt(key + half_key_len, half_key_len, iv, ciphertext, cipher_len, padded.data()))
     {
         return false;
     }
     return pkcs7Unpad(padded.data(), cipher_len, out_plaintext, inout_len);
+#endif
+}
+
+bool tokenDecryptWithScratch(const uint8_t* key, size_t key_len,
+                             const uint8_t* token, size_t token_len,
+                             uint8_t* out_plaintext, size_t* inout_len,
+                             uint8_t* scratch, size_t scratch_len)
+{
+    if (!inout_len) return false;
+    const size_t output_capacity = *inout_len;
+    *inout_len = 0;
+#if defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
+    (void)key;
+    (void)key_len;
+    (void)token;
+    (void)token_len;
+    (void)out_plaintext;
+    (void)output_capacity;
+    (void)scratch;
+    (void)scratch_len;
+    return false;
+#else
+    if (!key || (key_len != 32 && key_len != 64) || !token || !out_plaintext || !scratch ||
+        token_len <= kTokenOverhead) return false;
+    const size_t cipher_len = token_len - kTokenOverhead;
+    if (cipher_len % kAesBlockSize || scratch_len < cipher_len) return false;
+    const auto overlaps = [](const void* a, size_t an, const void* b, size_t bn)
+    {
+        const auto av = reinterpret_cast<uintptr_t>(a), bv = reinterpret_cast<uintptr_t>(b);
+        return an && bn && (av <= bv ? bv - av < an : av - bv < bn);
+    };
+    if (overlaps(key, key_len, scratch, cipher_len) || overlaps(token, token_len, scratch, cipher_len) ||
+        overlaps(key, key_len, out_plaintext, output_capacity) || overlaps(token, token_len, out_plaintext, output_capacity) ||
+        (out_plaintext != scratch && overlaps(scratch, cipher_len, out_plaintext, output_capacity))) return false;
+    uint8_t expected_hmac[kFullHashSize]{};
+    const size_t half = key_len / 2;
+    // Fixed Token signing keys fit a SHA-256 block. Use checked incremental
+    // hashing so an underlying hash failure cannot masquerade as a zero MAC.
+    uint8_t hmac_pad[64], inner_hash[kFullHashSize];
+    memset(hmac_pad, 0x36, sizeof(hmac_pad));
+    for (size_t i = 0; i < half; ++i) hmac_pad[i] ^= key[i];
+    if (!fullHashJoined(hmac_pad, sizeof(hmac_pad), token, token_len - kFullHashSize, inner_hash)) return false;
+    for (auto& byte : hmac_pad) byte ^= 0x6a;
+    if (!fullHashJoined(hmac_pad, sizeof(hmac_pad), inner_hash, sizeof(inner_hash), expected_hmac)) return false;
+    if (!constantTimeEquals(expected_hmac, token + token_len - kFullHashSize, kFullHashSize)) return false;
+    if (!aesCbcDecrypt(key + half, half, token, token + kTokenIvSize, cipher_len, scratch))
+    {
+        memset(scratch, 0, cipher_len);
+        return false;
+    }
+    const uint8_t padding = scratch[cipher_len - 1];
+    bool valid = padding != 0 && padding <= kAesBlockSize && padding <= cipher_len;
+    if (valid)
+        for (size_t i = 0; i < padding; ++i) valid &= scratch[cipher_len - 1 - i] == padding;
+    if (!valid || cipher_len - padding > output_capacity)
+    {
+        memset(scratch, 0, cipher_len);
+        return false;
+    }
+    *inout_len = cipher_len - padding;
+    if (out_plaintext != scratch) memcpy(out_plaintext, scratch, *inout_len);
+    return true;
 #endif
 }
 

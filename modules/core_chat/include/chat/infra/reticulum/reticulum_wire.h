@@ -183,4 +183,23 @@ bool tokenDecrypt(const uint8_t derived_key[kDerivedTokenKeySize],
                   const uint8_t* token, size_t token_len,
                   uint8_t* out_plaintext, size_t* inout_len);
 
+// RNS Token shared keys are 32 bytes (AES-128) or 64 bytes (AES-256).
+// The fixed-size overloads above retain the identity/link AES-256 contract.
+bool tokenEncrypt(const uint8_t* key, size_t key_len,
+                  const uint8_t iv[kTokenIvSize],
+                  const uint8_t* plaintext, size_t plaintext_len,
+                  uint8_t* out_token, size_t* inout_len);
+bool tokenDecrypt(const uint8_t* key, size_t key_len,
+                  const uint8_t* token, size_t token_len,
+                  uint8_t* out_plaintext, size_t* inout_len);
+
+// Allocation-free receive path. Scratch must hold token_len-kTokenOverhead.
+// Key/token/scratch/output ranges must be disjoint, except output may equal
+// scratch exactly. Failure sets output length to zero; output is usable only
+// on success. Scratch is cleared after decrypt/padding/capacity failure.
+bool tokenDecryptWithScratch(const uint8_t* key, size_t key_len,
+                             const uint8_t* token, size_t token_len,
+                             uint8_t* out_plaintext, size_t* inout_len,
+                             uint8_t* scratch, size_t scratch_len);
+
 } // namespace chat::reticulum
