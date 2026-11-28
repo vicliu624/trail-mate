@@ -13,6 +13,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ESP_PEER_INPUTS
 set(CHAT "${REPO}/modules/core_chat/src")
 set(ED "${CHAT}/infra/meshcore/crypto/ed25519")
 set(ESP_PEER_COMPONENT_SOURCES
+    "${REPO}/platform/linux/common/src/platform/resource_lock.cpp"
     "${CHAT}/infra/lxmf/lxmf_wire.cpp"
     "${CHAT}/infra/lxmf/lxmf_incoming_envelope.cpp"
     "${CHAT}/infra/lxmf/lxmf_delivery_runtime.cpp"
