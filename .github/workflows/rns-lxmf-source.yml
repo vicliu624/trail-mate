@@ -76,7 +76,7 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
           cmake -S tests/rns_lxmf_interop -B .codex-build/rns-lxmf-interop -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTRAIL_MATE_RNS_SOURCE_ONLY=ON -DPython3_EXECUTABLE="$PWD/.codex-build/rns-lxmf-reference/bin/python"
-          cmake --build .codex-build/rns-lxmf-interop --parallel 2 -- -d keepdepfile
+          cmake --build .codex-build/rns-lxmf-interop --parallel 2 -- -d keepdepfile -k0
           ctest --test-dir .codex-build/rns-lxmf-interop --output-on-failure
           .codex-build/rns-lxmf-reference/bin/python tools/test_reticulum_lxmf_cli.py -v
           .codex-build/rns-lxmf-reference/bin/python tests/rns_lxmf_interop/run_reference_suite.py --build .codex-build/rns-lxmf-interop --output .codex-build/rns-lxmf-interop/results --rns-source
