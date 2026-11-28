@@ -126,6 +126,11 @@ int main(int argc, char** argv)
     config.reticulum_interface_policy = chat::ReticulumInterfacePolicy::LoRaOnly;
     worker.applyProtocolConfig(chat::MeshProtocol::Reticulum, config);
     chat::reticulum::ReticulumNetworkConfig network;
+    network.interface_count = 1;
+    auto& radio_descriptor = network.interfaces[0];
+    std::strcpy(radio_descriptor.id, "ticket-radio");
+    radio_descriptor.type = chat::reticulum::NetworkInterfaceType::IntegratedLoRa;
+    radio_descriptor.enabled = true;
     worker.applyReticulumNetworkConfig(network);
     assert(worker.initialize());
     const auto until = std::chrono::steady_clock::now() + 10s;

@@ -197,6 +197,9 @@ if args.baseline_probe:
 after = {name: sha(root / name) for name in before}
 assert before == after and sha(binary) == binary_hash, 'Inputs changed during replay'
 compile_commands = binary.parent / 'compile_commands.json'
+if not compile_commands.is_file():
+    # add_subdirectory targets share the root CMake compilation catalog.
+    compile_commands = binary.parent.parent / 'compile_commands.json'
 commands = json.loads(compile_commands.read_text(encoding='utf-8-sig'))
 selected = [c for c in commands if 'ed25519_arithmetic_probe.dir' in c.get('command', '') or 'ed25519_arithmetic_probe.dir' in str(c.get('arguments', []))]
 assert len(selected) == 9, f'Expected eight C and one C++ compile commands, got {len(selected)}'

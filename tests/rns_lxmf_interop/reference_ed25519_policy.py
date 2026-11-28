@@ -155,6 +155,9 @@ for case,actual in zip(cases,lines):
     case['actual']=actual
     assert actual==case['expected'],case
 catalog=binary.parent/'compile_commands.json'
+if not catalog.is_file():
+    # add_subdirectory targets share the root CMake compilation catalog.
+    catalog=binary.parent.parent/'compile_commands.json'
 entries=[e for e in json.loads(catalog.read_text()) if 'ed25519_policy_probe.dir' in e.get('command','') or 'ed25519_policy_probe.dir' in str(e.get('arguments',[]))]
 assert len(entries)==10,len(entries)
 objects={}
