@@ -1,3 +1,5 @@
+#include "chat/infra/reticulum/interface_access_codec.h"
+
 #include "app/linux_app_services.h"
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/infra/reticulum/link_handshake_wire.h"
@@ -6,6 +8,7 @@
 #include "chat/linux_mesh_worker.h"
 #include "chat/linux_meshcore_group_wire.h"
 #include "chat/linux_raw_lora_mesh_adapter.h"
+#include "chat/linux_reticulum_links.h"
 #include "chat/linux_sqlite_chat_store.h"
 #include "chat/ports/i_mesh_peer_directory.h"
 #include "chat/usecase/chat_service.h"
@@ -24,9 +27,12 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <iostream>
 #include <mutex>
 #include <sqlite3.h>
+#include <sstream>
 #include <thread>
 #include <unistd.h>
 
@@ -44,6 +50,8 @@ struct State
     std::deque<radio::RadioPacket> incoming;
     unsigned acquisitions = 0, releases = 0, transmissions = 0;
     std::vector<uint8_t> last_transmission;
+    bool capture_transmissions = false;
+    std::vector<std::vector<uint8_t>> captured_transmissions;
     radio::RadioSettings settings;
     void io()
     {
@@ -110,6 +118,7 @@ struct Driver final : radio::IPacketRadio
         state.io();
         ++state.transmissions;
         state.last_transmission.assign(bytes, bytes + size);
+        if (state.capture_transmissions) state.captured_transmissions.emplace_back(bytes, bytes + size);
         state.tx_entered = true;
         state.wake.notify_all();
         state.wake.wait(lock, [&]
@@ -237,7 +246,327 @@ void testReticulumCarrier()
     assert(capture.count == 1);
     adapter.setReticulumPacketSink(nullptr, nullptr);
 }
-int main()
+static std::vector<uint8_t> ifacUnhex(const std::string& text)
+{
+    assert(text.size() % 2 == 0);
+    std::vector<uint8_t> bytes;
+    for (size_t index = 0; index < text.size(); index += 2)
+        bytes.push_back(static_cast<uint8_t>(std::stoul(text.substr(index, 2), nullptr, 16)));
+    return bytes;
+}
+static void testReticulumIfacCarrier(const std::filesystem::path& vectors)
+{
+    using Adapter = trailmate::linux_app::LinuxRawLoraMeshAdapter;
+    State state;
+    state.capture_transmissions = true;
+    Driver driver(state);
+    Adapter adapter(driver, 123);
+    chat::MeshConfig radio_config;
+    adapter.applyProtocolConfig(chat::MeshProtocol::Reticulum, radio_config);
+    struct Capture
+    {
+        unsigned count = 0, parsed = 0;
+        std::vector<uint8_t> bytes;
+    } capture;
+    adapter.setReticulumPacketSink([](void* pointer, const Adapter::ReticulumPacket& packet)
+                                   {
+        auto& received = *static_cast<Capture*>(pointer);
+        ++received.count;
+        received.bytes.assign(packet.data.begin(), packet.data.begin() + packet.size);
+        chat::reticulum::ParsedPacket parsed;
+        ++received.parsed;
+        (void)chat::reticulum::parsePacket(packet.data.data(), packet.size, &parsed); },
+                                   &capture);
+    const auto feed = [&](const std::vector<uint8_t>& wire)
+    {
+        chat::rnode::EncodedAirPacketSet air;
+        if (!chat::rnode::encodeAirPacketSet(wire.data(), wire.size(), 5, &air)) return false;
+        radio::RadioPacket packet;
+        packet.size = air.first_len;
+        std::memcpy(packet.data.data(), air.first, packet.size);
+        state.incoming.push_back(packet);
+        if (air.count == 2)
+        {
+            packet.size = air.second_len;
+            std::memcpy(packet.data.data(), air.second, packet.size);
+            state.incoming.push_back(packet);
+        }
+        adapter.tick();
+        return true;
+    };
+    std::ifstream input(vectors);
+    assert(input);
+    std::string line;
+    unsigned checked = 0;
+    while (std::getline(input, line))
+    {
+        if (line.empty() || line.front() == '#') continue;
+        if (line.back() == '\r') line.pop_back();
+        std::istringstream fields(line);
+        std::array<std::string, 5> values;
+        for (auto& value : values) assert(bool(std::getline(fields, value, '\t')));
+        const auto name = ifacUnhex(values[0]), pass = ifacUnhex(values[1]);
+        const auto plain = ifacUnhex(values[3]), wire = ifacUnhex(values[4]);
+        const unsigned tag = std::stoul(values[2]);
+        chat::reticulum::InterfaceAccessConfig access;
+        if (!name.empty()) std::memcpy(access.network_name, name.data(), name.size());
+        if (!pass.empty()) std::memcpy(access.passphrase, pass.data(), pass.size());
+        access.ifac_size_bits = tag * 8;
+        assert(adapter.configureReticulumAccess(access));
+        const auto generation = adapter.reticulumAccessGeneration();
+        assert(adapter.configureReticulumAccess(access) && adapter.reticulumAccessGeneration() == generation);
+        const size_t capacity = std::min<size_t>(500, 508 - tag);
+        assert(adapter.reticulumPacketCapacity() == capacity);
+        const bool fits = plain.size() <= capacity;
+        state.captured_transmissions.clear();
+        assert(adapter.sendReticulumControl(plain.data(), plain.size()) == fits);
+        std::vector<uint8_t> actual_wire;
+        chat::rnode::ReassemblyState reassembly;
+        for (const auto& frame : state.captured_transmissions)
+        {
+            std::array<uint8_t, 508> bytes;
+            size_t size = bytes.size();
+            bool complete = false;
+            assert(chat::rnode::feedAirPacket(&reassembly, frame.data(), frame.size(), bytes.data(), &size, &complete));
+            if (complete) actual_wire.assign(bytes.begin(), bytes.begin() + size);
+        }
+        assert(actual_wire == (fits ? wire : std::vector<uint8_t>{}));
+        capture = {};
+        assert(feed(wire) == fits);
+        assert(capture.count == unsigned(fits) && capture.parsed == unsigned(fits));
+        if (fits) assert(capture.bytes == plain);
+        if (fits)
+        {
+            auto foreign = access;
+            std::strcpy(foreign.passphrase, "foreign-IFAC-test");
+            assert(adapter.configureReticulumAccess(foreign) && adapter.reticulumAccessGeneration() > generation);
+            capture = {};
+            assert(feed(wire));
+            assert(!capture.count && !capture.parsed);
+            assert(adapter.configureReticulumAccess(access));
+            auto bad = wire;
+            bad.back() ^= 1;
+            assert(feed(bad));
+            assert(!capture.count && !capture.parsed);
+            assert(adapter.configureReticulumAccess({}));
+            assert(feed(wire));
+            assert(!capture.count && !capture.parsed); // No private-to-public fallback.
+        }
+        ++checked;
+    }
+    assert(checked == 24);
+    std::cout << "Linux actual IFAC carrier:24 official vectors, physical bounds, isolation and parser gates passed\n";
+}
+static void testReticulumWorkerIfac()
+{
+    State state;
+    state.capture_transmissions = true;
+    Driver driver(state);
+    struct Power : radio::IRadioPowerControl
+    {
+        bool active = true;
+        bool setEnabled(bool value) override
+        {
+            active = value;
+            return true;
+        }
+        bool enabled() const override { return active; }
+    } power;
+    trailmate::linux_app::LinuxMeshWorker worker(123, &driver, &power);
+    chat::MeshConfig config;
+    config.tx_enabled = true;
+    config.reticulum_lora_enabled = true;
+    config.reticulum_wifi_gateway_enabled = false;
+    config.reticulum_interface_policy = chat::ReticulumInterfacePolicy::LoRaOnly;
+    chat::reticulum::ReticulumNetworkConfig network;
+    network.interface_count = 1;
+    auto& descriptor = network.interfaces[0];
+    descriptor.enabled = true;
+    descriptor.type = chat::reticulum::NetworkInterfaceType::IntegratedLoRa;
+    std::strcpy(descriptor.id, "private-radio");
+    std::strcpy(descriptor.access.network_name, "worker-profile");
+    std::strcpy(descriptor.access.passphrase, "worker-test-secret");
+    descriptor.access.ifac_size_bits = 128;
+    worker.applyProtocolConfig(chat::MeshProtocol::Reticulum, config);
+    worker.applyReticulumNetworkConfig(network);
+    assert(worker.initialize());
+    eventually([&]
+               { return worker.isReady() && !worker.reticulumNetworkConfigPending(); });
+    std::array<uint8_t, 16> destination;
+    destination.fill(0x89);
+    const auto attempt = worker.sendTextToReticulumDestination(chat::ChannelId::PRIMARY, "IFAC route", 89,
+                                                               chat::makeReticulumDestinationIdentity(destination.data()));
+    // Worker admission queues the command; path discovery happens on its
+    // owner thread. Admission is not a delivered-message claim.
+    assert(attempt.ok && attempt.msg_id == 89 &&
+           chat::sameReticulumDestinationHash(attempt.reticulum_identity, chat::makeReticulumDestinationIdentity(destination.data())));
+    chat::reticulum::InterfaceAccessCodec reference;
+    assert(reference.configure("worker-profile", "worker-test-secret", 16));
+    std::vector<uint8_t> captured_wire, captured_plain;
+    eventually([&]
+               {
+        std::vector<std::vector<uint8_t>> frames;
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            frames = state.captured_transmissions;
+        }
+        chat::rnode::ReassemblyState assembly;
+        for (const auto& frame : frames)
+        {
+            std::array<uint8_t, 508> bytes;
+            size_t size = bytes.size();
+            bool complete = false;
+            if (!chat::rnode::feedAirPacket(&assembly, frame.data(), frame.size(), bytes.data(), &size, &complete) || !complete) continue;
+            const std::vector<uint8_t> wire(bytes.begin(), bytes.begin() + size);
+            assert(wire[0] & 0x80U);
+            assert(reference.decode(bytes.data(), size, bytes.size()));
+            chat::reticulum::ParsedPacket parsed;
+            assert(chat::reticulum::parsePacket(bytes.data(), size, &parsed));
+            if (parsed.packet_type == chat::reticulum::PacketType::Data && parsed.destination_type == chat::reticulum::DestinationType::Plain &&
+                parsed.payload_len >= 16 && !std::memcmp(parsed.payload, destination.data(), destination.size()))
+            {
+                captured_wire = wire;
+                captured_plain.assign(bytes.begin(), bytes.begin() + size);
+                return true;
+            }
+        }
+        return false; });
+    worker.shutdown();
+    const auto print = [](const std::vector<uint8_t>& bytes)
+    {
+        const char* digits = "0123456789abcdef";
+        for (const auto byte : bytes) std::cout << digits[byte >> 4] << digits[byte & 15];
+    };
+    std::cout << "WORKER_IFAC_CAPTURE ";
+    print(captured_wire);
+    std::cout << ' ';
+    print(captured_plain);
+    std::cout << '\n';
+    assert(!state.called_from_ui);
+}
+static void testReticulumLocalMtu(const std::filesystem::path& root)
+{
+    using Identity = platform::linux_runtime::LinuxReticulumIdentity;
+    using Links = trailmate::linux_app::LinuxReticulumLinks;
+    Identity local(root / "ifac-local.db"), peer(root / "ifac-peer.db");
+    assert(local.begin() && peer.begin());
+    Links sender(local), receiver(peer);
+    sender.bindLocalMtu(444);
+    std::deque<std::vector<uint8_t>> to_peer, to_local;
+    const auto capture = +[](void* pointer, const uint8_t* bytes, size_t size)
+    {
+        assert(size <= 444);
+        static_cast<std::deque<std::vector<uint8_t>>*>(pointer)->emplace_back(bytes, bytes + size);
+        return true;
+    };
+    assert(sender.open(peer.destinationHash().data(), peer.publicKey().data(), 100, capture, &to_peer) == Links::OpenResult::Opening);
+    assert(to_peer.size() == 1);
+    const std::vector<uint8_t> request_wire = to_peer.front();
+    chat::reticulum::ParsedPacket request;
+    assert(chat::reticulum::parsePacket(request_wire.data(), request_wire.size(), &request) && request.payload_len >= 67);
+    const auto read_mtu = [](const uint8_t* value)
+    { return ((unsigned(value[0]) & 0x1fU) << 16) | (unsigned(value[1]) << 8) | value[2]; };
+    assert(read_mtu(request.payload + 64) == 444);
+    assert(receiver.receive(to_peer.front().data(), to_peer.front().size(), 101, capture, &to_local));
+    to_peer.pop_front();
+    assert(to_local.size() == 1);
+    chat::reticulum::ParsedPacket proof;
+    assert(chat::reticulum::parsePacket(to_local.front().data(), to_local.front().size(), &proof) && proof.payload_len == 99);
+    assert(read_mtu(proof.payload + 96) == 444);
+    const auto print_hex = [](const uint8_t* bytes, size_t size)
+    {
+        const char* digits = "0123456789abcdef";
+        for (size_t i = 0; i < size; ++i) std::cout << digits[bytes[i] >> 4] << digits[bytes[i] & 15];
+    };
+    std::cout << "MTU_SIGNAL_CAPTURE ";
+    print_hex(request_wire.data(), request_wire.size());
+    std::cout << ' ';
+    print_hex(to_local.front().data(), to_local.front().size());
+    std::cout << ' ';
+    print_hex(peer.publicKey().data(), peer.publicKey().size());
+    std::cout << '\n';
+    assert(sender.receive(to_local.front().data(), to_local.front().size(), 102, capture, &to_peer));
+    to_local.pop_front();
+    for (unsigned turn = 0; turn < 16 && (!to_peer.empty() || !to_local.empty()); ++turn)
+    {
+        while (!to_peer.empty())
+        {
+            const auto packet = std::move(to_peer.front());
+            to_peer.pop_front();
+            assert(receiver.receive(packet.data(), packet.size(), 103 + turn, capture, &to_local));
+        }
+        while (!to_local.empty())
+        {
+            const auto packet = std::move(to_local.front());
+            to_local.pop_front();
+            assert(sender.receive(packet.data(), packet.size(), 103 + turn, capture, &to_peer));
+        }
+    }
+    assert(to_peer.empty() && to_local.empty());
+    assert(sender.statistics().active == 1 && receiver.statistics().active == 1);
+    struct Delivery
+    {
+        Identity* source;
+        unsigned count = 0;
+        std::string text;
+    } delivery{&local};
+    receiver.setIncomingHooks(
+        +[](void* pointer, const chat::MeshIncomingText& message)
+        {
+            auto& sink = *static_cast<Delivery*>(pointer);
+            ++sink.count;
+            sink.text = message.text;
+            return true; // Explicit synchronous application port; no SQLite durability claim.
+        },
+        +[](void* pointer, const uint8_t* destination, uint8_t* public_key, bool* ignored)
+        {
+            const auto& source = *static_cast<Delivery*>(pointer)->source;
+            if (std::memcmp(destination, source.destinationHash().data(), 16)) return false;
+            std::memcpy(public_key, source.publicKey().data(), 64);
+            *ignored = false;
+            return true;
+        },
+        &delivery);
+    std::string text;
+    uint32_t random = 0x89;
+    for (unsigned i = 0; i < 500; ++i)
+    {
+        random = random * 1664525U + 1013904223U;
+        text.push_back(static_cast<char>(33 + (random >> 16) % 90));
+    }
+    assert(!Links::textFitsSinglePacket(text)); // The Resource assertion must exercise a message that needs it.
+    assert(sender.queueText(peer.destinationHash().data(), peer.publicKey().data(), text, 89,
+                            1794441600, 200, capture, &to_peer) == Links::QueueResult::Queued);
+    unsigned resource_packets = 0;
+    for (unsigned turn = 0; turn < 64 && !delivery.count; ++turn)
+    {
+        sender.processOutbound(201 + turn, capture, &to_peer);
+        receiver.processOutbound(201 + turn, capture, &to_local);
+        while (!to_peer.empty())
+        {
+            const auto packet = std::move(to_peer.front());
+            to_peer.pop_front();
+            chat::reticulum::ParsedPacket parsed;
+            assert(chat::reticulum::parsePacket(packet.data(), packet.size(), &parsed));
+            std::cout << "MTU_PACKET context=" << unsigned(parsed.context) << " bytes=" << packet.size() << std::endl;
+            if (parsed.context == static_cast<uint8_t>(chat::reticulum::PacketContext::Resource)) ++resource_packets;
+            assert(receiver.receive(packet.data(), packet.size(), 201 + turn, capture, &to_local));
+        }
+        while (!to_local.empty())
+        {
+            const auto packet = std::move(to_local.front());
+            to_local.pop_front();
+            assert(sender.receive(packet.data(), packet.size(), 201 + turn, capture, &to_peer));
+        }
+    }
+    std::cout << "MTU_DELIVERY count=" << delivery.count << " text_bytes=" << delivery.text.size()
+              << " expected=" << text.size() << " resource_packets=" << resource_packets << std::endl;
+    assert(delivery.count == 1 && delivery.text == text && resource_packets > 0);
+    sender.bindLocalMtu(500);
+    assert(sender.statistics().sessions == 0); // Configuration retirement cannot reuse the old Link.
+    std::cout << "Actual Link request/proof negotiated444 against peer500, Resource delivered within444, retired on capacity change\n";
+}
+int main(int argc, char** argv)
 {
     const auto root = std::filesystem::temp_directory_path() / ("trailmate-mesh-worker-" + std::to_string(getpid()));
     std::filesystem::create_directories(root);
@@ -246,6 +575,14 @@ int main()
     setenv("TRAIL_MATE_SD_ROOT", (root / "sd").c_str(), 1);
     setenv("TRAIL_MATE_GPS_DEVICE", "/dev/trailmate-test-missing", 1);
     testReticulumCarrier();
+    if (argc == 3 && std::string(argv[1]) == "--reticulum-carrier")
+    {
+        testReticulumIfacCarrier(argv[2]);
+        testReticulumLocalMtu(root);
+        testReticulumWorkerIfac();
+        std::filesystem::remove_all(root);
+        return 0;
+    }
     mesh::PeerPublicKey known;
     known.node_id = mesh::NodeId{777};
     std::memset(known.public_key, 0x11, sizeof(known.public_key));

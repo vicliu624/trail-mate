@@ -670,13 +670,18 @@ void remove_keys(const char* ns, const char* const* keys, std::size_t key_count)
 
 void clear_namespace(const char* ns)
 {
+    (void)clear_namespace_checked(ns);
+}
+
+ClearResult clear_namespace_checked(const char* ns)
+{
     if (!ns)
     {
-        return;
+        return ClearResult::Unavailable;
     }
 
     std::lock_guard<std::mutex> lock(s_store_mutex);
-    if (reset_blocks(ns)) return;
+    if (reset_blocks(ns)) return ClearResult::Unavailable;
     DatabaseHandle handle;
     if (handle)
     {
@@ -686,11 +691,13 @@ void clear_namespace(const char* ns)
         if (sqlite3_prepare_v2(handle.db, kSql, -1, &stmt, nullptr) ==
             SQLITE_OK)
         {
-            (void)(bind_text(stmt, 1, ns) &&
-                   sqlite3_step(stmt) == SQLITE_DONE);
+            const bool ok = bind_text(stmt, 1, ns) && sqlite3_step(stmt) == SQLITE_DONE;
+            sqlite3_finalize(stmt);
+            return ok ? ClearResult::Ok : ClearResult::Uncertain;
         }
         sqlite3_finalize(stmt);
     }
+    return ClearResult::Unavailable;
 }
 
 } // namespace platform::ui::settings_store

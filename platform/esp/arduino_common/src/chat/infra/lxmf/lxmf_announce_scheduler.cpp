@@ -92,6 +92,15 @@ void AnnounceScheduler::completeAttempt(uint32_t now_ms,
     }
 }
 
+void AnnounceScheduler::completeCycle(uint32_t now_ms)
+{
+    // Offline and failed carriers are owned by the per-connection plan.
+    // Starting a cycle also advances time when no carrier is ready yet.
+    last_announce_ms_ = now_ms;
+    last_attempt_ms_ = 0;
+    pending_ = false;
+}
+
 bool AnnounceScheduler::rebroadcastDue(uint32_t now_ms, uint32_t interval_ms)
 {
     if (last_rebroadcast_ms_ != 0 &&

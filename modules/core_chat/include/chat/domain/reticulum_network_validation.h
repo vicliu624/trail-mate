@@ -13,7 +13,7 @@ inline bool validateNetworkConfig(const ReticulumNetworkConfig& config)
     { return value[0] && std::memchr(value, 0, capacity); };
     bool node_set = false;
     for (const auto byte : config.propagation.node_hash) node_set |= byte != 0;
-    if (config.version != ReticulumNetworkConfig::kSchemaVersion ||
+    if (config.version != ReticulumNetworkConfig::kSchemaVersion || !config.stamps.valid() ||
         config.interface_count > kMaxNetworkInterfaces ||
         static_cast<uint8_t>(config.propagation.delivery) > static_cast<uint8_t>(LxmfDeliveryPreference::Automatic) ||
         config.propagation.sync_interval_s < 60U || config.propagation.sync_interval_s > 24U * 60U * 60U ||
@@ -25,7 +25,7 @@ inline bool validateNetworkConfig(const ReticulumNetworkConfig& config)
     for (std::size_t index = 0; index < config.interface_count; ++index)
     {
         const auto& entry = config.interfaces[index];
-        if (!entry.access.valid() || (entry.access.enabled() && entry.type != NetworkInterfaceType::TcpClient && entry.type != NetworkInterfaceType::Auto) ||
+        if (!entry.access.valid() ||
             !text(entry.id, sizeof(entry.id)))
             return false;
         for (std::size_t prior = 0; prior < index; ++prior)

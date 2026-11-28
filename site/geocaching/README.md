@@ -46,6 +46,17 @@ The current interface uses an independent temporary identity per tab; it does
 not promise background reception, persistent identities or offline saved-cache
 recovery yet. Private keys never leave the worker.
 
+Each visitor identity announces immediately on its first successful connection.
+Duplicate connection events share that attempt. Later reconnects coalesce into
+one pending announcement, with a quiet interval of at least 60 seconds plus
+0–5 seconds of jitter after the previous attempt finishes. Disconnecting pauses
+pending work; closing the client cancels it. A slow request queue or signature
+operation therefore cannot release several queued announcements together.
+Path recovery and directory discovery hints still run on each genuine
+reconnection, independently of the announcement interval. Tracks uses the same
+client policy. The limit applies to one tab's visitor identity; separate tabs
+and visitors have independent identities and schedules.
+
 ## Packet access point
 
 Run a Reticulum TCP server interface on a trusted loopback port, then:

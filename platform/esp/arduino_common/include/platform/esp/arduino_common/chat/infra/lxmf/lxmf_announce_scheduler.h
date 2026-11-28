@@ -39,6 +39,7 @@ class AnnounceScheduler
                                   uint32_t retry_delay_ms);
 
     void completeAttempt(uint32_t now_ms, bool any_sent, bool all_complete);
+    void completeCycle(uint32_t now_ms);
 
     bool rebroadcastDue(uint32_t now_ms, uint32_t interval_ms);
 

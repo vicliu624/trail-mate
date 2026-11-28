@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "chat/infra/lxmf/lxmf_announce_bootstrap.h"
 #include "chat/infra/reticulum/reticulum_wire.h"
 #include "chat/ports/device_identity_restore.h"
 
@@ -54,6 +55,13 @@ class LxmfIdentity
     uint32_t nodeId() const { return reticulum::nodeIdFromDestinationHash(destination_hash_.data()); }
     uint32_t authorGeneration() const { return author_generation_; }
     bool identityStorageError() const { return identity_storage_error_; }
+    bool hasFreshAnnouncePermit(uint8_t purpose) const
+    {
+        return ready_ && !identity_storage_error_ && announce_bootstrap_.allows(purpose);
+    }
+    void consumeFreshAnnouncePermit(uint8_t purpose) const { announce_bootstrap_.consume(purpose); }
+    void noteAnnounceState(uint8_t purpose, ReticulumAnnounceState state) const { announce_bootstrap_.noteState(purpose, state); }
+    ReticulumAnnounceState announceState(uint8_t active_mask) const { return announce_bootstrap_.state(active_mask); }
     // Identity restore must advance even when restoring the same public key.
     bool advanceAuthorGeneration();
     // Caller holds the identity owner lock, excludes active publication/storage,
@@ -98,8 +106,9 @@ class LxmfIdentity
     void recomputeDerivedFields();
 
     bool ready_ = false;
-    bool identity_storage_error_ = false; // Uses existing alignment padding.
-    uint32_t author_generation_ = 0;      // Replaces the derivable node-ID cache; no object growth.
+    bool identity_storage_error_ = false;                  // Uses existing alignment padding.
+    runtime::AnnounceBootstrapPermits announce_bootstrap_; // Remaining alignment padding; never persisted.
+    uint32_t author_generation_ = 0;                       // Replaces the derivable node-ID cache; no object growth.
     std::array<uint8_t, kEncPubKeySize> enc_pub_ = {};
     std::array<uint8_t, kEncPrivKeySize> enc_priv_ = {};
     std::array<uint8_t, kSigPubKeySize> sig_pub_ = {};

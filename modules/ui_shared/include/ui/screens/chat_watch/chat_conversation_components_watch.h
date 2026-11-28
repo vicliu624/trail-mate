@@ -96,6 +96,8 @@ class ChatConversationScreen
             ::ui::chat::MessageDeliveryState::Unknown;
         lv_obj_t* container = nullptr;
         lv_obj_t* text_label = nullptr;
+        bool outgoing = false;
+        bool receiver_acknowledgment = false;
     };
 
     lv_obj_t* container_ = nullptr;

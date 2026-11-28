@@ -12,6 +12,7 @@
 
 #include "chat/linux_reticulum_ingress.h"
 #include "chat/infra/reticulum/path_request_wire.h"
+#include "chat/linux_network_stamp_crypto.h"
 #include <algorithm>
 #include <cstring>
 
@@ -34,6 +35,7 @@ LinuxReticulumIngress::LinuxReticulumIngress(const platform::linux_runtime::Linu
 }
 void LinuxReticulumIngress::reset()
 {
+    network_stamps_.reset();
     paths_.clear();
     destinations_.clear();
     projection_ = {};
@@ -70,9 +72,17 @@ LinuxReticulumIngress::RequestResult LinuxReticulumIngress::requestPath(const ui
     now = std::max(1U, now);
     tick(now);
     if (!identity_.ready() || !sender) return RequestResult::NotReady;
-    if (!destination || !tag || !std::any_of(destination, destination + 16, [](uint8_t byte)
+    if (!destination || !std::any_of(destination, destination + 16, [](uint8_t byte)
                                              { return byte != 0; })) return RequestResult::Invalid;
     if (paths_.pendingPathRequestCoolingDown(destination, now, options_.request_interval_ms)) return RequestResult::CoolingDown;
+    if (egress_ && stamp_config_)
+    {
+        const auto state = egress_->requestPath(destination, 0, stamp_config_->stamp_path_requests,
+                                                stamp_config_->path_request_value_fp, now, networkStampRandom, nullptr);
+        if (state == rt::NetworkEgressState::Pending) return RequestResult::Pending;
+        return state == rt::NetworkEgressState::Busy ? RequestResult::Busy : RequestResult::Invalid;
+    }
+    if (!tag) return RequestResult::Invalid;
     uint8_t frame[rt::kPathRequestPacketSize];
     size_t size = sizeof(frame);
     if (!rt::buildPathRequest(destination, tag, frame, &size)) return RequestResult::Invalid;
@@ -85,6 +95,40 @@ LinuxReticulumIngress::RequestResult LinuxReticulumIngress::requestPath(const ui
     ++stats_.requests_sent;
     return RequestResult::Sent;
 }
+void LinuxReticulumIngress::emitPendingPaths(uint32_t now, PacketSender sender, void* context)
+{
+    if (!egress_ || !identity_.ready() || !sender) return;
+    for (size_t index = 0; index < egress_->pathCapacity(); ++index)
+    {
+        if (!egress_->path(index).live) continue;
+        const uint8_t* proof = nullptr;
+        const auto state = egress_->pathReady(index, now, proof);
+        if (state == rt::NetworkEgressState::Pending) continue;
+        if (state != rt::NetworkEgressState::Ready)
+        {
+            egress_->releasePath(index);
+            ++stats_.request_errors;
+            continue;
+        }
+        const auto& path = egress_->path(index);
+        size_t size = sizeof(path_packet_);
+        if (!rt::buildNetworkPathRequest(path.destination, identity_.identityHash().data(), path.tag, proof, 0,
+                                         path_payload_, sizeof(path_payload_), path_packet_, &size))
+        {
+            egress_->releasePath(index);
+            ++stats_.request_errors;
+            continue;
+        }
+        if (!sender(context, path_packet_, size))
+        {
+            ++stats_.request_errors;
+            continue;
+        }
+        paths_.notePendingPathRequest(path.destination, now, options_.pending_paths);
+        ++stats_.requests_sent;
+        egress_->releasePath(index);
+    }
+}
 bool LinuxReticulumIngress::receive(const uint8_t* bytes, size_t size, uint32_t now_ms, uint32_t now_s, uint8_t interface_id)
 {
     now_ms = std::max(1U, now_ms);
@@ -94,7 +138,6 @@ bool LinuxReticulumIngress::receive(const uint8_t* bytes, size_t size, uint32_t 
         ++stats_.rejected;
         return false;
     }
-    tick(now_ms);
     if (packet.hops < 0xff) ++packet.hops; // Same ingress hop accounting as the existing client.
     if (router_.route(packet) != runtime::PacketRoute::Announce)
     {
@@ -118,11 +161,29 @@ bool LinuxReticulumIngress::receive(const uint8_t* bytes, size_t size, uint32_t 
         ++stats_.rejected;
         return false;
     }
+    // Shared projection treats an all-zero ratchet as absent. Reject this
+    // invalid signed update before it can become a base-key-only peer or
+    // mutate an existing peer's route/ratchet state.
+    if (announce.has_ratchet && announce.ratchet && announce.ratchet_len == rt::kRatchetSize &&
+        std::all_of(announce.ratchet, announce.ratchet + announce.ratchet_len, [](uint8_t byte)
+                    { return byte == 0; }))
+    {
+        ++stats_.rejected;
+        return false;
+    }
+    rt::VerifiedAnnounceApplicationView application;
+    if (!network_stamps_.bind(identity_.identityHash().data(), identity_.generation()) ||
+        network_stamps_.verifyAnnounce(bytes, size, packet, announce, application))
+    {
+        ++stats_.rejected;
+        return false;
+    }
     if (!std::memcmp(identity, identity_.identityHash().data(), sizeof(identity)) || packet.hops > options_.max_hops)
     {
         ++stats_.ignored;
         return false;
     }
+    tick(now_ms);
     const auto* existing = paths_.findAnyPath(destination);
     const auto decision = runtime::evaluatePathAnnounce(existing, packet.hops, announce.random_hash, now_ms, options_.path_ttl_ms);
     // A solicited verified replay may recover a directory that was unavailable
@@ -149,15 +210,17 @@ bool LinuxReticulumIngress::receive(const uint8_t* bytes, size_t size, uint32_t 
         ++stats_.accepted;
     }
     if (requested_response) ++stats_.responses;
+    network_stamps_.acceptAnnounce(application, now_ms, !cached_response);
     projection_ = {};
     projection_.announce = announce;
+    projection_.application = application;
     std::memcpy(projection_.identity_hash, identity, sizeof(identity));
     std::memcpy(projection_.expected_destination_hash, destination, sizeof(destination));
     runtime::VerifiedAnnounceProjectionOptions projection_options;
     projection_options.now_s = now_s;
     projection_options.max_destinations = options_.peers;
     runtime::detail::projectVerifiedAnnounce(packet, projection_, destinations_, projection_options);
-    observeTrackDirectory(announce, identity, destination, now_s);
+    observeTrackDirectory(announce, application, identity, destination, now_s);
     if (!cached_response && projection_.propagation_announce && propagation_observer_)
     {
         PropagationAnnounce event;
@@ -170,7 +233,7 @@ bool LinuxReticulumIngress::receive(const uint8_t* bytes, size_t size, uint32_t 
         ::chat::MeshPeerRecord record;
         const auto peer_id = ::chat::makeMeshPeerReticulumIdentity(::chat::makeReticulumPeerIdentity(event.delivery.data(), identity));
         const bool ignored = directory_ && directory_->find(peer_id, record).succeeded() && record.flags.ignored;
-        if (!ignored && ::chat::lxmf::decodePropagationAnnounceAppData(announce.app_data, announce.app_data_len, &event.data))
+        if (!ignored && ::chat::lxmf::decodePropagationAnnounceAppData(application.data, application.size, &event.data))
         {
             event.received_ms = now_ms;
             event.received_s = now_s;
@@ -208,9 +271,10 @@ bool LinuxReticulumIngress::receive(const uint8_t* bytes, size_t size, uint32_t 
     tick(now_ms);
     return true;
 }
-void LinuxReticulumIngress::observeTrackDirectory(const rt::ParsedAnnounce& announce, const uint8_t identity[16], const uint8_t destination[16], uint32_t now_s)
+void LinuxReticulumIngress::observeTrackDirectory(const rt::ParsedAnnounce& announce, const rt::VerifiedAnnounceApplicationView& application,
+                                                  const uint8_t identity[16], const uint8_t destination[16], uint32_t now_s)
 {
-    if (track_directory_observer_ && announce.app_data && announce.app_data_len && announce.app_data_len <= 128)
+    if (track_directory_observer_ && application.data && application.size && application.size <= 128)
     {
         uint8_t service[10];
         rt::computeNameHash("trailmate", "track.directory", service);
@@ -222,7 +286,7 @@ void LinuxReticulumIngress::observeTrackDirectory(const rt::ParsedAnnounce& anno
             ::chat::MeshPeerRecord record;
             const auto peer_id = ::chat::makeMeshPeerReticulumIdentity(::chat::makeReticulumPeerIdentity(delivery, identity));
             const bool ignored = directory_ && directory_->find(peer_id, record).succeeded() && record.flags.ignored;
-            const ::chat::lxmf::TrackDirectoryAnnouncementView view{{destination, 16}, {delivery, 16}, {announce.public_key, 64}, {announce.app_data, announce.app_data_len}};
+            const ::chat::lxmf::TrackDirectoryAnnouncementView view{{destination, 16}, {delivery, 16}, {announce.public_key, 64}, {application.data, application.size}};
             try
             {
                 if (!ignored && track_directory_observer_(track_directory_context_, view))

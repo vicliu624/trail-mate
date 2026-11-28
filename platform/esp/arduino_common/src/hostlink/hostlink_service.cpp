@@ -130,7 +130,8 @@ void send_hello_ack(uint16_t seq)
     const uint32_t caps =
         CapTxMsg | CapConfig | CapSetTime | CapStatus | CapLogs | CapGps |
         CapAppData | CapTeamState | CapAprsGateway | CapTxAppData | CapManagement |
-        CapChannelPositionPrecision | CapSharedSignatureRecovery | CapSharedConfirmationRecovery;
+        CapChannelPositionPrecision | CapSharedSignatureRecovery | CapSharedConfirmationRecovery |
+        CapAutoInterfaceIfac | CapIntegratedLoRaIfac;
 
     HelloAckPayloadInfo info;
     info.protocol_version = kProtocolVersion;

@@ -791,6 +791,8 @@ const char* local_text_send_failure_message(::ui::UiActionResult result)
         return "Channel key missing";
     case ::ui::UiActionFailure::PeerKeyMissing:
         return "Peer key missing";
+    case ::ui::UiActionFailure::PeerUnresolved:
+        return "Peer unresolved; retry Send";
     case ::ui::UiActionFailure::TxDisabled:
         return "TX disabled";
     case ::ui::UiActionFailure::RadioOffline:
@@ -1370,7 +1372,10 @@ void UiController::switchToConversation(chat::ConversationId conv)
         const uint16_t unread = loaded && team_chat_snapshot_buffer_.conversation_count > 0
                                     ? team_chat_snapshot_buffer_.conversations[0].unread_count
                                     : 0;
-        conversation_->setHeaderText(title.c_str(), nullptr);
+        const bool history_unavailable = loaded && unread != 0 &&
+                                         team_chat_snapshot_buffer_.message_count == 0;
+        conversation_->setHeaderText(title.c_str(),
+                                     history_unavailable ? ::ui::i18n::tr("History unavailable") : nullptr);
         conversation_->updateBatteryFromBoard();
         if (loaded)
         {
@@ -1378,7 +1383,7 @@ void UiController::switchToConversation(chat::ConversationId conv)
         }
         conversation_view_loaded_ = loaded;
         startTeamConversationTimer();
-        if (loaded && unread != 0)
+        if (loaded && unread != 0 && team_chat_snapshot_buffer_.message_count != 0)
         {
             (void)team_workflow_.markRead(
                 team_chat_snapshot_buffer_.conversations[0].id);
@@ -1884,9 +1889,12 @@ void UiController::handleSendMessage(const std::string& text)
     {
         const ::ui::UiActionResult result =
             team_workflow_.sendText(text.c_str());
-        ::ui::feedback::show_notice(
-            result.ok ? "Sent" : team_workflow_.textSendFailureMessage(result),
-            result.ok ? 1400 : 2000);
+        if (!result.ok || result.failure != ::ui::UiActionFailure::StorageError)
+        {
+            ::ui::feedback::show_notice(
+                result.ok ? "Sent" : team_workflow_.textSendFailureMessage(result),
+                result.ok ? 1400 : 2000);
+        }
         handleComposeSendDone(result.ok, false);
         return;
     }
@@ -1922,7 +1930,7 @@ void UiController::handleComposeSendDone(bool ok, bool timeout)
                 ok ? 1U : 0U,
                 timeout ? 1U : 0U,
                 static_cast<unsigned>(state_));
-    if (state_ == State::Compose)
+    if (state_ == State::Compose && ok && !timeout)
     {
         switchToConversation(current_conv_);
         CHAT_UI_LOG("[ChatUiTrace] stage=compose_send_done switched state=%u\n",
@@ -2785,9 +2793,12 @@ void UiController::handleComposeAction(ChatComposeScreen::ActionIntent intent)
         }
         const ::ui::UiActionResult result =
             team_workflow_.sendText(text.c_str());
-        ::ui::feedback::show_notice(
-            result.ok ? "Sent" : team_workflow_.textSendFailureMessage(result),
-            result.ok ? 1400 : 2000);
+        if (!result.ok || result.failure != ::ui::UiActionFailure::StorageError)
+        {
+            ::ui::feedback::show_notice(
+                result.ok ? "Sent" : team_workflow_.textSendFailureMessage(result),
+                result.ok ? 1400 : 2000);
+        }
         handleComposeSendDone(result.ok, false);
         return;
     }

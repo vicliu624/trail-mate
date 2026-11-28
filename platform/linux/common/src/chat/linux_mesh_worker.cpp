@@ -1,19 +1,25 @@
 #include "chat/linux_mesh_worker.h"
+#include "chat/domain/reticulum_network_validation.h"
 #include "chat/infra/lxmf/lxmf_delivery_planner.h"
 #include "chat/infra/meshtastic/mt_protocol_helpers.h"
 #include "chat/infra/meshtastic/mt_radio_config.h"
 #include "chat/infra/reticulum/interface_policy.h"
+#include "chat/infra/reticulum/network_stamp_config_binding.h"
 #include "chat/infra/reticulum/reticulum_wire.h"
 #include "chat/infra/voice/vmp_mqtt_transport.h"
 #include "chat/linux_appdata_channel_access.h"
+#include "chat/linux_delivery_postage.h"
 #include "chat/linux_mesh_mqtt_bridge.h"
+#include "chat/linux_network_stamp_crypto.h"
 #include "chat/linux_raw_lora_mesh_adapter.h"
 #include "chat/linux_reticulum_ingress.h"
 #include "chat/linux_reticulum_links.h"
 #include "chat/linux_reticulum_network.h"
 #include "chat/linux_reticulum_propagation.h"
 #include "chat/linux_reticulum_radio_announce.h"
+#include "chat/linux_reticulum_ratchet.h"
 #include "chat/linux_reticulum_upload.h"
+#include "chat/linux_sqlite_lxmf_tickets.h"
 #include "chat/linux_track_directories.h"
 #include "chat/linux_track_publication.h"
 #include "chat/linux_track_read.h"
@@ -26,6 +32,7 @@
 #include "platform/linux/track_directory_runtime.h"
 #include "platform/ui/reticulum_call_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
+#include "platform/ui/reticulum_network_stamp_store.h"
 #include "platform/ui/settings_store.h"
 #include "sys/event_bus.h"
 #include <algorithm>
@@ -198,7 +205,7 @@ struct LinuxMeshWorker::Impl
         Command command;
         uint32_t started = 0, last_request = 0, retry_ms = 0;
         bool force_direct = false;
-        bool force_lora = false, network_queued = false, network_complete = false;
+        bool force_lora = false, network_queued = false, network_complete = false, network_attempting = false;
         chat::MessageStatus network_status = chat::MessageStatus::Queued;
         Failure network_failure = Failure::Unknown;
     };
@@ -231,6 +238,7 @@ struct LinuxMeshWorker::Impl
         std::vector<chat::NodeId> keys;
         std::vector<::mesh::PeerPublicKey> public_keys;
         std::vector<chat::MessageId> reticulum_pending;
+        std::array<bool, chat::kReticulumGroupDestinationMaxCount> group_ready{};
         std::vector<std::array<uint8_t, 16>> network_paths;
         std::string status = "Mesh worker not started", config, statistics;
         std::vector<std::string> diagnostics;
@@ -509,17 +517,12 @@ struct LinuxMeshWorker::Impl
             }
             return ctx.engine->sendReticulumControl(bytes, size);
         };
-        std::array<uint8_t, 16> tag{};
-        bool random_ready = false;
-#if defined(TRAIL_MATE_HAS_OPENSSL)
-        random_ready = RAND_bytes(tag.data(), tag.size()) == 1;
-#endif
-        const auto result = random_ready ? ingress.requestPath(command.destination.data(), tag.data(), ::sys::millis_now(), send, &context)
-                                         : LinuxReticulumIngress::RequestResult::NotReady;
+        const auto result = ingress.requestPath(command.destination.data(), nullptr, ::sys::millis_now(), send, &context);
         std::lock_guard<std::mutex> lock(mutex);
         if (generation != command.generation || desired.protocol != command.protocol) return;
-        if (result == LinuxReticulumIngress::RequestResult::Sent || result == LinuxReticulumIngress::RequestResult::CoolingDown) action_error.clear();
-        else action_error = random_ready ? "Reticulum path request failed before physical acceptance" : "Reticulum path request requires secure randomness";
+        if (result == LinuxReticulumIngress::RequestResult::Pending || result == LinuxReticulumIngress::RequestResult::Sent ||
+            result == LinuxReticulumIngress::RequestResult::CoolingDown) action_error.clear();
+        else action_error = "Reticulum path request admission failed";
     }
     void run()
     {
@@ -581,7 +584,15 @@ struct LinuxMeshWorker::Impl
             }
             engine->setMessageIdSource(allocateId, this);
             platform::linux_runtime::LinuxReticulumIdentity reticulum_identity(platform::linux_runtime::sqlite_database_path());
+            LinuxSqliteLxmfTickets::Options ticket_options;
+            ticket_options.utc_seconds = +[](void*) noexcept
+            { return double(::sys::epoch_seconds_now()); };
+            LinuxSqliteLxmfTickets ticket_provider(platform::linux_runtime::resolve_paths().settings_root / "lxmf-tickets.sqlite", 1, ticket_options);
+            chat::lxmf::DeliveryTicketCoordinator ticket_coordinator(ticket_provider);
             LinuxReticulumRadioAnnounce radio_announce(reticulum_identity);
+            chat::reticulum::NetworkStampEgress radio_stamps;
+            chat::reticulum::NetworkStampConfig radio_stamp_config;
+            radio_stamps.setPersistence(::platform::ui::reticulum_network_stamp_store::port());
             std::array<uint8_t, 16> propagation_address{};
             auto& peer_directory = ::platform::ui::reticulum_directory::mesh_peer_directory();
             (void)peer_directory.begin();
@@ -608,11 +619,18 @@ struct LinuxMeshWorker::Impl
                                                      { static_cast<LinuxReticulumPropagation*>(context)->observe(event); },
                                                      &propagation);
             LinuxReticulumLinks reticulum_links(reticulum_identity);
+            std::array<chat::ReticulumGroupDestinationConfig, chat::kReticulumGroupDestinationMaxCount> applied_groups{};
             reticulum_links.setOutcomeSink([](void* pointer, chat::MessageId id, chat::MessageStatus status, Failure failure)
                                            { static_cast<Impl*>(pointer)->result({id, chat::MeshProtocol::Reticulum, status,
                                                                                   failure}); },
                                            this);
             std::deque<ReticulumPending> pending_texts;
+            LinuxDeliveryPostage delivery_postage(ticket_coordinator);
+            const auto advance_delivery_generation = [&](uint64_t epoch)
+            {
+                delivery_postage.reset();
+                return ticket_provider.advanceGeneration(epoch);
+            };
             LinuxReticulumUpload propagation_upload;
             std::optional<Command> propagation_command;
             struct PropagationCommandGuard
@@ -673,10 +691,11 @@ struct LinuxMeshWorker::Impl
                 LinuxReticulumIngress* ingress;
                 LinuxReticulumPropagation* propagation;
                 std::deque<ReticulumPending>* outbound;
+                chat::lxmf::DeliveryTicketCoordinator* tickets;
                 LinuxTrackDirectories* tracks = nullptr;
                 LinuxTrackPublication* publication = nullptr;
                 LinuxTrackRead* read = nullptr;
-            } incoming_context{this, &peer_directory, &link_sender_context, &reticulum_ingress, &propagation, &pending_texts};
+            } incoming_context{this, &peer_directory, &link_sender_context, &reticulum_ingress, &propagation, &pending_texts, &ticket_coordinator};
             reticulum_links.setIncomingHooks([](void* pointer, const chat::MeshIncomingText& message)
                                              {
                 auto& context = *static_cast<LinkIncomingContext*>(pointer);
@@ -699,6 +718,28 @@ struct LinuxMeshWorker::Impl
                                              },
                                              &incoming_context, [](void* pointer, const uint8_t public_key[64], uint32_t now_s)
                                              { static_cast<LinkIncomingContext*>(pointer)->ingress->rememberAuthenticatedPeer(public_key, now_s); });
+            const LinuxReticulumLinks::TicketObserver observe_ticket = [](void* pointer, const chat::LxmfDeliveryTicket& ticket)
+            {
+                auto& context = *static_cast<LinkIncomingContext*>(pointer);
+                const auto admission = context.tickets->observeAuthenticated(ticket);
+                logReticulumStage("ticket remember", "admission=" + std::to_string(static_cast<int>(admission)));
+            };
+            reticulum_links.setTicketObserver(observe_ticket, &incoming_context);
+            reticulum_links.setAuthorRequest([](void* pointer, const uint8_t* author)
+                                             {
+                auto& context = *static_cast<LinkIncomingContext*>(pointer);
+                (void)context.ingress->requestPath(author, nullptr, ::sys::millis_now(),
+                                                   [](void* sender, const uint8_t* bytes, size_t size)
+                                                   {
+                    auto& state = *static_cast<LinkSenderContext*>(sender);
+                    {
+                        std::lock_guard<std::mutex> lock(state.owner->mutex);
+                        if (state.owner->stopping || state.owner->generation != state.epoch ||
+                            state.owner->desired.protocol != chat::MeshProtocol::Reticulum || !state.owner->desired.config.tx_enabled ||
+                            !chat::reticulum::integratedLoRaAllowed(state.owner->desired.config)) return false;
+                    }
+                    return state.engine->sendReticulumControl(bytes, size); }, context.sender); },
+                                             &incoming_context);
             LinuxReticulumNetwork::Hooks network_hooks;
             const auto observe_directory = [](void* pointer, const chat::lxmf::TrackDirectoryAnnouncementView& view)
             {
@@ -716,6 +757,7 @@ struct LinuxMeshWorker::Impl
             reticulum_links.setCustomReceiver(receive_application, &incoming_context);
             network_hooks.track_directory = observe_directory;
             network_hooks.custom = receive_application;
+            network_hooks.ticket = observe_ticket;
             network_hooks.context = &incoming_context;
             network_hooks.peers = &network_peer_sink;
             network_hooks.propagation = [](void* pointer, const LinuxReticulumIngress::PropagationAnnounce& event)
@@ -733,7 +775,7 @@ struct LinuxMeshWorker::Impl
                 // enqueueing an IP link is not proof of remote delivery.
                 auto pending = std::find_if(context.outbound->begin(), context.outbound->end(),
                                             [id](const auto& item)
-                                            { return item.network_queued && item.command.message == id; });
+                                            { return (item.network_queued || item.network_attempting) && item.command.message == id; });
                 if (pending != context.outbound->end() &&
                     (status == chat::MessageStatus::Failed || status == chat::MessageStatus::Delivered))
                 {
@@ -763,14 +805,9 @@ struct LinuxMeshWorker::Impl
             {
                 if (reticulum_network.ready() && reticulum_network.requestPath(destination)) return true;
                 if (!engine->isReady() || engine->backendProtocol() != chat::MeshProtocol::Reticulum) return false;
-                std::array<uint8_t, 16> tag{};
-#if defined(TRAIL_MATE_HAS_OPENSSL)
-                if (RAND_bytes(tag.data(), tag.size()) != 1) return false;
-#else
-                return false;
-#endif
-                const auto result = reticulum_ingress.requestPath(destination, tag.data(), ::sys::millis_now(), link_sender, &link_sender_context);
-                return result == LinuxReticulumIngress::RequestResult::Sent || result == LinuxReticulumIngress::RequestResult::CoolingDown;
+                const auto result = reticulum_ingress.requestPath(destination, nullptr, ::sys::millis_now(), link_sender, &link_sender_context);
+                return result == LinuxReticulumIngress::RequestResult::Pending || result == LinuxReticulumIngress::RequestResult::Sent ||
+                       result == LinuxReticulumIngress::RequestResult::CoolingDown;
             };
             LinuxTrackDirectories::Transport directory_transport;
             directory_transport.request_path = request_directory_path;
@@ -899,11 +936,8 @@ struct LinuxMeshWorker::Impl
                 void discover(const uint8_t* destination) override
                 {
                     (void)network.requestPath(destination);
-                    uint8_t tag[16]{};
-#if defined(TRAIL_MATE_HAS_OPENSSL)
-                    if (incoming.sender->engine->isReady() && RAND_bytes(tag, sizeof(tag)) == 1)
-                        (void)radio_ingress.requestPath(destination, tag, ::sys::millis_now(), sender, incoming.sender);
-#endif
+                    if (incoming.sender->engine->isReady())
+                        (void)radio_ingress.requestPath(destination, nullptr, ::sys::millis_now(), sender, incoming.sender);
                 }
                 bool deliver(const chat::MeshIncomingText& message) override
                 {
@@ -939,12 +973,12 @@ struct LinuxMeshWorker::Impl
                 auto& received = *static_cast<ReticulumRxContext*>(context);
                 received.sink.rssi = packet.rssi_dbm;
                 received.sink.snr = packet.snr_db;
-                const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                const auto seconds = ::sys::epoch_seconds_now();
                 chat::RxMeta meta;
                 meta.origin = chat::RxOrigin::LoRa;
                 meta.direct = true;
                 meta.rx_timestamp_ms = ::sys::millis_now();
-                meta.rx_timestamp_s = seconds > 0 && uint64_t(seconds) <= UINT32_MAX ? static_cast<uint32_t>(seconds) : 0;
+                meta.rx_timestamp_s = seconds;
                 meta.time_source = meta.rx_timestamp_s ? chat::RxTimeSource::DeviceUtc : chat::RxTimeSource::Uptime;
                 meta.rssi_dbm_x10 = static_cast<int16_t>(packet.rssi_dbm * 10);
                 meta.snr_db_x10 = static_cast<int16_t>(packet.snr_db * 10);
@@ -955,7 +989,7 @@ struct LinuxMeshWorker::Impl
                                               meta.rx_timestamp_s, received.sender, received.sender_context)) return;
                 if (received.links.receive(packet.data.data(), packet.size, meta.rx_timestamp_ms, received.sender, received.sender_context, &meta)) return;
                 const bool accepted = received.ingress.receive(packet.data.data(), packet.size, ::sys::millis_now(),
-                    seconds > 0 && uint64_t(seconds) <= UINT32_MAX ? static_cast<uint32_t>(seconds) : 0);
+                    seconds);
                 const auto stats = received.ingress.statistics();
                 logReticulumStage("ingress", "bytes=" + std::to_string(packet.size) +
                     " parsed=" + std::to_string(parsed_ok) + " type=" + std::to_string(parsed_ok ? static_cast<int>(parsed.packet_type) : -1) +
@@ -994,6 +1028,7 @@ struct LinuxMeshWorker::Impl
                                 for (const auto& pending : pending_texts)
                                     result({pending.command.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::Unknown});
                                 pending_texts.clear();
+                                delivery_postage.reset();
                             }
                         }
                         if (!power_work.enabled || !was_ready)
@@ -1059,7 +1094,12 @@ struct LinuxMeshWorker::Impl
                     // Only this protocol thread can start/admit network calls.
                     // Keep the current generation and its media/receipts usable
                     // until the call owner has finished its closing phase.
-                    const auto call_state = platform::ui::reticulum_call::snapshot();
+                    auto call_state = platform::ui::reticulum_call::snapshot();
+                    if (network_pending && call_state.preparing)
+                    {
+                        reticulum_network.cancelCallPreparation();
+                        call_state = platform::ui::reticulum_call::snapshot();
+                    }
                     if (network_pending && call_state.realtime_phase == platform::ui::reticulum_call::RealtimePhase::Idle &&
                         call_state.state != platform::ui::reticulum_call::State::Incoming &&
                         call_state.state != platform::ui::reticulum_call::State::Outgoing &&
@@ -1101,6 +1141,19 @@ struct LinuxMeshWorker::Impl
                 }
                 if (apply)
                 {
+                    // Release the previous generation's prepared admission
+                    // immediately, including a policy-only configuration.
+                    const bool ticket_epoch_advanced = advance_delivery_generation(applied_epoch);
+                    radio_stamps.reset();
+                    for (auto pending = pending_texts.begin(); pending != pending_texts.end();)
+                    {
+                        if (pending->command.generation != applied_epoch)
+                        {
+                            result({pending->command.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::Unknown});
+                            pending = pending_texts.erase(pending);
+                        }
+                        else ++pending;
+                    }
                     const auto modulation = chat::meshtastic::deriveRadioConfig(settings.config);
                     if (apply_radio) appdata_access.reset(AppDataChannelAccess::guardForLoRa(modulation.bw_khz, modulation.sf,
                                                                                              modulation.cr_denom, modulation.preamble_len));
@@ -1114,9 +1167,6 @@ struct LinuxMeshWorker::Impl
                             engine->resetTransportContext();
                         (void)mqtt.configure(mqttConfig(settings.mqtt, settings.protocol, settings.config),
                                              settings.protocol == chat::MeshProtocol::MeshCore ? meshcore_id : settings.base);
-                        for (const auto& pending : pending_texts)
-                            result({pending.command.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::Unknown});
-                        pending_texts.clear();
                         reticulum_ingress.reset();
                         reticulum_links.reset();
                         reticulum_network.clear();
@@ -1127,21 +1177,76 @@ struct LinuxMeshWorker::Impl
                     link_sender_context.receive_epoch = applied_receive_epoch;
                     if (settings.protocol == chat::MeshProtocol::Reticulum && reticulum_identity.begin())
                     {
+                        if (!ticket_epoch_advanced || !ticket_coordinator.bind(reticulum_identity.destinationHash(), applied_epoch))
+                            logReticulumStage("ticket provider", "generation binding failed");
                         uint8_t name[chat::reticulum::kNameHashSize];
                         chat::reticulum::computeNameHash("lxmf", "propagation", name);
                         chat::reticulum::computeDestinationHash(name, reticulum_identity.identityHash().data(), propagation_address.data());
                     }
                     auto network_config = settings.network_explicit ? settings.network : legacyNetwork(settings.config);
+                    const size_t radio_descriptor_count = std::min<size_t>(network_config.interface_count, chat::reticulum::kMaxNetworkInterfaces);
+                    const auto* radio_descriptor = std::find_if(
+                        std::begin(network_config.interfaces),
+                        std::begin(network_config.interfaces) + radio_descriptor_count,
+                        [](const auto& entry)
+                        { return entry.enabled && entry.type == chat::reticulum::NetworkInterfaceType::IntegratedLoRa; });
+                    const bool radio_configured = radio_descriptor != std::begin(network_config.interfaces) + radio_descriptor_count &&
+                                                  settings.protocol == chat::MeshProtocol::Reticulum &&
+                                                  chat::reticulum::integratedLoRaAllowed(settings.config);
+                    static constexpr chat::reticulum::InterfaceAccessConfig public_radio_access{};
+                    const auto radio_access_generation = engine->reticulumAccessGeneration();
+                    const bool radio_access_ready = engine->configureReticulumAccess(
+                        radio_configured ? radio_descriptor->access : public_radio_access, radio_configured);
+                    if (engine->reticulumAccessGeneration() != radio_access_generation)
+                    {
+                        reticulum_ingress.reset();
+                        reticulum_links.reset();
+                    }
+                    reticulum_links.bindLocalMtu(engine->reticulumPacketCapacity());
+                    if (!radio_access_ready) logReticulumStage("radio access", "configuration failed; carrier disabled");
+                    const auto stamp_config = network_config.stamps;
                     propagation_config = network_config.propagation;
                     propagation_allowed = settings.protocol == chat::MeshProtocol::Reticulum && settings.config.tx_enabled && !settings.config.reticulum_anonymous_peer;
                     if (settings.protocol != chat::MeshProtocol::Reticulum || !settings.config.reticulum_wifi_gateway_enabled ||
                         settings.config.reticulum_interface_policy == chat::ReticulumInterfacePolicy::LoRaOnly)
+                    {
                         network_config = chat::reticulum::ReticulumNetworkConfig{};
+                        network_config.stamps = stamp_config;
+                    }
                     if (!reticulum_network.configure(network_config, settings.config.reticulum_anonymous_peer, settings.name.c_str()))
                     {
                         std::lock_guard<std::mutex> lock(mutex);
                         if (generation == applied_epoch) action_error = "Invalid Reticulum network configuration";
                     }
+                    else
+                    {
+                        reticulum_network.bindStampPolicyGeneration(applied_epoch);
+                        auto& stamps = reticulum_ingress.networkStampIngress();
+                        stamps.bindPolicyGeneration(applied_epoch);
+                        stamps.configure(chat::reticulum::networkStampIngressOptions(stamp_config));
+                        reticulum_links.bindNetworkStampIngress(stamps);
+                        radio_stamp_config = stamp_config;
+                        chat::reticulum::NetworkStampJobBinding binding;
+                        binding.identity_generation = reticulum_identity.generation();
+                        binding.owner_generation = applied_epoch;
+                        binding.policy_generation = applied_epoch;
+                        std::memcpy(binding.owner, reticulum_identity.identityHash().data(), sizeof(binding.owner));
+                        radio_stamps.bind(binding);
+                        radio_announce.bindNetworkStampEgress(radio_stamps, radio_stamp_config);
+                        radio_announce.bindNetworkStampIngress(stamps);
+                        reticulum_ingress.bindNetworkStampEgress(radio_stamps, radio_stamp_config);
+                        reticulum_links.bindNetworkStampEgress(radio_stamps, radio_stamp_config);
+                    }
+                    LinuxReticulumLinks::GroupSecrets group_keys;
+                    if (settings.protocol == chat::MeshProtocol::Reticulum)
+                    {
+                        for (size_t slot = 0; slot < group_keys.size(); ++slot)
+                            if (settings.config.reticulum_groups[slot].enabled)
+                                (void)platform::ui::reticulum_group_keys::load(settings.config.reticulum_groups[slot].identity.destination_hash, group_keys[slot]);
+                    }
+                    reticulum_links.configureGroups(settings.config, group_keys);
+                    reticulum_network.configureGroups(settings.config, group_keys);
+                    std::copy(std::begin(settings.config.reticulum_groups), std::end(settings.config.reticulum_groups), applied_groups.begin());
                     engine->setSelfNodeId(settings.base);
                     engine->setUserInfo(settings.name.c_str(), settings.short_name.c_str());
                     engine->setNetworkLimits(settings.duty_cycle, settings.utilization);
@@ -1205,7 +1310,25 @@ struct LinuxMeshWorker::Impl
                     }
                     else if (command.kind == Kind::ReticulumText)
                     {
-                        if (pending_texts.size() >= 8) result({command.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::Unknown});
+                        bool group = false;
+                        for (const auto& configured : applied_groups)
+                            group |= configured.enabled && chat::hasReticulumDestinationIdentity(configured.identity) &&
+                                     chat::sameReticulumDestinationHash(configured.identity, command.reticulum);
+                        if (group)
+                        {
+                            chat::lxmf::runtime::ResourcePayloadBuffer wire;
+                            uint8_t hash[32];
+                            const bool key_ready = reticulum_links.groupReady(command.reticulum.destination_hash);
+                            const bool built = key_ready && reticulum_links.buildGroupText(command.reticulum.destination_hash, command.text, command.timestamp, wire, hash);
+                            const bool ip_sent = built && reticulum_network.sendGroupPacket(wire.data(), wire.size());
+                            const bool radio_sent = built && link_sender(&link_sender_context, wire.data(), wire.size());
+                            result({command.message, chat::MeshProtocol::Reticulum,
+                                    ip_sent || radio_sent ? chat::MessageStatus::Sent : chat::MessageStatus::Failed,
+                                    ip_sent || radio_sent ? Failure::None : !key_ready ? Failure::ChannelKeyMissing
+                                                                        : built        ? Failure::RadioSendFailed
+                                                                                       : Failure::Rejected});
+                        }
+                        else if (pending_texts.size() >= 8) result({command.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::Unknown});
                         else pending_texts.push_back({std::move(command), ::sys::millis_now()});
                     }
                     else if (command.kind == Kind::Data && schedule_appdata &&
@@ -1238,9 +1361,25 @@ struct LinuxMeshWorker::Impl
                 track_publication.tick(trackDirectoryNow(), track_current, applied_epoch);
                 track_read.tick(trackDirectoryNow(), track_current, applied_epoch);
                 engine->tick();
+                if (applied_protocol == chat::MeshProtocol::Reticulum && track_current)
+                {
+                    radio_stamps.poll(::sys::millis_now(), networkStampRandom, networkStampCurve, nullptr,
+                                      [](void*)
+                                      { return ::sys::millis_now(); });
+                    radio_stamps.flushPersistence();
+                    if (engine->isReady()) reticulum_ingress.emitPendingPaths(::sys::millis_now(), link_sender, &link_sender_context);
+                }
                 if (applied_protocol == chat::MeshProtocol::Reticulum && engine->isReady())
                     radio_announce.tick(::sys::millis_now(), ::sys::epoch_seconds_now(), link_sender, &link_sender_context);
                 if (applied_protocol == chat::MeshProtocol::Reticulum) reticulum_network.tick(::sys::millis_now(), ::sys::epoch_seconds_now());
+                const auto ticket_before = ticket_coordinator.statistics();
+                const auto ticket_utc = ::sys::epoch_seconds_now();
+                ticket_coordinator.tick(ticket_utc, ticket_utc != 0);
+                const auto& ticket_after = ticket_coordinator.statistics();
+                if (ticket_before.writes_committed != ticket_after.writes_committed || ticket_before.storage_errors != ticket_after.storage_errors)
+                    logReticulumStage("ticket storage", "committed=" + std::to_string(ticket_after.writes_committed) +
+                                                            " errors=" + std::to_string(ticket_after.storage_errors) +
+                                                            " stale=" + std::to_string(ticket_after.stale_results));
                 bool propagation_current;
                 {
                     std::lock_guard<std::mutex> lock(mutex);
@@ -1271,7 +1410,7 @@ struct LinuxMeshWorker::Impl
                     auto& pending = pending_texts.front();
                     auto& message = pending.command;
                     const auto now = ::sys::millis_now();
-                    if (pending.network_queued)
+                    if (pending.network_queued || pending.network_complete)
                     {
                         if (message.generation != applied_epoch)
                         {
@@ -1317,6 +1456,17 @@ struct LinuxMeshWorker::Impl
                         chat::MeshPeerRecord peer;
                         const auto found = peer_directory.find(chat::makeMeshPeerReticulumIdentity(message.reticulum), peer);
                         const bool known = found.succeeded() && peer.reticulum.has_public_keys;
+                        const auto current_delivery_peer = [&](chat::MeshPeerRecord& current)
+                        {
+                            {
+                                std::lock_guard<std::mutex> lock(mutex);
+                                if (stopping || generation != message.generation || desired.protocol != chat::MeshProtocol::Reticulum || !desired.config.tx_enabled)
+                                    return false;
+                            }
+                            const auto status = peer_directory.find(chat::makeMeshPeerReticulumIdentity(message.reticulum), current);
+                            return status.succeeded() && current.reticulum.has_public_keys && !current.flags.ignored &&
+                                   current.reticulum.delivery_stamp_cost == peer.reticulum.delivery_stamp_cost;
+                        };
                         chat::lxmf::runtime::OutboundDeliveryPlanInput plan_input;
                         plan_input.has_active_link = reticulum_network.hasActiveDelivery(message.reticulum.destination_hash) || reticulum_links.hasActiveDelivery(message.reticulum.destination_hash);
                         plan_input.propagation_enabled = propagation_config.enabled && !pending.force_direct;
@@ -1324,8 +1474,20 @@ struct LinuxMeshWorker::Impl
                         plan_input.propagation_peer_available = propagation.selected() != nullptr;
                         const auto delivery_plan = chat::lxmf::runtime::ReticulumDeliveryPlanner::plan(plan_input);
                         const uint32_t admission_ttl = delivery_plan.propagation_first ? 15U * 60U * 1000U : 45000U;
+                        auto postage = LinuxDeliveryPostage::Result::Ready;
+                        if (known && message.generation == applied_epoch && !peer.flags.ignored && uint32_t(now - pending.started) <= admission_ttl)
+                        {
+                            if (!delivery_postage.active())
+                                postage = ticket_provider.state() == LinuxSqliteLxmfTickets::State::Initializing ? LinuxDeliveryPostage::Result::Pending : ticket_provider.state() != LinuxSqliteLxmfTickets::State::Ready ? LinuxDeliveryPostage::Result::Failed
+                                                                                                                                                                                                                           : delivery_postage.prepare(reticulum_links, message.reticulum.destination_hash, message.text, message.timestamp, message.message, message.generation, peer.reticulum.delivery_stamp_cost, pending.started + admission_ttl, now, ::sys::epoch_seconds_now());
+                            if (delivery_postage.active())
+                                postage = delivery_postage.messageId() == message.message
+                                              ? delivery_postage.poll(message.reticulum.destination_hash, reticulum_identity.destinationHash().data(), message.generation,
+                                                                      peer.reticulum.delivery_stamp_cost, now, ::sys::epoch_seconds_now())
+                                              : LinuxDeliveryPostage::Result::Busy;
+                        }
                         if (message.generation != applied_epoch || uint32_t(now - pending.started) > admission_ttl || (found.succeeded() && peer.flags.ignored) ||
-                            (!found.succeeded() && found.code != chat::MeshPeerDirectoryStatusCode::NotFound))
+                            (!found.succeeded() && found.code != chat::MeshPeerDirectoryStatusCode::NotFound) || postage == LinuxDeliveryPostage::Result::Failed)
                         {
                             logReticulumStage("admission failed", "id=" + std::to_string(message.message) +
                                                                       " generation=" + std::to_string(message.generation) + " applied=" + std::to_string(applied_epoch) +
@@ -1333,6 +1495,17 @@ struct LinuxMeshWorker::Impl
                                                                       " directory=" + std::to_string(static_cast<int>(found.code)) + " ignored=" + std::to_string(peer.flags.ignored));
                             result({message.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed,
                                     !known ? Failure::PeerKeyMissing : Failure::RadioSendFailed});
+                            if (delivery_postage.messageId() == message.message) delivery_postage.reset();
+                            pending_texts.pop_front();
+                        }
+                        else if (postage == LinuxDeliveryPostage::Result::Pending)
+                        {
+                            // Keep the job's command at the front while expanding;
+                            // other worker queues and transports still tick normally.
+                        }
+                        else if (postage == LinuxDeliveryPostage::Result::Busy)
+                        {
+                            pending_texts.push_back(std::move(pending_texts.front()));
                             pending_texts.pop_front();
                         }
                         else if (known && delivery_plan.propagation_first)
@@ -1344,24 +1517,53 @@ struct LinuxMeshWorker::Impl
                             }
                             else
                             {
-                                uint8_t key[64];
-                                std::memcpy(key, peer.reticulum.enc_pub, 32);
-                                std::memcpy(key + 32, peer.reticulum.sig_pub, 32);
-                                const auto queued = propagation_upload.start(reticulum_links, message.reticulum.destination_hash, key, message.text,
-                                                                             message.message, message.timestamp, now);
-                                logReticulumStage("propagation queue", "id=" + std::to_string(message.message) + " result=" + std::to_string(static_cast<int>(queued)));
-                                if (queued == LinuxReticulumLinks::QueueResult::Queued) propagation_command = std::move(message);
-                                else result({message.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::RadioSendFailed});
-                                pending_texts.pop_front();
+                                const char* ratchet_policy = "not_selected";
+                                const auto queued = delivery_postage.tryHandoff(message.reticulum.destination_hash, reticulum_identity.destinationHash().data(),
+                                                                                message.generation, peer.reticulum.delivery_stamp_cost, now, ::sys::epoch_seconds_now(),
+                                                                                [&](auto& envelope, const uint8_t hash[32])
+                                                                                {
+                                                                                    chat::MeshPeerRecord current;
+                                                                                    if (!current_delivery_peer(current)) return LinuxReticulumLinks::QueueResult::Invalid;
+                                                                                    uint8_t key[64];
+                                                                                    std::memcpy(key, current.reticulum.enc_pub, 32);
+                                                                                    std::memcpy(key + 32, current.reticulum.sig_pub, 32);
+                                                                                    const auto ratchet = selectLinuxPropagationRatchet(current.reticulum, ::sys::epoch_seconds_now());
+                                                                                    ratchet_policy = ratchet.policy;
+                                                                                    return ratchet.allowed ? propagation_upload.startPrepared(reticulum_links, message.reticulum.destination_hash, key,
+                                                                                                                                              {envelope.data(), envelope.size()}, hash, message.message, now, ratchet.public_key)
+                                                                                                           : LinuxReticulumLinks::QueueResult::Invalid;
+                                                                                });
+                                logReticulumStage("propagation queue", "id=" + std::to_string(message.message) + " key=" + ratchet_policy +
+                                                                           " result=" + std::to_string(static_cast<int>(queued)));
+                                if (queued == LinuxReticulumLinks::QueueResult::Queued || queued == LinuxReticulumLinks::QueueResult::Pending)
+                                {
+                                    propagation_command = std::move(message);
+                                    pending_texts.pop_front();
+                                }
+                                else if (queued != LinuxReticulumLinks::QueueResult::Preparing && queued != LinuxReticulumLinks::QueueResult::Busy)
+                                {
+                                    result({message.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::RadioSendFailed});
+                                    pending_texts.pop_front();
+                                }
                             }
                         }
                         else if (known && !pending.force_lora && reticulum_network.hasRoute(message.reticulum.destination_hash))
                         {
-                            pending.network_queued = true;
-                            const auto queued = reticulum_network.queueText(message.reticulum, message.text, message.message, message.timestamp);
+                            pending.network_attempting = true;
+                            const auto queued = delivery_postage.tryHandoff(message.reticulum.destination_hash, reticulum_identity.destinationHash().data(),
+                                                                            message.generation, peer.reticulum.delivery_stamp_cost, now, ::sys::epoch_seconds_now(),
+                                                                            [&](auto& envelope, const uint8_t hash[32])
+                                                                            {
+                                                                                chat::MeshPeerRecord current;
+                                                                                return current_delivery_peer(current) ? reticulum_network.queuePreparedEnvelope(message.reticulum, envelope, hash, message.message)
+                                                                                                                      : LinuxReticulumLinks::QueueResult::Invalid;
+                                                                            });
+                            pending.network_attempting = false;
+                            pending.network_queued = queued == LinuxReticulumLinks::QueueResult::Queued || queued == LinuxReticulumLinks::QueueResult::Pending;
                             logReticulumStage("network queue", "id=" + std::to_string(message.message) + " result=" + std::to_string(static_cast<int>(queued)) +
                                                                    " ready=" + std::to_string(reticulum_network.ready()) + " radio_path=" + std::to_string(reticulum_ingress.path(message.reticulum.destination_hash, now) != nullptr));
-                            if (!pending.network_complete && queued != LinuxReticulumLinks::QueueResult::Queued && queued != LinuxReticulumLinks::QueueResult::Pending)
+                            if (!pending.network_complete && queued != LinuxReticulumLinks::QueueResult::Preparing && queued != LinuxReticulumLinks::QueueResult::Busy &&
+                                queued != LinuxReticulumLinks::QueueResult::Queued && queued != LinuxReticulumLinks::QueueResult::Pending)
                             {
                                 pending.network_complete = true;
                                 pending.network_status = chat::MessageStatus::Failed;
@@ -1371,36 +1573,41 @@ struct LinuxMeshWorker::Impl
                         else if (const auto* path = reticulum_ingress.path(message.reticulum.destination_hash, now);
                                  known && engine->isReady() && (path || reticulum_links.hasOpenDestination(message.reticulum.destination_hash)))
                         {
-                            uint8_t public_key[64];
-                            std::memcpy(public_key, peer.reticulum.enc_pub, 32);
-                            std::memcpy(public_key + 32, peer.reticulum.sig_pub, 32);
-                            const auto queued = reticulum_links.queueText(message.reticulum.destination_hash, public_key, message.text,
-                                                                          message.message, message.timestamp, now, link_sender, &link_sender_context,
-                                                                          path ? path->hops : 1, path && path->hops > 1 ? path->next_hop_transport : nullptr);
+                            const auto queued = delivery_postage.tryHandoff(message.reticulum.destination_hash, reticulum_identity.destinationHash().data(),
+                                                                            message.generation, peer.reticulum.delivery_stamp_cost, now, ::sys::epoch_seconds_now(),
+                                                                            [&](auto& envelope, const uint8_t hash[32])
+                                                                            {
+                                                                                chat::MeshPeerRecord current;
+                                                                                if (!current_delivery_peer(current)) return LinuxReticulumLinks::QueueResult::Invalid;
+                                                                                uint8_t public_key[64];
+                                                                                std::memcpy(public_key, current.reticulum.enc_pub, 32);
+                                                                                std::memcpy(public_key + 32, current.reticulum.sig_pub, 32);
+                                                                                return reticulum_links.queuePreparedEnvelope(message.reticulum.destination_hash, public_key, envelope, hash,
+                                                                                                                             message.message, now, link_sender, &link_sender_context,
+                                                                                                                             path ? path->hops : 1, path && path->hops > 1 ? path->next_hop_transport : nullptr);
+                                                                            });
                             logReticulumStage("link queue", "id=" + std::to_string(message.message) + " result=" + std::to_string(static_cast<int>(queued)) +
                                                                 " path=" + std::to_string(path != nullptr) + " hops=" + std::to_string(path ? path->hops : 0));
-                            if (queued != LinuxReticulumLinks::QueueResult::Queued && queued != LinuxReticulumLinks::QueueResult::Pending)
+                            if (queued != LinuxReticulumLinks::QueueResult::Preparing && queued != LinuxReticulumLinks::QueueResult::Busy && queued != LinuxReticulumLinks::QueueResult::Queued && queued != LinuxReticulumLinks::QueueResult::Pending)
                                 result({message.message, chat::MeshProtocol::Reticulum, chat::MessageStatus::Failed, Failure::RadioSendFailed});
-                            pending_texts.pop_front();
+                            if (queued != LinuxReticulumLinks::QueueResult::Preparing && queued != LinuxReticulumLinks::QueueResult::Busy) pending_texts.pop_front();
                         }
                         else
                         {
                             if (!pending.retry_ms || uint32_t(now - pending.last_request) >= pending.retry_ms)
                             {
-                                uint8_t tag[16]{};
-                                bool random = false;
-#if defined(TRAIL_MATE_HAS_OPENSSL)
-                                random = RAND_bytes(tag, sizeof(tag)) == 1;
-#endif
                                 const bool network_sent = !pending.force_lora && reticulum_network.requestPath(message.reticulum.destination_hash);
-                                const auto sent = random && engine->isReady() ? reticulum_ingress.requestPath(message.reticulum.destination_hash, tag, now,
-                                                                                                              link_sender, &link_sender_context)
-                                                                              : LinuxReticulumIngress::RequestResult::NotReady;
+                                const auto sent = engine->isReady() ? reticulum_ingress.requestPath(message.reticulum.destination_hash, nullptr, now,
+                                                                                                    link_sender, &link_sender_context)
+                                                                    : LinuxReticulumIngress::RequestResult::NotReady;
                                 logReticulumStage("path request", "id=" + std::to_string(message.message) + " result=" + std::to_string(static_cast<int>(sent)) +
                                                                       " known=" + std::to_string(known) + " directory=" + std::to_string(static_cast<int>(found.code)) +
                                                                       " radio=" + std::to_string(engine->isReady()) + " network=" + std::to_string(network_sent));
                                 pending.last_request = now;
-                                pending.retry_ms = network_sent || sent == LinuxReticulumIngress::RequestResult::Sent ? 20000 : 1000;
+                                pending.retry_ms = network_sent || sent == LinuxReticulumIngress::RequestResult::Pending ||
+                                                           sent == LinuxReticulumIngress::RequestResult::Sent
+                                                       ? 20000
+                                                       : 1000;
                             }
                             pending_texts.push_back(std::move(pending_texts.front()));
                             pending_texts.pop_front();
@@ -1421,6 +1628,8 @@ struct LinuxMeshWorker::Impl
                 snapshot.capabilities = engine->getCapabilities();
                 if (applied_protocol == chat::MeshProtocol::Reticulum)
                 {
+                    for (size_t slot = 0; slot < snapshot.group_ready.size(); ++slot)
+                        snapshot.group_ready[slot] = reticulum_links.groupReady(applied_groups[slot].identity.destination_hash);
                     snapshot.capabilities.supports_reticulum_destination_text = true;
                     snapshot.capabilities.supports_protocol_ack_tracking = true;
                     snapshot.capabilities.supports_reticulum_audio_call = reticulum_network.canCall();
@@ -1439,6 +1648,7 @@ struct LinuxMeshWorker::Impl
                 {
                     auto& identity = snapshot.reticulum_identity;
                     identity.ready = reticulum_identity.ready();
+                    identity.announce_state = reticulum_identity.announceState(reticulum_network.canCall() ? 5U : 1U);
                     snapshot.ready = snapshot.ready && identity.ready;
                     snapshot.pki = false;
                     snapshot.reticulum_pending = reticulum_links.pendingOutboundIds();
@@ -1665,6 +1875,7 @@ void LinuxMeshWorker::applyConfig(const chat::MeshConfig& config)
 }
 void LinuxMeshWorker::applyReticulumNetworkConfig(const chat::reticulum::ReticulumNetworkConfig& network)
 {
+    if (!chat::reticulum::validateNetworkConfig(network)) return;
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->pending_network = network;
     impl_->pending_network_explicit = true;
@@ -1866,6 +2077,13 @@ chat::MeshSendResult LinuxMeshWorker::sendTextToReticulumDestination(chat::Chann
     if (impl_->desired.protocol != chat::MeshProtocol::Reticulum) return chat::MeshSendResult::fail(F::Unsupported);
     if (!impl_->currentReady()) return chat::MeshSendResult::fail(F::NotReady);
     if (!impl_->desired.config.tx_enabled) return chat::MeshSendResult::fail(F::TxDisabled);
+    for (size_t slot = 0; slot < impl_->view.group_ready.size(); ++slot)
+    {
+        const auto& group = impl_->desired.config.reticulum_groups[slot];
+        if (!group.enabled || !chat::sameReticulumDestinationHash(group.identity, destination)) continue;
+        if (!impl_->view.group_ready[slot]) return chat::MeshSendResult::fail(F::ChannelKeyMissing);
+        if (!LinuxReticulumLinks::groupTextFitsSinglePacket(text)) return chat::MeshSendResult::fail(F::InvalidInput);
+    }
     Impl::Command command;
     command.kind = Impl::Kind::ReticulumText;
     command.channel = channel;

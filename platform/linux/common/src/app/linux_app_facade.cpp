@@ -3,7 +3,7 @@
 #include <cstring>
 
 #include "app/app_facade_access.h"
-#include "chat/infra/lxmf/lxmf_announce_defaults.h"
+#include "chat/runtime/user_identity_policy.h"
 #include "platform/linux/geocaching_source.h"
 #include "platform/linux/runtime_paths.h"
 #include "sys/event_bus.h"
@@ -15,23 +15,6 @@ namespace
 {
 
 TeamUiEventDispatcher s_team_ui_event_dispatcher = nullptr;
-
-void copy_bounded(char* out, std::size_t out_len, const char* text)
-{
-    if (out == nullptr || out_len == 0)
-    {
-        return;
-    }
-
-    if (text == nullptr)
-    {
-        out[0] = '\0';
-        return;
-    }
-
-    std::strncpy(out, text, out_len - 1U);
-    out[out_len - 1U] = '\0';
-}
 
 bool isTeamUiEvent(const ::sys::Event& event)
 {
@@ -83,8 +66,6 @@ void setTeamUiEventDispatcher(TeamUiEventDispatcher dispatcher)
 
 MinimalLinuxAppFacade::MinimalLinuxAppFacade()
     : services_(::trailmate::linux_app::LinuxAppServicesOptions{
-          .default_node_name = ::chat::lxmf::kDefaultAnnounceDisplayName,
-          .default_short_name = "CZ",
           .demo_broadcast_text = "Broadcast: Cardputer Zero local mesh online.",
           .ble_supported = false,
       })
@@ -143,10 +124,7 @@ const ::app::AppConfig& MinimalLinuxAppFacade::getConfig() const
 
 ::app::AppConfigEdit MinimalLinuxAppFacade::beginConfigEdit()
 {
-    return ::app::AppConfigEdit(&services_.getConfig(),
-                                this,
-                                &MinimalLinuxAppFacade::commitConfigEdit,
-                                &MinimalLinuxAppFacade::cancelConfigEdit);
+    return services_.beginConfigEdit();
 }
 
 void MinimalLinuxAppFacade::saveConfig()
@@ -211,8 +189,9 @@ void MinimalLinuxAppFacade::getEffectiveUserInfo(char* out_long,
                                                  char* out_short,
                                                  std::size_t short_len) const
 {
-    copy_bounded(out_long, long_len, services_.getConfig().node_name);
-    copy_bounded(out_short, short_len, services_.getConfig().short_name);
+    ::chat::runtime::resolveDeviceUserInfo(services_.getSelfNodeId(),
+                                           services_.getConfig().node_name, services_.getConfig().short_name,
+                                           out_long, long_len, out_short, short_len);
 }
 
 bool MinimalLinuxAppFacade::switchMeshProtocol(::chat::MeshProtocol protocol,

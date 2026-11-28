@@ -84,6 +84,7 @@ MeshPeerRecord makeRecordForPeer(const PeerInfo& peer,
         record.reticulum.ratchet_seen_s = peer.ratchet_seen_s;
     }
     record.reticulum.delivery = true;
+    record.reticulum.delivery_stamp_cost = peer.delivery_stamp_cost;
     return record;
 }
 
@@ -154,6 +155,7 @@ PeerInfo* PeerDirectoryService::applyRecord(DestinationRegistry& registry,
         peer.ratchet_seen_s = 0;
     }
     peer.last_seen_s = record.last_seen_s != 0 ? record.last_seen_s : now_s;
+    peer.delivery_stamp_cost = record.reticulum.delivery_stamp_cost;
     peer.last_path_request_ms = 0;
     copyMeshPeerText(peer.display_name,
                      sizeof(peer.display_name),

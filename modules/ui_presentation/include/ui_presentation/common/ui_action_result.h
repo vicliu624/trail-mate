@@ -21,6 +21,7 @@ enum class UiActionFailure : uint8_t
     DutyCycleLimited,
     LocalIdentityMissing,
     RadioTxFailed,
+    PeerUnresolved,
 };
 
 struct UiActionResult

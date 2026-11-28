@@ -944,3 +944,6 @@ Walkie	Walkie
 Nodes	Nodes
 Set	Set
 Track	Track
+History unavailable	기록을 불러올 수 없습니다
+Team message history was not saved	팀 메시지 기록을 저장하지 못했습니다
+Sent, but history was not saved	전송했지만 기록을 저장하지 못했습니다

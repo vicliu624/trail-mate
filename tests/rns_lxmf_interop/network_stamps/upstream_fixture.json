@@ -1,0 +1,86 @@
+{
+  "oracle": {
+    "rns": "1.6.0",
+    "lxmf": "1.3.0",
+    "cryptography": "46.0.6"
+  },
+  "test_cost": 2.25,
+  "production_defaults": {
+    "DESTINATION_VALUE": 25.0,
+    "PR_COST": 15.8,
+    "PR_VALUE": 15.8,
+    "LR_COST": 12.5
+  },
+  "scope": "Official network stamp generation, announce validation/enforcement, and actual PR/LR wire construction. Transport registration/send boundaries are mocked; no interfaces, full link establishment, performance claim, or physical traffic.",
+  "announce": {
+    "destination": "fae321c442e3c9bdcd7a3e79d850e03c",
+    "public_key": "8f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+    "material": "fae321c442e3c9bdcd7a3e79d850e03c8f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd76ec60bc318e2c0f0d908",
+    "stamp": "7a9444caf50ed73f0c88bf10e997",
+    "value": 2.5,
+    "application_data": "92c4174e6574776f726b207374616d70207265666572656e6365c0",
+    "link_cost": 1.5,
+    "stamped_frame": "0100fae321c442e3c9bdcd7a3e79d850e03c008f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd76ec60bc318e2c0f0d9080001020304006af501808d59611c38aa8ea301185fa6528987dd765f293b34092ca6fbdf261d62981b9296cdc381be2d029a1765e8c35945fbaa04551242694a71986f2baac97571de0492c4174e6574776f726b207374616d70207265666572656e6365c0c1007a9444caf50ed73f0c88bf10e9978001",
+    "unstamped_frame": "0100fae321c442e3c9bdcd7a3e79d850e03c008f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd76ec60bc318e2c0f0d9080001020304006af5018069acff560f36bd2ac581ba070a3d25f7c984238506e91fa33eeee5cfc3e7cb54f5947e1e5aab2b5b01f0484b082e2dd07d6a65431f4cf6ef201f089e3348220d92c4174e6574776f726b207374616d70207265666572656e6365c0",
+    "bad_stamp_frame": "0100fae321c442e3c9bdcd7a3e79d850e03c008f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd76ec60bc318e2c0f0d9080001020304006af50180d74cc64b0f50edd435c9e5c27c027e1d78262243afa70cbe0426081b913433b6b3a96f6e5e7f2dba267e6d2488ef63d59fb62e94b60d49c64af5fb753b717c0d92c4174e6574776f726b207374616d70207265666572656e6365c0c10000000000000000000000000000028001",
+    "valid_stamp_accepted": true,
+    "unstamped_accepted_when_not_enforced": true,
+    "unstamped_rejected_when_enforced": true,
+    "bad_stamp_rejected": true,
+    "application_extension_stripped": true
+  },
+  "path_request": {
+    "stamp": "44f771a97f1e5853fd270afc1ad8",
+    "value": 3.58203125,
+    "tag": "101112131415161718191a1b1c1d1e1f",
+    "material": "fae321c442e3c9bdcd7a3e79d850e03c101112131415161718191a1b1c1d1e1f",
+    "stamped_frame": "08006b9f66014d9853faab220fba47d0276100fae321c442e3c9bdcd7a3e79d850e03caca31af0441d81dbec71e82da0b4b5f5101112131415161718191a1b1c1d1e1fc10044f771a97f1e5853fd270afc1ad8",
+    "ordinary_frame": "08006b9f66014d9853faab220fba47d0276100fae321c442e3c9bdcd7a3e79d850e03caca31af0441d81dbec71e82da0b4b5f5101112131415161718191a1b1c1d1e1f",
+    "stamped_payload_size": 64,
+    "ordinary_payload_size": 48,
+    "legacy_format_accepted": true,
+    "wrong_tag_rejected": true,
+    "wrong_length_rejected": true
+  },
+  "link_request": {
+    "material": "fae321c442e3c9bdcd7a3e79d850e03c29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+    "private_test_key": "40495bfc758879eff573745a2117c96606aa1e84ba2e4dd667748ecbf5fb474a",
+    "public_test_key": "f33e11d33d483c7ef3b6bd136e50a5b1d39817a91dffa07f25007e587a3bd762",
+    "value": 3.08203125,
+    "frame": "0200fae321c442e3c9bdcd7a3e79d850e03c00f33e11d33d483c7ef3b6bd136e50a5b1d39817a91dffa07f25007e587a3bd76229acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd72001f4",
+    "mtu": 500,
+    "mode": 1
+  },
+  "fractional_cost_encoding": [
+    {
+      "input": 0,
+      "bytes": "0000",
+      "decoded": 0.0
+    },
+    {
+      "input": 1,
+      "bytes": "0100",
+      "decoded": 1.0
+    },
+    {
+      "input": 1.5,
+      "bytes": "0180",
+      "decoded": 1.5
+    },
+    {
+      "input": 2.25,
+      "bytes": "0240",
+      "decoded": 2.25
+    },
+    {
+      "input": 15.8,
+      "bytes": "0fcd",
+      "decoded": 15.80078125
+    },
+    {
+      "input": 25,
+      "bytes": "1900",
+      "decoded": 25.0
+    }
+  ]
+}

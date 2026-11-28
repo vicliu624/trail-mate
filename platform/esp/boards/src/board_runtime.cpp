@@ -1,4 +1,5 @@
 #include "platform/esp/boards/board_runtime.h"
+#include "sys/epoch_observation.h"
 
 #include <cstdio>
 #include <sys/time.h>
@@ -93,16 +94,19 @@ bool syncSystemTimeFromBoardRtc()
 #endif
 }
 
-bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* source)
+bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* source, sys::EpochSource provenance)
 {
 #if defined(TRAIL_MATE_ESP_BOARD_TAB5) || defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
-    return detail::applySystemTimeAndSyncBoardRtc(epoch_seconds, source);
+    return detail::applySystemTimeAndSyncBoardRtc(epoch_seconds, source, provenance);
 #else
     (void)source;
     timeval tv{};
     tv.tv_sec = epoch_seconds;
     tv.tv_usec = 0;
-    return settimeofday(&tv, nullptr) == 0;
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    if (epoch_seconds >= 0 && static_cast<uint64_t>(epoch_seconds) <= UINT32_MAX)
+        (void)sys::observe_system_epoch(provenance, static_cast<uint32_t>(epoch_seconds));
+    return true;
 #endif
 }
 

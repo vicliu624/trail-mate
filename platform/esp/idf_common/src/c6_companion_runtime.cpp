@@ -252,7 +252,7 @@ void apply_c6_wifi_time_sync(const tm_c6_wifi_time_sync_t& event)
     }
 
     const bool applied =
-        ::platform::esp::boards::applySystemTimeAndSyncBoardRtc(static_cast<std::time_t>(event.epoch_seconds), label);
+        ::platform::esp::boards::applySystemTimeAndSyncBoardRtc(static_cast<std::time_t>(event.epoch_seconds), label, sys::EpochSource::Network);
     ESP_LOGI(kTag,
              "C6 Wi-Fi time sync epoch=%lu source=%s rtc=%s",
              static_cast<unsigned long>(event.epoch_seconds),

@@ -66,6 +66,7 @@ constexpr SettingSpec kSpecs[] = {
     {SettingId::RtBearer, "rt_bearer", DynamicOptionKind::None},
     {SettingId::RtLoraEnabled, "rt_lora_enabled", DynamicOptionKind::None},
     {SettingId::RtDisplayName, "rt_display_name", DynamicOptionKind::None},
+    {SettingId::RtAnnounceState, "rt_announce_state", DynamicOptionKind::None},
     {SettingId::RtIdentityHash, "rt_identity_hash", DynamicOptionKind::None},
     {SettingId::RtLxmfAddress, "rt_lxmf_address", DynamicOptionKind::None},
     {SettingId::RtWifiGateway, "rt_wifi_gateway", DynamicOptionKind::None},

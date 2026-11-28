@@ -113,6 +113,21 @@ void PathManager::resolvePendingPathRequest(
     runtime::resolvePendingPathRequest(transport_, destination_hash);
 }
 
+bool PathManager::preparePendingPathRequest(
+    const uint8_t destination_hash[reticulum::kTruncatedHashSize],
+    std::size_t max_pending_path_requests)
+{
+    if (!destination_hash) return false;
+#if defined(ESP_PLATFORM)
+    if (runtime::findPendingPathRequest(transport_, destination_hash) ||
+        (max_pending_path_requests && transport_.pending_path_requests.size() >= max_pending_path_requests)) return true;
+    return transport_.pending_path_requests.reserve(transport_.pending_path_requests.size() + 1);
+#else
+    (void)max_pending_path_requests;
+    return true;
+#endif
+}
+
 bool PathManager::pendingPathRequestCoolingDown(
     const uint8_t destination_hash[reticulum::kTruncatedHashSize],
     uint32_t now_ms,

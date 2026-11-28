@@ -11,12 +11,18 @@
  */
 
 #include "chat/linux_reticulum_network.h"
+#include "chat/domain/reticulum_network_validation.h"
+#include "chat/infra/lxmf/lxmf_announce_clock_retry.h"
 #include "chat/infra/lxmf/lxmf_announce_defaults.h"
 #include "chat/infra/reticulum/link_handshake_wire.h"
+#include "chat/infra/reticulum/network_stamp_config_binding.h"
 #include "chat/infra/reticulum/path_request_wire.h"
 #include "chat/linux_reticulum_announce.h"
 #include "chat/linux_reticulum_calls.h"
+#include "chat/linux_network_stamp_crypto.h"
 #include "platform/ui/reticulum_call_runtime.h"
+#include "platform/ui/reticulum_network_stamp_store.h"
+#include "sys/epoch_observation.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -38,6 +44,7 @@ struct LinuxReticulumNetwork::Impl
         uint32_t announced_at = 0, responded_at = 0;
         bool delivery_announced = false, call_announced = false, responded = false;
         bool automatic = false;
+        state::AnnounceClockRetry clock_retry;
     };
     struct Binding
     {
@@ -50,10 +57,12 @@ struct LinuxReticulumNetwork::Impl
     Hooks hooks;
     LinuxReticulumTcp tcp;
     std::unique_ptr<LinuxReticulumAuto> automatic = std::make_unique<LinuxReticulumAuto>();
+    r::NetworkStampEgress network_stamps;
     LinuxReticulumIngress ingress;
     LinuxReticulumLinks links;
     LinuxReticulumCalls calls;
     LinuxReticulumAnnounce announce;
+    uint64_t stamp_transport_generation = 1;
     std::array<Interface, r::kMaxTcpClientInterfaces + LinuxReticulumAuto::kMaxPeers> interfaces{};
     std::array<Binding, 8> bindings{};
     struct PendingCall
@@ -73,11 +82,13 @@ struct LinuxReticulumNetwork::Impl
         : identity(identity), directory(directory), hooks(hooks), ingress(identity, LinuxReticulumIngress::Options{}, &directory),
           links(identity), calls(links, directory), announce(identity)
     {
+        links.bindNetworkStampIngress(ingress.networkStampIngress());
         ingress.setPeerProjectionSink(hooks.peers);
         ingress.setPropagationObserver(hooks.propagation, hooks.context);
         ingress.setTrackDirectoryObserver(hooks.track_directory, hooks.context);
         links.setCustomReceiver(hooks.custom, hooks.context);
         links.setCustomOutcomeSink(hooks.custom_outcome, hooks.context);
+        links.setTicketObserver(hooks.ticket, hooks.context);
         links.setOutcomeSink(hooks.outcome, hooks.context);
         links.setIncomingHooks([](void* context, const ::chat::MeshIncomingText& text)
                                {
@@ -100,6 +111,15 @@ struct LinuxReticulumNetwork::Impl
     bool current() const { return !hooks.context_current || hooks.context_current(hooks.context); }
     bool transmitEnabled() const { return !hooks.transmit_allowed || hooks.transmit_allowed(hooks.context); }
     bool allowed() const { return current() && transmitEnabled(); }
+    void syncStampOwner()
+    {
+        r::NetworkStampJobBinding binding;
+        binding.identity_generation = identity.generation();
+        binding.owner_generation = stamp_transport_generation;
+        binding.policy_generation = ingress.networkStampIngress().policyGeneration();
+        std::memcpy(binding.owner, identity.identityHash().data(), sizeof(binding.owner));
+        network_stamps.bind(binding);
+    }
     bool live(size_t index) const
     {
         if (index >= interfaces.size() || !interfaces[index].generation) return false;
@@ -164,6 +184,9 @@ struct LinuxReticulumNetwork::Impl
     }
     void retire(size_t index)
     {
+        pending_call = {};
+        network_stamps.reset();
+        if (stamp_transport_generation != UINT64_MAX) ++stamp_transport_generation;
         for (auto& entry : bindings)
             if (entry.interface == index + 1)
             {
@@ -175,6 +198,8 @@ struct LinuxReticulumNetwork::Impl
     }
     void resetTransport()
     {
+        network_stamps.reset();
+        if (stamp_transport_generation != UINT64_MAX) ++stamp_transport_generation;
         pending_call = {};
         calls.reset(now, send, this);
         links.reset();
@@ -268,9 +293,16 @@ struct LinuxReticulumNetwork::Impl
                 }
         }
     }
-    bool advertise(size_t index, LinuxReticulumAnnounce::Aspect aspect, bool response = false)
+    bool advertise(size_t index, LinuxReticulumAnnounce::Aspect aspect, bool response = false, bool* attempted = nullptr)
     {
-        if (!allowed() || anonymous || !live(index) || !announce.build(aspect, name, utc, response)) return false;
+        if (attempted) *attempted = false;
+        if (!allowed() || anonymous || !live(index)) return false;
+        auto& retry = interfaces[index].clock_retry;
+        if (!retry.due(now, sys::epoch_observation_revision())) return false;
+        const bool built = announce.build(aspect, name, utc, response);
+        if (!announce.networkPending()) retry.record(now, sys::epoch_observation_revision(), announce.clockStatus());
+        if (!built) return false;
+        if (attempted) *attempted = true;
         if (!sendInterface(index, announce.data(), announce.size())) return false;
         ++announcements;
         if (response) ++responses;
@@ -301,6 +333,11 @@ struct LinuxReticulumNetwork::Impl
             const bool own_call = !anonymous && call::snapshot().media_supported && !std::memcmp(packet.destination_hash, telephony, 16);
             if (packet.destination_type != r::DestinationType::Single || packet.context != 0 ||
                 (!own_delivery && !own_call) || (packet.payload_len != 64 && packet.payload_len != 67))
+            {
+                ++rejected;
+                return;
+            }
+            if (!links.verifyNetworkLinkRequest(packet))
             {
                 ++rejected;
                 return;
@@ -340,53 +377,59 @@ struct LinuxReticulumNetwork::Impl
         uint8_t requests[16];
         r::computePathRequestDestinationHash(requests);
         if (!anonymous && packet.packet_type == r::PacketType::Data && packet.destination_type == r::DestinationType::Plain &&
-            packet.context == 0 && packet.payload_len >= 16 && !std::memcmp(packet.destination_hash, requests, 16))
+            packet.context == 0 && !std::memcmp(packet.destination_hash, requests, 16))
         {
+            auto& stamps = ingress.networkStampIngress();
+            r::NetworkPathRequestView request;
+            if (!stamps.bind(identity.identityHash().data(), identity.generation()) || stamps.verifyPathRequest(packet, request))
+            {
+                ++rejected;
+                return;
+            }
             auto& interface = interfaces[index];
             if (interface.responded && uint32_t(now - interface.responded_at) < 1000) return;
             uint8_t local[16];
             for (const auto aspect : {LinuxReticulumAnnounce::Aspect::Delivery, LinuxReticulumAnnounce::Aspect::Telephony})
             {
                 announce.destination(aspect, local);
-                if (std::memcmp(local, packet.payload, 16) || (aspect == LinuxReticulumAnnounce::Aspect::Telephony && !call::snapshot().media_supported)) continue;
-                if (advertise(index, aspect, true))
+                if (std::memcmp(local, request.destination, 16) || (aspect == LinuxReticulumAnnounce::Aspect::Telephony && !call::snapshot().media_supported)) continue;
+                if (stamps.probePathRequest(request, now) != r::NetworkPathAdmission::Accepted) return;
+                bool attempted = false;
+                (void)advertise(index, aspect, true, &attempted);
+                if (attempted)
                 {
+                    (void)stamps.admitPathRequest(request, now);
                     interface.responded = true;
                     interface.responded_at = now;
                 }
             }
         }
     }
+    static bool broadcastPath(void* context, const uint8_t* bytes, size_t size)
+    {
+        auto& self = *static_cast<Impl*>(context);
+        if (!self.allowed()) return false;
+        bool sent = false;
+        for (size_t index = 0; index < self.interfaces.size(); ++index)
+            if (self.live(index)) sent |= self.sendInterface(index, bytes, size);
+        return sent;
+    }
     bool requestPath(const uint8_t* destination)
     {
         if (!allowed() || !destination) return false;
-        uint8_t tag[16];
-#if defined(TRAIL_MATE_HAS_OPENSSL)
-        if (RAND_bytes(tag, sizeof(tag)) != 1) return false;
-#else
-        return false;
-#endif
-        struct Broadcast
-        {
-            Impl& owner;
-            static bool send(void* context, const uint8_t* bytes, size_t size)
-            {
-                auto& self = static_cast<Broadcast*>(context)->owner;
-                if (!self.allowed()) return false;
-                bool sent = false;
-                for (size_t index = 0; index < self.interfaces.size(); ++index)
-                    if (self.live(index)) sent |= self.sendInterface(index, bytes, size);
-                return sent;
-            }
-        } broadcast{*this};
-        const auto result = ingress.requestPath(destination, tag, now, Broadcast::send, &broadcast);
-        return result == LinuxReticulumIngress::RequestResult::Sent || result == LinuxReticulumIngress::RequestResult::CoolingDown;
+        const auto result = ingress.requestPath(destination, nullptr, now, broadcastPath, this);
+        return result == LinuxReticulumIngress::RequestResult::Pending || result == LinuxReticulumIngress::RequestResult::Sent ||
+               result == LinuxReticulumIngress::RequestResult::CoolingDown;
     }
     void tick(uint32_t milliseconds, uint32_t seconds)
     {
         now = milliseconds;
         utc = seconds;
         if (!current()) return;
+        syncStampOwner();
+        network_stamps.poll(now, networkStampRandom, networkStampCurve, nullptr,
+                            [](void*) { return ::sys::millis_now(); });
+        network_stamps.flushPersistence();
         const bool transmit = transmitEnabled();
         if (was_allowed && !transmit)
         {
@@ -398,6 +441,7 @@ struct LinuxReticulumNetwork::Impl
         tcp.tick(now);
         automatic->tick(now);
         synchronize();
+        ingress.emitPendingPaths(now, broadcastPath, this);
         calls.tick(now, ready() && transmit && !anonymous, send, this);
         LinuxReticulumTcp::Frame frame;
         for (unsigned drained = 0; drained < 32 && tcp.receive(frame); ++drained) receive(frame);
@@ -429,6 +473,7 @@ LinuxReticulumNetwork::LinuxReticulumNetwork(const platform::linux_runtime::Linu
 LinuxReticulumNetwork::~LinuxReticulumNetwork() { clear(); }
 bool LinuxReticulumNetwork::configure(const r::ReticulumNetworkConfig& config, bool anonymous, const char* name)
 {
+    if (!r::validateNetworkConfig(config)) return false;
     std::unique_ptr<LinuxReticulumAuto> prepared;
     try
     {
@@ -444,7 +489,17 @@ bool LinuxReticulumNetwork::configure(const r::ReticulumNetworkConfig& config, b
     }
     if (!impl_->tcp.configure(config)) return false;
     if (prepared) impl_->automatic.swap(prepared);
+    auto& stamps = impl_->ingress.networkStampIngress();
+    if (config.stamps != impl_->config.stamps) stamps.reset();
+    if (!stamps.configure(r::networkStampIngressOptions(config.stamps))) return false;
     impl_->config = config;
+    impl_->pending_call = {};
+    impl_->announce.bindNetworkStampEgress(impl_->network_stamps, impl_->config.stamps);
+    impl_->ingress.bindNetworkStampEgress(impl_->network_stamps, impl_->config.stamps);
+    impl_->links.bindNetworkStampEgress(impl_->network_stamps, impl_->config.stamps);
+    impl_->network_stamps.setPersistence(::platform::ui::reticulum_network_stamp_store::port());
+    impl_->network_stamps.reset();
+    impl_->syncStampOwner();
     impl_->anonymous = anonymous;
     char label[33]{};
     std::snprintf(label, sizeof(label), "%.*s", 32, name ? name : "");
@@ -456,7 +511,30 @@ bool LinuxReticulumNetwork::configure(const r::ReticulumNetworkConfig& config, b
     impl_->synchronize();
     return true;
 }
+void LinuxReticulumNetwork::bindStampPolicyGeneration(uint64_t generation)
+{
+    impl_->ingress.networkStampIngress().bindPolicyGeneration(generation);
+    impl_->syncStampOwner();
+}
 void LinuxReticulumNetwork::tick(uint32_t now, uint32_t utc) { impl_->tick(now, utc); }
+void LinuxReticulumNetwork::configureGroups(const ::chat::MeshConfig& config, const LinuxReticulumLinks::GroupSecrets& keys)
+{
+    impl_->links.configureGroups(config, keys);
+    impl_->links.setAuthorRequest([](void* pointer, const uint8_t* author)
+                                  { (void)static_cast<Impl*>(pointer)->requestPath(author); },
+                                  impl_.get());
+}
+bool LinuxReticulumNetwork::sendGroupPacket(const uint8_t* bytes, size_t size)
+{
+    r::ParsedPacket packet;
+    if (!impl_->allowed() || size > r::kReticulumMtu || !r::parsePacket(bytes, size, &packet) ||
+        packet.packet_type != r::PacketType::Data || packet.destination_type != r::DestinationType::Group ||
+        packet.context != 0 || !impl_->links.groupReady(packet.destination_hash)) return false;
+    bool sent = false;
+    for (size_t index = 0; index < impl_->interfaces.size(); ++index)
+        if (impl_->live(index)) sent |= impl_->sendInterface(index, bytes, size);
+    return sent;
+}
 void LinuxReticulumNetwork::clear()
 {
     impl_->resetTransport();
@@ -538,6 +616,30 @@ LinuxReticulumLinks::QueueResult LinuxReticulumNetwork::queueText(const ::chat::
     impl_->selected_tx = -1;
     return result;
 }
+LinuxReticulumLinks::QueueResult LinuxReticulumNetwork::queuePreparedEnvelope(const ::chat::ReticulumPeerIdentity& target,
+                                                                              ::chat::lxmf::runtime::ResourcePayloadBuffer& envelope,
+                                                                              const uint8_t expected_message_hash[32], ::chat::MessageId id)
+{
+    if (!::chat::hasReticulumDestinationIdentity(target)) return LinuxReticulumLinks::QueueResult::Invalid;
+    if (!impl_->allowed()) return LinuxReticulumLinks::QueueResult::Busy;
+    const auto* path = impl_->path(target.destination_hash);
+    if (!path && !impl_->links.hasOpenDestination(target.destination_hash))
+    {
+        (void)requestPath(target.destination_hash);
+        return LinuxReticulumLinks::QueueResult::Busy;
+    }
+    ::chat::MeshPeerRecord peer;
+    if (!impl_->directory.find(::chat::makeMeshPeerReticulumIdentity(target), peer).succeeded() || peer.flags.ignored || !peer.reticulum.has_public_keys) return LinuxReticulumLinks::QueueResult::Invalid;
+    uint8_t key[64];
+    std::memcpy(key, peer.reticulum.enc_pub, 32);
+    std::memcpy(key + 32, peer.reticulum.sig_pub, 32);
+    impl_->selected_tx = path ? int(path->interface_id - 1) : -1;
+    const auto result = impl_->links.queuePreparedEnvelope(target.destination_hash, key, envelope, expected_message_hash, id,
+                                                           impl_->now, Impl::send, impl_.get(), path ? path->hops : 1,
+                                                           path && path->hops > 1 ? path->next_hop_transport : nullptr);
+    impl_->selected_tx = -1;
+    return result;
+}
 LinuxReticulumLinks::QueueResult LinuxReticulumNetwork::queueCustom(const ::chat::ReticulumPeerIdentity& target, const char* type,
                                                                     ::chat::lxmf::ByteSpan data, ::chat::MessageId id, double timestamp, uint8_t accepted_hash[32])
 {
@@ -605,6 +707,10 @@ LinuxReticulumLinks::QueueResult LinuxReticulumNetwork::queueCustom(const ::chat
     const auto result = impl_->calls.dial(target, {path->hops, path->hops > 1 ? path->next_hop_transport : nullptr}, impl_->now, Impl::send, impl_.get());
     impl_->selected_tx = -1;
     return result;
+}
+void LinuxReticulumNetwork::cancelCallPreparation()
+{
+    impl_->pending_call = {};
 }
 void LinuxReticulumNetwork::commitIncoming(const ::chat::MeshIncomingText& message, bool durable) { impl_->links.commitIncoming(message, durable, impl_->now, Impl::send, impl_.get()); }
 std::vector<::chat::MessageId> LinuxReticulumNetwork::pendingOutboundIds() const { return impl_->links.pendingOutboundIds(); }

@@ -191,6 +191,7 @@ class WifiGatewayReticulumInterface
     sys::RingBuffer<unsigned, 4> rx_priority_queue_;
     uint16_t port_ = 4242;
     bool socket_online_ = false;
+    uint32_t connection_generation_ = 0;
     bool socket_open_pending_ = false;
     bool hdlc_in_frame_ = false;
     bool hdlc_escape_ = false;
@@ -215,6 +216,7 @@ class WifiGatewayReticulumInterface
     void stop();
     void applyConfig(const reticulum::NetworkInterfaceConfig*, bool, InterfaceId);
     bool ensureSocket();
+    void markSocketOnline();
     void maintain();
     bool isReady() const;
     bool isConfigured() const { return enabled_ && host_[0] != '\0'; }

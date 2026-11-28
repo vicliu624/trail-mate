@@ -89,6 +89,7 @@ struct MessageRow
     MessageFailureKind failure = MessageFailureKind::None;
     MessageIngressTransport ingress_transport = MessageIngressTransport::Unknown;
     bool source_unverified = false;
+    bool local_storage_volatile = false;
 
     uint32_t sender_node_id = 0;
     ui::FixedText<160> text;
@@ -170,6 +171,7 @@ inline void resetMessageRow(MessageRow& row)
     row.failure = MessageFailureKind::None;
     row.ingress_transport = MessageIngressTransport::Unknown;
     row.sender_node_id = 0;
+    row.local_storage_volatile = false;
     row.text.clear();
     row.time_label.clear();
     row.sender_label.clear();

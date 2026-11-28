@@ -352,7 +352,11 @@ void notePendingPathRequest(TransportRuntime& transport,
             transport.pending_path_requests.erase(transport.pending_path_requests.begin());
         }
 
+#if defined(ESP_PLATFORM)
+        if (!transport.pending_path_requests.push_back(PendingPathRequest{})) return;
+#else
         transport.pending_path_requests.push_back(PendingPathRequest{});
+#endif
         pending = &transport.pending_path_requests.back();
         copyHash(pending->destination_hash, destination_hash, sizeof(pending->destination_hash));
         pending->created_ms = now_ms;

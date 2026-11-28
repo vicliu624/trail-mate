@@ -88,3 +88,6 @@ libdeps/** binary
 # Vendor patch context includes significant blank-line prefixes and old whitespace.
 boards/t_display_cm0/kernel/*.patch -whitespace
 
+# Preserve the byte-pinned upstream protocol fixture across checkouts.
+tests/rns_lxmf_interop/network_stamps/upstream_fixture.json -text -eol whitespace=cr-at-eol
+

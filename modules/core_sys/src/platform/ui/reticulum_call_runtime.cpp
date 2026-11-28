@@ -68,8 +68,12 @@ struct RuntimeState
     uint64_t call_generation = 1;
     bool media_starting = false;
     bool configuration_change = false;
+    bool preparation_hook_active = false;
     unsigned outgoing_admissions = 0;
     uint32_t failed_dial_revision = 0;
+    CallPreparation preparation;
+    PreparationToken preparation_token;
+    uint64_t preparation_generation = 0;
     // Call audio is inactive for the normal device lifetime. Keep its 16 fixed
     // packet slots out of the always-resident control state and, on ESP, prefer
     // PSRAM once media actually starts. The fixed depth and drop-oldest policy
@@ -200,6 +204,61 @@ void apply_peer_locked(const Peer& peer)
     s_state.snapshot.codec2_mode = peer.codec2_mode;
     s_state.snapshot.wire_profile = peer.wire_profile;
     s_state.snapshot.updated_ms = now_ms();
+}
+
+bool preparation_current_locked(PreparationToken token)
+{
+    return s_state.preparation.current(token) &&
+           s_state.preparation_token.value == token.value &&
+           s_state.preparation_generation == s_state.call_generation &&
+           s_state.snapshot.preparing && s_state.snapshot.state == State::Outgoing &&
+           hash_is_empty(s_state.snapshot.link_id);
+}
+
+bool preparation_peer_matches_locked(const Peer& peer)
+{
+    return !peer.incoming &&
+           hashes_equal(s_state.snapshot.peer_destination_hash, peer.destination_hash) &&
+           hashes_equal(s_state.snapshot.peer_identity_hash, peer.identity_hash) &&
+           s_state.snapshot.wire_profile == peer.wire_profile &&
+           s_state.snapshot.codec2_mode == peer.codec2_mode;
+}
+
+void finish_preparation_locked(State final_state)
+{
+    s_state.preparation.invalidate();
+    s_state.preparation_token = {};
+    s_state.preparation_generation = 0;
+    ++s_state.call_generation;
+    s_state.snapshot.preparing = false;
+    s_state.snapshot.state = final_state;
+    s_state.snapshot.updated_ms = now_ms();
+    if (final_state == State::Failed)
+    {
+        if (++s_state.failed_dial_revision == 0) ++s_state.failed_dial_revision;
+        s_state.snapshot.failed_dial_revision = s_state.failed_dial_revision;
+    }
+}
+
+bool acquire_sleep_wake_lease_locked();
+
+void publish_outgoing_locked(const Peer& peer, bool media_supported)
+{
+    s_state.snapshot = Snapshot{};
+    ++s_state.call_generation;
+    s_state.media_starting = false;
+    s_state.duplex_mode_request_pending = false;
+    s_state.snapshot.supported = true;
+    s_state.snapshot.incoming = false;
+    s_state.snapshot.accepted = true;
+    s_state.snapshot.state = State::Outgoing;
+    s_state.snapshot.realtime_phase = RealtimePhase::AcceptedStarting;
+    s_state.snapshot.media_supported = media_supported;
+    apply_peer_locked(peer);
+    clear_queues_locked();
+    s_state.hangup_requested = false;
+    s_state.closing_keep_exclusive = false;
+    (void)acquire_sleep_wake_lease_locked();
 }
 
 void stop_media_outside_lock(MediaHooks hooks)
@@ -342,6 +401,10 @@ void close_call(State final_state, bool request_remote_close, uint64_t expected_
         RuntimeLock lock(s_state.mutex);
         if (expected_generation && s_state.call_generation != expected_generation) return;
         ++s_state.call_generation;
+        s_state.preparation.invalidate();
+        s_state.preparation_token = {};
+        s_state.preparation_generation = 0;
+        s_state.snapshot.preparing = false;
         s_state.media_starting = false;
         hooks = s_state.hooks;
         realtime_hooks = s_state.realtime_hooks;
@@ -622,7 +685,8 @@ bool begin_incoming_identifying(const Peer& peer)
     uint64_t generation = 0;
     {
         RuntimeLock lock(s_state.mutex);
-        if (s_state.configuration_change) return false;
+        if (s_state.configuration_change || s_state.preparation.active() ||
+            s_state.preparation_hook_active) return false;
         if (s_state.snapshot.state == State::Active ||
             s_state.snapshot.state == State::Incoming ||
             s_state.snapshot.state == State::Outgoing)
@@ -717,7 +781,8 @@ bool begin_outgoing(const Peer& peer)
     RealtimeHooks realtime_hooks{};
     {
         RuntimeLock lock(s_state.mutex);
-        if (s_state.configuration_change) return false;
+        if (s_state.configuration_change || s_state.preparation.active() ||
+            s_state.preparation_hook_active) return false;
         if (s_state.snapshot.state == State::Active ||
             s_state.snapshot.state == State::Incoming ||
             s_state.snapshot.state == State::Outgoing)
@@ -750,22 +815,7 @@ bool begin_outgoing(const Peer& peer)
         }
         else
         {
-            s_state.snapshot = Snapshot{};
-            ++s_state.call_generation;
-            s_state.media_starting = false;
-            s_state.duplex_mode_request_pending = false;
-            s_state.snapshot.supported = true;
-            s_state.snapshot.incoming = false;
-            s_state.snapshot.accepted = true;
-            s_state.snapshot.state = State::Outgoing;
-            s_state.snapshot.realtime_phase = RealtimePhase::AcceptedStarting;
-            s_state.snapshot.media_supported =
-                s_state.hooks.is_supported ? s_state.hooks.is_supported() : false;
-            apply_peer_locked(peer);
-            clear_queues_locked();
-            s_state.hangup_requested = false;
-            s_state.closing_keep_exclusive = false;
-            (void)acquire_sleep_wake_lease_locked();
+            publish_outgoing_locked(peer, s_state.hooks.is_supported ? s_state.hooks.is_supported() : false);
             started = true;
         }
     }
@@ -777,10 +827,113 @@ bool begin_outgoing(const Peer& peer)
     return false;
 }
 
+PreparationToken begin_preparing(const Peer& peer)
+{
+    if (!hash_is_empty(peer.link_id) || hash_is_empty(peer.destination_hash) || peer.incoming) return {};
+    RuntimeLock lock(s_state.mutex);
+    if (s_state.preparation.active())
+        return preparation_peer_matches_locked(peer) && preparation_current_locked(s_state.preparation_token)
+                   ? s_state.preparation_token
+                   : PreparationToken{};
+    if (s_state.configuration_change || s_state.preparation_hook_active || s_state.outgoing_admissions ||
+        s_state.snapshot.realtime_phase != RealtimePhase::Idle || s_state.media_starting ||
+        s_state.snapshot.media_active || s_state.hangup_requested ||
+        s_state.snapshot.state == State::Incoming || s_state.snapshot.state == State::Outgoing ||
+        s_state.snapshot.state == State::Active) return {};
+    const auto token = s_state.preparation.begin();
+    if (!token) return {};
+    ++s_state.call_generation;
+    s_state.preparation_generation = s_state.call_generation;
+    s_state.preparation_token = token;
+    s_state.snapshot = Snapshot{};
+    s_state.snapshot.state = State::Outgoing;
+    s_state.snapshot.preparing = true;
+    apply_peer_locked(peer);
+    s_state.duplex_mode_request_pending = false;
+    s_state.hangup_requested = false;
+    s_state.closing_keep_exclusive = false;
+    clear_queues_locked();
+    return token;
+}
+
+bool preparation_current(PreparationToken token)
+{
+    RuntimeLock lock(s_state.mutex);
+    return preparation_current_locked(token);
+}
+
+bool cancel_preparing(PreparationToken token)
+{
+    RuntimeLock lock(s_state.mutex);
+    if (!preparation_current_locked(token)) return false;
+    finish_preparation_locked(State::Ended);
+    return true;
+}
+
+bool fail_preparing(PreparationToken token)
+{
+    RuntimeLock lock(s_state.mutex);
+    if (!preparation_current_locked(token)) return false;
+    finish_preparation_locked(State::Failed);
+    return true;
+}
+
+bool finalize_preparing(PreparationToken token, const Peer& peer)
+{
+    if (hash_is_empty(peer.link_id) || hash_is_empty(peer.destination_hash) || peer.incoming) return false;
+    RealtimeHooks hooks{};
+    bool (*is_supported)() = nullptr;
+    uint64_t generation = 0;
+    {
+        RuntimeLock lock(s_state.mutex);
+        if (s_state.configuration_change || s_state.preparation_hook_active || s_state.outgoing_admissions ||
+            !preparation_current_locked(token) || !preparation_peer_matches_locked(peer) ||
+            !s_state.preparation.claim(token)) return false;
+        generation = s_state.call_generation;
+        s_state.preparation_hook_active = true;
+        ++s_state.outgoing_admissions;
+        hooks = s_state.realtime_hooks;
+        is_supported = s_state.hooks.is_supported;
+    }
+    const bool exclusive = begin_exclusive_outside_lock(hooks, peer.link_id);
+    bool media_supported = false;
+    if (exclusive)
+    {
+        set_speaker_volume(100);
+        media_supported = is_supported && is_supported();
+    }
+    bool started = false;
+    {
+        RuntimeLock lock(s_state.mutex);
+        if (s_state.call_generation == generation && preparation_current_locked(token))
+        {
+            if (exclusive && s_state.preparation.commit(token))
+            {
+                s_state.preparation_token = {};
+                s_state.preparation_generation = 0;
+                publish_outgoing_locked(peer, media_supported);
+                started = true;
+            }
+            else
+                finish_preparation_locked(State::Failed);
+        }
+    }
+    // A cancelled finalizer owns only its captured hook. Keep all admissions
+    // busy until that external cleanup has completed, then permit a new call.
+    if (exclusive && !started) end_realtime_outside_lock(hooks, peer.link_id);
+    {
+        RuntimeLock lock(s_state.mutex);
+        --s_state.outgoing_admissions;
+        s_state.preparation_hook_active = false;
+    }
+    return started;
+}
+
 bool try_begin_configuration_change()
 {
     RuntimeLock lock(s_state.mutex);
     if (s_state.configuration_change || s_state.outgoing_admissions ||
+        s_state.preparation.active() || s_state.preparation_hook_active ||
         s_state.snapshot.realtime_phase != RealtimePhase::Idle || s_state.media_starting ||
         s_state.snapshot.media_active || s_state.hangup_requested ||
         s_state.snapshot.state == State::Incoming || s_state.snapshot.state == State::Outgoing ||

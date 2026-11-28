@@ -255,6 +255,7 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
     MessageItem item{};
     item.ref = row.ref;
     item.delivery = row.delivery;
+    item.outgoing = row.outgoing;
     item.container = lv_obj_create(msg_list_);
     lv_obj_set_width(item.container, LV_PCT(100));
     lv_obj_set_style_bg_opa(item.container, LV_OPA_TRANSP, 0);
@@ -305,6 +306,11 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
         display_text += ingress_label;
         display_text += "]";
     }
+    if (row.local_storage_volatile) display_text += " [Volatile: lost on restart]";
+    item.receiver_acknowledgment = row.outgoing && row.delivery == ::ui::chat::MessageDeliveryState::Delivered &&
+                                   (row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
+                                    row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
+    if (item.receiver_acknowledgment) display_text += " [Received]";
 
     item.text_label = lv_label_create(item.container);
     lv_label_set_long_mode(item.text_label, LV_LABEL_LONG_WRAP);
@@ -369,6 +375,21 @@ bool ChatConversationScreen::updateMessageStatus(const chat::MessageId msg_id,
             continue;
         }
         item.delivery = delivery_from_message_status(status);
+        const bool receiver_acknowledgment = item.outgoing &&
+                                             item.delivery == ::ui::chat::MessageDeliveryState::Delivered &&
+                                             (item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
+                                              item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
+        if (item.text_label && receiver_acknowledgment != item.receiver_acknowledgment)
+        {
+            constexpr char suffix[] = " [Received]";
+            constexpr size_t suffix_len = sizeof(suffix) - 1;
+            std::string text = lv_label_get_text(item.text_label);
+            if (item.receiver_acknowledgment && text.size() >= suffix_len)
+                text.resize(text.size() - suffix_len);
+            if (receiver_acknowledgment) text += suffix;
+            lv_label_set_text(item.text_label, text.c_str());
+            item.receiver_acknowledgment = receiver_acknowledgment;
+        }
         return true;
     }
 

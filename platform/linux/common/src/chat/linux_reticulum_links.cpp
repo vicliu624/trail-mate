@@ -13,10 +13,12 @@
 
 #include "chat/linux_reticulum_links.h"
 #include "chat/infra/lxmf/lxmf_delivery_runtime.h"
+#include "chat/infra/lxmf/lxmf_delivery_ticket_fields.h"
 #include "chat/infra/lxmf/lxmf_incoming_envelope.h"
 #include "chat/infra/lxmf/lxmf_resource_wire.h"
 #include "chat/infra/reticulum/link_handshake_wire.h"
 #include "chat/infra/reticulum/lxst_telephony_wire.h"
+#include "chat/linux_network_stamp_crypto.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -227,7 +229,9 @@ void LinuxReticulumLinks::close(Session& session, state::LinkCloseReason reason,
 }
 void LinuxReticulumLinks::reset()
 {
+    if (network_stamp_egress_) network_stamp_egress_->releaseLink();
     incoming_ = {};
+    deferred_groups_ = {};
     upload_receipts_ = {};
     resource_io_ = {};
     resource_cursor_ = 0;
@@ -308,15 +312,16 @@ bool LinuxReticulumLinks::request(const uint8_t* raw, size_t len, const r::Parse
         (call ? !call_hooks_.admit || !call_hooks_.receive : std::memcmp(packet.destination_hash, identity_.destinationHash().data(), 16) != 0) ||
         (packet.transport_id && std::memcmp(packet.transport_id, identity_.identityHash().data(), 16)) ||
         (packet.payload_len != 64 && packet.payload_len != 67)) return false;
-    uint16_t mtu = r::kReticulumMtu;
+    uint16_t mtu = local_mtu_;
     if (packet.payload_len == 67)
     {
         const auto* p = packet.payload + 64;
         if ((p[0] >> 5) != 1) return false;
         const uint32_t offered = (uint32_t(p[0] & 0x1f) << 16) | (uint32_t(p[1]) << 8) | p[2];
-        mtu = static_cast<uint16_t>(std::min<uint32_t>(offered, r::kReticulumMtu));
+        mtu = static_cast<uint16_t>(std::min<uint32_t>(offered, local_mtu_));
     }
     if (mtu < r::kPacketHeader1Size + 99 || !r::linkPayloadMdu(mtu)) return false;
+    if (!verifyNetworkLinkRequest(packet)) return false;
     uint8_t id[16];
     if (!r::computeLinkRequestId(raw, len, id)) return false;
     if (auto* existing = links_.findSession(id))
@@ -354,7 +359,7 @@ LinuxReticulumLinks::OpenResult LinuxReticulumLinks::openPropagation(const uint8
 LinuxReticulumLinks::OpenResult LinuxReticulumLinks::openDestination(const uint8_t destination[16], const uint8_t public_key[64],
                                                                      state::LocalDestinationKind kind, uint32_t now, Sender sender, void* user, uint8_t expected_hops, const uint8_t* next_hop, bool wait_for_route, const uint8_t* expected_identity)
 {
-    if (!identity_.ready() || !destination || (!public_key && (!wait_for_route || !expected_identity)) || !sender || !expected_hops || expected_hops >= 128 ||
+    if (!local_mtu_ || !identity_.ready() || !destination || (!public_key && (!wait_for_route || !expected_identity)) || !sender || !expected_hops || expected_hops >= 128 ||
         (expected_hops > 1 && !next_hop) || (wait_for_route && kind != state::LocalDestinationKind::CallAudio)) return OpenResult::Invalid;
     uint8_t identity_hash[16], name_hash[10], bound_destination[16];
     if (public_key) r::computeIdentityHash(public_key, identity_hash);
@@ -377,32 +382,90 @@ LinuxReticulumLinks::OpenResult LinuxReticulumLinks::openDestination(const uint8
     }
     tick(now);
     if (links_.size() >= 8) return OpenResult::Full;
+    r::NetworkLinkKeyView prepared;
+    if (network_stamp_egress_ && network_stamp_config_)
+    {
+        uint16_t target = 0;
+        if (network_stamp_config_->stamp_link_requests)
+        {
+            r::NetworkDestinationCost advertised;
+            bool known = false;
+            if (public_key && network_stamp_ingress_)
+            {
+                std::memcpy(packet_.data(), destination, 16);
+                std::memcpy(packet_.data() + 16, public_key, 64);
+                std::memcpy(packet_.data() + 80, name_hash, 10);
+                known = r::fullHashJoined(packet_.data(), 90, nullptr, 0, network_stamp_scratch_) &&
+                        network_stamp_ingress_->recallCost(destination, network_stamp_scratch_, now, advertised);
+            }
+            target = known ? advertised.link_request_cost_fp : network_stamp_config_->always_stamp_link_requests ? network_stamp_config_->link_request_cost_fp
+                                                                                                                 : 0;
+            if (target > r::kNetworkLinkMaximumCostFp) return OpenResult::Invalid;
+        }
+        const auto state = network_stamp_egress_->prepareLink(destination, target, now, networkStampSigning, nullptr);
+        if (state == r::NetworkEgressState::Pending) return OpenResult::Preparing;
+        if (state == r::NetworkEgressState::Busy) return OpenResult::Full;
+        if (state != r::NetworkEgressState::Ready || !network_stamp_egress_->linkKeys(destination, now, prepared))
+        {
+            cancelNetworkLinkPreparation(destination);
+            return OpenResult::TxFailed;
+        }
+        std::memcpy(plain_.data(), prepared.encryption_public, 32);
+        std::memcpy(plain_.data() + 32, prepared.signing_public, 32);
+        r::buildLinkSignalling(local_mtu_, plain_.data() + 64);
+        size_t size = packet_.size();
+        if (!r::buildHeader1Packet(r::PacketType::LinkRequest, r::DestinationType::Single, r::PacketContext::None, false,
+                                   destination, plain_.data(), 67, packet_.data(), &size) ||
+            !r::computeLinkRequestId(packet_.data(), size, network_stamp_scratch_))
+        {
+            cancelNetworkLinkPreparation(destination);
+            return OpenResult::TxFailed;
+        }
+    }
     state::LinkSessionSpec spec;
+    spec.link_id = prepared.encryption_public ? network_stamp_scratch_ : nullptr;
     spec.destination = kind;
     spec.remote_destination_hash = destination;
     spec.remote_identity_hash = identity_hash;
     spec.peer_identity_sig_pub = public_key ? public_key + 32 : nullptr;
     spec.now_ms = now;
     spec.expected_hops = expected_hops;
-    spec.mtu = r::kReticulumMtu;
+    spec.mtu = local_mtu_;
     spec.mdu = r::linkPayloadMdu(spec.mtu);
     spec.initiator = true;
     spec.remote_identity_known = true;
     spec.state = wait_for_route ? state::LinkState::Pending : state::LinkState::Handshake;
     auto* session = links_.openSession(8, spec);
-    if (!session) return OpenResult::Full;
-    bool ready = generateEncryptionKey(*session);
-    uint8_t seed[32]{};
+    if (!session)
+    {
+        cancelNetworkLinkPreparation(destination);
+        return OpenResult::Full;
+    }
+    bool ready = true;
+    if (prepared.encryption_public)
+    {
+        std::memcpy(session->local_enc_pub, prepared.encryption_public, 32);
+        std::memcpy(session->local_enc_priv, prepared.encryption_private, 32);
+        std::memcpy(session->local_sig_pub, prepared.signing_public, 32);
+        std::memcpy(session->local_sig_priv, prepared.signing_private, 64);
+        network_stamp_egress_->releaseLink();
+    }
+    else
+    {
+        ready = generateEncryptionKey(*session);
+        uint8_t seed[32]{};
 #if defined(TRAIL_MATE_HAS_OPENSSL)
-    ready = ready && RAND_bytes(seed, sizeof(seed)) == 1;
+        ready = ready && RAND_bytes(seed, sizeof(seed)) == 1;
 #else
-    ready = false;
+        ready = false;
 #endif
-    if (ready) ed25519_create_keypair(session->local_sig_pub, session->local_sig_priv, seed);
-    wipe(seed, sizeof(seed));
+        if (ready) ed25519_create_keypair(session->local_sig_pub, session->local_sig_priv, seed);
+        wipe(seed, sizeof(seed));
+    }
     size_t size = packet_.size();
     ready = ready && buildLinkRequest(*session, expected_hops, next_hop, size);
     ready = ready && r::computeLinkRequestId(packet_.data(), size, session->link_id);
+    if (prepared.encryption_public) ready = ready && !std::memcmp(session->link_id, network_stamp_scratch_, 16);
     if (ready && (wait_for_route || sender(user, packet_.data(), size))) return OpenResult::Opening;
     ++counters_.tx_errors;
     close(*session, state::LinkCloseReason::Error, now);
@@ -425,13 +488,13 @@ bool LinuxReticulumLinks::acceptProof(Session& session, const r::ParsedPacket& p
 {
     if (!session.initiator || session.state != state::LinkState::Handshake ||
         (packet.payload_len != 96 && packet.payload_len != 99)) return false;
-    uint16_t mtu = r::kReticulumMtu;
+    uint16_t mtu = local_mtu_;
     if (packet.payload_len == 99)
     {
         const auto* signal = packet.payload + 96;
         if ((signal[0] >> 5) != 1) return false;
         const uint32_t offered = (uint32_t(signal[0] & 0x1f) << 16) | (uint32_t(signal[1]) << 8) | signal[2];
-        mtu = static_cast<uint16_t>(std::min<uint32_t>(offered, r::kReticulumMtu));
+        mtu = static_cast<uint16_t>(std::min<uint32_t>(offered, local_mtu_));
     }
     if (mtu < r::kPacketHeader1Size + 99 || mtu > session.mtu) return false;
     uint8_t domain[83];
@@ -509,6 +572,142 @@ bool LinuxReticulumLinks::packetProof(Session& session, const uint8_t hash[32], 
     ++counters_.delivery_proofs;
     return true;
 }
+void LinuxReticulumLinks::configureGroups(const ::chat::MeshConfig& config, const GroupSecrets& keys)
+{
+    deferred_groups_ = {};
+    for (auto& pending : incoming_)
+        if (pending.group) pending = {};
+    for (size_t index = 0; index < groups_.size(); ++index)
+    {
+        groups_[index] = config.reticulum_groups[index];
+        group_keys_[index].clear();
+        if (groups_[index].enabled && ::chat::hasReticulumDestinationIdentity(groups_[index].identity))
+            group_keys_[index] = keys[index];
+    }
+}
+size_t LinuxReticulumLinks::groupSlot(const uint8_t* destination) const
+{
+    size_t found = groups_.size();
+    if (!destination) return found;
+    for (size_t index = 0; index < groups_.size(); ++index)
+    {
+        const auto& group = groups_[index];
+        if (!group.enabled || !::chat::hasReticulumDestinationIdentity(group.identity) ||
+            std::memcmp(group.identity.destination_hash, destination, 16)) continue;
+        if (found != groups_.size()) return groups_.size();
+        found = index;
+    }
+    return found;
+}
+bool LinuxReticulumLinks::groupReady(const uint8_t destination[16]) const
+{
+    const auto slot = groupSlot(destination);
+    return slot < group_keys_.size() && group_keys_[slot].valid();
+}
+void LinuxReticulumLinks::requestAuthor(const uint8_t* author)
+{
+    try
+    {
+        if (author_request_) author_request_(author_context_, author);
+    }
+    catch (...)
+    {
+    }
+}
+bool LinuxReticulumLinks::incomingGroup(const uint8_t* raw, size_t size, const r::ParsedPacket& packet,
+                                        uint32_t now, const ::chat::RxMeta* meta, bool defer, uint8_t* missing_author)
+{
+    if (missing_author) std::memset(missing_author, 0, 16);
+    const auto slot = groupSlot(packet.destination_hash);
+    if (!text_receiver_ || packet.packet_type != r::PacketType::Data || packet.context != 0 ||
+        slot >= group_keys_.size() || !group_keys_[slot].valid()) return false;
+    const auto& key = group_keys_[slot];
+    size_t plaintext_size = plain_.size();
+    if (!r::tokenDecrypt(key.bytes, key.size, packet.payload, packet.payload_len, plain_.data(), &plaintext_size))
+    {
+        wipe(plain_.data(), plain_.size());
+        return false;
+    }
+    AuthenticatedDelivery authenticated;
+    uint8_t missing[16]{};
+    const bool verified = authenticateDelivery(nullptr, plain_.data(), plaintext_size, authenticated, missing, packet.destination_hash);
+    wipe(plain_.data(), plain_.size());
+    if (!verified)
+    {
+        const bool unresolved = std::any_of(std::begin(missing), std::end(missing), [](uint8_t byte)
+                                            { return byte != 0; });
+        if (!unresolved) return false;
+        if (missing_author) std::memcpy(missing_author, missing, 16);
+        if (!defer) return false;
+        DeferredGroup* available = nullptr;
+        for (auto& entry : deferred_groups_)
+        {
+            if (entry.size == size && !std::memcmp(entry.wire.data(), raw, size)) return true;
+            if (!entry.size && !available) available = &entry;
+        }
+        if (!available) return false;
+        available->size = size;
+        available->created = available->last_try = available->requested = now;
+        std::memcpy(available->wire.data(), raw, size);
+        if (meta) available->meta = *meta;
+        requestAuthor(missing);
+        return true;
+    }
+    ::chat::MeshIncomingText delivery;
+    if (!materialiseVerifiedText(authenticated, meta, delivery)) return false;
+    delivery.rx_meta.hop_count = static_cast<uint8_t>(packet.hops + 1U);
+    delivery.rx_meta.wire_flags = raw[0];
+    PendingIncoming* available = nullptr;
+    for (auto& pending : incoming_)
+    {
+        if (pending.used && pending.group &&
+            !std::memcmp(pending.message_hash, authenticated.message_hash.data(), 32) &&
+            !std::memcmp(pending.destination, packet.destination_hash, 16)) return true;
+        if (!pending.used && !available) available = &pending;
+    }
+    if (!available) return false;
+    available->used = available->group = true;
+    available->created = now;
+    std::memcpy(available->destination, packet.destination_hash, 16);
+    std::memcpy(available->message_hash, authenticated.message_hash.data(), 32);
+    bool accepted = false;
+    try
+    {
+        accepted = text_receiver_(incoming_context_, delivery);
+    }
+    catch (...)
+    {
+    }
+    if (!accepted) *available = {};
+    else ++counters_.incoming_texts;
+    return accepted;
+}
+void LinuxReticulumLinks::retryGroups(uint32_t now)
+{
+    for (auto& entry : deferred_groups_)
+    {
+        if (!entry.size) continue;
+        if (uint32_t(now - entry.created) >= 30000)
+        {
+            entry = {};
+            continue;
+        }
+        if (uint32_t(now - entry.last_try) < 1000) continue;
+        entry.last_try = now;
+        r::ParsedPacket packet;
+        uint8_t missing[16]{};
+        const bool accepted = r::parsePacket(entry.wire.data(), entry.size, &packet) &&
+                              incomingGroup(entry.wire.data(), entry.size, packet, now, &entry.meta, false, missing);
+        const bool unresolved = std::any_of(std::begin(missing), std::end(missing), [](uint8_t byte)
+                                            { return byte != 0; });
+        if (accepted || !unresolved) entry = {};
+        else if (uint32_t(now - entry.requested) >= 20000)
+        {
+            entry.requested = now;
+            requestAuthor(missing);
+        }
+    }
+}
 void LinuxReticulumLinks::commitIncoming(const ::chat::MeshIncomingText& message, bool durable, uint32_t now, Sender sender, void* user)
 {
     if (!::chat::hasReticulumLxmfMessageHash(message) || !::chat::hasReticulumDestinationIdentity(message.reticulum_identity)) return;
@@ -517,6 +716,13 @@ void LinuxReticulumLinks::commitIncoming(const ::chat::MeshIncomingText& message
         if (!pending.used || std::memcmp(pending.message_hash, message.reticulum_lxmf_hash, 32) ||
             std::memcmp(pending.destination, message.reticulum_identity.destination_hash, 16) ||
             std::memcmp(pending.identity, message.reticulum_identity.identity_hash, 16)) continue;
+        // GROUP has no individual delivery proof. Its durable business outcome
+        // only releases local acceptance ownership.
+        if (pending.group)
+        {
+            pending = {};
+            continue;
+        }
         if (!durable)
         {
             if (pending.resource)
@@ -587,12 +793,15 @@ bool LinuxReticulumLinks::decodePropagatedText(const uint8_t* message, size_t si
     return true;
 }
 bool LinuxReticulumLinks::authenticateDelivery(const Session* session, const uint8_t* payload, size_t size,
-                                               AuthenticatedDelivery& authenticated, uint8_t* missing_author)
+                                               AuthenticatedDelivery& authenticated, uint8_t* missing_author,
+                                               const uint8_t* group_destination)
 {
     if (!identity_.ready() || !payload || size > state::kMaxAdvertisedResourceBytes) return false;
     auto& envelope = authenticated.envelope;
-    if (!::chat::lxmf::unpackMessageEnvelopeForDestination(identity_.destinationHash().data(), payload, size, &envelope) ||
-        std::memcmp(envelope.destination_hash, identity_.destinationHash().data(), 16)) return false;
+    const auto* destination = group_destination ? group_destination : identity_.destinationHash().data();
+    if (!::chat::lxmf::unpackMessageEnvelopeForDestination(destination, payload, size, &envelope) ||
+        std::memcmp(envelope.destination_hash, destination, 16)) return false;
+    authenticated.group = group_destination != nullptr;
     uint8_t public_key[64]{}, expected[16], name[10];
     auto* peer_identity = authenticated.peer_identity.data();
     bool ignored = false;
@@ -630,13 +839,33 @@ bool LinuxReticulumLinks::authenticateDelivery(const Session* session, const uin
     state::ResourcePayloadBuffer signed_data(envelope.packed_payload.size() + 64);
     size_t signed_size = signed_data.size();
     auto* message_hash = authenticated.message_hash.data();
-    if (!::chat::lxmf::buildSignedPart(envelope.destination_hash, envelope.source_hash,
-                                       envelope.packed_payload.data(), envelope.packed_payload.size(), signed_data.data(), &signed_size, message_hash) ||
-        !platform::linux_runtime::LinuxReticulumIdentity::verify(signing_key, signed_data.data(), signed_size, envelope.signature)) return false;
+    const auto build_domain = [&]()
+    {
+        return ::chat::lxmf::buildSignedPart(envelope.destination_hash, envelope.source_hash,
+                                             envelope.packed_payload.data(), envelope.packed_payload.size(),
+                                             signed_data.data(), &signed_size, message_hash);
+    };
+    if (!build_domain())
+    {
+        if (signed_size <= signed_data.size()) return false;
+        signed_data.resize(signed_size);
+        if (!build_domain()) return false;
+    }
+    if (!platform::linux_runtime::LinuxReticulumIdentity::verify(signing_key, signed_data.data(), signed_size, envelope.signature)) return false;
     auto& decoded = authenticated.payload;
     if (!::chat::lxmf::unpackTextPayload(envelope.packed_payload.data(), envelope.packed_payload.size(), &decoded) ||
         !std::isfinite(decoded.timestamp) || decoded.timestamp < 0 || decoded.timestamp > UINT32_MAX ||
         decoded.content.find('\0') != std::string::npos) return false;
+    if (ticket_observer_ && !authenticated.group)
+    {
+        ::chat::LxmfTicketKey key;
+        std::copy_n(identity_.destinationHash().data(), 16, key.local_source.begin());
+        std::copy_n(envelope.source_hash, 16, key.remote_destination.begin());
+        ::chat::LxmfDeliveryTicket ticket;
+        if (::chat::lxmf::extractDeliveryTicketField({envelope.packed_payload.data(), envelope.packed_payload.size()}, key, ticket) ==
+            ::chat::lxmf::DeliveryTicketFieldStatus::Present)
+            ticket_observer_(ticket_context_, ticket);
+    }
     return true;
 }
 bool LinuxReticulumLinks::materialiseVerifiedText(const AuthenticatedDelivery& authenticated, const ::chat::RxMeta* meta,
@@ -646,7 +875,8 @@ bool LinuxReticulumLinks::materialiseVerifiedText(const AuthenticatedDelivery& a
     const auto& decoded = authenticated.payload;
     const auto* peer_identity = authenticated.peer_identity.data();
     const auto* message_hash = authenticated.message_hash.data();
-    if (!decoded.fields_empty) return false;
+    ::chat::lxmf::ByteSpan custom_type, custom_data;
+    if (::chat::lxmf::extractCustomData(decoded, &custom_type, &custom_data) != ::chat::lxmf::CustomDataResult::NotCustom) return false;
     ::chat::lxmf::DecodedAppData app;
     if (::chat::lxmf::decodeAppDataPayload(envelope.packed_payload.data(), envelope.packed_payload.size(), &app)) return false;
     state::LxmfDeliveryContext context;
@@ -657,6 +887,8 @@ bool LinuxReticulumLinks::materialiseVerifiedText(const AuthenticatedDelivery& a
     context.has_message_hash = true;
     std::memcpy(context.message_hash, message_hash, 32);
     context.peer_identity = ::chat::makeReticulumPeerIdentity(envelope.source_hash, peer_identity);
+    context.destination_is_group = authenticated.group;
+    if (authenticated.group) context.conversation_identity = ::chat::makeReticulumDestinationIdentity(envelope.destination_hash);
     context.timestamp_s = meta && meta->rx_timestamp_s ? meta->rx_timestamp_s : static_cast<uint32_t>(decoded.timestamp);
     if (meta) context.rx_meta = *meta;
     state::LxmfMaterialisedText delivery;
@@ -818,6 +1050,14 @@ LinuxReticulumLinks::QueueResult LinuxReticulumLinks::queueText(const uint8_t de
     if (!buildTextEnvelope(destination, text, timestamp, envelope, hash)) return QueueResult::Invalid;
     return queueEnvelope(destination, public_key, envelope, id, now, sender, user, expected_hops, next_hop);
 }
+LinuxReticulumLinks::QueueResult LinuxReticulumLinks::queuePreparedEnvelope(const uint8_t destination[16], const uint8_t public_key[64],
+                                                                            state::ResourcePayloadBuffer& envelope, const uint8_t expected_message_hash[32],
+                                                                            ::chat::MessageId id, uint32_t now, Sender sender, void* user,
+                                                                            uint8_t expected_hops, const uint8_t* next_hop)
+{
+    if (!validatePreparedEnvelope(destination, {envelope.data(), envelope.size()}, expected_message_hash)) return QueueResult::Invalid;
+    return queueEnvelope(destination, public_key, envelope, id, now, sender, user, expected_hops, next_hop);
+}
 LinuxReticulumLinks::QueueResult LinuxReticulumLinks::queueEnvelope(const uint8_t* destination, const uint8_t* public_key,
                                                                     state::ResourcePayloadBuffer& envelope, ::chat::MessageId id, uint32_t now, Sender sender, void* user,
                                                                     uint8_t expected_hops, const uint8_t* next_hop)
@@ -827,6 +1067,7 @@ LinuxReticulumLinks::QueueResult LinuxReticulumLinks::queueEnvelope(const uint8_
     if (std::find(pending.begin(), pending.end(), id) != pending.end()) return QueueResult::Pending;
     if (pending.size() >= 32) return QueueResult::Busy;
     const auto opened = open(destination, public_key, now, sender, user, expected_hops, next_hop);
+    if (opened == OpenResult::Preparing) return QueueResult::Preparing;
     if (opened == OpenResult::TxFailed) return QueueResult::TxFailed;
     if (opened == OpenResult::Invalid) return QueueResult::Invalid;
     if (opened == OpenResult::Full) return QueueResult::Busy;
@@ -899,6 +1140,11 @@ bool LinuxReticulumLinks::receive(const uint8_t* raw, size_t len, uint32_t now, 
 {
     r::ParsedPacket packet;
     if (!raw || len > r::kReticulumMtu || !r::parsePacket(raw, len, &packet) || packet.hops >= 128) return false;
+    if (packet.destination_type == r::DestinationType::Group)
+    {
+        if (!incomingGroup(raw, len, packet, now, meta, true)) ++counters_.rejected;
+        return true;
+    }
     if (packet.packet_type == r::PacketType::LinkRequest)
     {
         const bool ok = request(raw, len, packet, now, sender, user);
@@ -1064,6 +1310,7 @@ bool LinuxReticulumLinks::receive(const uint8_t* raw, size_t len, uint32_t now, 
 }
 void LinuxReticulumLinks::tick(uint32_t now)
 {
+    retryGroups(now);
     attempts_.takeExpiredReceipts(state::DeliveryAttemptKind::LinkResource, now, 120000,
                                   [&](const auto& item)
                                   { outcome(item.message_id, ::chat::MessageStatus::Failed, ::chat::delivery::SendFailureKind::AckTimeout); });

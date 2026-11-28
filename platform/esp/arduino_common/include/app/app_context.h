@@ -255,6 +255,7 @@ class AppContext final : public IAppBleFacade
     void flushConfigPersistence(uint32_t now_ms);
     static void commitConfigEdit(void* context, AppConfigChangeSet changes);
     static void cancelConfigEdit(void* context);
+    static bool persistConfigEdit(void* context, AppConfigChangeSet changes);
 
     std::unique_ptr<chat::ChatModel> chat_model_;
 

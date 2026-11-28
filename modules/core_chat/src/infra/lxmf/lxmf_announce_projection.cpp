@@ -204,42 +204,38 @@ void detail::projectVerifiedAnnounce(const reticulum::ParsedPacket& packet, Anno
         result.announce.ratchet_len == reticulum::kRatchetSize &&
         !isZeroBytes(result.announce.ratchet, result.announce.ratchet_len);
 
-    bool has_stamp_cost = false;
-    uint8_t stamp_cost = 0;
-    if (result.call_audio_announce && result.announce.app_data &&
-        result.announce.app_data_len != 0)
+    ReticulumDeliveryStampCost delivery_stamp_cost{};
+    bool delivery_stamp_cost_valid = false;
+    if (result.call_audio_announce && result.application.data &&
+        result.application.size != 0)
     {
-        (void)copyTextAppDataDisplayName(result.announce.app_data,
-                                         result.announce.app_data_len,
+        (void)copyTextAppDataDisplayName(result.application.data,
+                                         result.application.size,
                                          result.display_name,
                                          sizeof(result.display_name));
     }
-    else if (result.delivery_announce && result.announce.app_data &&
-             result.announce.app_data_len != 0 &&
-             unpackPeerAnnounceAppData(result.announce.app_data,
-                                       result.announce.app_data_len,
-                                       result.display_name,
-                                       sizeof(result.display_name),
-                                       &has_stamp_cost,
-                                       &stamp_cost))
+    else if (result.delivery_announce)
     {
-        (void)has_stamp_cost;
-        (void)stamp_cost;
+        delivery_stamp_cost_valid = unpackPeerAnnounceDeliveryData(result.application.data,
+                                                                   result.application.size,
+                                                                   result.display_name,
+                                                                   sizeof(result.display_name),
+                                                                   delivery_stamp_cost, options.now_s);
     }
-    else if (result.nomad_node_announce && result.announce.app_data &&
-             result.announce.app_data_len != 0)
+    else if (result.nomad_node_announce && result.application.data &&
+             result.application.size != 0)
     {
-        (void)copyTextAppDataDisplayName(result.announce.app_data,
-                                         result.announce.app_data_len,
+        (void)copyTextAppDataDisplayName(result.application.data,
+                                         result.application.size,
                                          result.display_name,
                                          sizeof(result.display_name));
     }
     else if (!(result.delivery_announce || result.propagation_announce ||
                result.call_audio_announce || result.nomad_node_announce) &&
-             result.announce.app_data && result.announce.app_data_len != 0)
+             result.application.data && result.application.size != 0)
     {
-        (void)copyTextAppDataDisplayName(result.announce.app_data,
-                                         result.announce.app_data_len,
+        (void)copyTextAppDataDisplayName(result.application.data,
+                                         result.application.size,
                                          result.display_name,
                                          sizeof(result.display_name));
     }
@@ -275,6 +271,8 @@ void detail::projectVerifiedAnnounce(const reticulum::ParsedPacket& packet, Anno
         }
 
         PeerInfo& peer = destination_registry.upsertDestinationBounded(peer_destination_hash, options.max_destinations);
+        const bool delivery_stamp_cost_changed = delivery_stamp_cost_valid && peer.delivery_stamp_cost != delivery_stamp_cost;
+        if (delivery_stamp_cost_valid) peer.delivery_stamp_cost = delivery_stamp_cost;
         const uint32_t previous_seen_s = peer.last_seen_s;
         const bool delivery_ratchet_available =
             result.delivery_announce && result.packet_has_ratchet;
@@ -344,7 +342,7 @@ void detail::projectVerifiedAnnounce(const reticulum::ParsedPacket& packet, Anno
         result.should_store_address =
             !options.wifi_gateway ||
             result.identity_changed || result.ratchet_changed ||
-            result.display_changed || result.address_refresh_due;
+            result.display_changed || delivery_stamp_cost_changed || result.address_refresh_due;
         result.learned_peer = &peer;
     }
 }

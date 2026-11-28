@@ -2,7 +2,7 @@
 
 This document describes the user-facing behavior of Trail Mate when the active
 protocol is `Reticulum`. It focuses on the parts that a field user needs to
-configure, especially shared group destinations stored on the SD card.
+configure, especially shared group destinations and their shared keys.
 
 ## Current Product Model
 
@@ -47,8 +47,8 @@ interface.
 ## Wi-Fi Gateway Operating Model
 
 Trail Mate uses the Reticulum Wi-Fi gateway as a low-frequency terminal ingest
-path. It is not trying to behave like a desktop Reticulum node, a public router,
-or a propagation server.
+path. The default role is a terminal endpoint. Optional propagation custody is
+explicitly enabled and has the storage and capacity limits described below.
 
 In practical terms, the device prioritizes:
 
@@ -73,6 +73,25 @@ screen is sleeping.
 This is expected behavior. Seeing only a partial or slightly stale public
 announce view is preferable to making chat, the keypad UI, LoRa, or SD storage
 unreliable.
+
+## Supported Reticulum Boundaries
+
+Trail Mate is a Reticulum endpoint with bounded chat, call and page features.
+The presence of shared protocol helpers does not expand the device's supported
+roles or resource limits.
+
+| Area | Supported boundary |
+| --- | --- |
+| Public routing | Terminal discovery and local conversations; public announce rebroadcast and a general transport/router role are not provided. |
+| ESP resource reception | Bounded small, single-segment resources. Large transfers, split assembly and resource metadata are rejected; ESP does not stream large incoming resources to storage. |
+| Linux resource reception | Single-segment resources within the current 3 MiB ceiling. The actual advertisement entry rejects split resources and metadata; a shared assembly helper does not establish product support. |
+| Nomad pages | The page-only, cache-first Micron subset and rendering limits described below, including bounded interactive forms when a page request handler is available. File downloads, attachments and recursive partial execution are outside this browser. |
+| Protected interfaces | IFAC on manually configured TCP interfaces through the SD configuration. RNode/LoRa and AutoInterface IFAC are pending. |
+| Propagation role | Message submission and retrieval as a client. Optional `service_enabled` (default false) enables bounded storage-backed custody and recipient-scoped retrieval. Custody acknowledgment requires verified persistent storage. Complete public transport routing, shared-instance service and general propagation-node peering are outside this role. |
+| Peer calls | The documented Sideband-compatible LXST profile over an eligible Wi-Fi gateway; other call profiles are not implied. |
+
+These boundaries also apply when the Wi-Fi carrier reaches a public transport.
+Connecting to that transport does not turn the terminal into a public service.
 
 ## Reticulum Calls
 
@@ -100,6 +119,20 @@ The interruption navigator restores the previous page after call cleanup.
 
 ## Reticulum Identity
 
+To reuse an existing RNS identity, connect the device to the browser device
+management page and open **Restore device identity**. Choose **Reticulum
+private-key file**, select the original 64-byte binary file written by RNS
+`Identity.to_file()`, and review its identity hash and LXMF delivery address.
+Confirm the replacement only after comparing these public addresses. The page
+processes the private key locally and uses the existing device-author restore
+operation; the device must advertise seed-format restoration support and be idle.
+After the acknowledged restart, reconnect and select **Verify after reconnect**.
+A lost write response is an uncertain result: verify before trying again.
+Importing the same private identity preserves its identity and delivery addresses
+for existing peers; it does not transfer contact lists or message history.
+Existing stored messages, contacts and configuration are not erased by identity
+restoration. The encrypted Trail Mate backup option remains available separately.
+
 When the active protocol is `Reticulum`, Settings > Network shows the local
 Reticulum identity facts that are useful when exchanging addresses with another
 person:
@@ -111,6 +144,16 @@ person:
 The 16-byte Reticulum hashes are shown as 32 hexadecimal characters. On small
 screens Trail Mate wraps them after 16 characters; the line break is only a
 display wrap, not part of the address.
+
+The read-only `Announcements` row reports whether local announcements are ready
+or waiting for time, storage, or history repair. A previously used or imported
+identity needs reliable announcement history or a newly observed time source
+before it can start a missing history. A plausible date restored from an RTC
+alone cannot establish that history. Set time through the device's time controls,
+use a fresh GNSS fix, or connect a supported network or host time source when
+the row reports that it is waiting for time. A successful time observation wakes
+pending announcements without using a carrier retry. Storage or history errors
+remain visible and prevent an announcement from claiming an unrecorded time.
 
 When the active protocol is `Reticulum`, the main menu also shows a `Network`
 app with the Nomad-style network icon. That app is the Reticulum network view,
@@ -134,7 +177,7 @@ is rendered only after the response is saved back into the same SD cache. If
 the runtime is not ready, the request times out, or the build has no request
 handler, the browser keeps the failure state visible.
 
-Trail Mate intentionally supports a bounded static Micron subset here, not a
+Trail Mate intentionally supports a bounded Micron page and form subset here, not a
 complete NomadNet desktop browser. The table below compares the upstream
 NomadNet Micron surface with Trail Mate's device browser boundary.
 
@@ -159,16 +202,16 @@ NomadNet Micron surface with Trail Mate's device browser boundary.
 | Inline reset | Two consecutive backticks reset formatting, colors, and alignment | Supported | Keep |
 | Escaping | `\x` emits `x` literally inside inline content | Supported | Keep |
 | Links | <code>`[target]</code> and <code>`[label`target]</code> | Supported until the page link budget is exhausted, including nested Micron links inside rendered rows; exhausted pages show `link limit reached` | Keep the 32-link budget and explicit degradation |
-| Link request fields | <code>`[label`target`fields]</code>, where `fields` can include `*`, field names, or `key=value` request variables | Target navigation works; `anchor=...` is treated as a display/navigation hint; submit-field links are detected and marked `[no submit]` because fields are not sent | Do not submit fields on this device browser |
+| Link request fields | <code>`[label`target`fields]</code>, where `fields` can include `*`, field names, or `key=value` request variables | Selected form values are sent as `field_*` entries; constants become `var_*` entries. `anchor=...` remains a navigation hint | Keep the bounded request map and explicit failure status |
 | Relative links | Paths such as `/page/name.mu` and same-destination targets such as `:/page/name.mu` | Supported against the current destination hash | Keep |
 | Link schemes | `nomadnetwork://...` and `lxmf://...` | Scheme is stripped before navigation | Keep |
 | Page resource links | `/file/...`, attachment/resource paths, and non-page remote paths | Rendered as static text with `[resource unsupported]` and counted in the page notice area | Keep page-only navigation |
 | Anchors | `` `:name `` declares an anchor; headings get automatic anchors; `#name`, `#`, and external `anchor=...` links can jump within pages | Partially supported: explicit anchors and heading auto-anchors are registered locally; `#name` jumps within the current page; bare `#` jumps to the next heading; `anchor=...` appends `#anchor` to the opened page and scrolls after render | Keep local/static anchor navigation; do not add node-side anchor request semantics |
-| Text fields | <code>`&lt;name`data&gt;</code> and <code>`&lt;width&#124;name`data&gt;</code> | Rendered as non-focusable local LVGL text areas; pages with fields show `fields are display-only` once | Keep rendered-only |
-| Masked fields | <code>`&lt;!&#124;name`data&gt;</code> or <code>`&lt;!width&#124;name`data&gt;</code> | Rendered as non-focusable local password-style fields | Keep rendered-only |
-| Checkboxes | <code>`&lt;?&#124;name&#124;value`label&gt;</code>, optional trailing `&#124;*` for prechecked | Rendered as non-focusable local checkboxes | Keep rendered-only |
-| Radio groups | <code>`&lt;^&#124;name&#124;value`label&gt;</code>, optional trailing `&#124;*` for prechecked | Rendered as non-focusable local radio controls | Keep rendered-only |
-| Form submission | Link request fields submit local field values to node-side pages | Not supported | Do not implement on this device browser |
+| Text fields | <code>`&lt;name`data&gt;</code> and <code>`&lt;width&#124;name`data&gt;</code> | Editable single-line LVGL text areas | Share the 12-control page budget |
+| Masked fields | <code>`&lt;!&#124;name`data&gt;</code> or <code>`&lt;!width&#124;name`data&gt;</code> | Editable password-style fields | Share the 12-control page budget |
+| Checkboxes | <code>`&lt;?&#124;name&#124;value`label&gt;</code>, optional trailing `&#124;*` for prechecked | Interactive local checkboxes; selected values can be submitted | Share the 12-control page budget |
+| Radio groups | <code>`&lt;^&#124;name&#124;value`label&gt;</code>, optional trailing `&#124;*` for prechecked | Interactive local radio controls; values with the same name are mutually exclusive | Share the 12-control page budget |
+| Form submission | Link request fields submit local field values to node-side pages | Encodes selected values and constants into at most 15 pairs / 256 MessagePack bytes, clears the previous page cache and starts a bounded page request | Requires an available request handler and page storage; refusal remains visible |
 | Partials | A line starting with `` `{ `` embeds a partial: `url`, optional refresh seconds, optional submitted fields, optional `pid=` identity | Renders `[unsupported partial: <url>]` when the URL can be extracted, otherwise `[unsupported block]`; partials are counted in the page notice area | Do not implement dynamic partials |
 | Unsupported inline blocks | Inline `` `{...} `` style constructs in parser-compatible surfaces | Renders `[unsupported inline]` | Keep as explicit fallback |
 | Unknown Micron tags | Any inline Micron tag outside this bounded renderer | Skipped and counted as `unsupported Micron tags: N` at the bottom of the page | Keep as explanatory degradation |
@@ -179,12 +222,16 @@ This table is the support ceiling for the device browser unless the product
 boundary is explicitly revised. Trail Mate should not silently grow toward full
 NomadNet browser behavior just because upstream Micron supports a feature.
 
-The browser does not support form submission, scripts, images, attachments,
+The browser does not support scripts, images, attachments,
 embedded resources, complex table layout, dynamic partials, large streaming
 pages, or unlimited links. The current device budget is intentionally small:
 page bodies are rendered from a 4096-byte buffer, each visible page can claim
 at most 32 clickable links, 32 local anchors, 180 rendered rows, and 520
 renderer-created LVGL objects. Tables render at most six cells per row.
+Forms share a 12-control page budget and submit at most 15 values in a
+256-byte MessagePack map. Oversized form data shows an explicit limit notice
+without starting a request. A missing request handler or unavailable page storage
+leaves a visible failure status instead of implying that submission succeeded.
 Longer cached page bodies render with a `page truncated` notice; pages that hit
 the renderer row/object budget render `Micron page truncated by device render
 limit`. Unsupported Micron constructs render an explicit placeholder or notice
@@ -217,8 +264,8 @@ announce display name is known, then the short hash fallback. Identity hash and
 LXMF address are identity/address details, not the primary contact-list name.
 
 `Groups` are not discovered from the Reticulum network. They are explicit local
-configuration. This matters because a Reticulum shared destination must be known
-before Trail Mate can send to it or accept inbound group packets for it.
+configuration. Both the destination and its matching shared key must be known
+before Trail Mate can send encrypted group packets or decrypt inbound packets.
 
 Contacts also supports the same floating search interaction used by the Network
 view. Press `/` or `s` while focus is on the Contacts page to search the current
@@ -243,6 +290,13 @@ contact so it survives reboot. If the full address is not known yet, a complete
 path response provides the identity hash and public keys needed for a
 verifiable address-book record.
 
+Sending text to an unresolved full address requests its path over the enabled,
+ready Reticulum carriers, including LoRa. If the peer is still unknown, the UI
+shows `Peer unresolved; retry Send` and keeps the composer and draft open.
+Retry Send after a verified delivery announce or path response arrives. The
+initial attempt is not queued for automatic transmission. Calls, Nomad pages,
+propagation-node traffic and directory operations retain their IP-only policy.
+
 In Chat, press `/` or `s` to search conversation/contact names in the current
 Direct, Broadcast, or Team list. The Chat search is a conversation-list filter;
 it does not search message body history.
@@ -253,57 +307,75 @@ Sideband-compatible LXST call when the peer identity and Wi-Fi gateway path are
 known. If the device needs a path first, it sends a Reticulum path request and
 shows `Path requested`; retry after the peer's announce/path response arrives.
 
-## SD Card Requirement
+## Group Configuration And Shared Keys
 
-Reticulum directory data lives on the SD card.
+The firmware ships with zero preconfigured Reticulum groups and no default
+group key. Up to four groups can be configured. Every member needs the same
+full destination hash and the same shared key; the display name is a local label.
+A normal peer's LXMF delivery address belongs in single-peer Contacts unless
+that endpoint explicitly provides the agreed shared GROUP destination.
 
-The firmware ships with zero preconfigured Reticulum groups. Every group shown
-on the device must come from this SD-card file or from the device Add workflow.
-Reticulum groups are not stored in ESP NVS or the normal app settings store;
-that prevents hidden groups from surviving outside the SD-card source of truth.
+Group names, enabled state and destination hashes belong to the application's
+normal configuration. On ESP, these records use the SD-first
+`/trailmate/config.tms` working configuration and its existing settings mirror.
+Linux application snapshots also retain group metadata. Applying mesh settings
+uses that active configuration; reopening Contacts does not reload an editable
+`groups.tsv` file over saved changes.
 
-Discovered Reticulum announces and LXMF delivery addresses are also persisted
-to the SD card with streaming line-based reads and atomic temp-file replacement.
-Runtime discovery persistence is deferred until a stable screen-off maintenance
-window. If the user wakes the device or opens Contacts, Network, Map, Chat, or
-another normal foreground page while a background directory transaction is
-pending, Trail Mate keeps the original TSV file intact, requeues the pending
-record, and waits for the next maintenance window instead of continuing to
-write or remove directory files in the foreground. This lets the device keep
-Reticulum network discovery and address-book state even when the runtime peer
-cache is rebuilt, without letting public discovery traffic contend with the UI
-for the SD bus.
+Shared keys have separate platform settings records, bound to the full
+destination hash. ESP uses its NVS settings backend and Linux uses its SQLite
+settings backend. The key is independent of Team and Meshtastic/MeshCore channel
+keys. Copying `config.tms` transfers group metadata but does not transfer this
+shared-key record; provision the matching key separately on the other device.
 
-If no SD card is available, Trail Mate must not silently use built-in default
-groups. The Groups list will show an Add row, but tapping Add reports that an
-SD card is required. Internally, the runtime group table is cleared when the SD
-configuration cannot be loaded.
+The group editor accepts either:
 
-The SD card Reticulum directory paths are:
+- 64 hexadecimal digits: a 32-byte RNS Token key using AES-128-CBC.
+- 128 hexadecimal digits: a 64-byte RNS Token key using AES-256-CBC.
 
-```text
-/trailmate/reticulum/announces.tsv
-/trailmate/reticulum/lxmf_addresses.tsv
-/trailmate/reticulum/groups.tsv
-```
+Both modes include RNS Token authentication. Uppercase and lowercase hex are
+accepted. Enter the key without spaces or separators. A missing, invalid or
+unavailable key blocks encrypted group operation; an old destination entry
+alone does not enable plaintext compatibility. The shared-key field requires
+firmware containing the GROUP encryption update. Earlier two-field group forms
+cannot provision an encrypted group.
 
-When editing the card from a computer, create this path relative to the SD card
-root:
+Adding or editing a group is no longer gated solely on SD-card presence. It
+requires Reticulum mode and available configuration/key storage. Removing the
+card does not by itself clear the active group table or its stored keys.
 
-```text
-trailmate/reticulum/
-```
+ESP and Linux use the same GROUP Token formats. Linux sends one signed,
+encrypted datagram over ready configured IP interfaces and integrated LoRa;
+GROUP text must fit one Reticulum packet. `Sent` means a carrier accepted the
+datagram. GROUP does not provide an individual recipient delivery proof.
 
-## TSV File Format
+Linux verifies the original author's signature after shared-key decryption. If
+the author is unknown, it requests that author's delivery path and holds at most
+four datagrams for up to 30 seconds while waiting for verified identity data.
+Expired or unverifiable messages are dropped. Possession of the shared group
+key does not substitute for author authentication.
 
-The file is a UTF-8 text file using tab-separated values. The parser is small on
-purpose so it remains reliable on ESP-class devices.
+Platform verification and remaining lifecycle work are tracked in the
+[remediation status](reticulum/RNS_LXMF_REMEDIATION_STATUS.md).
+
+## Directory Files And Legacy TSV Reference
+
+Saved peers and discovered announces have separate ownership from configured
+groups. Current firmware owns its binary peer directory at `/mesh/peers.bin`;
+hand-edited contact TSV/JSON files are not the supported contact-import workflow.
+Use Contacts or a verified announce/path response as described in the
+[Contacts overview](../README.md#-contacts).
+
+The TSV formats below document historical directory data and the bounded
+legacy group migration input. They are not instructions to maintain a second
+live group configuration beside `config.tms`. A tab-separated text file uses
+actual tab characters between fields, rather than the literal string `<TAB>`.
 
 ### Announces
 
-`announces.tsv` is written by the Reticulum/LXMF runtime after an announce has
-been parsed, destination-hash checked, and signature verified. It is a network
-discovery cache, not a user-authored group list.
+`announces.tsv` is the diagnostic announce archive format. Records originate
+from destination-bound, signature-verified announces. This archive does not
+define the configured group list or replace the current peer directory.
 
 Each announce line has these fields:
 
@@ -316,17 +388,13 @@ destination_hash<TAB>identity_hash<TAB>aspect<TAB>source<TAB>first_seen<TAB>last
 the diagnostic cache but are not a selectable product call protocol.
 `source` is usually `runtime_rx` or `path_response`. `raw_packet_hex` stores
 the verified raw Reticulum announce packet so future tooling can inspect what
-was actually received. The runtime keeps the file bounded and updates an
-existing destination line instead of appending duplicates. The Network page
-loads this file as a bounded latest-100 projection rather than treating the
-entire file as UI state. The SD cache itself is larger than the UI projection
-so older entries can still be found by search.
+was actually received. Historical archive readers use bounded projections
+rather than treating an entire file as UI state.
 
 ### LXMF Addresses
 
-`lxmf_addresses.tsv` is the Reticulum LXMF address book. It is populated from
-valid LXMF delivery announces and can later be used by UI flows such as
-Contacts, Nearby, Favorites, Ignored, and Network.
+`lxmf_addresses.tsv` describes the older text address-book format. Current
+contact management uses the firmware-owned peer directory and its UI.
 
 Each LXMF address line has these fields:
 
@@ -340,15 +408,13 @@ public keys shown as 64 hexadecimal characters. `favorite`, `ignored`, and
 `trusted` are user-side address-book flags. When the runtime refreshes an
 address line from a new announce, it preserves those three flags.
 
-The runtime keeps the file bounded and updates an existing destination line
-instead of appending duplicates. On startup, Reticulum mode loads
-`lxmf_addresses.tsv` back into the LXMF peer cache before also loading the
-legacy ESP Preferences peer cache. Contacts and Nearby project a bounded latest
-view of this file, and active search scans the file streamingly so older saved
-or discovered peers can still be found without mounting the entire address book
-as LVGL objects. Ignored address-book rows are not projected into Nearby.
+These columns remain useful when inspecting old data. Creating this file is
+not a supported way to add contacts to current firmware.
 
-### Groups
+### Legacy Groups
+
+`/trailmate/reticulum/groups.tsv` is a pre-TMS migration source. Its records
+contain names and destinations, not shared encryption keys.
 
 Each group line has exactly three fields:
 
@@ -364,7 +430,8 @@ tab character between fields.
 `enabled`
 
 - `1`, `true`, `yes`, and `enabled` mean the group is active.
-- Any other value is treated as disabled.
+- `0`, `false`, `no`, and `disabled` mean the group is inactive.
+- Use one of those explicit values; malformed migration records require repair.
 - Disabled groups remain valid file entries, but they are not shown in the
   Groups chat list.
 
@@ -372,8 +439,8 @@ tab character between fields.
 
 - This is the display name shown in Contacts > Groups.
 - Maximum length is 31 bytes.
-- ASCII names are safest. Short UTF-8 names may work, but remember that Chinese
-  characters usually use 3 bytes each.
+- Measure UTF-8 names in bytes. Ten common three-byte Chinese characters use
+  30 bytes and leave room for one ASCII character within the 31-byte limit.
 - The name must not contain tabs.
 
 `destination_hash`
@@ -388,7 +455,7 @@ tab character between fields.
   Contacts single-peer chat, not in the Groups TSV unless that host has
   explicitly configured the same hash as a shared group destination.
 
-## Example
+### Legacy Example
 
 ```text
 # Trail Mate Reticulum groups
@@ -404,30 +471,21 @@ Notes:
 - Blank lines are ignored.
 - `version<TAB>1` is optional, but recommended.
 - Trail Mate currently supports up to 4 configured Reticulum groups.
-- Invalid group lines are skipped and logged as `[RTGroupConfig] skip invalid line`.
+- ESP migration validates the bounded file before importing its group table.
+  Invalid data requires repair rather than silently creating replacement groups.
 
-## Import Workflow
+## Migrating An Older Installation
 
-1. Power off Trail Mate or safely expose/remove the SD card.
-2. On a computer, create the folder:
+On an installation eligible for legacy migration, startup can import the old
+group metadata into the modern configuration. ESP migration validates the old
+file, materialises the working TMS configuration and retires the legacy source
+after a successful sync. Linux imports the legacy file only when upgrading the
+applicable older snapshot. A modern saved group list, including an intentionally
+empty list, is not overwritten by reopening Contacts or applying mesh settings.
 
-   ```text
-   trailmate/reticulum
-   ```
-
-3. Create or edit:
-
-   ```text
-   trailmate/reticulum/groups.tsv
-   ```
-
-4. Write one group per line using the TSV format above.
-5. Insert the SD card and boot Trail Mate.
-6. Switch the active protocol to `Reticulum`.
-7. Open Contacts > Groups.
-
-The Groups list refreshes from the SD file. Re-entering the Contacts page, changing
-protocol, or applying mesh config also reloads the SD group table.
+After migration, open each group and supply its shared key. The three-column
+legacy file cannot contain or reconstruct that key. Keep subsequent edits in
+the current group UI and normal working-configuration workflow.
 
 ## Adding From The Device UI
 
@@ -437,11 +495,28 @@ Tapping Add opens a Reticulum group configuration page with:
 
 - `Name`
 - `Destination hash`
+- `Shared key: 64 or 128 hex digits`
 
-Saving writes the SD-card TSV file immediately and reapplies the Reticulum mesh
-configuration. This UI is useful for small edits, but entering a 32-character
-hash on-device can be tedious. For repeatable setup, editing the TSV file on a
-computer is the preferred workflow.
+Use a nonempty name within 31 UTF-8 bytes. The full destination is 32 hex
+characters; the shared key must match the group owner's key. Save applies the
+group configuration and refreshes the adapter's key cache. Group metadata follows
+normal application configuration persistence, and the key has its separate
+settings record.
+
+For an existing group, open its action menu and select Settings. Leaving the key
+blank retains a usable key already stored for that same destination. Supplying
+a new key rotates it. The saved key is not prefilled into the editor. Coordinate
+rotation across the group's members so their address and key continue to match.
+
+Saving an existing destination updates that entry. Saving a different destination
+creates another entry when a slot is available; it does not move the old key to
+the new address. Delete the old group explicitly when it is no longer needed.
+Delete asks to remove the group and its shared key, then reapplies mesh settings.
+Factory Reset also includes the group-key settings namespace in its reset policy.
+
+The configured list and shared-key records each have four slots. A save or delete
+that cannot access or update key storage reports an error and keeps the editor
+open. Resolve the storage error before retrying.
 
 ## Location And Realtime Sharing
 
@@ -471,36 +546,49 @@ uses the Team appdata channel.
 
 ## Troubleshooting
 
-`SD card required`
-
-Trail Mate could not see a mounted SD card. Insert a card and re-enter Contacts
-> Groups or reboot.
-
 `No Reticulum groups`
 
-The SD card is present, but `/trailmate/reticulum/groups.tsv` does not exist or
-contains no enabled valid groups.
+The active application configuration contains no enabled group with a valid
+destination. Add a group and its shared key using Contacts > Groups.
 
 `Destination must be 32 hex chars`
 
 The destination field did not decode to exactly 16 bytes. Remove extra text and
 make sure the field contains 32 hexadecimal characters.
 
-`Group already exists`
+`Shared key required`
 
-The same destination hash is already present in the current group table.
+No usable key is stored for that destination. Enter the group's shared key;
+migration or copying group metadata alone does not provision it.
+
+`Key needs 64 or 128 hex digits`
+
+The key is not exactly 32 or 64 bytes encoded as hex. Remove whitespace and
+separators, and check its length with the group owner.
+
+`Cannot save shared key` / `Cannot remove shared key`
+
+The settings backend could not complete the operation, or its stored records
+need repair. The edited group is not applied by this action. Resolve the storage
+problem and retry.
+
+`Group list full`
+
+Four group entries are already configured. Edit the existing destination or
+delete an unused group before adding another.
 
 Messages sent from Groups are not received by another node
 
-Make sure the other node is listening on the same shared group destination hash.
+Make sure the other node is listening on the same shared group destination hash
+with the same shared key and that the selected carrier can reach it.
 Ordinary LXMF delivery peers are handled by Nearby or Contacts single-peer chat.
-Groups require shared destination configuration on both sides.
+Check the target's GROUP validation status when using a build under remediation.
 
 ## Current Boundary
 
-This file configures Trail Mate's supported Reticulum group subset. It is not a
-complete Reticulum configuration file and does not configure full upstream
-Reticulum propagation node policy.
+This guide covers Trail Mate's supported Reticulum group workflow. Network
+interfaces and propagation configuration belong to the separate
+[network configuration guide](reticulum_network_config.md).
 
 Trail Mate's Wi-Fi carrier currently implements the standard Reticulum
 TCPInterface packet framing so it can exchange raw Reticulum packets with a

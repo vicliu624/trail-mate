@@ -1550,6 +1550,26 @@ if(TRAIL_MATE_LINUX_BUILD_APP)
         target_link_libraries(trailmate_linux_mesh_worker_test PRIVATE trailmate_desktop_linux_common)
         add_test(NAME linux_mesh_worker COMMAND trailmate_linux_mesh_worker_test)
         set_tests_properties(linux_mesh_worker PROPERTIES TIMEOUT 20)
+        add_executable(trailmate_linux_reticulum_group_worker_test tests/linux_reticulum_group_worker_test.cpp)
+        target_compile_options(trailmate_linux_reticulum_group_worker_test PRIVATE -UNDEBUG)
+        target_link_libraries(trailmate_linux_reticulum_group_worker_test PRIVATE trailmate_desktop_linux_common)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT CMAKE_CROSSCOMPILING)
+            target_sources(trailmate_linux_reticulum_group_worker_test PRIVATE
+                "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/chat/linux_mesh_worker.cpp"
+                "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/chat/linux_reticulum_network.cpp"
+                "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/chat/linux_reticulum_links.cpp"
+                "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/chat/linux_reticulum_outgoing.cpp"
+                "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/chat/linux_sqlite_chat_store.cpp"
+                "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/platform/ui/settings_store.cpp"
+                "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/usecase/chat_service.cpp")
+            target_compile_options(trailmate_linux_reticulum_group_worker_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(trailmate_linux_reticulum_group_worker_test PRIVATE -fsanitize=address,undefined)
+        endif()
+        foreach(group_key_size IN ITEMS 32 64)
+            add_test(NAME linux_reticulum_group_worker_${group_key_size} COMMAND trailmate_linux_reticulum_group_worker_test ${group_key_size})
+            set_tests_properties(linux_reticulum_group_worker_${group_key_size} PROPERTIES TIMEOUT 30
+                ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:halt_on_error=1;UBSAN_OPTIONS=halt_on_error=1")
+        endforeach()
         add_executable(trailmate_linux_key_verification_failure_test tests/linux_key_verification_failure_test.cpp)
         target_link_libraries(trailmate_linux_key_verification_failure_test PRIVATE trailmate_desktop_ui)
         add_test(NAME linux_key_verification_failure COMMAND trailmate_linux_key_verification_failure_test)

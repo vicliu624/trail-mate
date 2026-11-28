@@ -306,6 +306,7 @@ static char s_manual_second_options[180] = {};
 static lv_obj_t* s_manual_datetime_focus_order[kManualDateTimeFocusCapacity] = {};
 static size_t s_manual_datetime_focus_count = 0;
 static std::unique_ptr<::ui::widgets::ImeWidget> s_text_modal_ime;
+static bool s_text_modal_edited = false;
 
 static ::ui::settings::SettingsModel& settings_model()
 {
@@ -1080,6 +1081,7 @@ static void bytes_to_wrapped_hash(const uint8_t* data, char* out, size_t out_len
 static void refresh_reticulum_identity_fields(app::IAppFacade& app_ctx,
                                               const app::AppConfig& cfg)
 {
+    copy_bounded(g_settings.rt_announce_state, sizeof(g_settings.rt_announce_state), "--");
     copy_bounded(g_settings.rt_identity_hash,
                  sizeof(g_settings.rt_identity_hash),
                  "--");
@@ -1100,6 +1102,27 @@ static void refresh_reticulum_identity_fields(app::IAppFacade& app_ctx,
     {
         return;
     }
+
+    const char* announce_state = "Announcements pending";
+    if (info.anonymous_peer) announce_state = "Disabled in anonymous mode";
+    else switch (info.announce_state)
+        {
+        case chat::ReticulumAnnounceState::Ready:
+            announce_state = "Ready to announce";
+            break;
+        case chat::ReticulumAnnounceState::WaitingForTime:
+            announce_state = "Waiting for time sync";
+            break;
+        case chat::ReticulumAnnounceState::StorageUnavailable:
+            announce_state = "Clock storage unavailable";
+            break;
+        case chat::ReticulumAnnounceState::NeedsRepair:
+            announce_state = "Clock history needs repair";
+            break;
+        default:
+            break;
+        }
+    copy_bounded(g_settings.rt_announce_state, sizeof(g_settings.rt_announce_state), announce_state);
 
     bytes_to_wrapped_hash(info.identity_hash,
                           g_settings.rt_identity_hash,
@@ -1409,25 +1432,25 @@ static void clear_message_db()
 
 static bool perform_factory_reset()
 {
-#if defined(ARDUINO_ARCH_ESP32)
-    const app::AppConfig& config = app::appFacade().readConfig();
-    if (!::platform::ui::reticulum_network_config::reset(config.reticulumConfig()))
-    {
-        ::ui::feedback::show_notice(::ui::i18n::tr("Unable to reset Reticulum configuration"), 3500);
-        return false;
-    }
-#endif
 #if defined(ARDUINO_ARCH_ESP32) || defined(TRAIL_MATE_PLATFORM_LINUX)
     if (!::platform::ui::settings_reset::begin())
     {
+        if (::platform::ui::settings_reset::pending())
+        {
+            ::ui::feedback::show_notice(::ui::i18n::tr("Resetting..."), 1500);
+            platform_delay_ms(300);
+            platform_restart();
+            return false;
+        }
         ::ui::feedback::show_notice(::ui::i18n::tr("Unable to reset configuration"), 3500);
         return false;
     }
-#endif
+#else
     for (const char* ns : ::platform::ui::settings_reset::kLegacyNamespaces)
     {
         prefs_clear_ns(ns);
     }
+#endif
 
     team::ui::team_ui_snapshot_store().clear();
 
@@ -2270,6 +2293,22 @@ static lv_obj_t* create_modal_root(lv_coord_t width, lv_coord_t height)
     return bg;
 }
 
+static void on_text_modal_changed(lv_event_t*)
+{
+    s_text_modal_edited = true;
+}
+
+static void begin_text_modal_edit_tracking(lv_obj_t* textarea)
+{
+    s_text_modal_edited = false;
+    lv_obj_add_event_cb(textarea, on_text_modal_changed, LV_EVENT_VALUE_CHANGED, nullptr);
+}
+
+static bool text_modal_has_changes(const char* displayed, const char* edited)
+{
+    return s_text_modal_edited || std::strcmp(displayed, edited) != 0;
+}
+
 static void on_text_save_clicked(lv_event_t* e)
 {
     (void)e;
@@ -2281,6 +2320,7 @@ static void on_text_save_clicked(lv_event_t* e)
     const char* text = lv_textarea_get_text(g_state.modal_textarea);
     if (g_state.editing_item->text_value && g_state.editing_item->text_max > 0)
     {
+        const bool text_changed = text_modal_has_changes(g_state.editing_item->text_value, text);
         strncpy(g_state.editing_item->text_value, text, g_state.editing_item->text_max - 1);
         g_state.editing_item->text_value[g_state.editing_item->text_max - 1] = '\0';
         const settings::ui::SettingId id = item_id(*g_state.editing_item);
@@ -2288,7 +2328,7 @@ static void on_text_save_clicked(lv_event_t* e)
         bool is_short_name = id == settings::ui::SettingId::ChatShort;
         update_item_value(*g_state.editing_widget);
         bool broadcast_nodeinfo = false;
-        if (is_user_name)
+        if (is_user_name && text_changed)
         {
             app::IAppFacade& app_ctx = app::appFacade();
             commit_app_config(
@@ -2304,7 +2344,7 @@ static void on_text_save_clicked(lv_event_t* e)
             app_ctx.applyUserInfo();
             broadcast_nodeinfo = true;
         }
-        if (is_short_name)
+        if (is_short_name && text_changed)
         {
             app::IAppFacade& app_ctx = app::appFacade();
             commit_app_config(
@@ -2329,6 +2369,9 @@ static void on_text_save_clicked(lv_event_t* e)
         }
         if (broadcast_nodeinfo)
         {
+            app::appFacade().getEffectiveUserInfo(g_settings.user_name, sizeof(g_settings.user_name),
+                                                  g_settings.short_name, sizeof(g_settings.short_name));
+            update_item_value(*g_state.editing_widget);
             app::appFacade().broadcastNodeInfo();
         }
         if (id == settings::ui::SettingId::MtPrimaryName)
@@ -3080,6 +3123,9 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
     modal_add_focus_obj(save_btn);
     modal_add_focus_obj(cancel_btn);
     lv_group_focus_obj(g_state.modal_textarea);
+    // Initial text, IME setup and focus can emit events. Track edits only once
+    // all initialization is complete, including edits that restore the same text.
+    begin_text_modal_edit_tracking(g_state.modal_textarea);
 }
 
 static void build_number_options(char* out,
@@ -5302,6 +5348,7 @@ static const settings::ui::SettingItem kMeshItems[] = {
 static const settings::ui::SettingItem kReticulumItems[] = {
     {"Bearer", settings::ui::SettingType::Enum, kReticulumBearerOptions, sizeof(kReticulumBearerOptions) / sizeof(kReticulumBearerOptions[0]), &g_settings.rt_bearer_policy, nullptr, nullptr, 0, false, "rt_bearer"},
     {"Display Name", settings::ui::SettingType::Info, nullptr, 0, nullptr, nullptr, g_settings.rt_display_name, sizeof(g_settings.rt_display_name), false, "rt_display_name"},
+    {"Announcements", settings::ui::SettingType::Info, nullptr, 0, nullptr, nullptr, g_settings.rt_announce_state, sizeof(g_settings.rt_announce_state), false, "rt_announce_state"},
     {"Identity Hash", settings::ui::SettingType::Info, nullptr, 0, nullptr, nullptr, g_settings.rt_identity_hash, sizeof(g_settings.rt_identity_hash), false, "rt_identity_hash"},
     {"LXMF Address", settings::ui::SettingType::Info, nullptr, 0, nullptr, nullptr, g_settings.rt_lxmf_address, sizeof(g_settings.rt_lxmf_address), false, "rt_lxmf_address"},
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)

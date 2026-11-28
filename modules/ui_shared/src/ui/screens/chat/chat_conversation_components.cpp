@@ -373,7 +373,8 @@ lv_color_t delivery_status_chip_color(::ui::chat::MessageDeliveryState delivery)
 }
 
 void update_delivery_status_chip(lv_obj_t* status_label,
-                                 ::ui::chat::MessageDeliveryState delivery)
+                                 ::ui::chat::MessageDeliveryState delivery,
+                                 bool receiver_acknowledgment = false)
 {
     if (!status_label)
     {
@@ -381,7 +382,9 @@ void update_delivery_status_chip(lv_obj_t* status_label,
     }
 
     lv_obj_t* chip = lv_obj_get_parent(status_label);
-    const char* text_key = delivery_status_text_key(delivery);
+    const char* text_key = receiver_acknowledgment && delivery == ::ui::chat::MessageDeliveryState::Delivered
+                               ? "Received"
+                               : delivery_status_text_key(delivery);
     if (!text_key || text_key[0] == '\0')
     {
         lv_label_set_text(status_label, "");
@@ -1181,7 +1184,9 @@ bool ChatConversationScreen::updateMessageStatus(const chat::MessageId msg_id,
             return true;
         }
 
-        update_delivery_status_chip(item.status_label, item.delivery);
+        update_delivery_status_chip(item.status_label, item.delivery,
+                                    item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
+                                        item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
         if (status == MessageStatus::Failed)
         {
             enableRetryAction(item);
@@ -1791,8 +1796,12 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
                                              "Sending...",
                                              delivery_status_chip_color(row.delivery),
                                              max_meta_w);
-        update_delivery_status_chip(item.status_label, row.delivery);
+        update_delivery_status_chip(item.status_label, row.delivery,
+                                    row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
+                                        row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
     }
+    if (row.local_storage_volatile)
+        (void)create_meta_chip(item.meta_row, "Volatile: lost on restart", lv_color_hex(0xF4E2B0), max_meta_w);
     CHAT_CONVERSATION_LOG("[ChatUiTrace] stage=create_message metadata_done local_id=%llu elapsed_ms=%lu\n",
                           static_cast<unsigned long long>(row.ref.local_id),
                           static_cast<unsigned long>(lv_tick_elaps(started_ms)));

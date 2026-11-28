@@ -878,7 +878,7 @@ void network_time_apply_task(void*)
     if (is_valid_network_epoch(epoch_seconds))
     {
         const bool applied =
-            ::platform::esp::boards::applySystemTimeAndSyncBoardRtc(epoch_seconds, "wifi_sntp");
+            ::platform::esp::boards::applySystemTimeAndSyncBoardRtc(epoch_seconds, "wifi_sntp", sys::EpochSource::Network);
         std::printf("[WiFi][Time] SNTP synced epoch=%lld rtc=%s\n",
                     static_cast<long long>(epoch_seconds),
                     applied ? "updated" : "update_failed");

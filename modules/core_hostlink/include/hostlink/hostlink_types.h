@@ -67,6 +67,7 @@ enum Capabilities : uint32_t
     CapSharedSignatureRecovery = 1u << 12,
     CapSharedConfirmationRecovery = 1u << 13,
     CapAutoInterfaceIfac = 1u << 14,
+    CapIntegratedLoRaIfac = 1u << 15,
 };
 
 enum class ConfigKey : uint8_t

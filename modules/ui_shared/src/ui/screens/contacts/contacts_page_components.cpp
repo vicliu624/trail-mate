@@ -6,6 +6,7 @@
 #include "ui/screens/contacts/contacts_page_components.h"
 #include "app/app_config.h"
 #include "app/app_facade_access.h"
+#include "chat/domain/reticulum_group_name.h"
 #include "chat/domain/reticulum_identity.h"
 #include "chat/infra/mesh_protocol_utils.h"
 #include "chat/infra/meshtastic/mt_radio_config.h"
@@ -15,6 +16,8 @@
 #include "chat/usecase/contact_service.h"
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
+#include "platform/ui/reticulum_group_edit.h"
+#include "platform/ui/reticulum_group_keys.h"
 #include "platform/ui/team_ui_store_runtime.h"
 #include "sys/clock.h"
 #include "team/protocol/team_position.h"
@@ -1953,38 +1956,66 @@ static void open_reticulum_group_config_modal()
 
     lv_obj_t* title = lv_label_create(win);
     apply_primary_text(title);
-    ::ui::i18n::set_label_text(title, "Add Reticulum Group");
+    ::ui::i18n::set_label_text(title, "Reticulum Group");
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
 
-    lv_obj_t* name_label = lv_label_create(win);
+    lv_obj_t* form = lv_obj_create(win);
+    lv_obj_set_size(form, LV_PCT(100), 126);
+    lv_obj_align(form, LV_ALIGN_TOP_MID, 0, 24);
+    lv_obj_set_style_bg_opa(form, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(form, 0, 0);
+    lv_obj_set_style_pad_all(form, 0, 0);
+    lv_obj_set_flex_flow(form, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(form, 2, 0);
+
+    lv_obj_t* name_label = lv_label_create(form);
     apply_primary_text(name_label);
     ::ui::i18n::set_label_text(name_label, "Name");
-    lv_obj_align(name_label, LV_ALIGN_TOP_LEFT, 0, 28);
 
-    g_contacts_state.reticulum_group_name_textarea = lv_textarea_create(win);
+    g_contacts_state.reticulum_group_name_textarea = lv_textarea_create(form);
     ::ui::widgets::attach_touch_text_editor(g_contacts_state.reticulum_group_name_textarea);
     lv_textarea_set_one_line(g_contacts_state.reticulum_group_name_textarea, true);
     lv_textarea_set_max_length(g_contacts_state.reticulum_group_name_textarea,
                                chat::kReticulumGroupNameMaxLen - 1);
     lv_obj_set_width(g_contacts_state.reticulum_group_name_textarea, LV_PCT(100));
-    lv_obj_align(g_contacts_state.reticulum_group_name_textarea, LV_ALIGN_TOP_MID, 0, 44);
+    lv_obj_set_height(g_contacts_state.reticulum_group_name_textarea, 28);
 
-    lv_obj_t* destination_label = lv_label_create(win);
+    lv_obj_t* destination_label = lv_label_create(form);
     apply_primary_text(destination_label);
     ::ui::i18n::set_label_text(destination_label, "Destination hash");
-    lv_obj_align(destination_label, LV_ALIGN_TOP_LEFT, 0, 78);
 
-    g_contacts_state.reticulum_group_destination_textarea = lv_textarea_create(win);
+    g_contacts_state.reticulum_group_destination_textarea = lv_textarea_create(form);
     ::ui::widgets::attach_touch_text_editor(g_contacts_state.reticulum_group_destination_textarea);
     lv_textarea_set_one_line(g_contacts_state.reticulum_group_destination_textarea, true);
     lv_textarea_set_max_length(g_contacts_state.reticulum_group_destination_textarea, 48);
     lv_obj_set_width(g_contacts_state.reticulum_group_destination_textarea, LV_PCT(100));
-    lv_obj_align(g_contacts_state.reticulum_group_destination_textarea, LV_ALIGN_TOP_MID, 0, 94);
+    lv_obj_set_height(g_contacts_state.reticulum_group_destination_textarea, 28);
+
+    lv_obj_t* key_label = lv_label_create(form);
+    apply_primary_text(key_label);
+    ::ui::i18n::set_label_text(key_label, "Shared key: 64 or 128 hex digits");
+    g_contacts_state.reticulum_group_key_textarea = lv_textarea_create(form);
+    ::ui::widgets::attach_touch_text_editor(g_contacts_state.reticulum_group_key_textarea);
+    lv_textarea_set_one_line(g_contacts_state.reticulum_group_key_textarea, true);
+    lv_textarea_set_password_mode(g_contacts_state.reticulum_group_key_textarea, true);
+    lv_textarea_set_max_length(g_contacts_state.reticulum_group_key_textarea, 128);
+    lv_obj_set_width(g_contacts_state.reticulum_group_key_textarea, LV_PCT(100));
+    lv_obj_set_height(g_contacts_state.reticulum_group_key_textarea, 28);
+    lv_textarea_set_placeholder_text(g_contacts_state.reticulum_group_key_textarea,
+                                     "Blank keeps an existing key");
+    if (const auto* selected = get_selected_reticulum_group())
+    {
+        lv_textarea_set_text(g_contacts_state.reticulum_group_name_textarea, selected->long_name);
+        char destination[33]{};
+        chat::formatReticulumDestinationHashText(selected->reticulum_identity,
+                                                 destination, sizeof(destination));
+        lv_textarea_set_text(g_contacts_state.reticulum_group_destination_textarea, destination);
+    }
 
     g_contacts_state.reticulum_group_error_label = lv_label_create(win);
     lv_label_set_text(g_contacts_state.reticulum_group_error_label, "");
     lv_obj_set_style_text_color(g_contacts_state.reticulum_group_error_label, lv_color_hex(kColorWarn), 0);
-    lv_obj_align(g_contacts_state.reticulum_group_error_label, LV_ALIGN_TOP_MID, 0, 126);
+    lv_obj_align(g_contacts_state.reticulum_group_error_label, LV_ALIGN_TOP_MID, 0, 148);
     lv_obj_add_flag(g_contacts_state.reticulum_group_error_label, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t* btn_row = lv_obj_create(win);
@@ -2022,6 +2053,7 @@ static void open_reticulum_group_config_modal()
 
     lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_name_textarea);
     lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_destination_textarea);
+    lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_key_textarea);
     lv_group_add_obj(g_contacts_state.modal_group, save_btn);
     lv_group_add_obj(g_contacts_state.modal_group, cancel_btn);
     lv_group_focus_obj(g_contacts_state.reticulum_group_name_textarea);
@@ -2034,21 +2066,27 @@ static void open_delete_confirm_modal()
         return;
     }
     const auto* node = get_selected_node();
-    if (!node)
+    const auto* group = get_selected_reticulum_group();
+    if (!node && !group)
     {
         return;
     }
 
-    g_contacts_state.modal_node_id = node->node_id;
+    g_contacts_state.modal_node_id = node ? node->node_id : 0;
+    g_contacts_state.modal_reticulum_group = group ? group->reticulum_identity : chat::ReticulumPeerIdentity{};
     modal_prepare_group();
     g_contacts_state.del_confirm_modal = create_modal_root(280, 140);
     lv_obj_t* win = lv_obj_get_child(g_contacts_state.del_confirm_modal, 0);
 
-    const std::string delete_name = node_display_name_for_contacts(*node);
-    const std::string msg = ::ui::i18n::format("Delete contact %s?", delete_name.c_str());
+    const std::string delete_name = group ? std::string(group->long_name) : node_display_name_for_contacts(*node);
+    const std::string msg = group
+                                ? ::ui::i18n::format("Delete group and shared key %s?", delete_name.c_str())
+                                : ::ui::i18n::format("Delete contact %s?", delete_name.c_str());
     lv_obj_t* label = lv_label_create(win);
     apply_primary_text(label);
     ::ui::i18n::set_label_text_raw(label, msg.c_str());
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 10);
 
     lv_obj_t* btn_row = lv_obj_create(win);
@@ -3034,7 +3072,8 @@ static void on_add_edit_cancel_clicked(lv_event_t* /*e*/)
 static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
 {
     if (!g_contacts_state.reticulum_group_name_textarea ||
-        !g_contacts_state.reticulum_group_destination_textarea)
+        !g_contacts_state.reticulum_group_destination_textarea ||
+        !g_contacts_state.reticulum_group_key_textarea)
     {
         return;
     }
@@ -3045,6 +3084,12 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
     if (!name || name[0] == '\0')
     {
         show_reticulum_group_error("Name required");
+        return;
+    }
+
+    if (!chat::validReticulumGroupName(name))
+    {
+        show_reticulum_group_error("Name needs valid UTF-8, max 31 bytes");
         return;
     }
 
@@ -3074,42 +3119,75 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
         show_reticulum_group_error("Configuration busy");
         return;
     }
+    namespace group_edits = ::platform::ui::reticulum_group_edits;
+    if (!group_edits::recover(edit))
+    {
+        show_reticulum_group_error("Group recovery pending; check storage");
+        return;
+    }
     auto& groups = edit.config().reticulumConfig().reticulum_groups;
 
     int free_slot = -1;
+    int existing_slot = -1;
     for (std::size_t index = 0; index < chat::kReticulumGroupDestinationMaxCount; ++index)
     {
         auto& group = groups[index];
-        if (group.enabled && chat::hasReticulumDestinationIdentity(group.identity) &&
+        if (chat::hasReticulumDestinationIdentity(group.identity) &&
             chat::sameReticulumDestinationHash(group.identity, identity))
         {
-            show_reticulum_group_error("Group already exists");
-            return;
+            existing_slot = static_cast<int>(index);
         }
-        if (free_slot < 0 &&
-            (!group.enabled || !chat::hasReticulumDestinationIdentity(group.identity)))
+        if (free_slot < 0 && !chat::hasReticulumDestinationIdentity(group.identity))
         {
             free_slot = static_cast<int>(index);
         }
     }
 
+    if (existing_slot >= 0) free_slot = existing_slot;
     if (free_slot < 0)
     {
         show_reticulum_group_error("Group list full");
         return;
     }
 
-    auto& group = groups[static_cast<std::size_t>(free_slot)];
-    group = chat::ReticulumGroupDestinationConfig{};
+    namespace group_keys = ::platform::ui::reticulum_group_keys;
+    group_keys::Secret key;
+    const char* key_text = lv_textarea_get_text(g_contacts_state.reticulum_group_key_textarea);
+    if (key_text && key_text[0])
+    {
+        if (!group_keys::parseHex(key_text, key))
+        {
+            show_reticulum_group_error("Key needs 64 or 128 hex digits");
+            return;
+        }
+    }
+    else if (group_keys::load(identity.destination_hash, key) != group_keys::Result::Ok)
+    {
+        show_reticulum_group_error("Shared key required");
+        return;
+    }
+
+    chat::ReticulumGroupDestinationConfig group{};
     group.enabled = true;
     std::snprintf(group.name, sizeof(group.name), "%s", name);
     group.identity = identity;
 
-    edit.commit(app::AppConfigChangeSet::mesh());
+    const auto saved = group_edits::GroupEditJournal::commit(edit,
+                                                             static_cast<std::size_t>(free_slot), group, &key);
+    if (saved != group_edits::Result::Ok)
+    {
+        show_reticulum_group_error(saved == group_edits::Result::Uncertain
+                                       ? "Group recovery pending; check storage"
+                                       : "Cannot save Reticulum group");
+        return;
+    }
+    edit.finishPersisted();
     app::configFacade().applyMeshConfig();
 
     g_contacts_state.reticulum_group_name_textarea = nullptr;
     g_contacts_state.reticulum_group_destination_textarea = nullptr;
+    lv_textarea_set_text(g_contacts_state.reticulum_group_key_textarea, "");
+    g_contacts_state.reticulum_group_key_textarea = nullptr;
     g_contacts_state.reticulum_group_error_label = nullptr;
     modal_close(g_contacts_state.reticulum_group_modal);
 
@@ -3126,6 +3204,9 @@ static void on_reticulum_group_cancel_clicked(lv_event_t* /*e*/)
 {
     g_contacts_state.reticulum_group_name_textarea = nullptr;
     g_contacts_state.reticulum_group_destination_textarea = nullptr;
+    if (g_contacts_state.reticulum_group_key_textarea)
+        lv_textarea_set_text(g_contacts_state.reticulum_group_key_textarea, "");
+    g_contacts_state.reticulum_group_key_textarea = nullptr;
     g_contacts_state.reticulum_group_error_label = nullptr;
     modal_close(g_contacts_state.reticulum_group_modal);
     contacts_focus_to_list();
@@ -3133,6 +3214,45 @@ static void on_reticulum_group_cancel_clicked(lv_event_t* /*e*/)
 
 static void on_del_confirm_clicked(lv_event_t* /*e*/)
 {
+    if (chat::hasReticulumDestinationIdentity(g_contacts_state.modal_reticulum_group))
+    {
+        auto edit = app::configFacade().beginConfigEdit();
+        if (!edit)
+        {
+            ::ui::feedback::show_notice("Configuration busy", 1800);
+            return;
+        }
+        namespace group_edits = ::platform::ui::reticulum_group_edits;
+        if (!group_edits::recover(edit))
+        {
+            ::ui::feedback::show_notice("Group recovery pending; check storage", 1800);
+            return;
+        }
+        auto& groups = edit.config().reticulumConfig().reticulum_groups;
+        for (std::size_t slot = 0; slot < chat::kReticulumGroupDestinationMaxCount; ++slot)
+        {
+            const auto& group = groups[slot];
+            if (chat::sameReticulumDestinationHash(group.identity, g_contacts_state.modal_reticulum_group))
+            {
+                const chat::ReticulumGroupDestinationConfig removed{};
+                if (group_edits::GroupEditJournal::commit(edit, slot, removed, nullptr) != group_edits::Result::Ok)
+                {
+                    ::ui::feedback::show_notice("Cannot remove Reticulum group", 1800);
+                    return;
+                }
+                break;
+            }
+        }
+        edit.finishPersisted();
+        app::configFacade().applyMeshConfig();
+        g_contacts_state.modal_reticulum_group = {};
+        modal_close(g_contacts_state.del_confirm_modal);
+        g_contacts_state.selected_index = -1;
+        refresh_contacts_data();
+        refresh_ui();
+        contacts_focus_to_list();
+        return;
+    }
     chat::ReticulumPeerIdentity reticulum_identity{};
     bool reticulum_contact = false;
     if (const auto* node = find_node_by_id(g_contacts_state.modal_node_id))
@@ -3609,7 +3729,10 @@ static void on_action_menu_item_clicked(lv_event_t* e)
         }
         break;
     case ActionMenuCommand::Edit:
-        open_add_edit_modal(true);
+        if (g_contacts_state.current_mode == ContactsMode::Groups)
+            open_reticulum_group_config_modal();
+        else
+            open_add_edit_modal(true);
         break;
     case ActionMenuCommand::Add:
         open_add_edit_modal(false);
@@ -3686,6 +3809,10 @@ static void open_action_menu_modal()
     else if (g_contacts_state.current_mode == ContactsMode::Team)
     {
         action_count += 1; // Position
+    }
+    else if (g_contacts_state.current_mode == ContactsMode::Groups)
+    {
+        action_count += 2; // Shared-key settings and deletion.
     }
     if (show_ignore)
     {
@@ -3810,6 +3937,11 @@ static void open_action_menu_modal()
     else if (g_contacts_state.current_mode == ContactsMode::Team)
     {
         add_action(ActionMenuCommand::Position, "Position");
+    }
+    else if (g_contacts_state.current_mode == ContactsMode::Groups)
+    {
+        add_action(ActionMenuCommand::Edit, "Settings");
+        add_action(ActionMenuCommand::Delete, "Delete");
     }
     if (show_ignore)
     {
@@ -4512,6 +4644,9 @@ void refresh_ui()
 
 void cleanup_modals()
 {
+    if (g_contacts_state.reticulum_group_key_textarea)
+        lv_textarea_set_text(g_contacts_state.reticulum_group_key_textarea, "");
+    g_contacts_state.reticulum_group_key_textarea = nullptr;
     ::ui::components::floating_search_box::close(g_contacts_state.search_box);
     ::ui::components::floating_search_box::close(g_contacts_state.lxmf_address_box);
     if (g_contacts_state.empty_label != nullptr)

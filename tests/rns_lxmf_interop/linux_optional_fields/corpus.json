@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "clock_epoch": 1794441600,
+  "oracle": {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "46.0.6"},
+  "cases": [
+    {
+      "name": "standard_telemetry_packet",
+      "transport": "packet",
+      "title": "可选字段 · 遥测",
+      "content": "F11 telemetry ordinary body 中文",
+      "fields": [[2, {"$hex": "80"}]],
+      "meaning": "Opaque LXMF telemetry bytes; no sensor-decoder semantics are asserted."
+    },
+    {
+      "name": "standard_ticket_packet",
+      "transport": "packet",
+      "title": "可选字段 · 票据",
+      "content": "F11 ticket ordinary body 中文",
+      "fields": [[12, [1794445200, {"$hex": "000102030405060708090a0b0c0d0e0f"}]]],
+      "meaning": "Official valid-format future ticket tuple; no ticket-provider use is asserted."
+    },
+    {
+      "name": "unknown_noncustom_packet",
+      "transport": "packet",
+      "title": "可选字段 · 扩展",
+      "content": "F11 future optional field ordinary body 中文",
+      "fields": [
+        [8, {"$hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"}],
+        [112, {"future": [1, true, {"$hex": "0020ff"}], "label": "保留字段"}]
+      ],
+      "meaning": "Known full thread hash plus unallocated future-reserved 0x70, not an implemented standard or custom application."
+    },
+    {
+      "name": "combined_optional_resource",
+      "transport": "resource",
+      "title": "可选字段 · Resource",
+      "content": "F11 combined Resource ordinary body 中文",
+      "fields": [
+        [2, {"$hex": "80"}],
+        [12, [1794445200, {"$hex": "000102030405060708090a0b0c0d0e0f"}]],
+        [8, {"$hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"}],
+        [112, {"future": [1, true, {"$hex": "0020ff"}]}],
+        [49, {"$repeat_utf8": ["中文", 200]}]
+      ],
+      "meaning": "The standard 0x31 UTF-8 quote has 1200 bytes and forces Resource delivery; it is not copied into the chat body."
+    }
+  ]
+}

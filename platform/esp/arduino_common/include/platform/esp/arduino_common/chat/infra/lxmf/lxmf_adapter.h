@@ -20,8 +20,16 @@
 
 #include "board/LoraBoard.h"
 #include "chat/infra/lxmf/lxmf_announce_defaults.h"
+#include "chat/infra/lxmf/lxmf_announce_plan.h"
+#include "chat/infra/lxmf/lxmf_consumer_scope.h"
+#include "chat/infra/lxmf/lxmf_delivery_postage_owner.h"
+#include "chat/infra/lxmf/lxmf_envelope_view.h"
+#include "chat/infra/lxmf/lxmf_incoming_receipts.h"
+#include "chat/infra/lxmf/lxmf_path_response_budget.h"
+#include "chat/infra/lxmf/lxmf_ticket_coordinator.h"
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/infra/mesh_incoming_queue.h"
+#include "chat/infra/reticulum/network_stamp_egress.h"
 #include "chat/ports/i_geocaching_transport.h"
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/ports/i_mesh_peer_directory.h"
@@ -45,6 +53,7 @@
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_peer_directory.h"
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_ping_service.h"
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_propagation_client.h"
+#include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_propagation_server.h"
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_propagation_stamp_runtime.h"
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_runtime_budget.h"
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_runtime_state.h"
@@ -53,6 +62,9 @@
 #include "platform/esp/arduino_common/chat/infra/reticulum/gateway_persistence.h"
 #include "platform/esp/arduino_common/chat/infra/reticulum/native_gateway_discovery.h"
 #include "platform/esp/arduino_common/chat/infra/reticulum/reticulum_interfaces.h"
+#include "platform/ui/reticulum_announce_clock_types.h"
+#include "platform/ui/reticulum_group_keys.h"
+#include "platform/ui/reticulum_call_preparation.h"
 #include "platform/ui/reticulum_page_runtime.h"
 
 #include <array>
@@ -68,6 +80,7 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     explicit LxmfAdapter(LoraBoard& board,
                          IMeshPeerDirectory* peer_directory = nullptr,
                          bool owns_integrated_radio = true);
+    ~LxmfAdapter() override;
 
     static void* operator new(std::size_t size);
     static void operator delete(void* ptr) noexcept;
@@ -115,6 +128,8 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     bool pollIncomingText(MeshIncomingText* out) override;
     void commitIncomingText(const MeshIncomingText& message,
                             bool durably_accepted);
+    void commitIncomingText(const MeshIncomingText& message,
+                            IncomingDeliveryAcceptance acceptance);
     bool sendAppData(ChannelId channel, uint32_t portnum,
                      const uint8_t* payload, size_t len,
                      NodeId dest = 0, bool want_ack = false,
@@ -153,6 +168,7 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     void handleRawPacket(const uint8_t* data, size_t size) override;
     void setLastRxStats(float rssi, float snr) override;
     void processSendQueue() override;
+    void retireNetworkPreparation();
 
   private:
     const TrackDeliveryBinding* track_delivery_binding_ = nullptr;
@@ -220,15 +236,79 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     bool gateway_custom_activity_seen_ = false;
     uint32_t network_config_generation_ = 0;
     runtime::AdapterScratchBuffers scratch_{};
+    using DeliveryOwner = postage::DeliveryPostageOwner;
+    DeliveryTicketCoordinator delivery_tickets_;
+    // Reverse destruction releases all later dynamic payload/carrier owners
+    // before these real accounting tokens. Metadata belongs to this Adapter;
+    // the temporary payload token is rebound to each full recipient key.
+    runtime::ResourceAdmissionLease::ConsumerExtra delivery_metadata_admission_;
+    runtime::ResourceAdmissionLease::ConsumerExtra delivery_admission_;
+    DeliveryOwner delivery_postage_;
+    runtime::ResourcePayloadBuffer delivery_waiting_;
+    bool delivery_payload_reserved_ = false;
+    static constexpr std::size_t kDeliveryPayloadReservation = 8U * runtime::kEspResourceDataLimit;
+    static constexpr std::size_t kDeliveryMetadataReservation = runtime::ResourceAdmissionLease::kConsumerLinkMetadata;
+    static constexpr std::size_t kDeliveryTransientMetadataReservation = runtime::kEspResourceGlobalMetadata;
+    struct DeliveryContinuation
+    {
+        enum class Phase : uint8_t
+        {
+            Idle,
+            WaitingProvider,
+            WaitingRecall,
+            Postage,
+            Transferred
+        };
+        DeliveryOwner::Binding binding;
+        DeliveryOwner::TicketSnapshot ticket;
+        const uint8_t* payload = nullptr;
+        std::size_t payload_size = 0, payload_capacity = 0, packed_size = 0;
+        std::array<uint8_t, 32> resource_hash{};
+        std::array<uint8_t, 16> resource_link{};
+        Phase phase = Phase::Idle;
+        bool ticket_mode = false, pow_mode = false, allow_propagation = true, propagation_batch = false, has_resource = false, dispatched = false;
+        bool cancelled = false, failure_notified = false;
+    } delivery_;
+    uint64_t delivery_provider_epoch_ = 0, delivery_transport_generation_ = 0;
+    uint32_t delivery_author_generation_ = 0, delivery_policy_generation_ = 0;
+    std::array<uint8_t, 16> delivery_local_source_{};
+    LxmfDeliveryTicket delivery_observed_ticket_;
+    reticulum::NetworkStampEgress network_stamp_egress_;
+    uint64_t network_stamp_transport_generation_ = 1;
+    bool network_announce_pending_ = false, network_announce_attempted_ = false;
+    struct NetworkLinkContinuation
+    {
+        runtime::DeferredLinkPayload deferred;
+        ::platform::ui::reticulum_call::PreparationToken call;
+        uint8_t destination[16]{}, identity[16]{}, delivery[16]{};
+        char name[32]{};
+        uint32_t started_ms = 0;
+        LocalDestinationKind kind = LocalDestinationKind::Delivery;
+        bool live = false, has_payload = false;
+    } network_link_;
     runtime::DeferredDiscoveryQueue deferred_discovery_;
     LxmfIdentity identity_;
     MeshConfig config_{};
+    std::array<::platform::ui::reticulum_group_keys::Secret,
+               kReticulumGroupDestinationMaxCount>
+        group_keys_{};
     static constexpr std::size_t kIncomingQueueDepth = 12;
     ::chat::infra::IncomingTextQueue<kIncomingQueueDepth, reticulum::kReticulumMtu> text_receive_queue_;
     ::chat::infra::IncomingDataQueue<kIncomingQueueDepth, reticulum::kReticulumMtu> data_receive_queue_;
     runtime::DestinationRegistry destination_registry_;
     runtime::PathManager path_manager_;
+    runtime::PathResponseBudget path_response_budget_;
     runtime::DeliveryAttemptLedger delivery_attempt_ledger_;
+    runtime::IncomingReceiptLedger<24> incoming_receipts_;
+    const runtime::IncomingReceiptTransport* active_incoming_receipt_ = nullptr;
+    runtime::PropagationServerPending pending_propagation_;
+    runtime::PropagationServerLocalDrain local_propagation_;
+    void pumpPropagationCustody();
+    void pumpPropagationLocalDelivery();
+    bool* active_incoming_receipt_failed_ = nullptr;
+    uint32_t incoming_receipt_retry_ms_ = 0;
+    bool incoming_receipt_retry_started_ = false;
+    bool incomingCustodyCurrent(const runtime::IncomingReceipt& receipt);
     runtime::LinkManager link_manager_;
     runtime::AnnounceIngestor announce_ingestor_;
     runtime::ReticulumPacketRouter packet_router_;
@@ -242,6 +322,8 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     std::string user_long_name_;
     std::string user_short_name_;
     runtime::AnnounceScheduler announce_scheduler_;
+    runtime::AnnouncePlan announce_plan_;
+    uint32_t announce_time_observation_revision_ = 0;
     runtime::RawRxTelemetry rx_telemetry_;
     runtime::GeocachingDiscoveryBudget geocaching_discovery_budget_;
     runtime::GeocachingDiscoveryProbe geocaching_discovery_probe_;
@@ -255,6 +337,19 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
 
     RuntimeBudget makeRuntimeBudget() const;
     void processRuntime();
+    bool networkStampContextCurrent() const;
+    void refreshNetworkStampWork();
+    void pumpNetworkStampEgress(const RuntimeBudget& budget);
+    void pumpNetworkLinkPreparation();
+    void cancelNetworkLinkPreparation(bool failed);
+    void resetNetworkStampEgress();
+    reticulum::NetworkEgressState prepareNetworkAnnounceStamp(LocalDestinationKind kind, const uint8_t*& proof);
+    reticulum::NetworkEgressState prepareNetworkLinkKeys(const uint8_t destination[16], LocalDestinationKind kind,
+                                                         const PeerInfo* peer, reticulum::NetworkLinkKeyView& keys);
+    bool queueNetworkLinkPayload(runtime::ResourcePayloadBuffer&& payload, MessageId id);
+    LinkSession* finishNetworkLinkPreparation(const PeerInfo* peer, const PathEntry* path);
+    LinkSession* finishPreparedNetworkLink(const PathEntry* path, const uint8_t* peer_signing,
+                                           const reticulum::NetworkLinkKeyView& keys);
     void maintainGatewayDiscovery();
     void processRadioPackets(const RuntimeBudget& budget);
     bool processOneRadioPacket(const reticulum::interfaces::RxPacket& packet,
@@ -271,10 +366,12 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     bool hasDeferredDiscoveryPacket(
         const uint8_t packet_hash[reticulum::kFullHashSize]) const;
     void processDeferredDiscoveryPackets(const RuntimeBudget& budget);
-    void maybeAnnounce();
+    void maybeAnnounce(bool allow_periodic = true);
+    bool sendPendingAnnounces(uint32_t now_ms);
     bool sendAnnounce(LocalDestinationKind kind = LocalDestinationKind::Delivery,
-                      reticulum::PacketContext context = reticulum::PacketContext::None);
-    bool lastAnnounceTxReachedRequiredInterfaces(bool sent) const;
+                      reticulum::PacketContext context = reticulum::PacketContext::None,
+                      reticulum::interfaces::InterfaceId interface_id = reticulum::interfaces::kInvalidInterfaceId,
+                      ::platform::ui::reticulum_announce_clock::NextStatus* clock_status = nullptr);
     bool handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len,
                               const reticulum::ParsedPacket& packet,
                               reticulum::interfaces::InterfaceKind ingress_interface,
@@ -301,9 +398,23 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
         const reticulum::ParsedPacket& packet,
         reticulum::interfaces::InterfaceKind ingress_interface);
     bool sendProofForPacket(const uint8_t* raw_packet, size_t raw_len);
+    bool sendProofForPacketHash(const uint8_t* packet_hash, uint8_t ingress_interface);
+    bool sendLinkPacketProofHash(LinkSession& session, const uint8_t* packet_hash);
+    void releaseIncomingReceipt(const runtime::IncomingReceipt& receipt);
+    void pumpIncomingReceipts(bool force = false);
+    runtime::IncomingReceiptLedger<24>::Reservation reserveIncomingReceipt(
+        const MeshIncomingText& message, const uint8_t* local_destination,
+        const uint8_t* source_destination, LinkSession* session);
+    bool acceptEnvelopeWithReceipt(const runtime::IncomingReceiptTransport& transport,
+                                   const uint8_t* plaintext, size_t plaintext_len,
+                                   const uint8_t* raw_packet, size_t raw_len,
+                                   uint8_t* out_message_hash = nullptr,
+                                   bool* out_awaiting_commit = nullptr,
+                                   LinkSession* incoming_delivery_session = nullptr);
     bool sendPathRequest(PeerInfo& peer);
     bool sendPathRequestForDestination(
-        const uint8_t destination_hash[reticulum::kTruncatedHashSize]);
+        const uint8_t destination_hash[reticulum::kTruncatedHashSize],
+        bool wifi_only = false);
     bool shouldRequestPath(const PeerInfo& peer) const;
     LinkSession* ensureOutboundLinkSession(PeerInfo& peer,
                                            LocalDestinationKind kind,
@@ -325,6 +436,22 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
                              bool track_user_message,
                              OutboundLxmfDispatch* out_dispatch,
                              bool allow_propagation = true);
+    bool bindDeliveryTickets();
+    MeshSendResult sendTextToResolvedPeer(ChannelId channel, const std::string& text, PeerInfo& peer);
+    bool reserveDeliveryPostage(const PeerInfo& peer);
+    bool queueDeliveryPostage(const PeerInfo& peer, ByteSpan packed_payload,
+                              bool allow_propagation, OutboundLxmfDispatch& dispatch);
+    DeliveryOwner::Time deliveryPostageTime() const;
+    bool deliveryPostageCurrent() const;
+    bool matchesDeliveryPayload(const runtime::ResourcePayloadBuffer& payload, MessageId id) const;
+    bool matchesDeliveryUpload(const PendingPropagationUpload& upload) const;
+    void observeVerifiedDeliveryTicket(const PeerInfo& peer, const EnvelopeView& envelope);
+    bool deliveryPostageRetained();
+    void resetDeliveryPostage(bool failed);
+    void invalidateDeliveryTickets();
+    void pumpDeliveryPostage();
+    DeliveryOwner::Handoff dispatchPreparedDelivery(runtime::ResourcePayloadBuffer& envelope,
+                                                    const uint8_t hash[32]);
     bool queuePropagationUpload(PeerInfo& recipient,
                                 const uint8_t* lxmf_message,
                                 size_t lxmf_message_len,
@@ -350,7 +477,7 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     bool sendPropagationSyncRequest(LinkSession& session,
                                     PropagationSyncStage next_stage,
                                     const runtime::PropagationIdList* wants,
-                                    const runtime::PropagationIdList* haves,
+                                    const runtime::PropagationHaveList* haves,
                                     bool include_transfer_limit);
     void processPropagationSyncResponse(LinkSession& session);
     bool respondToSidebandTelemetryRequest(
@@ -445,7 +572,7 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     void pumpPendingPingRequests();
     void pumpNomadPageRequests();
     void completeNomadPageRequest(PendingNomadPageRequest& request,
-                                  const runtime::ResourcePayloadBuffer& packed_response);
+                                  ByteSpan packed_response);
     PendingNomadPageRequest* findPendingNomadPageRequestById(
         const uint8_t destination_hash[reticulum::kTruncatedHashSize],
         const uint8_t* request_id,
@@ -530,7 +657,11 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     bool handleLinkResourceProof(LinkSession& session,
                                  const reticulum::ParsedPacket& packet);
     bool handlePropagationBatch(LinkSession& session,
-                                const uint8_t* plaintext, size_t plaintext_len);
+                                const uint8_t* plaintext, size_t plaintext_len,
+                                const runtime::IncomingReceiptTransport* transport = nullptr,
+                                bool* out_awaiting_commit = nullptr,
+                                runtime::ResourceStorage<uint8_t>* retained_payload = nullptr,
+                                LinkResourceTransfer* resource = nullptr);
     bool handlePropagationRequest(LinkSession& session,
                                   const DecodedLinkRequest& request,
                                   const uint8_t* request_id,
@@ -538,7 +669,8 @@ class LxmfAdapter : public IMeshAdapter, private runtime::IPeerProjectionSink
     bool acceptPropagatedDelivery(const uint8_t* propagated_payload,
                                   size_t propagated_payload_len,
                                   uint8_t* out_message_hash = nullptr,
-                                  bool* out_awaiting_commit = nullptr);
+                                  bool* out_awaiting_commit = nullptr,
+                                  runtime::ConsumerAdmissionScope* consumer_scope = nullptr);
     bool requestNextResourceWindow(LinkSession& session,
                                    LinkResourceTransfer& resource);
     bool advertiseLinkResource(LinkSession& session,

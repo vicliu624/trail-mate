@@ -57,15 +57,17 @@ connection generation.
 
 ## Configuration and platform capabilities
 
-Generic configuration/TMS admission accepts Auto and TCP IFAC records. The ESP
-adapter still supports IFAC only on its TCP bearer and rejects unsupported Auto
-access during validation, before applying any settings owner. A native-to-ESP
-document test checks that rejection occurs in the validation pass.
+Generic configuration/TMS admission accepts configured Auto, TCP and integrated
+LoRa IFAC records. ESP Auto now owns its access profile at the UDP boundary;
+native Auto retains the implementation and historical evidence below. The
+native-to-ESP document control covers protected Auto/LoRa round trips, while
+invalid sizes or incomplete access groups still fail the validation pass.
 
-HostLink advertises `CapAutoInterfaceIfac` (bit 14) for the native bearer. The web
+HostLink advertises `CapAutoInterfaceIfac` (bit 14) for supported Auto bearers and
+`CapIntegratedLoRaIfac` (bit 15) for the integrated radio implementation. The web
 editor gates Auto access controls on this feature bit, without model-name
 checks. Existing access records can always be removed to repair a document.
-Firmware without the bit keeps its existing TCP controls. The complete existing
+Firmware without the relevant bit keeps its existing TCP controls. The complete existing
 document schema and native transactional import/restart boundary remain in use.
 
 ## Evidence and limits

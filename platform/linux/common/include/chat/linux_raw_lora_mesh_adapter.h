@@ -13,6 +13,7 @@
 
 #include "chat/delivery/chat_delivery_types.h"
 #include "chat/domain/chat_model.h"
+#include "chat/domain/reticulum_network_config.h"
 #include "chat/infra/meshtastic/mt_packet_wire.h"
 #include "chat/infra/rnode/rnode_packet_wire.h"
 #include "chat/infra/voice/vmp_control_ingress.h"
@@ -28,6 +29,11 @@
 #include "platform/linux/mesh/linux_meshcore_identity.h"
 #include "platform/linux/packet_radio.h"
 #include "platform/linux/retry_backoff.h"
+
+namespace chat::reticulum
+{
+class InterfaceAccessCodec;
+}
 
 namespace trailmate::linux_app
 {
@@ -64,6 +70,9 @@ class LinuxRawLoraMeshAdapter final : public ::chat::IMeshAdapter
     using ReticulumPacketSink = void (*)(void*, const ReticulumPacket&);
     void setReticulumPacketSink(ReticulumPacketSink, void*);
     bool sendReticulumControl(const uint8_t*, size_t);
+    bool configureReticulumAccess(const ::chat::reticulum::InterfaceAccessConfig&, bool enabled = true);
+    size_t reticulumPacketCapacity() const;
+    uint64_t reticulumAccessGeneration() const { return reticulum_access_generation_; }
     std::vector<::chat::NodeId> encryptedPeerIds() const;
     std::vector<::mesh::PeerPublicKey> peerPublicKeys() const;
     void cancelPendingSends();
@@ -263,6 +272,12 @@ class LinuxRawLoraMeshAdapter final : public ::chat::IMeshAdapter
     ReticulumPacketSink reticulum_sink_ = nullptr;
     void* reticulum_context_ = nullptr;
     ::chat::rnode::ReassemblyState reticulum_reassembly_{};
+    ::chat::reticulum::InterfaceAccessConfig reticulum_access_config_{};
+    std::unique_ptr<::chat::reticulum::InterfaceAccessCodec> reticulum_access_;
+    bool reticulum_access_ready_ = true;
+    bool reticulum_radio_enabled_ = true;
+    uint64_t reticulum_access_generation_ = 1;
+    std::array<uint8_t, ::chat::rnode::kRNodeMaxPayloadSize> reticulum_wire_{};
     ::chat::rnode::EncodedAirPacketSet reticulum_tx_{};
     ReticulumPacket reticulum_rx_{};
     uint8_t reticulum_sequence_ = 0;

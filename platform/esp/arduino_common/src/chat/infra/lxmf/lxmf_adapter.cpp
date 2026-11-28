@@ -15,9 +15,18 @@
  * @file lxmf_adapter.cpp
  * @brief Device-side LXMF adapter over the existing RNode raw carrier
  */
+#include "chat/infra/lxmf/lxmf_consumer_scope.h"
+#include "chat/infra/lxmf/lxmf_delivery_ticket_fields.h"
+#include "chat/infra/lxmf/lxmf_delivery_view.h"
 #include "chat/infra/lxmf/lxmf_incoming_envelope.h"
+#include "chat/infra/lxmf/lxmf_resource_admission.h"
+#include "chat/infra/lxmf/lxmf_resource_receive.h"
 #include "chat/infra/lxmf/lxmf_resource_wire.h"
+#include "chat/infra/lxmf/lxmf_signature_view.h"
 #include "chat/infra/reticulum/link_handshake_wire.h"
+#include "chat/infra/reticulum/network_stamp_config_binding.h"
+#include "chat/infra/reticulum/network_stamp_link_wire.h"
+#include "platform/ui/reticulum_network_stamp_store.h"
 
 #include "chat/infra/reticulum/path_request_wire.h"
 #include "geocaching/protocol/sign_record.h"
@@ -27,10 +36,13 @@
 #include "track_sharing/device_signer.h"
 #endif
 
+#include "platform/esp/arduino_common/chat/infra/store/esp_nvs_lxmf_tickets.h"
+#include "platform/esp/arduino_common/storage/storage_runtime.h"
 #include "platform/esp/arduino_common/voice/vmp_pager_session.h"
 
 #include "chat/domain/contact_types.h"
 #include "chat/domain/reticulum_identity.h"
+#include "chat/infra/lxmf/lxmf_announce_readiness.h"
 #include "chat/infra/meshcore/crypto/ed25519/ed_25519.h"
 #include "chat/infra/reticulum/audio_call_wire.h"
 #include "chat/infra/reticulum/lxst_telephony_wire.h"
@@ -47,12 +59,15 @@
 #include "platform/esp/common/reticulum_crypto_compat.h"
 #include "platform/esp/common/reticulum_runtime_compat.h"
 #include "platform/ui/gps_runtime.h"
+#include "platform/ui/reticulum_announce_clock.h"
 #include "platform/ui/reticulum_call_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
 #include "platform/ui/reticulum_network_config_runtime.h"
+#include "platform/ui/reticulum_network_work.h"
 #include "platform/ui/reticulum_page_runtime.h"
 #include "platform/ui/reticulum_receive_runtime.h"
 #include "platform/ui/screen_runtime.h"
+#include "sys/epoch_observation.h"
 #include "sys/event_bus.h"
 
 #include <bzlib.h>
@@ -991,6 +1006,7 @@ LxmfAdapter::LxmfAdapter(LoraBoard& board,
                          IMeshPeerDirectory* peer_directory,
                          bool owns_integrated_radio)
     : interfaces_(board, owns_integrated_radio),
+      delivery_tickets_(::platform::esp::arduino_common::storage::lxmf_ticket_provider()),
       peer_directory_service_(peer_directory),
       geocaching_only_(!owns_integrated_radio)
 {
@@ -1001,6 +1017,17 @@ LxmfAdapter::LxmfAdapter(LoraBoard& board,
     {
         next_app_packet_id_ = 1;
     }
+}
+LxmfAdapter::~LxmfAdapter()
+{
+    invalidateDeliveryTickets();
+    cancelNetworkLinkPreparation(false);
+    ::platform::ui::reticulum_network_work::cancel(this);
+}
+void LxmfAdapter::retireNetworkPreparation()
+{
+    invalidateDeliveryTickets();
+    resetNetworkStampEgress();
 }
 
 void* LxmfAdapter::operator new(std::size_t size)
@@ -1059,6 +1086,417 @@ bool LxmfAdapter::sendText(ChannelId channel, const std::string& text,
     return result.ok;
 }
 
+LxmfAdapter::DeliveryOwner::Time LxmfAdapter::deliveryPostageTime() const
+{
+    const uint32_t seconds = now_epoch_seconds();
+    const bool trusted = is_valid_epoch(seconds);
+    return {millis(), trusted ? double(seconds) : 0, trusted};
+}
+
+bool LxmfAdapter::bindDeliveryTickets()
+{
+    if (!identity_.isReady()) return false;
+    auto& provider = ::platform::esp::arduino_common::storage::lxmf_ticket_provider();
+    if (delivery_provider_epoch_ && delivery_author_generation_ == identity_.authorGeneration() &&
+        delivery_policy_generation_ == network_config_generation_ &&
+        delivery_transport_generation_ == network_stamp_transport_generation_ &&
+        !std::memcmp(delivery_local_source_.data(), identity_.destinationHash(), 16))
+        return provider.generation() == delivery_provider_epoch_;
+    resetDeliveryPostage(true);
+    const uint64_t generation = provider.generation();
+    if (generation == UINT64_MAX || !provider.advanceGeneration(generation + 1)) return false;
+    std::copy_n(identity_.destinationHash(), 16, delivery_local_source_.begin());
+    delivery_provider_epoch_ = generation + 1;
+    delivery_author_generation_ = identity_.authorGeneration();
+    delivery_policy_generation_ = network_config_generation_;
+    delivery_transport_generation_ = network_stamp_transport_generation_;
+    return delivery_tickets_.bind(delivery_local_source_, delivery_provider_epoch_);
+}
+
+bool LxmfAdapter::reserveDeliveryPostage(const PeerInfo& peer)
+{
+#if defined(ESP_PLATFORM)
+    static_assert(kMaxLxmfMessageLen <= 500, "Review the ordinary sender capacity ledger when its producer grows");
+    static_assert(sizeof(runtime::DeferredLinkPayload) <= 32 && sizeof(PendingPropagationUpload) <= 128 &&
+                      sizeof(runtime::DeliveryAttemptReceipt) <= 128 && sizeof(runtime::LinkResourceTransfer) <= 512 &&
+                      sizeof(runtime::ResourceTransferStorage<uint8_t>) <= 12,
+                  "Review sender metadata bounds after type growth");
+#endif
+    if (delivery_.phase != DeliveryContinuation::Phase::Idle || delivery_payload_reserved_ || !bindDeliveryTickets()) return false;
+    if (!delivery_metadata_admission_.active())
+    {
+        // A domain-separated instance key owns retained carrier metadata. It
+        // is never a peer key, and remains valid across identity changes.
+        constexpr char domain[] = "lxmf.sender.metadata";
+        const uintptr_t instance = reinterpret_cast<uintptr_t>(this);
+        if (!reticulum::fullHashJoined(reinterpret_cast<const uint8_t*>(domain), sizeof(domain) - 1,
+                                       reinterpret_cast<const uint8_t*>(&instance), sizeof(instance), scratch_.announce_tx_packet) ||
+            !delivery_metadata_admission_.acquire(scratch_.announce_tx_packet)) return false;
+        if (!delivery_metadata_admission_.tryReserveExtra(0, kDeliveryMetadataReservation))
+        {
+            delivery_metadata_admission_.release();
+            return false;
+        }
+    }
+    if (!delivery_admission_.acquire(peer.destination_hash)) return false;
+    // Existing ordinary producer: packed<=500, canonical+tail<=630. PN adds
+    // cipher<=704/transient<=720, outer32, and batch<=784; resource stream<=788,
+    // token<=848 and aggregate part bytes<=848. Token padding, old/new vector
+    // growth and the single PN workblock256000 remain below512KiB even when
+    // conservatively overlapped. No outgoing compression callback is supplied,
+    // so this path allocates no bzip workspace. The64KiB metadata charge covers
+    // parts/descriptors and retained deferred/PN/receipt vector capacities; it
+    // stays active until this Adapter's later carrier members are destroyed.
+    // Old/new receipt and hashmap arrays can coexist during bounded growth.
+    // Their temporary metadata is charged to the current recipient separately
+    // from the Adapter's retained64KiB metadata reservation.
+    if (!delivery_admission_.tryReserveExtra(kDeliveryPayloadReservation, kDeliveryTransientMetadataReservation))
+    {
+        delivery_admission_.release();
+        return false;
+    }
+    delivery_payload_reserved_ = true;
+    return true;
+}
+
+bool LxmfAdapter::queueDeliveryPostage(const PeerInfo& peer, ByteSpan packed,
+                                       bool allow_propagation, OutboundLxmfDispatch& dispatch)
+{
+    if (!delivery_admission_.active() || delivery_.phase != DeliveryContinuation::Phase::Idle ||
+        !packed.data || !packed.size || packed.size > kMaxLxmfMessageLen)
+    {
+        dispatch.failure = MeshOperationFailure::Busy;
+        return false;
+    }
+    runtime::RuntimeByteBuffer signed_part(packed.size + 64, 0);
+    size_t signed_size = signed_part.size();
+    uint8_t signature[64]{};
+    delivery_waiting_.reserve(packed.size + 96 + 34);
+    delivery_waiting_.resize(packed.size + 96);
+    size_t envelope_size = delivery_waiting_.size();
+    if (!buildSignedPart(peer.destination_hash, identity_.destinationHash(), packed.data, packed.size,
+                         signed_part.data(), &signed_size, dispatch.message_hash) ||
+        !identity_.sign(signed_part.data(), signed_size, signature) ||
+        !packMessage(peer.destination_hash, identity_.destinationHash(), signature, packed.data, packed.size,
+                     delivery_waiting_.data(), &envelope_size))
+    {
+        dispatch.failure = MeshOperationFailure::CryptoFailed;
+        return false;
+    }
+    delivery_waiting_.resize(envelope_size);
+    delivery_.packed_size = packed.size;
+    dispatch.message_id = messageIdFromHash(dispatch.message_hash);
+    auto& binding = delivery_.binding;
+    std::copy_n(dispatch.message_hash, 32, binding.message_hash.begin());
+    std::copy_n(peer.destination_hash, 16, binding.destination.begin());
+    std::copy_n(identity_.destinationHash(), 16, binding.source.begin());
+    binding.message = dispatch.message_id;
+    binding.generation = delivery_provider_epoch_;
+    binding.cost = peer.delivery_stamp_cost;
+    const auto& propagation = rtnet::active().propagation;
+    const bool propagation_only = allow_propagation && propagation.enabled &&
+                                  propagation.delivery == reticulum::LxmfDeliveryPreference::Propagated;
+    binding.deadline_ms = millis() + (propagation_only ? kPropagationUploadTtlMs : 45000U);
+    delivery_.allow_propagation = allow_propagation;
+    delivery_.phase = DeliveryContinuation::Phase::WaitingProvider;
+    dispatch.ok = true;
+    dispatch.result_event_deferred = true;
+    dispatch.path = "delivery_postage";
+    delivery_notifier_.queued(dispatch.message_id);
+    return true;
+}
+
+bool LxmfAdapter::matchesDeliveryPayload(const runtime::ResourcePayloadBuffer& payload, MessageId id) const
+{
+    // A full binding accompanies this exact moved allocation. ID alone never
+    // selects another custom payload or a different session's deferred work.
+    return delivery_.phase == DeliveryContinuation::Phase::Transferred && id == delivery_.binding.message &&
+           delivery_.payload && payload.data() == delivery_.payload && payload.size() == delivery_.payload_size &&
+           payload.capacity() == delivery_.payload_capacity &&
+           (delivery_.propagation_batch || (payload.size() >= 96 &&
+                                            !std::memcmp(payload.data(), delivery_.binding.destination.data(), 16) &&
+                                            !std::memcmp(payload.data() + 16, delivery_.binding.source.data(), 16)));
+}
+
+bool LxmfAdapter::matchesDeliveryUpload(const PendingPropagationUpload& upload) const
+{
+    return delivery_.phase == DeliveryContinuation::Phase::Transferred &&
+           !std::memcmp(upload.message_hash, delivery_.binding.message_hash.data(), 32) &&
+           !std::memcmp(upload.destination_hash, delivery_.binding.destination.data(), 16);
+}
+
+bool LxmfAdapter::deliveryPostageCurrent() const
+{
+    if (delivery_.phase == DeliveryContinuation::Phase::Idle || delivery_.cancelled || !identity_.isReady() || !config_.tx_enabled ||
+        delivery_author_generation_ != identity_.authorGeneration() || delivery_policy_generation_ != network_config_generation_ ||
+        delivery_transport_generation_ != network_stamp_transport_generation_ ||
+        delivery_.binding.generation != delivery_provider_epoch_ ||
+        std::memcmp(delivery_.binding.source.data(), identity_.destinationHash(), 16)) return false;
+    const auto& provider = ::platform::esp::arduino_common::storage::lxmf_ticket_provider();
+    const auto network = rtnet::status();
+    if (!network.valid || network.generation != delivery_policy_generation_) return false;
+    if (provider.generation() != delivery_provider_epoch_ ||
+        provider.state() == ::chat::infra::EspNvsLxmfTickets::State::Failed ||
+        provider.state() == ::chat::infra::EspNvsLxmfTickets::State::Stopped) return false;
+    if (!provider.accepting() && !(provider.state() == ::chat::infra::EspNvsLxmfTickets::State::Initializing &&
+                                   delivery_.phase == DeliveryContinuation::Phase::WaitingProvider)) return false;
+    const auto time = deliveryPostageTime();
+    if (!time.utc_trusted || int32_t(time.now_ms - delivery_.binding.deadline_ms) >= 0) return false;
+    const auto* peer = destination_registry_.findByDestinationHash(delivery_.binding.destination.data());
+    if (!peer || peer->delivery_stamp_cost != delivery_.binding.cost) return false;
+    if (delivery_.ticket_mode)
+    {
+        const auto request = delivery_tickets_.request();
+        return request.generation == delivery_.ticket.request.generation && request.token == delivery_.ticket.request.token &&
+               delivery_.ticket.ticket.key.local_source == delivery_.binding.source &&
+               delivery_.ticket.ticket.key.remote_destination == delivery_.binding.destination &&
+               delivery_.ticket.ticket.live(time.utc_s);
+    }
+    if (delivery_.phase == DeliveryContinuation::Phase::WaitingProvider ||
+        delivery_.phase == DeliveryContinuation::Phase::WaitingRecall) return true;
+    return !delivery_.pow_mode || delivery_.binding.cost.fresh(static_cast<uint32_t>(time.utc_s));
+}
+
+bool LxmfAdapter::deliveryPostageRetained()
+{
+    bool retained = network_link_.has_payload && matchesDeliveryPayload(network_link_.deferred.payload, network_link_.deferred.message_id);
+    link_manager_.forEachSession([&](const LinkSession& session)
+                                 {
+        for (const auto& payload : session.deferred_payloads) retained |= matchesDeliveryPayload(payload.payload, payload.message_id);
+        if (delivery_.has_resource && !std::memcmp(session.link_id, delivery_.resource_link.data(), 16))
+            for (const auto& resource : session.outgoing_resources)
+                retained |= !std::memcmp(resource.resource_hash, delivery_.resource_hash.data(), 32); });
+    for (const auto& upload : propagation_client_.state().pending_uploads) retained |= matchesDeliveryUpload(upload);
+    return retained;
+}
+
+void LxmfAdapter::resetDeliveryPostage(bool failed)
+{
+    const MessageId message = delivery_.binding.message;
+    bool failure_published = delivery_.failure_notified;
+    if (network_link_.has_payload && matchesDeliveryPayload(network_link_.deferred.payload, network_link_.deferred.message_id))
+    {
+        cancelNetworkLinkPreparation(true);
+        failure_published = true;
+    }
+    link_manager_.forEachSession([&](LinkSession& session)
+                                 {
+        auto& payloads = session.deferred_payloads;
+        for (auto at = payloads.begin(); at != payloads.end();)
+            if (matchesDeliveryPayload(at->payload, at->message_id)) at = payloads.erase(at);
+            else ++at;
+        if (delivery_.has_resource && !std::memcmp(session.link_id, delivery_.resource_link.data(), 16))
+        {
+            runtime::eraseLinkResourceByHash(session.outgoing_resources, delivery_.resource_hash.data());
+            delivery_attempt_ledger_.removeLinkResourceReceipt(session.link_id, delivery_.resource_hash.data());
+        } });
+    auto& uploads = propagation_client_.state().pending_uploads;
+    for (auto at = uploads.begin(); at != uploads.end();)
+    {
+        if (!matchesDeliveryUpload(*at))
+        {
+            ++at;
+            continue;
+        }
+        if (at == uploads.begin() && at->state == runtime::PropagationUploadState::Stamping) propagation_client_.stamp().reset();
+        delivery_attempt_ledger_.removePropagationReceipt(at->transient_id);
+        at = uploads.erase(at);
+    }
+    delivery_postage_.reset();
+    runtime::ResourcePayloadBuffer{}.swap(delivery_waiting_);
+    delivery_tickets_.cancel();
+    delivery_ = {};
+    delivery_admission_.release();
+    delivery_payload_reserved_ = false;
+    if (failed && message && !failure_published) delivery_notifier_.failed(message);
+}
+
+void LxmfAdapter::invalidateDeliveryTickets()
+{
+    if (!delivery_provider_epoch_ && delivery_.phase == DeliveryContinuation::Phase::Idle && !delivery_payload_reserved_) return;
+    resetDeliveryPostage(true);
+    auto& provider = ::platform::esp::arduino_common::storage::lxmf_ticket_provider();
+    const auto generation = provider.generation();
+    if (generation != UINT64_MAX) (void)provider.advanceGeneration(generation + 1);
+    delivery_provider_epoch_ = 0;
+}
+
+void LxmfAdapter::pumpDeliveryPostage()
+{
+    using Phase = DeliveryContinuation::Phase;
+    if (!bindDeliveryTickets())
+    {
+        resetDeliveryPostage(true);
+        return;
+    }
+    const auto time = deliveryPostageTime();
+    delivery_tickets_.tick(time.utc_s, time.utc_trusted);
+    if (delivery_.phase == Phase::Idle) return;
+    if (delivery_.phase == Phase::Transferred)
+    {
+        if (!deliveryPostageRetained()) resetDeliveryPostage(false);
+        else if (!delivery_.dispatched && !deliveryPostageCurrent()) resetDeliveryPostage(true);
+        return;
+    }
+    if (!deliveryPostageCurrent())
+    {
+        resetDeliveryPostage(true);
+        return;
+    }
+    auto& provider = ::platform::esp::arduino_common::storage::lxmf_ticket_provider();
+    if (delivery_.phase == Phase::WaitingProvider)
+    {
+        if (provider.state() == ::chat::infra::EspNvsLxmfTickets::State::Initializing) return;
+        LxmfTicketKey key;
+        key.local_source = delivery_.binding.source;
+        key.remote_destination = delivery_.binding.destination;
+        if (delivery_tickets_.beginRecall(key) != DeliveryTicketCoordinator::Begin::Started)
+        {
+            resetDeliveryPostage(true);
+            return;
+        }
+        delivery_.phase = Phase::WaitingRecall;
+    }
+    if (delivery_.phase == Phase::WaitingRecall)
+    {
+        const auto state = delivery_tickets_.state();
+        if (state == DeliveryTicketCoordinator::State::Admitting || state == DeliveryTicketCoordinator::State::Waiting) return;
+        if (state == DeliveryTicketCoordinator::State::Ticket)
+        {
+            DeliveryTicketCoordinator::Selection selection;
+            if (!delivery_tickets_.copyTicket(selection, time.utc_s, time.utc_trusted))
+            {
+                resetDeliveryPostage(true);
+                return;
+            }
+            delivery_.ticket = {selection.ticket, selection.request};
+            delivery_.ticket_mode = true;
+        }
+        else if (state != DeliveryTicketCoordinator::State::NoTicket)
+        {
+            resetDeliveryPostage(true);
+            return;
+        }
+        delivery_.pow_mode = !delivery_.ticket_mode &&
+                             delivery_.binding.cost.state == ReticulumDeliveryStampCostState::AdvertisedCostQ8 &&
+                             delivery_.binding.cost.fresh(static_cast<uint32_t>(time.utc_s));
+        const auto result = delivery_postage_.adopt(
+            std::move(delivery_waiting_), delivery_.binding, time,
+            [](void*, uint8_t* bytes, size_t size)
+            { fillRandomBytes(bytes, size); return bytes && size; },
+            nullptr,
+            delivery_.ticket_mode ? &delivery_.ticket : nullptr);
+        if (result != DeliveryOwner::Result::Pending)
+        {
+            resetDeliveryPostage(true);
+            return;
+        }
+        delivery_.phase = Phase::Postage;
+    }
+    DeliveryOwner::Current current{delivery_.binding, delivery_tickets_.request()};
+    const auto result = delivery_postage_.poll(current, time);
+    if (result == DeliveryOwner::Result::Failed)
+    {
+        resetDeliveryPostage(true);
+        return;
+    }
+    if (result != DeliveryOwner::Result::Ready) return;
+    const auto handed = delivery_postage_.tryHandoff(
+        current, time,
+        [](void* context, auto& envelope, const uint8_t* hash)
+        { return static_cast<LxmfAdapter*>(context)->dispatchPreparedDelivery(envelope, hash); },
+        this);
+    if (handed == DeliveryOwner::Handoff::Failed) resetDeliveryPostage(true);
+    else if (handed == DeliveryOwner::Handoff::Transferred && !deliveryPostageRetained()) resetDeliveryPostage(false);
+}
+
+LxmfAdapter::DeliveryOwner::Handoff LxmfAdapter::dispatchPreparedDelivery(runtime::ResourcePayloadBuffer& envelope, const uint8_t hash[32])
+{
+    if (!deliveryPostageCurrent() || std::memcmp(hash, delivery_.binding.message_hash.data(), 32)) return DeliveryOwner::Handoff::Failed;
+    auto* peer = findOrLoadPeerByDestinationHash(delivery_.binding.destination.data());
+    if (!peer || peer->delivery_stamp_cost != delivery_.binding.cost) return DeliveryOwner::Handoff::Failed;
+    auto* session = findActiveLinkSessionByDestination(peer->destination_hash, LocalDestinationKind::Delivery);
+    const size_t direct_wire_size = reticulum::kPacketHeader1Size + LxmfIdentity::kEncPubKeySize +
+                                    reticulum::tokenSizeForPlaintext(envelope.size() - 16);
+    const bool opportunistic = !session && delivery_.packed_size <= 256 &&
+                               direct_wire_size <= reticulum::kReticulumMtu && peerHasUsableRatchet(*peer);
+    const auto& config = rtnet::active().propagation;
+    const bool propagation = delivery_.allow_propagation && config.enabled;
+    const auto plan = runtime::ReticulumDeliveryPlanner::plan({session != nullptr, opportunistic, propagation,
+                                                               config.delivery, propagation && config.delivery == reticulum::LxmfDeliveryPreference::Automatic && !session && !opportunistic && selectActivePropagationPeer()});
+    if (plan.propagation_first && propagation_client_.canQueueUpload(kMaxPendingPropagationUploads))
+    {
+        OutboundLxmfDispatch dispatch;
+        // Select the actual current peer/ratchet once, after bounded work. A
+        // failed encryption is terminal; it never retries with the base key.
+        if (!queuePropagationUpload(*peer, envelope.data(), envelope.size(), delivery_.binding.message, hash, true, &dispatch))
+            return DeliveryOwner::Handoff::Failed;
+        delivery_.phase = DeliveryContinuation::Phase::Transferred;
+        return DeliveryOwner::Handoff::Transferred;
+    }
+    if (plan.propagation_only) return DeliveryOwner::Handoff::Retained;
+    if (opportunistic)
+    {
+        size_t packet_size = sizeof(scratch_.lxmf_tx_packet);
+        if (!buildEncryptedPacketForPeer(*peer, envelope.data() + 16, envelope.size() - 16, scratch_.lxmf_tx_packet, &packet_size) ||
+            !routeAndSendPacket(scratch_.lxmf_tx_packet, packet_size, true)) return DeliveryOwner::Handoff::Failed;
+        reticulum::computePacketHash(scratch_.lxmf_tx_packet, packet_size, scratch_.announce_tx_packet);
+        delivery_attempt_ledger_.noteDirectPacketReceipt(scratch_.announce_tx_packet, peer->destination_hash, peer->sig_pub,
+                                                         delivery_.binding.message, millis(), kMaxPendingDeliveryReceipts);
+        delivery_notifier_.sent(delivery_.binding.message);
+        delivery_.dispatched = true;
+        delivery_.phase = DeliveryContinuation::Phase::Transferred;
+        return DeliveryOwner::Handoff::Transferred;
+    }
+    bool started = false;
+    if (!session) session = ensureOutboundLinkSession(*peer, LocalDestinationKind::Delivery, &started);
+    if (!session && !started) return DeliveryOwner::Handoff::Retained;
+    // One ordinary flight never grows a shared deferred backlog. Existing
+    // custom entries drain through their unchanged owner before this move.
+    if (session && !session->deferred_payloads.empty()) return DeliveryOwner::Handoff::Retained;
+    delivery_.payload = envelope.data();
+    delivery_.payload_size = envelope.size();
+    delivery_.payload_capacity = envelope.capacity();
+    if (!session)
+    {
+        if (!queueNetworkLinkPayload(std::move(envelope), delivery_.binding.message)) return DeliveryOwner::Handoff::Retained;
+        delivery_.phase = DeliveryContinuation::Phase::Transferred;
+        return DeliveryOwner::Handoff::Transferred;
+    }
+    runtime::DeferredLinkPayload deferred;
+    deferred.payload = std::move(envelope);
+    deferred.message_id = delivery_.binding.message;
+    delivery_.phase = DeliveryContinuation::Phase::Transferred;
+    link_manager_.appendDeferredPayload(*session, std::move(deferred));
+    if (session->state == LinkState::Active) flushDeferredLinkPayloads(*session);
+    return DeliveryOwner::Handoff::Transferred;
+}
+
+void LxmfAdapter::observeVerifiedDeliveryTicket(const PeerInfo& peer, const EnvelopeView& envelope)
+{
+    // The caller already verified first-four signature and payload structure.
+    // Recompute full identity/destination binding before observing an optional
+    // ticket; lookup by the shortened NodeID is never authority here.
+    auto* key = scratch_.announce_tx_signed;
+    std::memcpy(key, peer.enc_pub, 32);
+    std::memcpy(key + 32, peer.sig_pub, 32);
+    auto* identity = scratch_.announce_tx_payload;
+    auto* name = identity + 16;
+    auto* destination = name + 10;
+    reticulum::computeIdentityHash(key, identity);
+    reticulum::computeNameHash("lxmf", "delivery", name);
+    reticulum::computeDestinationHash(name, identity, destination);
+    if (std::memcmp(identity, peer.identity_hash, 16) || std::memcmp(destination, peer.destination_hash, 16) ||
+        std::memcmp(destination, envelope.source_hash, 16) || std::memcmp(envelope.destination_hash, identity_.destinationHash(), 16)) return;
+    delivery_observed_ticket_ = {};
+    LxmfTicketKey ticket_key;
+    std::copy_n(identity_.destinationHash(), 16, ticket_key.local_source.begin());
+    std::copy_n(envelope.source_hash, 16, ticket_key.remote_destination.begin());
+    if (extractDeliveryTicketField(envelope.packed_payload, ticket_key, delivery_observed_ticket_) == DeliveryTicketFieldStatus::Present)
+        (void)delivery_tickets_.observeAuthenticated(delivery_observed_ticket_);
+    delivery_observed_ticket_ = {};
+}
+
 bool LxmfAdapter::dispatchLxmfPayload(PeerInfo& peer,
                                       const uint8_t* packed_payload,
                                       size_t packed_payload_len,
@@ -1071,6 +1509,9 @@ bool LxmfAdapter::dispatchLxmfPayload(PeerInfo& peer,
         return false;
     }
     *out_dispatch = OutboundLxmfDispatch{};
+
+    if (track_user_message)
+        return queueDeliveryPostage(peer, {packed_payload, packed_payload_len}, allow_propagation, *out_dispatch);
 
     if (shouldRequestPath(peer))
     {
@@ -1202,6 +1643,12 @@ bool LxmfAdapter::dispatchLxmfPayload(PeerInfo& peer,
         bool started = false;
         LinkSession* session =
             ensureOutboundLinkSession(peer, LocalDestinationKind::Delivery, &started);
+        if (!session && started)
+        {
+            lxmf_message.resize(lxmf_message_len);
+            out_dispatch->ok = queueNetworkLinkPayload(std::move(lxmf_message), track_user_message ? out_dispatch->message_id : 0);
+            out_dispatch->result_event_deferred = out_dispatch->ok && track_user_message;
+        }
         if (session)
         {
             runtime::DeferredLinkPayload deferred{};
@@ -1249,7 +1696,7 @@ LxmfAdapter::selectActivePropagationPeer()
     {
         if (!config.automatic_node)
         {
-            (void)sendPathRequestForDestination(config.node_hash);
+            (void)sendPathRequestForDestination(config.node_hash, true);
         }
         return nullptr;
     }
@@ -1409,6 +1856,11 @@ bool LxmfAdapter::queueReadyPropagationUpload(
     PendingPropagationUpload& upload,
     const PropagationPeerState& node)
 {
+    if (matchesDeliveryUpload(upload) && !deliveryPostageCurrent())
+    {
+        propagation_client_.markUploadFailed(upload);
+        return false;
+    }
     if (upload.state != runtime::PropagationUploadState::Ready ||
         upload.transient_data.empty() ||
         !preparePropagationPeer(node, &propagation_client_.peerScratch()))
@@ -1424,6 +1876,7 @@ bool LxmfAdapter::queueReadyPropagationUpload(
     {
         return false;
     }
+    if (matchesDeliveryUpload(upload) && !session->deferred_payloads.empty()) return false;
 
     runtime::RuntimeByteSpanList messages;
     messages.push_back(ByteSpan{upload.transient_data.data(),
@@ -1438,6 +1891,14 @@ bool LxmfAdapter::queueReadyPropagationUpload(
         return false;
     }
     batch.resize(batch_len);
+
+    if (matchesDeliveryUpload(upload))
+    {
+        delivery_.payload = batch.data();
+        delivery_.payload_size = batch.size();
+        delivery_.payload_capacity = batch.capacity();
+        delivery_.propagation_batch = true;
+    }
 
     runtime::DeferredLinkPayload deferred{};
     deferred.payload = std::move(batch);
@@ -1520,7 +1981,7 @@ void LxmfAdapter::processPropagationClient()
              : nullptr;
     if (node && !node_path)
     {
-        (void)sendPathRequestForDestination(node->propagation_hash);
+        (void)sendPathRequestForDestination(node->propagation_hash, true);
         return;
     }
     if (node && isLoRaPath(node_path))
@@ -1654,7 +2115,7 @@ bool LxmfAdapter::sendPropagationSyncRequest(
     LinkSession& session,
     PropagationSyncStage next_stage,
     const runtime::PropagationIdList* wants,
-    const runtime::PropagationIdList* haves,
+    const runtime::PropagationHaveList* haves,
     bool include_transfer_limit)
 {
     if (session.state != LinkState::Active ||
@@ -1665,16 +2126,18 @@ bool LxmfAdapter::sendPropagationSyncRequest(
 
     const size_t item_count = (wants ? wants->size() : 0U) +
                               (haves ? haves->size() : 0U);
-    runtime::ResourcePayloadBuffer packed_data(32U + item_count * 35U, 0);
+    runtime::ResourceStorage<uint8_t> packed_data;
+    if (!packed_data.assign(32U + item_count * 35U, 0)) return false;
     size_t packed_data_len = packed_data.size();
-    const runtime::RuntimeByteSpanList want_spans =
-        wants ? runtime::makeRuntimeByteSpans(*wants)
-              : runtime::RuntimeByteSpanList{};
-    const runtime::RuntimeByteSpanList have_spans =
-        haves ? runtime::makeRuntimeByteSpans(*haves)
-              : runtime::RuntimeByteSpanList{};
-    const ByteSpanList want_view = runtime::viewRuntimeByteSpans(want_spans);
-    const ByteSpanList have_view = runtime::viewRuntimeByteSpans(have_spans);
+    runtime::ResourceStorage<ByteSpan> want_spans, have_spans;
+    if (!want_spans.resize(wants ? wants->size() : 0U) ||
+        !have_spans.resize(haves ? haves->size() : 0U)) return false;
+    for (size_t i = 0; i < want_spans.size(); ++i)
+        want_spans[i] = {(*wants)[i].data(), (*wants)[i].size()};
+    for (size_t i = 0; i < have_spans.size(); ++i)
+        have_spans[i] = {(*haves)[i].data(), (*haves)[i].size()};
+    const ByteSpanList want_view{want_spans.data(), want_spans.size()};
+    const ByteSpanList have_view{have_spans.data(), have_spans.size()};
     if (!encodePropagationGetRequestPayloadSpans(wants ? &want_view : nullptr,
                                                  haves ? &have_view : nullptr,
                                                  include_transfer_limit,
@@ -1690,7 +2153,8 @@ bool LxmfAdapter::sendPropagationSyncRequest(
     runtime::propagationServicePathHash(
         runtime::PropagationServicePath::Get,
         path_hash);
-    runtime::ResourcePayloadBuffer request_payload(packed_data.size() + 64U, 0);
+    runtime::ResourceStorage<uint8_t> request_payload;
+    if (!request_payload.assign(packed_data.size() + 64U, 0)) return false;
     size_t request_payload_len = request_payload.size();
     if (!encodeLinkRequestPayload(
             static_cast<double>(currentTimestampSeconds()),
@@ -1707,11 +2171,11 @@ bool LxmfAdapter::sendPropagationSyncRequest(
 
     uint8_t request_id[reticulum::kTruncatedHashSize] = {};
     bool sent = false;
+    LinkPendingRequest* pending_request = nullptr;
     if (request_payload.size() <= session.mdu)
     {
-        runtime::ResourcePayloadBuffer wire_payload(
-            reticulum::tokenSizeForPlaintext(request_payload.size()),
-            0);
+        runtime::ResourceStorage<uint8_t> wire_payload;
+        if (!wire_payload.assign(reticulum::tokenSizeForPlaintext(request_payload.size()), 0)) return false;
         size_t wire_payload_len = wire_payload.size();
         if (!encryptLinkPayload(session,
                                 request_payload.data(),
@@ -1740,6 +2204,8 @@ bool LxmfAdapter::sendPropagationSyncRequest(
         reticulum::computeTruncatedPacketHash(scratch_.lxmf_tx_packet,
                                               packet_len,
                                               request_id);
+        pending_request = link_manager_.queuePendingRequest(session, request_id, sizeof(request_id), millis(), false);
+        if (!pending_request) return false;
         sent = session.interface_id !=
                        reticulum::interfaces::kInvalidInterfaceId
                    ? interfaces_.sendPacketOn(session.interface_id,
@@ -1752,6 +2218,8 @@ bool LxmfAdapter::sendPropagationSyncRequest(
         reticulum::truncatedHash(request_payload.data(),
                                  request_payload.size(),
                                  request_id);
+        pending_request = link_manager_.queuePendingRequest(session, request_id, sizeof(request_id), millis(), true);
+        if (!pending_request) return false;
         sent = queueOutgoingResource(session,
                                      request_payload.data(),
                                      request_payload.size(),
@@ -1761,14 +2229,9 @@ bool LxmfAdapter::sendPropagationSyncRequest(
     }
     if (!sent)
     {
+        if (pending_request) link_manager_.erasePendingRequest(session, *pending_request);
         return false;
     }
-
-    link_manager_.queuePendingRequest(session,
-                                      request_id,
-                                      sizeof(request_id),
-                                      millis(),
-                                      request_payload.size() > session.mdu);
     propagation_client_.markSyncRequestSent(request_id, next_stage);
     link_manager_.touchOutbound(session, millis());
     Serial.printf("[LXMF][PropagationSync] request stage=%u wants=%u haves=%u resource=%u\n",
@@ -1825,8 +2288,8 @@ void LxmfAdapter::processPropagationSyncResponse(LinkSession& session)
     {
         runtime::PropagationIdList remote_ids;
         const bool decoded =
-            decodePropagationIdListPayload(pending->response.data(),
-                                           pending->response.size(),
+            decodePropagationIdListPayload(runtime::pendingResponseBytes(*pending).data,
+                                           runtime::pendingResponseBytes(*pending).size,
                                            runtime::appendRuntimeByteBufferCallback,
                                            &remote_ids);
         link_manager_.erasePendingRequest(session, *pending);
@@ -1858,14 +2321,16 @@ void LxmfAdapter::processPropagationSyncResponse(LinkSession& session)
     if (propagation_client_.syncStage() == PropagationSyncStage::Downloading &&
         pending && pending->response_ready)
     {
-        runtime::PropagationMessageList messages;
-        const bool decoded =
-            decodePropagationMessageListPayload(pending->response.data(),
-                                                pending->response.size(),
-                                                runtime::appendRuntimeByteBufferCallback,
-                                                &messages);
-        link_manager_.erasePendingRequest(session, *pending);
-        pending = nullptr;
+        const ByteSpan messages = runtime::pendingResponseBytes(*pending);
+        runtime::ConsumerAdmissionScope consumer_scope;
+        const bool budgeted = consumer_scope.acquire(session.link_id, session.incarnation,
+                                                     pending->resource_response_admission.active() ? &pending->resource_response_admission : nullptr,
+                                                     pending->resource_response_admission.active() ? 0 : messages.size);
+        const bool decoded = budgeted && visitPropagationMessageListView(
+                                             messages.data, messages.size,
+                                             [](const uint8_t*, size_t, void*)
+                                             { return true; },
+                                             nullptr);
         if (!decoded)
         {
             propagation_client_.markSyncFailed();
@@ -1876,51 +2341,72 @@ void LxmfAdapter::processPropagationSyncResponse(LinkSession& session)
             uint8_t local_delivery[reticulum::kTruncatedHashSize] = {};
             localDestinationHash(LocalDestinationKind::Delivery,
                                  local_delivery);
-            for (const auto& message : messages)
-            {
-                if (message.size() <= reticulum::kTruncatedHashSize ||
-                    !hashesEqual(message.data(),
-                                 local_delivery,
-                                 sizeof(local_delivery)))
-                {
-                    continue;
-                }
-                uint8_t transient_id[reticulum::kFullHashSize] = {};
-                reticulum::fullHash(message.data(),
-                                    message.size(),
-                                    transient_id);
-                uint8_t message_hash[reticulum::kFullHashSize] = {};
-                bool awaiting_commit = false;
-                if (acceptPropagatedDelivery(
-                        message.data() + reticulum::kTruncatedHashSize,
-                        message.size() - reticulum::kTruncatedHashSize,
-                        message_hash,
-                        &awaiting_commit))
-                {
-                    if (awaiting_commit)
-                    {
-                        if (!propagation_client_.registerDeliveryCommit(
-                                transient_id,
-                                message_hash,
-                                config.max_messages_per_sync))
-                        {
-                            delivery_commit_registration_failed = true;
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        propagation_client_.rememberDeliveredTransient(
-                            transient_id,
-                            currentTimestampSeconds(),
-                            kMaxPropagationTransients);
-                    }
-                }
-            }
+            (void)visitPropagationMessageListView(messages.data, messages.size,
+                                                  [&](const uint8_t* message_data, size_t message_size)
+                                                  {
+                                                      if (message_size <= reticulum::kTruncatedHashSize ||
+                                                          !hashesEqual(message_data,
+                                                                       local_delivery,
+                                                                       sizeof(local_delivery)))
+                                                      {
+                                                          return true;
+                                                      }
+                                                      uint8_t transient_id[reticulum::kFullHashSize] = {};
+                                                      reticulum::fullHash(message_data,
+                                                                          message_size,
+                                                                          transient_id);
+                                                      uint8_t message_hash[reticulum::kFullHashSize] = {};
+                                                      bool awaiting_commit = false;
+                                                      runtime::IncomingReceiptTransport receipt_transport;
+                                                      receipt_transport.kind = runtime::IncomingProofKind::PropagationCustody;
+                                                      std::memcpy(receipt_transport.transient_id.data(), transient_id, sizeof(transient_id));
+                                                      std::memcpy(receipt_transport.propagation_node.data(), propagation_client_.state().active_node_hash, 16);
+                                                      std::memcpy(receipt_transport.propagation_request.data(), propagation_client_.state().sync_request_id, 16);
+                                                      std::memcpy(receipt_transport.link_id.data(), session.link_id, 16);
+                                                      std::memcpy(receipt_transport.peer_identity_hash.data(), session.remote_identity_hash, 16);
+                                                      receipt_transport.link_generation = session.incarnation;
+                                                      receipt_transport.ingress_interface = session.interface_id;
+                                                      bool receipt_reservation_failed = false;
+                                                      struct RestoreReceipt
+                                                      {
+                                                          LxmfAdapter& adapter;
+                                                          const runtime::IncomingReceiptTransport* previous;
+                                                          bool* previous_failed;
+                                                          ~RestoreReceipt()
+                                                          {
+                                                              adapter.active_incoming_receipt_ = previous;
+                                                              adapter.active_incoming_receipt_failed_ = previous_failed;
+                                                          }
+                                                      } restore{*this, active_incoming_receipt_, active_incoming_receipt_failed_};
+                                                      active_incoming_receipt_ = &receipt_transport;
+                                                      active_incoming_receipt_failed_ = &receipt_reservation_failed;
+                                                      const bool accepted = acceptPropagatedDelivery(
+                                                          message_data + reticulum::kTruncatedHashSize,
+                                                          message_size - reticulum::kTruncatedHashSize,
+                                                          message_hash,
+                                                          &awaiting_commit, &consumer_scope);
+                                                      if (receipt_reservation_failed)
+                                                      {
+                                                          delivery_commit_registration_failed = true;
+                                                          return false;
+                                                      }
+                                                      if (accepted && !awaiting_commit)
+                                                      {
+                                                          // Transport consumption also includes signature rejection
+                                                          // and fields-only handlers. None is persistent custody.
+                                                          delivery_commit_registration_failed = true;
+                                                          return false;
+                                                      }
+                                                      return true;
+                                                  });
             propagation_client_.noteDownloadResult(
                 delivery_commit_registration_failed,
                 millis());
         }
+        // The response owns every borrowed message throughout synchronous
+        // decryption, envelope consumption and commit registration.
+        link_manager_.erasePendingRequest(session, *pending);
+        pending = nullptr;
     }
 
     if (propagation_client_.syncStage() == PropagationSyncStage::AwaitingPersistence)
@@ -1949,7 +2435,14 @@ void LxmfAdapter::processPropagationSyncResponse(LinkSession& session)
         }
         else
         {
-            propagation_client_.markSyncFailed();
+            const auto& state = propagation_client_.state();
+            const uint32_t retry_started = state.persistence_started_ms != 0
+                                               ? state.persistence_started_ms
+                                               : state.sync_started_ms;
+            if (retry_started == 0 || (millis() - retry_started) > kLinkRequestTtlMs)
+                propagation_client_.markSyncFailed();
+            else
+                return;
         }
         if (propagation_client_.syncStage() == PropagationSyncStage::Acknowledging)
         {
@@ -2058,7 +2551,7 @@ DeviceAuthorResult LxmfAdapter::exportDeviceIdentityBackup(uint32_t generation, 
 DeviceIdentityRestoreResult LxmfAdapter::restoreDeviceIdentity(const hostlink::management::IdentityRestoreView& request, uint8_t* work, size_t capacity)
 {
 #if (defined(ESP_PLATFORM) && !defined(ARDUINO)) || defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
-    bool network_busy = delivery_attempt_ledger_.size() != 0 || !network_page_client_.empty() ||
+    bool network_busy = network_link_.live || delivery_attempt_ledger_.size() != 0 || !network_page_client_.empty() ||
                         propagation_client_.hasPendingUploads() || propagation_client_.pendingDeliveryCount() != 0 ||
                         propagation_client_.state().sync_stage != runtime::PropagationSyncStage::Idle;
     link_manager_.forEachSession([&network_busy](const LinkSession& session)
@@ -2118,7 +2611,7 @@ bool LxmfAdapter::requestTrackDirectoryPath(const uint8_t* destination)
     if (!destination || !track_delivery_binding_ || !track_delivery_binding_->announcement) return false;
     const auto budget = makeRuntimeBudget();
     if (!budget.phase || !std::strcmp(budget.phase, "call") || !std::strcmp(budget.phase, "nomad") || !std::strcmp(budget.phase, "saver")) return false;
-    return sendPathRequestForDestination(destination);
+    return sendPathRequestForDestination(destination, true);
 }
 
 bool LxmfAdapter::signGeocachingRecord(ByteSpan record, uint8_t* workspace, size_t workspace_capacity,
@@ -2201,6 +2694,15 @@ MeshSendResult LxmfAdapter::sendTextDetailed(ChannelId channel,
                       static_cast<unsigned long>(peer));
         return MeshSendResult::fail(MeshOperationFailure::PeerKeyMissing);
     }
+    return sendTextToResolvedPeer(channel, text, *peer_info);
+}
+
+MeshSendResult LxmfAdapter::sendTextToResolvedPeer(ChannelId channel, const std::string& text, PeerInfo& resolved)
+{
+    PeerInfo* peer_info = &resolved;
+    char text_preview[64]{};
+    formatLogTextPreview(text, text_preview, sizeof(text_preview));
+    if (!reserveDeliveryPostage(*peer_info)) return MeshSendResult::fail(MeshOperationFailure::Busy);
     char peer_hash[12] = {};
     char peer_dest_full[(reticulum::kTruncatedHashSize * 2U) + 1U] = {};
     formatHashPrefix(peer_info->destination_hash, peer_hash, sizeof(peer_hash));
@@ -2217,6 +2719,7 @@ MeshSendResult LxmfAdapter::sendTextDetailed(ChannelId channel,
                            packed_payload.data(),
                            &packed_payload_len))
     {
+        resetDeliveryPostage(false);
         return MeshSendResult::fail(MeshOperationFailure::EncodeFailed);
     }
 
@@ -2226,6 +2729,7 @@ MeshSendResult LxmfAdapter::sendTextDetailed(ChannelId channel,
                                         packed_payload_len,
                                         true,
                                         &dispatch);
+    if (!ok) resetDeliveryPostage(false);
     const MessageId message_id = dispatch.message_id;
     const bool send_result_event_deferred = dispatch.result_event_deferred;
 
@@ -2320,8 +2824,7 @@ MeshSendResult LxmfAdapter::sendTextToReticulumDestination(
                       dest_hash,
                       static_cast<unsigned long>(peer_info->node_id),
                       peer_info->display_name[0] != '\0' ? peer_info->display_name : "<unnamed>");
-        MeshSendResult result =
-            sendTextDetailed(channel, text, forced_msg_id, peer_info->node_id);
+        MeshSendResult result = sendTextToResolvedPeer(channel, text, *peer_info);
         if (!hasReticulumDestinationIdentity(result.reticulum_identity))
         {
             result.reticulum_identity = runtime::reticulumIdentityForPeer(*peer_info);
@@ -2329,12 +2832,19 @@ MeshSendResult LxmfAdapter::sendTextToReticulumDestination(
         return result;
     }
 
-    uint8_t packed_payload[kMaxLxmfMessageLen] = {};
-    size_t packed_payload_len = sizeof(packed_payload);
+    const auto* group = findConfiguredGroupDestination(destination.destination_hash);
+    const auto slot = static_cast<std::size_t>(group - config_.reticulum_groups);
+    if (!group_keys_[slot].valid())
+    {
+        Serial.printf("[LXMF][GroupTX] reject reason=shared_key_missing dest=%s\n", dest_hash);
+        return MeshSendResult::fail(MeshOperationFailure::ChannelKeyMissing);
+    }
+    runtime::RuntimeByteBuffer packed_payload(kMaxLxmfMessageLen);
+    size_t packed_payload_len = packed_payload.size();
     if (!encodeTextPayload(static_cast<double>(currentTimestampSeconds()),
                            "",
                            text.c_str(),
-                           packed_payload,
+                           packed_payload.data(),
                            &packed_payload_len))
     {
         Serial.printf("[LXMF][GroupTX] reject reason=encode_failed dest=%s text_len=%u\n",
@@ -2347,7 +2857,7 @@ MeshSendResult LxmfAdapter::sendTextToReticulumDestination(
     size_t packet_len = sizeof(scratch_.lxmf_tx_packet);
     uint8_t message_hash[reticulum::kFullHashSize] = {};
     if (!buildGroupMessagePacket(destination,
-                                 packed_payload,
+                                 packed_payload.data(),
                                  packed_payload_len,
                                  scratch_.lxmf_tx_packet,
                                  &packet_len,
@@ -2396,24 +2906,161 @@ bool LxmfAdapter::pollIncomingText(MeshIncomingText* out)
 void LxmfAdapter::commitIncomingText(const MeshIncomingText& message,
                                      bool durably_accepted)
 {
+    commitIncomingText(message, durably_accepted ? IncomingDeliveryAcceptance::Persistent
+                                                 : IncomingDeliveryAcceptance::Rejected);
+}
+
+void LxmfAdapter::commitIncomingText(const MeshIncomingText& message,
+                                     IncomingDeliveryAcceptance acceptance)
+{
     if (!message.has_reticulum_lxmf_hash)
     {
         return;
     }
 
-    if (!propagation_client_.noteDeliveryCommit(message.reticulum_lxmf_hash,
-                                                durably_accepted,
-                                                currentTimestampSeconds(),
-                                                kMaxPropagationTransients))
+    incoming_receipts_.commit(message, identity_.destinationHash(), acceptance,
+                              [this](const runtime::IncomingReceipt& receipt)
+                              { releaseIncomingReceipt(receipt); });
+    // The lifecycle callback records acceptance under the router lock. Carrier
+    // I/O remains on the mesh task when processRuntime pumps ready receipts.
+}
+
+void LxmfAdapter::releaseIncomingReceipt(const runtime::IncomingReceipt& receipt)
+{
+    if (receipt.transport.kind == runtime::IncomingProofKind::ServerLocalDelivery)
     {
+        if (local_propagation_.pending_generation == receipt.transport.local_owner_generation)
+            local_propagation_.pending_generation = 0;
         return;
     }
+    if (!isZeroBytes(receipt.transport.proof_hash.data(), receipt.transport.proof_hash.size()))
+        path_manager_.forgetPacket(receipt.transport.proof_hash.data());
+    if (receipt.transport.kind == runtime::IncomingProofKind::PropagationCustody &&
+        runtime::cancelPropagationDelivery(propagation_client_.state(), receipt.owner_token))
+        propagation_client_.markSyncFailed();
+}
 
-    Serial.printf("[LXMF][PropagationSync] durable_commit msg=%08lX accepted=%u pending=%u\n",
-                  static_cast<unsigned long>(message.msg_id),
-                  durably_accepted ? 1U : 0U,
-                  static_cast<unsigned>(
-                      propagation_client_.pendingDeliveryCount()));
+bool LxmfAdapter::incomingCustodyCurrent(const runtime::IncomingReceipt& receipt)
+{
+    const auto& transport = receipt.transport;
+    const auto& propagation = propagation_client_.state();
+    if (!propagation.has_active_node ||
+        (propagation.sync_stage != PropagationSyncStage::Downloading &&
+         propagation.sync_stage != PropagationSyncStage::AwaitingPersistence) ||
+        !hashesEqual(transport.propagation_node.data(), propagation.active_node_hash, 16) ||
+        !hashesEqual(transport.propagation_request.data(), propagation.sync_request_id, 16) ||
+        !hashesEqual(receipt.binding.local_destination.data(), identity_.destinationHash(), 16)) return false;
+    const LinkSession* session = link_manager_.findSession(transport.link_id.data());
+    return session && session->state == LinkState::Active &&
+           session->destination == LocalDestinationKind::Propagation &&
+           session->incarnation == transport.link_generation &&
+           hashesEqual(transport.peer_identity_hash.data(), session->remote_identity_hash, 16);
+}
+
+void LxmfAdapter::pumpIncomingReceipts(bool force)
+{
+    const uint32_t now = millis();
+    incoming_receipts_.expire(now, 120000,
+                              [this](const runtime::IncomingReceipt& receipt)
+                              { releaseIncomingReceipt(receipt); });
+    incoming_receipts_.discardIf(
+        [this](const runtime::IncomingReceipt& receipt)
+        { return receipt.transport.kind == runtime::IncomingProofKind::PropagationCustody &&
+                 !incomingCustodyCurrent(receipt); },
+        [this](const runtime::IncomingReceipt& receipt)
+        { releaseIncomingReceipt(receipt); });
+    if (!force && incoming_receipt_retry_started_ &&
+        static_cast<uint32_t>(now - incoming_receipt_retry_ms_) < 1000) return;
+    incoming_receipt_retry_ms_ = now;
+    incoming_receipt_retry_started_ = true;
+    incoming_receipts_.drainReady(
+        [this](const runtime::IncomingReceipt& receipt)
+        {
+            const auto& transport = receipt.transport;
+            if (!hashesEqual(receipt.binding.local_destination.data(), identity_.destinationHash(), 16)) return false;
+            if (transport.kind == runtime::IncomingProofKind::ServerLocalDelivery)
+            {
+                auto& local = local_propagation_;
+                if (!receipt.durable || !local.pending_generation ||
+                    local.pending_generation != transport.local_owner_generation ||
+                    local.transport.transient_id != transport.transient_id ||
+                    !hashesEqual(local.destination.data(), receipt.binding.local_destination.data(), 16)) return false;
+                const size_t slot = local.done_count < local.done.size()
+                                        ? local.done_count++
+                                        : local.replace_done++ % local.done.size();
+                local.done[slot] = transport.transient_id;
+                local.pending_generation = 0;
+                return true; // Local durable completion emits no transport proof and never erases custody.
+            }
+            if (transport.kind == runtime::IncomingProofKind::PropagationCustody)
+                return receipt.durable && incomingCustodyCurrent(receipt) &&
+                       propagation_client_.noteDeliveryCommit(receipt.binding.message_hash.data(), true,
+                                                              currentTimestampSeconds(), kMaxPropagationTransients, receipt.owner_token);
+            if (transport.kind == runtime::IncomingProofKind::DirectPacket)
+                return sendProofForPacketHash(transport.proof_hash.data(), transport.ingress_interface);
+            LinkSession* session = link_manager_.findSession(transport.link_id.data());
+            if (!session || session->state != LinkState::Active ||
+                session->incarnation != transport.link_generation ||
+                (!isZeroBytes(transport.peer_identity_hash.data(), 16) &&
+                 !hashesEqual(transport.peer_identity_hash.data(), session->remote_identity_hash, 16))) return false;
+            if (transport.kind == runtime::IncomingProofKind::LinkPacket)
+                return sendLinkPacketProofHash(*session, transport.proof_hash.data());
+            uint8_t proof[reticulum::kFullHashSize * 2];
+            std::memcpy(proof, transport.resource_hash.data(), reticulum::kFullHashSize);
+            std::memcpy(proof + reticulum::kFullHashSize, transport.resource_proof.data(), reticulum::kFullHashSize);
+            return sendLinkPacket(*session, reticulum::PacketType::Proof, reticulum::PacketContext::ResourcePrf,
+                                  proof, sizeof(proof), false);
+        });
+}
+
+runtime::IncomingReceiptLedger<24>::Reservation LxmfAdapter::reserveIncomingReceipt(
+    const MeshIncomingText& message, const uint8_t* local_destination,
+    const uint8_t* source_destination, LinkSession* session)
+{
+    if (!active_incoming_receipt_) return {};
+    runtime::IncomingReceiptBinding binding;
+    std::memcpy(binding.message_hash.data(), message.reticulum_lxmf_hash, 32);
+    std::memcpy(binding.local_destination.data(), local_destination, 16);
+    std::memcpy(binding.source_destination.data(), source_destination, 16);
+    std::memcpy(binding.conversation_destination.data(), message.reticulum_identity.destination_hash, 16);
+    std::memcpy(binding.conversation_identity_hash.data(), message.reticulum_identity.identity_hash, 16);
+    binding.from = message.from;
+    binding.to = message.to;
+    binding.source_unverified = message.source_unverified;
+    runtime::IncomingReceiptTransport transport = *active_incoming_receipt_;
+    if (transport.kind == runtime::IncomingProofKind::ServerLocalDelivery &&
+        (transport.local_owner_generation != local_propagation_.pending_generation ||
+         !hashesEqual(local_destination, local_propagation_.destination.data(), 16))) return {};
+    if (session && session->remote_identity_known)
+        std::memcpy(transport.peer_identity_hash.data(), session->remote_identity_hash, 16);
+    auto reservation = incoming_receipts_.reserve(binding, transport, millis());
+    if (reservation && transport.kind == runtime::IncomingProofKind::PropagationCustody &&
+        !propagation_client_.registerDeliveryCommit(transport.transient_id.data(), binding.message_hash.data(),
+                                                    rtnet::active().propagation.max_messages_per_sync, reservation.generation))
+    {
+        if (reservation.inserted)
+            incoming_receipts_.cancel(reservation, [this](const runtime::IncomingReceipt& receipt)
+                                      { releaseIncomingReceipt(receipt); });
+        return {};
+    }
+    return reservation;
+}
+
+bool LxmfAdapter::acceptEnvelopeWithReceipt(const runtime::IncomingReceiptTransport& transport,
+                                            const uint8_t* plaintext, size_t plaintext_len,
+                                            const uint8_t* raw_packet, size_t raw_len,
+                                            uint8_t* out_message_hash, bool* out_awaiting_commit,
+                                            LinkSession* incoming_delivery_session)
+{
+    struct Restore
+    {
+        const runtime::IncomingReceiptTransport*& slot;
+        const runtime::IncomingReceiptTransport* previous;
+        ~Restore() { slot = previous; }
+    } restore{active_incoming_receipt_, active_incoming_receipt_};
+    active_incoming_receipt_ = &transport;
+    return acceptVerifiedEnvelope(plaintext, plaintext_len, raw_packet, raw_len,
+                                  out_message_hash, out_awaiting_commit, incoming_delivery_session);
 }
 
 bool LxmfAdapter::sendAppData(ChannelId channel, uint32_t portnum,
@@ -2569,6 +3216,11 @@ bool LxmfAdapter::sendAppData(ChannelId channel, uint32_t portnum,
                 bool started = false;
                 LinkSession* session =
                     ensureOutboundLinkSession(*peer_info, LocalDestinationKind::Delivery, &started);
+                if (!session && started && !network_link_.has_payload)
+                {
+                    runtime::ResourcePayloadBuffer deferred(lxmf_message, lxmf_message + lxmf_message_len);
+                    ok = queueNetworkLinkPayload(std::move(deferred), 0);
+                }
                 if (session)
                 {
                     runtime::DeferredLinkPayload deferred{};
@@ -2676,24 +3328,10 @@ bool LxmfAdapter::broadcastSelfIdentity()
         return false;
     }
 
-    const bool delivery_ok = sendAnnounce(LocalDestinationKind::Delivery);
-    const bool delivery_complete = lastAnnounceTxReachedRequiredInterfaces(delivery_ok);
-    const bool propagation_service =
-        rtnet::active().propagation.service_enabled;
-    const bool propagation_ok =
-        propagation_service && sendAnnounce(LocalDestinationKind::Propagation);
-    const bool propagation_complete =
-        !propagation_service || lastAnnounceTxReachedRequiredInterfaces(propagation_ok);
-    const bool call_audio_ok = sendAnnounce(LocalDestinationKind::CallAudio);
-    const bool call_audio_complete =
-        !interfaces_.wifiGatewayConfigured() ||
-        !interfaces_.hasReadyWifiGateway() ||
-        lastAnnounceTxReachedRequiredInterfaces(call_audio_ok);
-    announce_scheduler_.completeAttempt(
-        millis(),
-        delivery_ok || propagation_ok || call_audio_ok,
-        delivery_complete && propagation_complete && call_audio_complete);
-    return delivery_ok || propagation_ok || call_audio_ok;
+    const uint32_t now_ms = millis();
+    announce_plan_.beginCycle();
+    announce_scheduler_.completeCycle(now_ms);
+    return sendPendingAnnounces(now_ms);
 }
 
 NodeId LxmfAdapter::getNodeId() const
@@ -2750,6 +3388,9 @@ bool LxmfAdapter::getReticulumLocalIdentityInfo(ReticulumLocalIdentityInfo* out)
     }
 
     out->ready = true;
+    const uint8_t announce_purposes = 1U | (rtnet::active().propagation.service_enabled ? 2U : 0U) |
+                                      (interfaces_.wifiGatewayConfigured() ? 4U : 0U);
+    out->announce_state = identity_.announceState(announce_purposes);
     out->node_id = identity_.nodeId();
     std::memcpy(out->identity_hash,
                 identity_.identityHash(),
@@ -3337,7 +3978,21 @@ bool LxmfAdapter::cancelIncomingResource(
 
 void LxmfAdapter::applyConfig(const MeshConfig& config)
 {
+    invalidateDeliveryTickets();
+    resetNetworkStampEgress();
+    incoming_receipts_.clear([this](const runtime::IncomingReceipt& receipt)
+                             { releaseIncomingReceipt(receipt); });
     config_ = config;
+    for (std::size_t slot = 0; slot < group_keys_.size(); ++slot)
+    {
+        group_keys_[slot].clear();
+        const auto& group = config_.reticulum_groups[slot];
+        if (group.enabled && hasReticulumDestinationIdentity(group.identity))
+        {
+            (void)::platform::ui::reticulum_group_keys::load(
+                group.identity.destination_hash, group_keys_[slot]);
+        }
+    }
     if (identity_.init() && !peers_loaded_)
     {
         loadPersistedPeers();
@@ -3376,6 +4031,7 @@ void LxmfAdapter::applyConfig(const MeshConfig& config)
                       static_cast<unsigned>(destination_registry_.size()));
     }
     announce_scheduler_.resetAfterConfig(millis(), config_.reticulum_anonymous_peer);
+    announce_plan_.reset();
 }
 
 void LxmfAdapter::setUserInfo(const char* long_name, const char* short_name)
@@ -3383,10 +4039,12 @@ void LxmfAdapter::setUserInfo(const char* long_name, const char* short_name)
     user_long_name_ = (long_name && long_name[0] != '\0') ? long_name : "";
     user_short_name_ = (short_name && short_name[0] != '\0') ? short_name : "";
     announce_scheduler_.markIdentityChanged();
+    announce_plan_.reset();
 }
 
 bool LxmfAdapter::setWifiTransportEnabled(bool enabled)
 {
+    if (!enabled) invalidateDeliveryTickets();
     interfaces_.setWifiTransportEnabled(enabled);
     return true;
 }
@@ -3436,7 +4094,7 @@ LxmfAdapter::RuntimeBudget LxmfAdapter::makeRuntimeBudget() const
 void LxmfAdapter::maintainGatewayDiscovery()
 {
     const uint32_t now_ms = millis();
-    bool busy = delivery_attempt_ledger_.size() != 0 || !network_page_client_.empty() ||
+    bool busy = network_link_.live || delivery_attempt_ledger_.size() != 0 || !network_page_client_.empty() ||
                 propagation_client_.hasPendingUploads() || propagation_client_.pendingDeliveryCount() != 0 ||
                 (gateway_custom_activity_seen_ && uint32_t(now_ms - gateway_custom_activity_ms_) < 120000);
     link_manager_.forEachSession([&](const LinkSession& session)
@@ -3457,16 +4115,338 @@ void LxmfAdapter::maintainGatewayDiscovery()
                                     if (session.interface_id == previous && session.state != LinkState::Closed)
                                         closeLinkSession(session, LinkCloseReason::Error); });
     path_manager_.retireInterface(previous);
+    invalidateDeliveryTickets();
+    resetNetworkStampEgress();
+    announce_ingestor_.networkStampIngress().reset();
     deferred_discovery_.clear();
+}
+
+bool LxmfAdapter::networkStampContextCurrent() const
+{
+    const auto status = rtnet::status();
+    const auto& binding = network_stamp_egress_.binding();
+    return identity_.isReady() && status.valid && status.generation == network_config_generation_ &&
+           binding.policy_generation == status.generation && binding.identity_generation == identity_.authorGeneration() &&
+           binding.owner_generation == network_stamp_transport_generation_ && network_stamp_transport_generation_ != UINT64_MAX;
+}
+
+void LxmfAdapter::cancelNetworkLinkPreparation(bool failed)
+{
+    namespace call = ::platform::ui::reticulum_call;
+
+    if (network_link_.has_payload && network_link_.deferred.message_id) delivery_notifier_.failed(network_link_.deferred.message_id);
+    network_stamp_egress_.releaseLink();
+    network_link_ = {};
+    refreshNetworkStampWork();
+}
+
+void LxmfAdapter::resetNetworkStampEgress()
+{
+    cancelNetworkLinkPreparation(false);
+    network_stamp_egress_.reset();
+    ::platform::ui::reticulum_network_work::cancel(this);
+    if (network_stamp_transport_generation_ != UINT64_MAX) ++network_stamp_transport_generation_;
+}
+
+reticulum::NetworkEgressState LxmfAdapter::prepareNetworkAnnounceStamp(LocalDestinationKind kind, const uint8_t*& proof)
+{
+    proof = nullptr;
+    if (!networkStampContextCurrent()) return reticulum::NetworkEgressState::Failed;
+    if (!rtnet::active().stamps.stamp_destinations) return reticulum::NetworkEgressState::Ready;
+    auto* material = scratch_.announce_tx_signed;
+    localDestinationHash(kind, material);
+    identity_.combinedPublicKey(material + 16);
+    reticulum::computeNameHash(kind == LocalDestinationKind::CallAudio ? "lxst" : "lxmf",
+                               kind == LocalDestinationKind::CallAudio ? "telephony" : kind == LocalDestinationKind::Propagation ? "propagation"
+                                                                                                                                 : "delivery",
+                               material + 80);
+    return network_stamp_egress_.announce(static_cast<uint8_t>(kind), material, rtnet::active().stamps.destination_value_fp, millis(), proof);
+}
+
+void LxmfAdapter::refreshNetworkStampWork()
+{
+    uint32_t deadline = 0;
+    if (networkStampContextCurrent() && network_stamp_egress_.timedPendingDeadline(millis(), deadline))
+        ::platform::ui::reticulum_network_work::publish(this, deadline, millis());
+    else ::platform::ui::reticulum_network_work::cancel(this);
+}
+void LxmfAdapter::pumpNetworkStampEgress(const RuntimeBudget& budget)
+{
+    if (!networkStampContextCurrent())
+    {
+        ::platform::ui::reticulum_network_work::cancel(this);
+        return;
+    }
+    if (!budget.drop_public_discovery)
+        network_stamp_egress_.poll(
+            millis(),
+            [](void*, uint8_t* out, size_t size)
+            { if (!out || !size) return false; fillRandomBytes(out, size); return true; },
+            [](void*, uint8_t* pub, uint8_t* priv)
+            { Curve25519::dh1(pub, priv); return !isZeroBytes(pub, 32) && !isZeroBytes(priv, 32); },
+            nullptr, [](void*) -> uint32_t
+            { return static_cast<uint32_t>(millis()); });
+    for (size_t index = 0; index < network_stamp_egress_.pathCapacity(); ++index)
+    {
+        if (!network_stamp_egress_.path(index).live) continue;
+        const uint8_t* proof = nullptr;
+        const auto state = network_stamp_egress_.pathReady(index, millis(), proof);
+        if (state == reticulum::NetworkEgressState::Pending) continue;
+        if (state != reticulum::NetworkEgressState::Ready)
+        {
+            network_stamp_egress_.releasePath(index);
+            continue;
+        }
+        if (budget.drop_public_discovery) continue;
+        const auto& request = network_stamp_egress_.path(index);
+        size_t size = sizeof(scratch_.path_request_packet);
+        if (!reticulum::buildNetworkPathRequest(request.destination, identity_.identityHash(), request.tag, proof, 0,
+                                                scratch_.link_request_payload, sizeof(scratch_.link_request_payload),
+                                                scratch_.path_request_packet, &size))
+        {
+            network_stamp_egress_.releasePath(index);
+            continue;
+        }
+        if (!routeAndSendPacket(scratch_.path_request_packet, size, false, request.route != 0)) continue;
+        path_manager_.notePendingPathRequest(request.destination, millis(), kMaxPendingPathRequests);
+        if (auto* peer = destination_registry_.findByDestinationHash(request.destination)) path_manager_.notePeerPathRequest(*peer, millis());
+        network_stamp_egress_.releasePath(index);
+    }
+    if (budget.allow_persistence) network_stamp_egress_.flushPersistence();
+    pumpNetworkLinkPreparation();
+    refreshNetworkStampWork();
+}
+
+reticulum::NetworkEgressState LxmfAdapter::prepareNetworkLinkKeys(const uint8_t destination[16], LocalDestinationKind kind,
+                                                                  const PeerInfo* peer, reticulum::NetworkLinkKeyView& keys)
+{
+    (void)kind;
+    keys = {};
+    if (!networkStampContextCurrent()) return reticulum::NetworkEgressState::Failed;
+    const auto& config = rtnet::active().stamps;
+    uint16_t target = 0;
+    if (config.stamp_link_requests)
+    {
+        bool known = false;
+        reticulum::NetworkDestinationCost cost;
+        const auto* path = path_manager_.findPath(destination, millis(), kPathTtlMs);
+        if (path && path->cached_announce_len)
+        {
+            reticulum::ParsedPacket packet;
+            reticulum::ParsedAnnounce announce;
+            if (reticulum::parsePacket(path->cached_announce, path->cached_announce_len, &packet) && reticulum::parseAnnounce(packet, &announce) &&
+                packet.destination_hash && hashesEqual(packet.destination_hash, destination, 16) &&
+                (!peer || (!std::memcmp(peer->enc_pub, announce.public_key, 32) && !std::memcmp(peer->sig_pub, announce.public_key + 32, 32))))
+            {
+                std::memcpy(scratch_.announce_tx_signed, destination, 16);
+                std::memcpy(scratch_.announce_tx_signed + 16, announce.public_key, 64);
+                std::memcpy(scratch_.announce_tx_signed + 80, announce.name_hash, 10);
+                auto& ingress = announce_ingestor_.networkStampIngress();
+                known = ingress.bind(identity_.identityHash(), identity_.authorGeneration()) &&
+                        reticulum::fullHashJoined(scratch_.announce_tx_signed, 90, nullptr, 0, scratch_.announce_tx_packet) &&
+                        ingress.recallCost(destination, scratch_.announce_tx_packet, millis(), cost);
+                if (!known && announce.app_data_len >= reticulum::kNetworkAnnounceExtensionSize &&
+                    announce.app_data[announce.app_data_len - reticulum::kNetworkAnnounceExtensionSize] == 0xc1)
+                {
+                    // A bounded cost-cache eviction must not downgrade an
+                    // advertised requirement (including an unknown format).
+                    // Rediscovery must validate and restore its current cost.
+                    (void)sendPathRequestForDestination(destination, kind == LocalDestinationKind::CallAudio);
+                    return reticulum::NetworkEgressState::Pending;
+                }
+            }
+        }
+        target = known ? cost.link_request_cost_fp : config.always_stamp_link_requests ? config.link_request_cost_fp
+                                                                                       : 0;
+        if (target > reticulum::kNetworkLinkMaximumCostFp) return reticulum::NetworkEgressState::Failed;
+    }
+    const auto state = network_stamp_egress_.prepareLink(
+        destination, target, millis(),
+        [](void* context, uint8_t* pub, uint8_t* priv)
+        { return static_cast<LxmfAdapter*>(context)->generateLinkSigningKey(pub, priv); },
+        this);
+    if (state == reticulum::NetworkEgressState::Ready && !network_stamp_egress_.linkKeys(destination, millis(), keys)) return reticulum::NetworkEgressState::Failed;
+    return state;
+}
+
+bool LxmfAdapter::queueNetworkLinkPayload(runtime::ResourcePayloadBuffer&& payload, MessageId id)
+{
+    if (!network_link_.live || network_link_.kind != LocalDestinationKind::Delivery || network_link_.has_payload || payload.empty()) return false;
+    // Transfer the already built envelope. The same allocation later moves to
+    // the real session's existing deferred payload; no second payload is kept.
+    network_link_.deferred.payload = std::move(payload);
+    network_link_.deferred.message_id = id;
+    network_link_.has_payload = true;
+    return true;
+}
+
+LxmfAdapter::LinkSession* LxmfAdapter::finishNetworkLinkPreparation(const PeerInfo* peer, const PathEntry* path)
+{
+    if (!network_link_.live || !path || !networkStampContextCurrent()) return nullptr;
+    if (network_link_.has_payload && matchesDeliveryPayload(network_link_.deferred.payload, network_link_.deferred.message_id) &&
+        !deliveryPostageCurrent())
+    {
+        delivery_.failure_notified = true;
+        delivery_.cancelled = true;
+        cancelNetworkLinkPreparation(true);
+        return nullptr;
+    }
+    if (makeRuntimeBudget().drop_public_discovery) return nullptr;
+    if (network_link_.kind == LocalDestinationKind::CallAudio && (isLoRaPath(path) || !interfaces_.hasReadyWifiGateway())) return nullptr;
+    const uint8_t* peer_signing = peer ? peer->sig_pub : nullptr;
+    {
+        reticulum::ParsedPacket cached_packet;
+        reticulum::ParsedAnnounce cached_announce;
+        if (!peer && path->cached_announce_len && reticulum::parsePacket(path->cached_announce, path->cached_announce_len, &cached_packet) &&
+            cached_packet.destination_hash && hashesEqual(cached_packet.destination_hash, network_link_.destination, 16) &&
+            reticulum::parseAnnounce(cached_packet, &cached_announce))
+        {
+            reticulum::computeIdentityHash(cached_announce.public_key, scratch_.announce_tx_packet);
+            if (!isZeroBytes(network_link_.identity, 16) && !hashesEqual(network_link_.identity, scratch_.announce_tx_packet, 16))
+            {
+                cancelNetworkLinkPreparation(true);
+                return nullptr;
+            }
+            std::memcpy(network_link_.identity, scratch_.announce_tx_packet, 16);
+            peer_signing = cached_announce.public_key + 32;
+        }
+    }
+
+    reticulum::NetworkLinkKeyView keys;
+    const auto state = prepareNetworkLinkKeys(network_link_.destination, network_link_.kind, peer, keys);
+    if (state == reticulum::NetworkEgressState::Pending || state == reticulum::NetworkEgressState::Busy) return nullptr;
+    if (state != reticulum::NetworkEgressState::Ready)
+    {
+        cancelNetworkLinkPreparation(true);
+        return nullptr;
+    }
+    return finishPreparedNetworkLink(path, peer_signing, keys);
+}
+
+LxmfAdapter::LinkSession* LxmfAdapter::finishPreparedNetworkLink(
+    const PathEntry* path, const uint8_t* peer_signing, const reticulum::NetworkLinkKeyView& keys)
+{
+    const auto local_mtu = static_cast<uint16_t>(interfaces_.packetCapacity(path->interface_id));
+    if (local_mtu < reticulum::kPacketHeader1Size + 99)
+    {
+        cancelNetworkLinkPreparation(true);
+        return nullptr;
+    }
+    uint8_t link_id[16]{};
+    link_request_packet_len_ = sizeof(scratch_.link_request_packet);
+    if (!reticulum::buildPreparedNetworkLinkRequest(network_link_.destination, keys, local_mtu,
+                                                    scratch_.link_request_payload, sizeof(scratch_.link_request_payload),
+                                                    scratch_.link_request_packet, &link_request_packet_len_, link_id))
+    {
+        cancelNetworkLinkPreparation(true);
+        return nullptr;
+    }
+    runtime::LinkSessionSpec spec;
+    spec.link_id = link_id;
+    spec.remote_destination_hash = network_link_.destination;
+    spec.remote_identity_hash = network_link_.identity;
+    spec.remote_identity_known = !isZeroBytes(network_link_.identity, sizeof(network_link_.identity));
+    spec.peer_identity_sig_pub = peer_signing;
+    spec.interface_id = path->interface_id;
+    spec.mtu = local_mtu;
+    spec.mdu = linkMduForMtu(local_mtu);
+    spec.now_ms = millis();
+    spec.keepalive_interval_ms = kLinkKeepaliveMaxMs;
+    spec.stale_timeout_ms = kLinkKeepaliveMaxMs * 2U;
+    spec.destination = network_link_.kind;
+    spec.expected_hops = path->hops;
+    spec.state = LinkState::Pending;
+    spec.initiator = true;
+    auto* session = link_manager_.openSession(kMaxLinkSessions, spec);
+    if (!session)
+    {
+        cancelNetworkLinkPreparation(true);
+        return nullptr;
+    }
+    std::memcpy(session->local_enc_pub, keys.encryption_public, 32);
+    std::memcpy(session->local_enc_priv, keys.encryption_private, 32);
+    std::memcpy(session->local_sig_pub, keys.signing_public, 32);
+    std::memcpy(session->local_sig_priv, keys.signing_private, 64);
+    network_stamp_egress_.releaseLink();
+
+    if (network_link_.has_payload)
+    {
+        link_manager_.appendDeferredPayload(*session, std::move(network_link_.deferred));
+        network_link_.has_payload = false;
+    }
+    network_link_ = {};
+    if (!networkStampContextCurrent() || !sendLinkRequest(*session))
+    {
+        closeLinkSession(*session, LinkCloseReason::Error);
+        reticulum::wipeNetworkPrivateBytes(session->local_enc_priv, sizeof(session->local_enc_priv));
+        reticulum::wipeNetworkPrivateBytes(session->local_sig_priv, sizeof(session->local_sig_priv));
+        link_manager_.discardSession(*session);
+        return nullptr;
+    }
+    return session;
+}
+
+void LxmfAdapter::pumpNetworkLinkPreparation()
+{
+    if (!network_link_.live) return;
+    if (!networkStampContextCurrent())
+    {
+        cancelNetworkLinkPreparation(false);
+        return;
+    }
+    if (uint32_t(millis() - network_link_.started_ms) >= 30000)
+    {
+        cancelNetworkLinkPreparation(true);
+        return;
+    }
+    if (network_stamp_egress_.linkPendingFor(network_link_.destination) && network_stamp_egress_.linkState(millis()) == reticulum::NetworkEgressState::Expired)
+    {
+        cancelNetworkLinkPreparation(true);
+        return;
+    }
+    if (::platform::ui::reticulum_call::realtime_mode_active()) return;
+    if (!network_link_.has_payload) return;
+    const PeerInfo* peer = nullptr;
+    if (network_link_.kind == LocalDestinationKind::CallAudio)
+        peer = findOrLoadPeerByDestinationHash(network_link_.delivery);
+    else if (network_link_.kind == LocalDestinationKind::Delivery)
+        peer = findOrLoadPeerByDestinationHash(network_link_.destination);
+    else if (network_link_.kind == LocalDestinationKind::Propagation)
+    {
+        const auto* node = selectActivePropagationPeer();
+        if (node && hashesEqual(node->propagation_hash, network_link_.destination, 16) && preparePropagationPeer(*node, &propagation_client_.peerScratch()))
+            peer = &propagation_client_.peerScratch();
+    }
+    if (peer && !isZeroBytes(network_link_.identity, 16) && !hashesEqual(peer->identity_hash, network_link_.identity, 16))
+    {
+        cancelNetworkLinkPreparation(true);
+        return;
+    }
+    if (network_link_.kind == LocalDestinationKind::Delivery && !peer)
+    {
+        cancelNetworkLinkPreparation(true);
+        return;
+    }
+    const auto* path = path_manager_.findPath(network_link_.destination, millis(), kPathTtlMs);
+    if (network_link_.kind == LocalDestinationKind::CallAudio && isLoRaPath(path)) path = nullptr;
+    if (path) (void)finishNetworkLinkPreparation(peer, path);
 }
 
 void LxmfAdapter::processRuntime()
 {
-    if (!identity_.isReady()) return;
+    if (!identity_.isReady())
+    {
+        invalidateDeliveryTickets();
+        resetNetworkStampEgress();
+        pumpPropagationCustody();
+        return;
+    }
     rtnet::poll(config_);
     const auto network_status = rtnet::status();
     if (network_status.generation != network_config_generation_)
     {
+        invalidateDeliveryTickets();
+        resetNetworkStampEgress();
         link_manager_.forEachSession(
             [this](LinkSession& session)
             {
@@ -3476,7 +4456,10 @@ void LxmfAdapter::processRuntime()
                 }
             });
         link_manager_.clear();
+        incoming_receipts_.clear([this](const runtime::IncomingReceipt& receipt)
+                                 { releaseIncomingReceipt(receipt); });
         path_manager_.clear();
+        announce_ingestor_.networkStampIngress().reset();
         deferred_discovery_.clear();
         geocaching_discovery_probe_.reset();
         gateway_discovery_.reset();
@@ -3488,14 +4471,34 @@ void LxmfAdapter::processRuntime()
 
         interfaces_.applyConfig(config_, rtnet::active());
         network_config_generation_ = network_status.generation;
+        announce_scheduler_.resetAfterConfig(millis(), config_.reticulum_anonymous_peer);
+        announce_plan_.reset();
         Serial.printf("[LXMF][NetworkConfig] generation=%lu source=%s interfaces=%u\n",
                       static_cast<unsigned long>(network_status.generation),
                       rtnet::source_name(network_status.source),
                       static_cast<unsigned>(network_status.configured_interfaces));
     }
 
+    if (network_status.valid)
+    {
+        auto& stamps = announce_ingestor_.networkStampIngress();
+        stamps.bindPolicyGeneration(network_status.generation);
+        stamps.configure(reticulum::networkStampIngressOptions(rtnet::active().stamps));
+        reticulum::NetworkStampJobBinding binding;
+        binding.identity_generation = identity_.authorGeneration();
+        binding.owner_generation = network_stamp_transport_generation_;
+        binding.policy_generation = network_status.generation;
+        std::memcpy(binding.owner, identity_.identityHash(), sizeof(binding.owner));
+        if (network_stamp_egress_.bind(binding)) cancelNetworkLinkPreparation(false);
+        network_stamp_egress_.setPersistence(::platform::ui::reticulum_network_stamp_store::port());
+    }
     const RuntimeBudget budget = makeRuntimeBudget();
+    pumpDeliveryPostage();
+    pumpNetworkStampEgress(budget);
     processRadioPackets(budget);
+    pumpIncomingReceipts();
+    pumpPropagationCustody();
+    pumpPropagationLocalDelivery();
     if ((budget.allow_propagation_client || budget.allow_public_discovery) && gateway_discovery_.poll())
     {
         const auto& endpoint = gateway_discovery_.latest();
@@ -3507,7 +4510,7 @@ void LxmfAdapter::processRuntime()
     const auto* restored_gateway = gateway_persistence_.restored();
     if (restored_gateway) gateway_candidates_.observe(*restored_gateway, millis(), true);
     gateway_candidates_.sync(interfaces_.discoveredGatewayRetry());
-    const int candidate = (budget.allow_propagation_client || budget.allow_public_discovery)
+    const int candidate = !network_link_.live && (budget.allow_propagation_client || budget.allow_public_discovery)
                               ? gateway_candidates_.select(millis(), [this](const auto& endpoint)
                                                            { return interfaces_.canReplaceDiscoveredGateway(endpoint.host, endpoint.port); })
                               : -1;
@@ -3522,6 +4525,9 @@ void LxmfAdapter::processRuntime()
                                             session.state != LinkState::Closed)
                                             closeLinkSession(session, LinkCloseReason::Error); });
         path_manager_.retireInterface(interface_id);
+        invalidateDeliveryTickets();
+        resetNetworkStampEgress();
+        announce_ingestor_.networkStampIngress().reset();
         deferred_discovery_.clear();
         interfaces_.replaceDiscoveredGateway(discovered.host, discovered.port, selected.preferred);
         interfaces_.restoreDiscoveredGatewayRetry(selected.retry);
@@ -3532,7 +4538,7 @@ void LxmfAdapter::processRuntime()
     if (geocaching_discovery_probe_.take(millis(), geocaching_announcement_handler_ != nullptr,
                                          identity_.isReady() && interfaces_.hasReadyWifiGateway(), budget))
     {
-        const bool requested = sendPathRequestForDestination(runtime::kGeocachingDiscoverySeed.data());
+        const bool requested = sendPathRequestForDestination(runtime::kGeocachingDiscoverySeed.data(), true);
         Serial.printf("[Geocaching][Discovery] path_request requested=%u retry_ms=60000\n", requested ? 1U : 0U);
     }
     pumpPendingPingRequests();
@@ -3563,13 +4569,9 @@ void LxmfAdapter::processRuntime()
     {
         pumpPendingPeerUpdates();
     }
-    // A sleeping Pager normally suppresses periodic announces, but it must
-    // still complete the initial (or retry) announce after a reboot/config
-    // change so direct peers can discover its LXMF destination again.
-    if (budget.allow_announce_tx || announce_scheduler_.isPending())
-    {
-        maybeAnnounce();
-    }
+    // Sleep suppresses periodic renewal; new ready connections still receive
+    // the bounded catch-up for the current identity/configuration cycle.
+    maybeAnnounce(budget.allow_announce_tx);
 }
 
 void LxmfAdapter::processRadioPackets(const RuntimeBudget& budget)
@@ -3631,6 +4633,15 @@ bool LxmfAdapter::processOneRadioPacket(
         return false;
     }
 
+    // A regular interface is not a shared-instance client. As in RNS's
+    // packet_filter, only announces may name another transport instance.
+    if (parsed.transport_id && parsed.packet_type != reticulum::PacketType::Announce &&
+        !hashesEqual(parsed.transport_id, identity_.identityHash(), reticulum::kTruncatedHashSize))
+    {
+        noteRxSummary(true, false, false);
+        return false;
+    }
+
     char dest_hash[12] = {};
     formatHashPrefix(parsed.destination_hash, dest_hash, sizeof(dest_hash));
     if (::platform::ui::reticulum_call::resource_preempt_active())
@@ -3664,8 +4675,20 @@ bool LxmfAdapter::processOneRadioPacket(
             hashesEqual(parsed.destination_hash,
                         call_session->remote_destination_hash,
                         reticulum::kTruncatedHashSize);
+        // A receipt for an already sent message is bounded control traffic.
+        // Keep it eligible during calls; handleProofPacket still verifies the
+        // exact pending hash and peer signature before reporting delivery.
+        const auto* direct_receipt =
+            parsed.packet_type == reticulum::PacketType::Proof &&
+                    parsed.destination_type == reticulum::DestinationType::Single &&
+                    parsed.context == static_cast<uint8_t>(reticulum::PacketContext::None) &&
+                    parsed.destination_hash
+                ? delivery_attempt_ledger_.findReceiptByProofHash(parsed.destination_hash)
+                : nullptr;
+        const bool pending_direct_proof =
+            direct_receipt && direct_receipt->kind == runtime::DeliveryAttemptKind::DirectPacket;
         if (!call_link_request && !current_call_link_packet &&
-            !current_call_path_response)
+            !current_call_path_response && !pending_direct_proof)
         {
             noteRxSummary(true, false, false);
             return false;
@@ -3905,41 +4928,76 @@ void LxmfAdapter::processDeferredDiscoveryPackets(const RuntimeBudget& budget)
     }
 }
 
-void LxmfAdapter::maybeAnnounce()
+void LxmfAdapter::maybeAnnounce(bool allow_periodic)
 {
+    if (config_.reticulum_anonymous_peer) return;
     const uint32_t now_ms = millis();
-    const runtime::AnnounceScheduleDecision decision =
-        announce_scheduler_.next(now_ms,
-                                 config_.reticulum_anonymous_peer,
-                                 kAnnounceIntervalMs,
-                                 kInitialAnnounceDelayMs,
-                                 kPendingAnnounceRetryMs);
-    if (!decision.should_send)
+    const runtime::AnnounceScheduleDecision decision = (allow_periodic || announce_scheduler_.isPending()) ? announce_scheduler_.next(now_ms,
+                                                                                                                                      config_.reticulum_anonymous_peer,
+                                                                                                                                      kAnnounceIntervalMs,
+                                                                                                                                      kInitialAnnounceDelayMs,
+                                                                                                                                      kPendingAnnounceRetryMs)
+                                                                                                           : runtime::AnnounceScheduleDecision{};
+    if (decision.should_send)
     {
-        return;
+        announce_plan_.beginCycle();
+        announce_scheduler_.completeCycle(now_ms);
     }
+    (void)sendPendingAnnounces(now_ms);
+}
 
-    const bool delivery_ok = sendAnnounce(LocalDestinationKind::Delivery);
-    const bool delivery_complete = lastAnnounceTxReachedRequiredInterfaces(delivery_ok);
-    const bool propagation_service =
-        rtnet::active().propagation.service_enabled;
-    const bool propagation_ok =
-        propagation_service && sendAnnounce(LocalDestinationKind::Propagation);
-    const bool propagation_complete =
-        !propagation_service || lastAnnounceTxReachedRequiredInterfaces(propagation_ok);
-    const bool call_audio_ok = sendAnnounce(LocalDestinationKind::CallAudio);
-    const bool call_audio_complete =
-        !interfaces_.wifiGatewayConfigured() ||
-        lastAnnounceTxReachedRequiredInterfaces(call_audio_ok);
-    announce_scheduler_.completeAttempt(
-        now_ms,
-        delivery_ok || propagation_ok || call_audio_ok,
-        delivery_complete && propagation_complete && call_audio_complete);
+bool LxmfAdapter::sendPendingAnnounces(uint32_t now_ms)
+{
+    if (!announce_plan_.active() || config_.reticulum_anonymous_peer) return false;
+    const uint32_t observation_revision = sys::epoch_observation_revision();
+    if (observation_revision != announce_time_observation_revision_)
+    {
+        announce_time_observation_revision_ = observation_revision;
+        announce_plan_.resumeClockDeferred();
+    }
+    static_assert(reticulum::interfaces::ReticulumInterfaceSet::kMaxAnnounceTargets <= runtime::AnnouncePlan::kMaxTargets);
+    interfaces_.maintain();
+    reticulum::interfaces::AnnounceTarget targets[reticulum::interfaces::ReticulumInterfaceSet::kMaxAnnounceTargets]{};
+    const size_t count = interfaces_.collectAnnounceTargets(targets, sizeof(targets) / sizeof(targets[0]));
+    bool any_sent = false;
+    namespace clock = ::platform::ui::reticulum_announce_clock;
+    for (size_t index = 0; index < count; ++index)
+    {
+        auto target = targets[index];
+        for (const auto kind : {LocalDestinationKind::Delivery, LocalDestinationKind::Propagation, LocalDestinationKind::CallAudio})
+        {
+            if (kind == LocalDestinationKind::Propagation && !rtnet::active().propagation.service_enabled) continue;
+            if (kind == LocalDestinationKind::CallAudio && target.kind == reticulum::interfaces::InterfaceKind::LoRa) continue;
+            const uint8_t purpose = static_cast<uint8_t>(kind);
+            if (!announce_plan_.due(now_ms, target.interface_id, target.generation, purpose, kPendingAnnounceRetryMs)) continue;
+            auto attempt_status = clock::NextStatus::Ready;
+            const bool sent = sendAnnounce(kind, reticulum::PacketContext::None, target.interface_id, &attempt_status);
+            if (network_announce_pending_) continue;
+            if (attempt_status != clock::NextStatus::Ready)
+            {
+                announce_plan_.defer(now_ms, target.interface_id, target.generation, purpose,
+                                     attempt_status == clock::NextStatus::AwaitingTime);
+                continue;
+            }
+            // sendPacketOn maintains sockets. Bind completion to the actual
+            // connection used if it reconnected after the initial snapshot.
+            const auto generation = interfaces_.announceGeneration(target.interface_id);
+            announce_plan_.record(now_ms, target.interface_id, generation ? generation : target.generation, purpose, sent);
+            if (generation) target.generation = generation;
+            any_sent = sent || any_sent;
+        }
+    }
+    return any_sent;
 }
 
 bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
-                               reticulum::PacketContext context)
+                               reticulum::PacketContext context,
+                               reticulum::interfaces::InterfaceId interface_id,
+                               ::platform::ui::reticulum_announce_clock::NextStatus* clock_status)
 {
+    namespace clock = ::platform::ui::reticulum_announce_clock;
+    network_announce_pending_ = network_announce_attempted_ = false;
+    if (clock_status) *clock_status = clock::NextStatus::Ready;
     interfaces_.maintain();
     if (config_.reticulum_anonymous_peer)
     {
@@ -3949,6 +5007,7 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
         return false;
     }
     const bool call_audio = kind == LocalDestinationKind::CallAudio;
+    if (call_audio && interface_id == reticulum::interfaces::kLoRaInterfaceId) return false;
     if (kind == LocalDestinationKind::Propagation &&
         !rtnet::active().propagation.service_enabled)
     {
@@ -3971,8 +5030,17 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
         return false;
     }
 
-    uint8_t app_data[96] = {};
-    size_t app_data_len = sizeof(app_data);
+    const uint8_t* network_proof = nullptr;
+    const auto stamp_state = prepareNetworkAnnounceStamp(kind, network_proof);
+    network_announce_pending_ = stamp_state == reticulum::NetworkEgressState::Pending || stamp_state == reticulum::NetworkEgressState::Busy;
+    if (stamp_state != reticulum::NetworkEgressState::Ready) return false;
+    const uint32_t response_interval = isLoRaInterfaceId(interface_id)
+                                           ? runtime::PathResponseBudget::loraIntervalMs(config_.bandwidth_khz, config_.spread_factor, config_.coding_rate)
+                                           : 1000U;
+    if (context == reticulum::PacketContext::PathResponse && !path_response_budget_.eligible(interface_id, millis(), response_interval)) return false;
+
+    uint8_t* app_data = scratch_.announce_tx_payload + 148;
+    size_t app_data_len = 96;
     bool app_data_ok = false;
     if (kind == LocalDestinationKind::CallAudio)
     {
@@ -4002,7 +5070,7 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
         return false;
     }
 
-    uint8_t combined_pub[reticulum::kCombinedPublicKeySize] = {};
+    uint8_t* combined_pub = scratch_.announce_tx_payload;
     identity_.combinedPublicKey(combined_pub);
 
     uint8_t destination_hash[reticulum::kTruncatedHashSize] = {};
@@ -4021,8 +5089,22 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
     }
 
     uint8_t random_hash[10] = {};
+    uint64_t now_s = 0;
+    const uint8_t purpose = static_cast<uint8_t>(kind);
+    auto proof = identity_.hasFreshAnnouncePermit(purpose) ? clock::BootstrapProof::FreshIdentity : clock::BootstrapProof::None;
+    const uint32_t observed = currentTimestampSeconds();
+    if (sys::has_fresh_epoch_observation(observed)) proof = clock::BootstrapProof::ObservedEpoch;
+    auto status = clock::NextStatus::Ready;
+    const bool clock_ready = clock::next(destination_hash, observed, identity_.authorGeneration(), now_s, proof, &status);
+    identity_.noteAnnounceState(purpose, runtime::announceReadiness(status));
+    if (!clock_ready)
+    {
+        if (clock_status) *clock_status = status;
+        Serial.printf("[LXMF][AnnounceTX] deferred clock_status=%u kind=%u\n", static_cast<unsigned>(status), static_cast<unsigned>(kind));
+        return false;
+    }
+    identity_.consumeFreshAnnouncePermit(purpose);
     fillRandomBytes(random_hash, 5);
-    const uint64_t now_s = currentTimestampSeconds();
     random_hash[5] = static_cast<uint8_t>((now_s >> 32) & 0xFFU);
     random_hash[6] = static_cast<uint8_t>((now_s >> 24) & 0xFFU);
     random_hash[7] = static_cast<uint8_t>((now_s >> 16) & 0xFFU);
@@ -4033,8 +5115,8 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
     size_t signed_len = 0;
     memcpy(signed_data + signed_len, destination_hash, reticulum::kTruncatedHashSize);
     signed_len += reticulum::kTruncatedHashSize;
-    memcpy(signed_data + signed_len, combined_pub, sizeof(combined_pub));
-    signed_len += sizeof(combined_pub);
+    memcpy(signed_data + signed_len, combined_pub, reticulum::kCombinedPublicKeySize);
+    signed_len += reticulum::kCombinedPublicKeySize;
     memcpy(signed_data + signed_len, name_hash, sizeof(name_hash));
     signed_len += sizeof(name_hash);
     memcpy(signed_data + signed_len, random_hash, sizeof(random_hash));
@@ -4045,8 +5127,14 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
     }
     memcpy(signed_data + signed_len, app_data, app_data_len);
     signed_len += app_data_len;
+    if (network_proof)
+    {
+        if (!reticulum::writeNetworkAnnounceExtension(network_proof, rtnet::active().stamps.link_request_cost_fp, 0,
+                                                      signed_data + signed_len, reticulum::kReticulumMtu - signed_len)) return false;
+        signed_len += reticulum::kNetworkAnnounceExtensionSize;
+    }
 
-    uint8_t signature[reticulum::kSignatureSize] = {};
+    uint8_t* signature = scratch_.announce_tx_packet;
     if (!identity_.sign(signed_data, signed_len, signature))
     {
         return false;
@@ -4054,20 +5142,25 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
 
     uint8_t* announce_payload = scratch_.announce_tx_payload;
     size_t announce_payload_len = 0;
-    memcpy(announce_payload + announce_payload_len, combined_pub, sizeof(combined_pub));
-    announce_payload_len += sizeof(combined_pub);
+    memmove(announce_payload + announce_payload_len, combined_pub, reticulum::kCombinedPublicKeySize);
+    announce_payload_len += reticulum::kCombinedPublicKeySize;
     memcpy(announce_payload + announce_payload_len, name_hash, sizeof(name_hash));
     announce_payload_len += sizeof(name_hash);
     memcpy(announce_payload + announce_payload_len, random_hash, sizeof(random_hash));
     announce_payload_len += sizeof(random_hash);
-    memcpy(announce_payload + announce_payload_len, signature, sizeof(signature));
-    announce_payload_len += sizeof(signature);
+    memcpy(announce_payload + announce_payload_len, signature, reticulum::kSignatureSize);
+    announce_payload_len += reticulum::kSignatureSize;
     if (announce_payload_len + app_data_len > reticulum::kReticulumMtu)
     {
         return false;
     }
-    memcpy(announce_payload + announce_payload_len, app_data, app_data_len);
+    if (announce_payload + announce_payload_len != app_data) memmove(announce_payload + announce_payload_len, app_data, app_data_len);
     announce_payload_len += app_data_len;
+    if (network_proof)
+    {
+        memcpy(announce_payload + announce_payload_len, signed_data + signed_len - reticulum::kNetworkAnnounceExtensionSize, reticulum::kNetworkAnnounceExtensionSize);
+        announce_payload_len += reticulum::kNetworkAnnounceExtensionSize;
+    }
 
     uint8_t* packet = scratch_.announce_tx_packet;
     size_t packet_len = reticulum::kReticulumMtu;
@@ -4089,7 +5182,12 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
                   sizeof(destination_hash),
                   destination_hex,
                   sizeof(destination_hex));
-    const bool sent = call_audio
+    if (!networkStampContextCurrent()) return false;
+    if (context == reticulum::PacketContext::PathResponse && !path_response_budget_.admit(interface_id, millis(), response_interval)) return false;
+    network_announce_attempted_ = true;
+    const bool sent = interface_id != reticulum::interfaces::kInvalidInterfaceId
+                          ? interfaces_.sendPacketOn(interface_id, packet, packet_len)
+                      : call_audio
                           ? interfaces_.sendPacketWifiOnly(packet, packet_len)
                           : routeAndSendPacket(packet, packet_len, false);
     const auto& tx_result = interfaces_.lastTxResult();
@@ -4113,15 +5211,6 @@ bool LxmfAdapter::sendAnnounce(LocalDestinationKind kind,
     }
 
     return true;
-}
-
-bool LxmfAdapter::lastAnnounceTxReachedRequiredInterfaces(bool sent) const
-{
-    if (!sent)
-    {
-        return false;
-    }
-    return interfaces_.lastTxResult().sent();
 }
 
 bool LxmfAdapter::handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len,
@@ -4168,14 +5257,14 @@ bool LxmfAdapter::handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len
     if ((ingest.status == runtime::AnnounceIngestResult::Status::Accepted || cached_discovery) &&
         !ingest.local_destination && reticulum::NativeGatewayDiscovery::matches(packet))
     {
-        gateway_discovery_.offerVerified(ingest.announce.app_data, ingest.announce.app_data_len, ingest.identity_hash);
+        gateway_discovery_.offerVerified(ingest.application.data, ingest.application.size, ingest.identity_hash);
         // Discovery metadata belongs to the network manager, not the contact
         // directory or generic raw-announce archive (which could retain keys).
         return true;
     }
     if ((ingest.status == runtime::AnnounceIngestResult::Status::Accepted || cached_discovery) &&
         geocaching_announcement_handler_ && !ingest.local_destination && ingest.announce.name_hash &&
-        ingest.announce.public_key && ingest.announce.app_data && ingest.announce.app_data_len <= 96)
+        ingest.announce.public_key && ingest.application.data && ingest.application.size <= 96)
     {
         uint8_t name_hash[reticulum::kNameHashSize] = {};
         reticulum::computeNameHash("trailmate", "geocache.directory", name_hash);
@@ -4192,17 +5281,17 @@ bool LxmfAdapter::handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len
                 {packet.destination_hash, reticulum::kTruncatedHashSize},
                 {delivery_hash, sizeof(delivery_hash)},
                 {ingest.announce.public_key, reticulum::kCombinedPublicKeySize},
-                {ingest.announce.app_data, ingest.announce.app_data_len}};
+                {ingest.application.data, ingest.application.size}};
             // Borrowed only for this callback; consumers copy bounded metadata.
             geocaching_announcement_handler_(view, geocaching_announcement_context_);
             Serial.printf("[Geocaching][Discovery] verified_announce bytes=%u\n",
-                          static_cast<unsigned>(ingest.announce.app_data_len));
+                          static_cast<unsigned>(ingest.application.size));
         }
     }
 
     if ((ingest.status == runtime::AnnounceIngestResult::Status::Accepted || cached_discovery) &&
         track_delivery_binding_ && track_delivery_binding_->announcement && !ingest.local_destination &&
-        ingest.announce.name_hash && ingest.announce.public_key && ingest.announce.app_data && ingest.announce.app_data_len <= 128)
+        ingest.announce.name_hash && ingest.announce.public_key && ingest.application.data && ingest.application.size <= 128)
     {
         uint8_t name_hash[reticulum::kNameHashSize] = {};
         reticulum::computeNameHash("trailmate", "track.directory", name_hash);
@@ -4212,7 +5301,7 @@ bool LxmfAdapter::handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len
             reticulum::computeNameHash("lxmf", "delivery", name_hash);
             reticulum::computeDestinationHash(name_hash, ingest.identity_hash, delivery_hash);
             const TrackDirectoryAnnouncementView view{
-                {packet.destination_hash, reticulum::kTruncatedHashSize}, {delivery_hash, sizeof(delivery_hash)}, {ingest.announce.public_key, reticulum::kCombinedPublicKeySize}, {ingest.announce.app_data, ingest.announce.app_data_len}};
+                {packet.destination_hash, reticulum::kTruncatedHashSize}, {delivery_hash, sizeof(delivery_hash)}, {ingest.announce.public_key, reticulum::kCombinedPublicKeySize}, {ingest.application.data, ingest.application.size}};
             if (deliverVerifiedTrackDirectory(track_delivery_binding_, view))
                 rememberPeerIdentity(ingest.announce.public_key, nullptr, false);
         }
@@ -4312,8 +5401,8 @@ bool LxmfAdapter::handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len
                 ingest.display_name);
     directory_announce.raw_packet = raw_packet;
     directory_announce.raw_packet_len = raw_len;
-    directory_announce.app_data = ingest.announce.app_data;
-    directory_announce.app_data_len = ingest.announce.app_data_len;
+    directory_announce.app_data = ingest.application.data;
+    directory_announce.app_data_len = ingest.application.size;
     if (allow_persistence)
     {
         const auto announce_store_status = rtdir::record_announce(directory_announce);
@@ -4362,8 +5451,8 @@ bool LxmfAdapter::handleAnnouncePacket(const uint8_t* raw_packet, size_t raw_len
         destinationHashForAspect(ingest.identity_hash, "delivery", delivery_hash);
         DecodedPropagationAnnounce propagation_announce_data{};
         const bool propagation_data_valid =
-            decodePropagationAnnounceAppData(ingest.announce.app_data,
-                                             ingest.announce.app_data_len,
+            decodePropagationAnnounceAppData(ingest.application.data,
+                                             ingest.application.size,
                                              &propagation_announce_data) &&
             propagation_announce_data.valid;
         if (!propagation_data_valid)
@@ -4482,14 +5571,24 @@ bool LxmfAdapter::handleDataPacket(const uint8_t* raw_packet, size_t raw_len,
         Serial.printf("[LXMF][GroupRX] matched group=%s dest=%s\n",
                       group->name[0] != '\0' ? group->name : "<unnamed>",
                       dest_hash);
+        const auto slot = static_cast<std::size_t>(group - config_.reticulum_groups);
+        const auto& key = group_keys_[slot];
+        size_t plaintext_len = sizeof(scratch_.encrypted_payload);
+        if (!key.valid() ||
+            !reticulum::tokenDecrypt(key.bytes, key.size, packet.payload, packet.payload_len,
+                                     scratch_.encrypted_payload, &plaintext_len))
+        {
+            Serial.printf("[LXMF][GroupRX] drop reason=group_decryption_failed dest=%s\n", dest_hash);
+            return false;
+        }
         const ReticulumPeerIdentity conversation_identity =
             makeReticulumDestinationIdentity(packet.destination_hash);
         return acceptVerifiedEnvelopeForDestination(packet.destination_hash,
                                                     conversation_identity,
                                                     true,
-                                                    false,
-                                                    packet.payload,
-                                                    packet.payload_len,
+                                                    true,
+                                                    scratch_.encrypted_payload,
+                                                    plaintext_len,
                                                     raw_packet,
                                                     raw_len);
     }
@@ -4568,16 +5667,25 @@ bool LxmfAdapter::handleDataPacket(const uint8_t* raw_packet, size_t raw_len,
     }
 
     bool handled = false;
+    bool awaiting_commit = false;
     if (local_kind == LocalDestinationKind::Propagation)
     {
         LinkSession propagation_session{};
         propagation_session.destination = LocalDestinationKind::Propagation;
         propagation_session.state = LinkState::Active;
-        handled = handlePropagationBatch(propagation_session, plaintext, plaintext_len);
+        runtime::IncomingReceiptTransport transport;
+        transport.ingress_interface = active_ingress_interface_id_;
+        reticulum::computePacketHash(raw_packet, raw_len, transport.proof_hash.data());
+        handled = handlePropagationBatch(propagation_session, plaintext, plaintext_len,
+                                         &transport, &awaiting_commit);
     }
     else
     {
-        handled = acceptVerifiedEnvelope(plaintext, plaintext_len, raw_packet, raw_len);
+        runtime::IncomingReceiptTransport transport;
+        transport.ingress_interface = active_ingress_interface_id_;
+        reticulum::computePacketHash(raw_packet, raw_len, transport.proof_hash.data());
+        handled = acceptEnvelopeWithReceipt(transport, plaintext, plaintext_len, raw_packet, raw_len,
+                                            nullptr, &awaiting_commit);
     }
 
     if (!handled)
@@ -4589,6 +5697,11 @@ bool LxmfAdapter::handleDataPacket(const uint8_t* raw_packet, size_t raw_len,
         return false;
     }
 
+    if (awaiting_commit)
+    {
+        pumpIncomingReceipts();
+        return true;
+    }
     const bool proof_sent = sendProofForPacket(raw_packet, raw_len);
     Serial.printf("[LXMF][DirectRX] proof kind=%s dest=%s ok=%u\n",
                   localDestinationKindLabel(local_kind),
@@ -4795,6 +5908,8 @@ bool LxmfAdapter::handleLinkRequestPacket(
 
     if (local_destination)
     {
+        auto& stamps = announce_ingestor_.networkStampIngress();
+        if (!stamps.bind(identity_.identityHash(), identity_.authorGeneration()) || stamps.verifyLinkRequest(packet)) return false;
         if (local_kind == LocalDestinationKind::CallAudio &&
             ingress_interface == reticulum::interfaces::InterfaceKind::LoRa)
         {
@@ -4845,11 +5960,12 @@ bool LxmfAdapter::handleLinkRequestPacket(
         if (!session)
         {
             const uint32_t now_ms = millis();
-            const uint16_t link_mtu =
-                (signalling_len != 0)
-                    ? mtuFromLinkSignalling(packet.payload + kLinkRequestBaseLen,
-                                            signalling_len)
-                    : reticulum::kReticulumMtu;
+            const uint16_t peer_mtu = (signalling_len != 0)
+                                          ? mtuFromLinkSignalling(packet.payload + kLinkRequestBaseLen,
+                                                                  signalling_len)
+                                          : reticulum::kReticulumMtu;
+            const auto link_mtu = static_cast<uint16_t>(std::min<size_t>(peer_mtu, interfaces_.packetCapacity(active_ingress_interface_id_)));
+            if (link_mtu < reticulum::kPacketHeader1Size + 99) return false;
             runtime::LinkSessionSpec session_spec{};
             session_spec.now_ms = now_ms;
             session_spec.link_id = link_id;
@@ -4963,6 +6079,7 @@ bool LxmfAdapter::handlePathRequestPacket(const reticulum::ParsedPacket& packet)
     if (!packet.valid ||
         packet.packet_type != reticulum::PacketType::Data ||
         packet.destination_type != reticulum::DestinationType::Plain ||
+        packet.context != static_cast<uint8_t>(reticulum::PacketContext::None) ||
         !packet.destination_hash ||
         !packet.payload ||
         packet.payload_len <= reticulum::kTruncatedHashSize)
@@ -4977,34 +6094,14 @@ bool LxmfAdapter::handlePathRequestPacket(const reticulum::ParsedPacket& packet)
         return false;
     }
 
-    const uint8_t* requested_hash = packet.payload;
-    const uint8_t* tag = nullptr;
-    size_t tag_len = 0;
-
-    if (packet.payload_len > (reticulum::kTruncatedHashSize * 2))
-    {
-        tag = packet.payload + (reticulum::kTruncatedHashSize * 2);
-        tag_len = packet.payload_len - (reticulum::kTruncatedHashSize * 2);
-    }
-    else
-    {
-        tag = packet.payload + reticulum::kTruncatedHashSize;
-        tag_len = packet.payload_len - reticulum::kTruncatedHashSize;
-    }
-
-    if (tag_len > kPathRequestTagSize)
-    {
-        tag_len = kPathRequestTagSize;
-    }
-    if (tag_len == 0)
-    {
-        return true;
-    }
+    auto& stamps = announce_ingestor_.networkStampIngress();
+    reticulum::NetworkPathRequestView request;
+    if (!stamps.bind(identity_.identityHash(), identity_.authorGeneration()) || stamps.verifyPathRequest(packet, request)) return false;
+    const uint8_t* requested_hash = request.destination;
 
     LocalDestinationKind local_kind = LocalDestinationKind::Delivery;
     if (isLocalDestinationHash(requested_hash, &local_kind))
     {
-        (void)tag;
         char requested_prefix[12] = {};
         formatHashPrefix(requested_hash,
                          requested_prefix,
@@ -5016,8 +6113,19 @@ bool LxmfAdapter::handlePathRequestPacket(const reticulum::ParsedPacket& packet)
                           requested_prefix);
             return true;
         }
+        const uint32_t response_interval_ms = isLoRaInterfaceId(active_ingress_interface_id_)
+                                                  ? runtime::PathResponseBudget::loraIntervalMs(config_.bandwidth_khz, config_.spread_factor, config_.coding_rate)
+                                                  : 1000U;
+        const uint32_t now_ms = millis();
+        if (stamps.probePathRequest(request, now_ms) != reticulum::NetworkPathAdmission::Accepted ||
+            !path_response_budget_.eligible(active_ingress_interface_id_, now_ms, response_interval_ms))
+        {
+            return true;
+        }
         const bool sent = sendAnnounce(local_kind,
-                                       reticulum::PacketContext::PathResponse);
+                                       reticulum::PacketContext::PathResponse,
+                                       active_ingress_interface_id_);
+        if (network_announce_attempted_) (void)stamps.admitPathRequest(request, now_ms);
         Serial.printf("[LXMF][PathRX] response dest=%s kind=%u sent=%u\n",
                       requested_prefix,
                       static_cast<unsigned>(local_kind),
@@ -5119,6 +6227,7 @@ bool LxmfAdapter::handleLinkDataPacket(LinkSession& session,
     const size_t payload_len = raw_payload ? packet.payload_len : plaintext.size();
     bool handled = false;
     bool should_prove = false;
+    bool awaiting_commit = false;
 
     if (context == static_cast<uint8_t>(reticulum::PacketContext::None))
     {
@@ -5126,10 +6235,16 @@ bool LxmfAdapter::handleLinkDataPacket(LinkSession& session,
         {
             if (session.destination == LocalDestinationKind::Propagation)
             {
+                runtime::IncomingReceiptTransport transport;
+                transport.kind = runtime::IncomingProofKind::LinkPacket;
+                transport.link_generation = session.incarnation;
+                transport.ingress_interface = session.interface_id;
+                std::memcpy(transport.link_id.data(), session.link_id, 16);
+                reticulum::computePacketHash(raw_packet, raw_len, transport.proof_hash.data());
                 handled = rtnet::active().propagation.service_enabled &&
                           handlePropagationBatch(session,
                                                  payload_ptr,
-                                                 payload_len);
+                                                 payload_len, &transport, &awaiting_commit);
             }
             else if (session.destination == LocalDestinationKind::CallAudio)
             {
@@ -5151,16 +6266,17 @@ bool LxmfAdapter::handleLinkDataPacket(LinkSession& session,
             }
             else if (session.destination == LocalDestinationKind::Delivery)
             {
-                handled = acceptVerifiedEnvelope(payload_ptr,
-                                                 payload_len,
-                                                 raw_packet,
-                                                 raw_len,
-                                                 nullptr,
-                                                 nullptr,
-                                                 &session);
+                runtime::IncomingReceiptTransport transport;
+                transport.kind = runtime::IncomingProofKind::LinkPacket;
+                transport.link_generation = session.incarnation;
+                transport.ingress_interface = session.interface_id;
+                std::memcpy(transport.link_id.data(), session.link_id, 16);
+                reticulum::computePacketHash(raw_packet, raw_len, transport.proof_hash.data());
+                handled = acceptEnvelopeWithReceipt(transport, payload_ptr, payload_len, raw_packet, raw_len,
+                                                    nullptr, &awaiting_commit, &session);
             }
         }
-        should_prove = handled;
+        should_prove = handled && !awaiting_commit;
     }
     else if (context == static_cast<uint8_t>(reticulum::PacketContext::LinkIdentify))
     {
@@ -5627,7 +6743,10 @@ bool LxmfAdapter::handleLinkProofPacket(LinkSession& session,
                      sizeof(session.remote_identity_hash));
         }
         session.remote_identity_known = true;
-        session.mtu = signalling ? mtuFromLinkSignalling(signalling, signalling_len) : reticulum::kReticulumMtu;
+        const uint16_t offered_mtu = signalling ? mtuFromLinkSignalling(signalling, signalling_len) : reticulum::kReticulumMtu;
+        const auto local_mtu = static_cast<uint16_t>(interfaces_.packetCapacity(session.interface_id ? session.interface_id : active_ingress_interface_id_));
+        if (offered_mtu > session.mtu || offered_mtu > local_mtu || offered_mtu < reticulum::kPacketHeader1Size + 99) return false;
+        session.mtu = offered_mtu;
         session.mdu = linkMduForMtu(session.mtu);
         if (!deriveLinkKey(session))
         {
@@ -5753,8 +6872,8 @@ bool LxmfAdapter::handleLinkProofPacket(LinkSession& session,
 bool LxmfAdapter::handleLinkResourceAdvertisement(LinkSession& session,
                                                   const uint8_t* plaintext, size_t plaintext_len)
 {
-    DecodedResourceAdvertisement advertisement{};
-    if (!decodeResourceAdvertisement(plaintext, plaintext_len, &advertisement))
+    runtime::ResourceAdvertisementView advertisement{};
+    if (!runtime::decodeResourceAdvertisementView(plaintext, plaintext_len, &advertisement))
     {
         Serial.printf("[LXMF][ResourceRX] adv_decode_failed len=%u\n",
                       static_cast<unsigned>(plaintext_len));
@@ -5768,15 +6887,22 @@ bool LxmfAdapter::handleLinkResourceAdvertisement(LinkSession& session,
     char resource_prefix[9] = {};
     formatHashPrefix(advertisement.resource_hash, resource_prefix, sizeof(resource_prefix));
     const char* reject_reason = nullptr;
-    if (has_metadata)
+    if (has_metadata || split || advertisement.total_segments != 1 ||
+        advertisement.data_size > runtime::kEspResourceDataLimit ||
+        advertisement.transfer_size > runtime::kEspResourceWireLimit)
     {
-        reject_reason = "metadata";
+        reject_reason = "unsupported_resource";
     }
     else if (advertisement.segment_index == 0 ||
              advertisement.total_segments == 0 ||
              advertisement.segment_index > advertisement.total_segments)
     {
         reject_reason = "segment";
+    }
+    if (!reject_reason && (advertisement.flags & kResourceFlagResponse))
+    {
+        const auto* pending = link_manager_.findPendingRequest(session, advertisement.request_id.data(), advertisement.request_id.size());
+        if (!pending || pending->response_ready) reject_reason = "unknown_request";
     }
     if (reject_reason)
     {
@@ -5808,11 +6934,21 @@ bool LxmfAdapter::handleLinkResourceAdvertisement(LinkSession& session,
         advertisement.hashmap.empty() ||
         (advertisement.hashmap.size() % kResourceMapHashLen) != 0)
     {
-        return false;
+        (void)sendLinkPacket(session, reticulum::PacketType::Data,
+                             reticulum::PacketContext::ResourceRcl,
+                             advertisement.resource_hash, reticulum::kFullHashSize, true);
+        return true;
     }
 
-    if (link_manager_.findIncomingResource(session, advertisement.resource_hash))
+    if (const auto* existing = link_manager_.findIncomingResource(session, advertisement.resource_hash))
     {
+        if (!runtime::sameResourceAdvertisement(*existing, advertisement))
+        {
+            (void)link_manager_.eraseIncomingResource(session, advertisement.resource_hash);
+            (void)sendLinkPacket(session, reticulum::PacketType::Data,
+                                 reticulum::PacketContext::ResourceRcl,
+                                 advertisement.resource_hash, reticulum::kFullHashSize, true);
+        }
         return true;
     }
 
@@ -5905,12 +7041,57 @@ bool LxmfAdapter::handleLinkResourceAdvertisement(LinkSession& session,
                                     PageFailureKind::None);
         }
     }
-    return requestNextResourceWindow(session, *incoming_resource);
+    if (!requestNextResourceWindow(session, *incoming_resource))
+    {
+        (void)link_manager_.eraseIncomingResource(session, advertisement.resource_hash);
+        (void)sendLinkPacket(session, reticulum::PacketType::Data,
+                             reticulum::PacketContext::ResourceRcl,
+                             advertisement.resource_hash, reticulum::kFullHashSize, true);
+    }
+    return true;
 }
 
 bool LxmfAdapter::requestNextResourceWindow(LinkSession& session,
                                             LinkResourceTransfer& resource)
 {
+#if defined(ESP_PLATFORM)
+    if (resource.complete || !resource.part_count || !resource.admission.active() ||
+        resource.window_size > kResourceWindowSize) return false;
+    std::array<uint8_t, 1 + kResourceMapHashLen + reticulum::kFullHashSize + kResourceWindowSize * kResourceMapHashLen> data{};
+    std::size_t offset = 1, requested = 0;
+    const auto first = static_cast<std::size_t>(resource.consecutive_complete_index + 1);
+    bool needs_map = false;
+    for (std::size_t i = first; i < resource.part_count && requested < resource.window_size; ++i)
+    {
+        if (resource.received_bitmap[i]) continue;
+        if (!resource.map_hash_known[i])
+        {
+            needs_map = true;
+            break;
+        }
+        ++requested;
+    }
+    if (!requested && !needs_map) return false;
+    if (needs_map)
+    {
+        if (!resource.hashmap_height) return false;
+        data[0] = 0xff;
+        std::memcpy(data.data() + offset, resource.map_hashes[resource.hashmap_height - 1].data(), kResourceMapHashLen);
+        offset += kResourceMapHashLen;
+    }
+    std::memcpy(data.data() + offset, resource.resource_hash, reticulum::kFullHashSize);
+    offset += reticulum::kFullHashSize;
+    for (std::size_t i = first, written = 0; i < resource.part_count && written < requested; ++i)
+    {
+        if (resource.received_bitmap[i]) continue;
+        std::memcpy(data.data() + offset, resource.map_hashes[i].data(), kResourceMapHashLen);
+        offset += kResourceMapHashLen;
+        ++written;
+    }
+    link_manager_.noteResourceWindowRequested(resource, needs_map, millis());
+    return sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceReq,
+                          data.data(), offset, true);
+#else
     if (resource.complete || resource.part_count == 0)
     {
         return false;
@@ -5982,6 +7163,7 @@ bool LxmfAdapter::requestNextResourceWindow(LinkSession& session,
                       ok ? 1U : 0U);
     }
     return ok;
+#endif
 }
 
 bool LxmfAdapter::handleLinkResourceRequest(LinkSession& session,
@@ -6109,32 +7291,29 @@ bool LxmfAdapter::handleLinkResourceHashmapUpdate(LinkSession& session,
         return false;
     }
 
-    DecodedResourceHashmapUpdate update{};
-    if (!decodeResourceHashmapUpdate(plaintext + reticulum::kFullHashSize,
-                                     plaintext_len - reticulum::kFullHashSize,
-                                     &update) ||
-        (update.hashmap.size() % kResourceMapHashLen) != 0)
-    {
-        return false;
-    }
-
+    msgpack::Reader reader(plaintext + reticulum::kFullHashSize,
+                           plaintext_len - reticulum::kFullHashSize);
+    uint32_t count = 0;
+    uint64_t segment = 0;
+    const uint8_t* hashmap = nullptr;
+    std::size_t hashmap_size = 0;
     const size_t segment_capacity = resourceHashmapSegmentCapacity(session.mdu);
-    const size_t start_index = static_cast<size_t>(update.segment) * segment_capacity;
-    if (start_index >= resource->part_count)
+    if (!reader.array(count) || count != 2 || !reader.nonNegativeInteger(segment) || segment > UINT32_MAX ||
+        !reader.binary(hashmap, hashmap_size) || !reader.finished() ||
+        !link_manager_.applyIncomingResourceHashmapUpdate(*resource, static_cast<uint32_t>(segment),
+                                                          hashmap, hashmap_size, segment_capacity, millis()))
     {
-        return false;
+        (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                             resource->resource_hash, reticulum::kFullHashSize, true);
+        (void)link_manager_.eraseIncomingResource(session, plaintext);
+        return true;
     }
-
-    if (!link_manager_.applyIncomingResourceHashmapUpdate(*resource,
-                                                          update.segment,
-                                                          update.hashmap.data(),
-                                                          update.hashmap.size(),
-                                                          segment_capacity,
-                                                          millis()))
+    if (!requestNextResourceWindow(session, *resource))
     {
-        return false;
+        (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                             resource->resource_hash, reticulum::kFullHashSize, true);
+        (void)link_manager_.eraseIncomingResource(session, plaintext);
     }
-    (void)requestNextResourceWindow(session, *resource);
     return true;
 }
 
@@ -6152,6 +7331,16 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
         session,
         [&](LinkResourceTransfer& resource) -> bool
         {
+            if (pending_propagation_.live &&
+                pending_propagation_.transport.kind == runtime::IncomingProofKind::LinkResource &&
+                pending_propagation_.transport.link_generation == session.incarnation &&
+                hashesEqual(pending_propagation_.transport.link_id.data(), session.link_id, 16) &&
+                hashesEqual(pending_propagation_.transport.resource_hash.data(), resource.resource_hash, 32))
+            {
+                saw_incoming_resource = true;
+                handled_resource_part = true;
+                return false;
+            }
             if (resource.complete)
             {
                 return true;
@@ -6178,6 +7367,15 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
                                                           &matched_index,
                                                           &complete))
             {
+                if (matched_index < resource.part_count)
+                {
+                    (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                                         resource.resource_hash, reticulum::kFullHashSize, true);
+                    resource = LinkResourceTransfer{};
+                    resource.complete = true;
+                    handled_resource_part = true;
+                    return false;
+                }
                 if (session.destination == LocalDestinationKind::NomadPage)
                 {
                     char resource_prefix[9] = {};
@@ -6284,11 +7482,28 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
 
             if (!complete)
             {
-                (void)requestNextResourceWindow(session, resource);
+                if (!requestNextResourceWindow(session, resource))
+                {
+                    (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                                         resource.resource_hash, reticulum::kFullHashSize, true);
+                    resource = LinkResourceTransfer{};
+                    resource.complete = true;
+                }
                 handled_resource_part = true;
                 return false;
             }
 
+#if defined(ESP_PLATFORM)
+            runtime::ResourceStorage<uint8_t> payload_data;
+            if (!runtime::decodeSmallResource(resource, session.derived_key, payload_data, resource.expected_proof))
+            {
+                (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                                     resource.resource_hash, reticulum::kFullHashSize, true);
+                resource = LinkResourceTransfer{};
+                resource.complete = true;
+                return false;
+            }
+#else
             runtime::ResourcePayloadBuffer assembled;
             assembled.reserve(resource.transfer_size);
             for (const auto& part : resource.parts)
@@ -6402,6 +7617,7 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
             {
                 return false;
             }
+#endif
 
             std::array<uint8_t, reticulum::kFullHashSize * 2> proof_payload{};
             memcpy(proof_payload.data(), resource.resource_hash, reticulum::kFullHashSize);
@@ -6413,15 +7629,77 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
             const bool is_response = (resource.flags & kResourceFlagResponse) != 0;
             const bool single_segment =
                 !resource.split && resource.total_segments <= 1U;
+#if defined(ESP_PLATFORM)
+            bool association_valid = true;
+            runtime::ResourceResponseView response_view;
+            if (is_request)
+            {
+                uint8_t request_hash[reticulum::kTruncatedHashSize]{};
+                reticulum::truncatedHash(payload_data.data(), payload_data.size(), request_hash);
+                association_valid = resource.request_id.size() == sizeof(request_hash) &&
+                                    hashesEqual(request_hash, resource.request_id.data(), sizeof(request_hash));
+            }
+            if (is_response)
+            {
+                association_valid = runtime::decodeResourceResponseView(payload_data.data(), payload_data.size(), response_view) &&
+                                    response_view.request_size == resource.request_id.size() &&
+                                    hashesEqual(response_view.request_id, resource.request_id.data(), response_view.request_size);
+                if (association_valid)
+                    association_valid = link_manager_.markPendingResourceResponseReady(session,
+                                                                                       resource.request_id.data(), resource.request_id.size(), std::move(payload_data),
+                                                                                       response_view.value_offset, response_view.value_size, std::move(resource.admission));
+            }
+            if (!association_valid)
+            {
+                (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                                     resource.resource_hash, reticulum::kFullHashSize, true);
+                resource = LinkResourceTransfer{};
+                resource.complete = true;
+                return false;
+            }
+#endif
+            if (single_segment && !is_request && !is_response &&
+                session.destination == LocalDestinationKind::Propagation)
+            {
+                runtime::IncomingReceiptTransport transport;
+                transport.kind = runtime::IncomingProofKind::LinkResource;
+                transport.link_generation = session.incarnation;
+                transport.ingress_interface = session.interface_id;
+                std::memcpy(transport.link_id.data(), session.link_id, 16);
+                std::memcpy(transport.resource_hash.data(), resource.resource_hash, 32);
+                std::memcpy(transport.resource_proof.data(), resource.expected_proof, 32);
+#if defined(ESP_PLATFORM)
+                const bool admitted = handlePropagationBatch(session, payload_data.data(), payload_data.size(),
+                                                             &transport, nullptr, &payload_data, &resource);
+#else
+                const bool admitted = handlePropagationBatch(session, payload_data.data(), payload_data.size(),
+                                                             &transport);
+#endif
+                if (!admitted)
+                {
+                    (void)sendLinkPacket(session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                                         transport.resource_hash.data(), 32, true);
+                    (void)link_manager_.eraseIncomingResource(session, transport.resource_hash.data());
+                }
+                handled_resource_part = true;
+                return false;
+            }
+
             bool delivery_preaccepted = false;
+            bool delivery_awaiting_commit = false;
             if (single_segment && !is_request && !is_response &&
                 session.destination == LocalDestinationKind::Delivery)
             {
+                runtime::IncomingReceiptTransport transport;
+                transport.kind = runtime::IncomingProofKind::LinkResource;
+                transport.link_generation = session.incarnation;
+                transport.ingress_interface = session.interface_id;
+                std::memcpy(transport.link_id.data(), session.link_id, 16);
+                std::memcpy(transport.resource_hash.data(), resource.resource_hash, 32);
+                std::memcpy(transport.resource_proof.data(), resource.expected_proof, 32);
                 delivery_preaccepted =
-                    acceptVerifiedEnvelope(payload_data.data(),
-                                           payload_data.size(),
-                                           nullptr,
-                                           0);
+                    acceptEnvelopeWithReceipt(transport, payload_data.data(), payload_data.size(),
+                                              nullptr, 0, nullptr, &delivery_awaiting_commit, &session);
                 if (!delivery_preaccepted)
                 {
                     uint8_t rejected_resource_hash[reticulum::kFullHashSize] = {};
@@ -6441,15 +7719,17 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
                 }
             }
 
-            (void)sendLinkPacket(session,
-                                 reticulum::PacketType::Proof,
-                                 reticulum::PacketContext::ResourcePrf,
-                                 proof_payload.data(),
-                                 proof_payload.size(),
-                                 false);
+            if (!delivery_awaiting_commit)
+                (void)sendLinkPacket(session,
+                                     reticulum::PacketType::Proof,
+                                     reticulum::PacketContext::ResourcePrf,
+                                     proof_payload.data(),
+                                     proof_payload.size(),
+                                     false);
 
             link_manager_.markResourceComplete(resource, millis());
 
+#if !defined(ESP_PLATFORM)
             const runtime::ResourceAssemblyResult assembly_result =
                 link_manager_.appendResourceAssemblySegment(session,
                                                             resource,
@@ -6465,6 +7745,7 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
                 return false;
             }
 
+#endif
             if (is_request)
             {
                 DecodedLinkRequest request{};
@@ -6492,6 +7773,7 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
             }
             else if (is_response)
             {
+#if !defined(ESP_PLATFORM)
                 DecodedLinkResponse response{};
                 if (decodeLinkResponsePayload(payload_data.data(), payload_data.size(), &response))
                 {
@@ -6503,6 +7785,7 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
                         response.packed_data.size(),
                         response.data_is_nil);
                 }
+#endif
             }
             else if (session.destination == LocalDestinationKind::Delivery &&
                      !delivery_preaccepted)
@@ -6534,6 +7817,7 @@ bool LxmfAdapter::handleLinkResourcePart(LinkSession& session,
             return false;
         });
 
+    link_manager_.cullResources(session, millis(), {kResourceTransferTtlMs});
     if (!saw_incoming_resource && session.destination == LocalDestinationKind::NomadPage)
     {
         char link_hash[9] = {};
@@ -6595,74 +7879,296 @@ bool LxmfAdapter::handleLinkResourceProof(LinkSession& session,
 }
 
 bool LxmfAdapter::handlePropagationBatch(LinkSession& session,
-                                         const uint8_t* plaintext,
-                                         size_t plaintext_len)
+                                         const uint8_t* plaintext, size_t plaintext_len,
+                                         const runtime::IncomingReceiptTransport* transport,
+                                         bool* out_awaiting_commit,
+                                         runtime::ResourceStorage<uint8_t>* retained_payload,
+                                         LinkResourceTransfer* resource)
 {
-    runtime::PropagationBatchContext batch_context{};
-    batch_context.offer_validated = session.propagation_offer_validated;
-    batch_context.local_delivery_hash_known = true;
-    localDestinationHash(LocalDestinationKind::Delivery, batch_context.local_delivery_hash);
-    batch_context.peer_context.remote_identity_known = session.remote_identity_known;
-    batch_context.now_s = currentTimestampSeconds();
-    if (session.remote_identity_known)
+    if (out_awaiting_commit) *out_awaiting_commit = false;
+    const auto rejected_packet = [&]()
     {
-        destinationHashForAspect(session.remote_identity_hash,
-                                 "delivery",
-                                 batch_context.peer_context.remote_delivery_hash);
-        destinationHashForAspect(session.remote_identity_hash,
-                                 "propagation",
-                                 batch_context.peer_context.remote_propagation_hash);
-        copyHash(batch_context.peer_context.remote_identity_hash,
-                 session.remote_identity_hash,
-                 sizeof(batch_context.peer_context.remote_identity_hash));
-    }
-
-    const runtime::PropagationBatchLimits batch_limits{
-        kMaxPropagationEntries,
-        kMaxPropagationTransients,
-        kMaxPropagationPeers,
-        1};
-    runtime::PropagationBatchAcceptance batch_acceptance{};
-    if (!propagation_client_.planBatchAcceptance(plaintext,
-                                                 plaintext_len,
-                                                 batch_context,
-                                                 batch_limits,
-                                                 &batch_acceptance))
-    {
+        if (transport && (transport->kind == runtime::IncomingProofKind::DirectPacket || transport->kind == runtime::IncomingProofKind::LinkPacket) &&
+            !isZeroBytes(transport->proof_hash.data(), transport->proof_hash.size()))
+            path_manager_.forgetPacket(transport->proof_hash.data());
         return false;
-    }
-
-    bool handled_any = false;
-    for (const auto& message : batch_acceptance.messages)
+    };
+    if (!transport || !plaintext || !plaintext_len || plaintext_len > 65536 ||
+        !rtnet::active().propagation.service_enabled) return rejected_packet();
+    runtime::PropagationServerGuard guard;
+    if (!guard) return rejected_packet();
+    auto& pending = pending_propagation_;
+    if (guard.owns(pending))
     {
-        bool handled = false;
-        if (message.action == runtime::PropagationMessageAction::Duplicate ||
-            message.action == runtime::PropagationMessageAction::Stored)
+        // Retransmissions may join only this exact immutable reservation. A
+        // second packet/resource never replaces a live validator's bytes.
+        const bool same = pending.live && pending.transport.kind == transport->kind &&
+                          pending.transport.proof_hash == transport->proof_hash &&
+                          pending.transport.resource_hash == transport->resource_hash &&
+                          pending.transport.link_id == transport->link_id &&
+                          pending.transport.link_generation == transport->link_generation &&
+                          pending.payload.size() == plaintext_len &&
+                          std::memcmp(pending.payload.data(), plaintext, plaintext_len) == 0;
+        if (same && out_awaiting_commit) *out_awaiting_commit = true;
+        return same ? true : rejected_packet();
+    }
+    const auto* storage = guard.prepare();
+    if (!storage) return rejected_packet();
+    pending.config_generation = network_config_generation_;
+    pending.transport = *transport;
+    if (session.remote_identity_known)
+        std::memcpy(pending.transport.peer_identity_hash.data(), session.remote_identity_hash, 16);
+    if (!guard.claim(pending, pending.transport, millis())) return rejected_packet();
+    pending.context = {};
+    pending.cursor = {};
+    pending.acceptance.pending = false;
+    pending.durable = false;
+    pending.started_ms = millis();
+    pending.durable_ms = 0;
+    if (retained_payload)
+    {
+        if (retained_payload->data() != plaintext || retained_payload->size() != plaintext_len)
         {
-            handled = true;
+            guard.retire(pending);
+            return rejected_packet();
         }
-        else if (message.action == runtime::PropagationMessageAction::DeliverLocal)
+        pending.payload = std::move(*retained_payload);
+#if defined(ESP_PLATFORM)
+        if (!resource || !resource->admission.active())
         {
-            const bool delivered =
-                acceptPropagatedDelivery(message.local_delivery_payload.empty()
-                                             ? nullptr
-                                             : message.local_delivery_payload.data(),
-                                         message.local_delivery_payload.size());
-            propagation_client_.noteLocalDeliveryResult(message.transient_id,
-                                                        delivered,
-                                                        currentTimestampSeconds(),
-                                                        kMaxPropagationTransients);
-            handled = delivered;
+            guard.retire(pending);
+            return rejected_packet();
         }
+        pending.admission = std::move(resource->admission);
+#endif
+    }
+    else if (!pending.payload.assign(plaintext, plaintext + plaintext_len))
+    {
+        guard.retire(pending);
+        return rejected_packet();
+    }
+    (void)resource;
+    pending.context.offer_validated = pending.offer_granted;
+    pending.context.local_delivery_hash_known = true;
+    localDestinationHash(LocalDestinationKind::Delivery, pending.context.local_delivery_hash);
+    pending.context.now_s = currentTimestampSeconds();
+    pending.context.cursor = &pending.cursor;
+    pending.context.message_scratch = &pending.message;
+    // Custody and the local inbox are separate owners. Every canonical blob,
+    // including a local destination, is retained before any aggregate proof.
+    // The separate recipient-scoped local drain retries inbox acceptance from
+    // durable custody, including after this wire receipt or a cold restart.
+    if (out_awaiting_commit) *out_awaiting_commit = true;
+    return true;
+}
 
-        if (handled)
+void LxmfAdapter::pumpPropagationCustody()
+{
+    runtime::PropagationServerGuard guard;
+    auto& pending = pending_propagation_;
+    if (!guard) return;
+    if (const auto* grant = guard.offer(pending, millis()))
+    {
+        const auto* owner_session = link_manager_.findSession(grant->link.data());
+        if (!identity_.isReady() || !rtnet::active().propagation.service_enabled ||
+            grant->policy != network_config_generation_ + 1 || !owner_session ||
+            owner_session->state != LinkState::Active || owner_session->incarnation != grant->incarnation ||
+            !owner_session->remote_identity_known ||
+            !hashesEqual(owner_session->remote_identity_hash, grant->peer.data(), 16))
+            guard.releaseOffer(pending);
+    }
+    if (!guard.owns(pending)) return;
+    const uint32_t now = millis();
+    const auto& transport = pending.transport;
+    LinkSession* session = nullptr;
+    LinkResourceTransfer* resource = nullptr;
+    const size_t item_count = pending.cursor.initialized ? pending.cursor.total
+                                                         : chat::PropagationCustodyLimits::kMaxEntries;
+    const uint32_t validation_timeout = static_cast<uint32_t>(
+                                            std::min<size_t>(chat::PropagationCustodyLimits::kMaxEntries, std::max<size_t>(1, item_count))) *
+                                            runtime::kPropagationServerJobTimeoutMs +
+                                        runtime::kPropagationServerProofRetryMs;
+    const uint32_t timeout = pending.durable ? runtime::kPropagationServerProofRetryMs : validation_timeout;
+    const uint32_t started = pending.durable ? pending.durable_ms : pending.started_ms;
+    bool current = pending.live && identity_.isReady() &&
+                   rtnet::active().propagation.service_enabled &&
+                   pending.config_generation == network_config_generation_ &&
+                   static_cast<uint32_t>(now - started) < timeout;
+    uint8_t local_destination[16]{};
+    localDestinationHash(LocalDestinationKind::Delivery, local_destination);
+    current = current && hashesEqual(local_destination, pending.context.local_delivery_hash, 16);
+    if (transport.kind != runtime::IncomingProofKind::DirectPacket)
+    {
+        session = link_manager_.findSession(transport.link_id.data());
+        current = current && session && session->state == LinkState::Active &&
+                  session->destination == LocalDestinationKind::Propagation &&
+                  session->incarnation == transport.link_generation &&
+                  (isZeroBytes(transport.peer_identity_hash.data(), 16) ||
+                   hashesEqual(transport.peer_identity_hash.data(), session->remote_identity_hash, 16));
+        if (current && transport.kind == runtime::IncomingProofKind::LinkResource)
         {
-            handled_any = true;
-            propagation_client_.noteBatchHandled(batch_acceptance);
+            resource = link_manager_.findIncomingResource(*session, transport.resource_hash.data());
+            current = resource && !resource->complete &&
+                      hashesEqual(resource->expected_proof, transport.resource_proof.data(), 32);
         }
     }
+    const auto reject = [&]()
+    {
+        if (!isZeroBytes(transport.proof_hash.data(), transport.proof_hash.size()))
+            path_manager_.forgetPacket(transport.proof_hash.data());
+        if (session && session->incarnation == transport.link_generation &&
+            transport.kind == runtime::IncomingProofKind::LinkResource)
+        {
+            (void)sendLinkPacket(*session, reticulum::PacketType::Data, reticulum::PacketContext::ResourceRcl,
+                                 transport.resource_hash.data(), 32, true);
+            (void)link_manager_.eraseIncomingResource(*session, transport.resource_hash.data());
+        }
+        guard.retire(pending);
+    };
+    const auto* storage = current ? guard.prepare() : nullptr;
+    if (!storage || !pending.live || pending.storage_generation != storage->generation)
+    {
+        reject();
+        return;
+    }
+    // Incremental validation owns this exact admitted transfer. Keep its
+    // ordinary idle cull from retiring the retained payload between polls;
+    // validator and whole-owner deadlines remain bounded independently.
+    if (resource) link_manager_.touchResource(*resource, now);
+    auto validation = guard.validation(pending, now);
+    if (!pending.durable)
+    {
+        pending.context.custody = storage;
+        pending.context.validation = &validation;
+        const runtime::PropagationBatchLimits limits{kMaxPropagationEntries, kMaxPropagationTransients,
+                                                     kMaxPropagationPeers, 1};
+        pending.durable = propagation_client_.planBatchAcceptance(pending.payload.data(), pending.payload.size(),
+                                                                  pending.context, limits, &pending.acceptance);
+        if (pending.durable) pending.durable_ms = now;
+        pending.context.validation = nullptr;
+        pending.context.custody = nullptr;
+        if (pending.message.postage_status == postage::PnPostageStatus::Validated)
+            guard.observe(pending.message.custody_result);
+        if (!pending.durable)
+        {
+            if (!pending.acceptance.pending) reject();
+            return;
+        }
+    }
+    // Recheck the same retained binding and SD session immediately before the
+    // wire receipt. This gate also applies when a previous proof send failed.
+    if (!validation.lease.current ||
+        !validation.lease.current(validation.lease.context, validation.binding,
+                                  pending.payload.data(), pending.payload.size()))
+    {
+        reject();
+        return;
+    }
+    bool sent = false;
+    if (transport.kind == runtime::IncomingProofKind::DirectPacket)
+        sent = sendProofForPacketHash(transport.proof_hash.data(), transport.ingress_interface);
+    else if (transport.kind == runtime::IncomingProofKind::LinkPacket)
+        sent = sendLinkPacketProofHash(*session, transport.proof_hash.data());
+    else if (resource)
+    {
+        uint8_t proof[64];
+        std::memcpy(proof, transport.resource_hash.data(), 32);
+        std::memcpy(proof + 32, transport.resource_proof.data(), 32);
+        sent = sendLinkPacket(*session, reticulum::PacketType::Proof, reticulum::PacketContext::ResourcePrf,
+                              proof, sizeof(proof), false);
+        if (sent)
+        {
+#if defined(ESP_PLATFORM)
+            // The transfer still owns its parts until normal culling. Return
+            // their admission before releasing the decoded pending payload.
+            resource->admission = std::move(pending.admission);
+#endif
+            link_manager_.markResourceComplete(*resource, now);
+        }
+    }
+    if (sent) guard.retire(pending);
+}
 
-    return handled_any;
+void LxmfAdapter::pumpPropagationLocalDelivery()
+{
+    auto& local = local_propagation_;
+    const uint32_t now = millis();
+    if (!identity_.isReady() || !rtnet::active().propagation.service_enabled ||
+        (local.attempted && static_cast<uint32_t>(now - local.last_attempt_ms) < 1000)) return;
+    local.attempted = true;
+    local.last_attempt_ms = now;
+    uint8_t destination[16]{};
+    localDestinationHash(LocalDestinationKind::Delivery, destination);
+    if (!hashesEqual(destination, local.destination.data(), 16))
+    {
+        incoming_receipts_.discardIf(
+            [](const runtime::IncomingReceipt& r)
+            { return r.transport.kind == runtime::IncomingProofKind::ServerLocalDelivery; },
+            [this](const runtime::IncomingReceipt& r)
+            { releaseIncomingReceipt(r); });
+        std::memcpy(local.destination.data(), destination, 16);
+        local.done_count = local.replace_done = local.next_item = 0;
+        local.pending_generation = 0;
+    }
+    if (local.pending_generation || !local.next_generation) return;
+    runtime::PropagationServerGuard guard;
+    if (!guard) return;
+    const auto* storage = guard.prepare();
+    if (!storage) return;
+    const uint64_t storage_generation = storage->generation;
+    auto& scratch = *storage->scratch;
+    uint32_t cursor = 0;
+    size_t count = 0;
+    auto result = storage->store->list(destination, cursor, scratch.records.data(), scratch.records.size(), count);
+    guard.observe(result);
+    if (result != chat::PropagationCustodyResult::Ok || count > scratch.records.size() || !count) return;
+    // Select at most one record per second. Completed local transients are
+    // remembered only after the business port reports typed durable acceptance.
+    const size_t index = local.next_item++ % count;
+    const auto& record = scratch.records[index];
+    if (!hashesEqual(record.key.destination, destination, 16) ||
+        record.payload_size <= 16 || record.payload_size > 65536) return;
+    for (size_t i = 0; i < local.done_count; ++i)
+        if (hashesEqual(local.done[i].data(), record.key.transient, 32)) return;
+    const uint64_t generation = local.next_generation++;
+    runtime::ConsumerAdmissionScope scope;
+    // Account the exact new allocation before allocating or reading it. The
+    // same token also accounts decryption, parsing and materialisation overlap.
+    local.input.clear();
+    if (!scope.acquireServerLocal(destination, generation, record.payload_size) ||
+        !local.input.resize(record.payload_size)) return;
+    size_t read = 0;
+    result = storage->store->read(record.key, 0, local.input.data(), local.input.size(), read, scratch.operation_record);
+    guard.observe(result);
+    if (result != chat::PropagationCustodyResult::Ok || read != local.input.size() ||
+        scratch.operation_record.payload_size != record.payload_size ||
+        !hashesEqual(scratch.operation_record.payload_hash, record.payload_hash, 32) ||
+        !hashesEqual(scratch.operation_record.key.transient, record.key.transient, 32) ||
+        !hashesEqual(local.input.data(), destination, 16) ||
+        storage->generation == 0)
+    {
+        local.input.clear();
+        return;
+    }
+    const auto* current_storage = guard.prepare();
+    if (!current_storage || current_storage->generation != storage_generation)
+    {
+        local.input.clear();
+        return;
+    }
+    local.transport = {};
+    local.transport.kind = runtime::IncomingProofKind::ServerLocalDelivery;
+    local.transport.local_owner_generation = generation;
+    std::memcpy(local.transport.transient_id.data(), record.key.transient, 32);
+    local.pending_generation = generation;
+    const auto* previous = active_incoming_receipt_;
+    active_incoming_receipt_ = &local.transport;
+    bool awaiting_commit = false;
+    const bool admitted = acceptPropagatedDelivery(local.input.data() + 16, local.input.size() - 16,
+                                                   nullptr, &awaiting_commit, &scope);
+    active_incoming_receipt_ = previous;
+    local.input.clear();
+    if (!admitted || !awaiting_commit) local.pending_generation = 0;
 }
 
 bool LxmfAdapter::handlePropagationRequest(LinkSession& session,
@@ -6670,6 +8176,17 @@ bool LxmfAdapter::handlePropagationRequest(LinkSession& session,
                                            const uint8_t* request_id,
                                            size_t request_id_len)
 {
+    runtime::PropagationServerGuard guard;
+    if (!guard) return false;
+    const auto* storage = guard.prepare(true);
+    if (!storage)
+    {
+        uint8_t offer_path[16]{};
+        runtime::propagationServicePathHash(runtime::PropagationServicePath::Offer, offer_path);
+        if (!session.remote_identity_known || !hashesEqual(offer_path, request.path_hash, 16)) return false;
+        const uint8_t throttled[] = {0xCC, 0xF6};
+        return sendLinkResponse(session, request_id, request_id_len, throttled, sizeof(throttled), false);
+    }
     runtime::PropagationServicePeerContext peer_context{};
     peer_context.remote_identity_known = session.remote_identity_known;
     if (session.remote_identity_known)
@@ -6695,32 +8212,48 @@ bool LxmfAdapter::handlePropagationRequest(LinkSession& session,
                                                  peer_context,
                                                  currentTimestampSeconds(),
                                                  limits,
-                                                 &response))
+                                                 &response, storage))
     {
+        guard.observe(response.custody_result);
         return false;
     }
-    if (response.offer_validated)
+    guard.observe(response.custody_result);
+    if (response.is_offer)
     {
-        session.propagation_offer_validated = true;
+        session.propagation_offer_validated = false;
+        if (response.offer_validated &&
+            !guard.reserveOffer(pending_propagation_, session.link_id, session.incarnation,
+                                session.remote_identity_hash, network_config_generation_ + 1,
+                                millis(), response.offer_required_mask))
+        {
+            size_t size = response.output_capacity;
+            if (!encodeMsgpackUint(0xF6, response.output, &size)) return false;
+            response.output_size = size;
+            response.offer_validated = false;
+            response.offer_throttled = true;
+        }
+        if (response.offer_validated) session.propagation_offer_validated = true;
     }
     if (!response.send_response)
     {
         return false;
     }
+    if (!guard.storageCurrent(storage->generation) && !(response.is_offer && response.offer_throttled)) return false;
     return sendLinkResponse(session,
                             request_id,
                             request_id_len,
-                            response.packed_response.empty() ? nullptr
-                                                             : response.packed_response.data(),
-                            response.packed_response.size(),
+                            response.payloadData(),
+                            response.payloadSize(),
                             response.response_data_is_nil);
 }
 
 bool LxmfAdapter::acceptPropagatedDelivery(const uint8_t* propagated_payload,
                                            size_t propagated_payload_len,
                                            uint8_t* out_message_hash,
-                                           bool* out_awaiting_commit)
+                                           bool* out_awaiting_commit,
+                                           runtime::ConsumerAdmissionScope* consumer_scope)
 {
+    if (out_awaiting_commit) *out_awaiting_commit = false;
     if (!propagated_payload ||
         propagated_payload_len <= (reticulum::kEncryptionPublicKeySize + reticulum::kTokenOverhead))
     {
@@ -6730,6 +8263,9 @@ bool LxmfAdapter::acceptPropagatedDelivery(const uint8_t* propagated_payload,
     const uint8_t* peer_ephemeral_pub = propagated_payload;
     const uint8_t* token = propagated_payload + reticulum::kEncryptionPublicKeySize;
     const size_t token_len = propagated_payload_len - reticulum::kEncryptionPublicKeySize;
+    if (!consumer_scope || !consumer_scope->token.active() || !consumer_scope->ownerCurrent() ||
+        token_len > runtime::kEspResourceWireLimit + reticulum::kTokenOverhead) return false;
+    runtime::ConsumerAdmissionScope::Activation consumer_activation(consumer_scope);
 
     uint8_t shared_secret[LxmfIdentity::kEncPubKeySize] = {};
     if (!identity_.deriveSharedSecret(peer_ephemeral_pub, shared_secret))
@@ -6750,35 +8286,25 @@ bool LxmfAdapter::acceptPropagatedDelivery(const uint8_t* propagated_payload,
         return false;
     }
 
-    runtime::RuntimeByteBuffer plaintext(token_len, 0);
+    runtime::ConsumerMemory consumer_memory;
+    consumer_scope->configure(consumer_memory);
+    runtime::ConsumerBuffer plaintext(consumer_memory);
+    if (!plaintext.resize(token_len)) return false;
     size_t plaintext_len = plaintext.size();
-    if (!reticulum::tokenDecrypt(derived_key,
-                                 token,
-                                 token_len,
-                                 plaintext.data(),
-                                 &plaintext_len))
+    if (!reticulum::tokenDecryptWithScratch(derived_key, sizeof(derived_key),
+                                            token,
+                                            token_len,
+                                            plaintext.data(),
+                                            &plaintext_len, plaintext.data(), plaintext.size()))
     {
         return false;
     }
-    plaintext.resize(plaintext_len);
-
-    runtime::RuntimeByteBuffer lxmf_message(
-        reticulum::kTruncatedHashSize + plaintext.size(),
-        0);
-    memcpy(lxmf_message.data(), identity_.destinationHash(), reticulum::kTruncatedHashSize);
-    if (!plaintext.empty())
-    {
-        memcpy(lxmf_message.data() + reticulum::kTruncatedHashSize,
-               plaintext.data(),
-               plaintext.size());
-    }
-
-    return acceptVerifiedEnvelope(lxmf_message.data(),
-                                  lxmf_message.size(),
-                                  nullptr,
-                                  0,
-                                  out_message_hash,
-                                  out_awaiting_commit);
+    return acceptVerifiedEnvelopeForDestination(identity_.destinationHash(), ReticulumPeerIdentity{},
+                                                false, true, plaintext.data(), plaintext_len,
+                                                nullptr,
+                                                0,
+                                                out_message_hash,
+                                                out_awaiting_commit, nullptr);
 }
 
 bool LxmfAdapter::sendForwardPlan(const reticulum::ParsedPacket& packet,
@@ -6856,9 +8382,15 @@ bool LxmfAdapter::sendProofForPacket(const uint8_t* raw_packet, size_t raw_len)
 
     uint8_t packet_hash[reticulum::kFullHashSize] = {};
     reticulum::computePacketHash(raw_packet, raw_len, packet_hash);
+    return sendProofForPacketHash(packet_hash, active_ingress_interface_id_);
+}
+
+bool LxmfAdapter::sendProofForPacketHash(const uint8_t* packet_hash, uint8_t ingress_interface)
+{
+    if (!packet_hash || !isReady()) return false;
 
     uint8_t signature[reticulum::kSignatureSize] = {};
-    if (!identity_.sign(packet_hash, sizeof(packet_hash), signature))
+    if (!identity_.sign(packet_hash, reticulum::kFullHashSize, signature))
     {
         return false;
     }
@@ -6881,9 +8413,9 @@ bool LxmfAdapter::sendProofForPacket(const uint8_t* raw_packet, size_t raw_len)
         return false;
     }
 
-    return active_ingress_interface_id_ !=
+    return ingress_interface !=
                    reticulum::interfaces::kInvalidInterfaceId
-               ? interfaces_.sendPacketOn(active_ingress_interface_id_,
+               ? interfaces_.sendPacketOn(ingress_interface,
                                           scratch_.proof_packet,
                                           proof_len)
                : interfaces_.sendPacket(scratch_.proof_packet, proof_len);
@@ -6891,7 +8423,7 @@ bool LxmfAdapter::sendProofForPacket(const uint8_t* raw_packet, size_t raw_len)
 
 bool LxmfAdapter::sendPathRequest(PeerInfo& peer)
 {
-    if (!isReady() || isZeroBytes(peer.destination_hash, sizeof(peer.destination_hash)))
+    if (!isReady() || !networkStampContextCurrent() || isZeroBytes(peer.destination_hash, sizeof(peer.destination_hash)))
     {
         return false;
     }
@@ -6905,36 +8437,22 @@ bool LxmfAdapter::sendPathRequest(PeerInfo& peer)
         return false;
     }
 
-    uint8_t request_tag[kPathRequestTagSize] = {};
-    fillRandomBytes(request_tag, sizeof(request_tag));
-
-    std::memset(scratch_.path_request_packet,
-                0,
-                sizeof(scratch_.path_request_packet));
-    size_t packet_len = sizeof(scratch_.path_request_packet);
-    if (!reticulum::buildPathRequest(peer.destination_hash, request_tag,
-                                     scratch_.path_request_packet, &packet_len))
-    {
-        return false;
-    }
-
-    if (!routeAndSendPacket(scratch_.path_request_packet, packet_len, false))
-    {
-        return false;
-    }
-
-    path_manager_.notePendingPathRequest(
-        peer.destination_hash, now_ms, kMaxPendingPathRequests);
-    path_manager_.notePeerPathRequest(peer, now_ms);
-    return true;
+    const auto state = network_stamp_egress_.requestPath(
+        peer.destination_hash, 0, rtnet::active().stamps.stamp_path_requests,
+        rtnet::active().stamps.path_request_value_fp, now_ms,
+        [](void*, uint8_t* output, size_t size)
+        { fillRandomBytes(output, size); return output && size; },
+        nullptr);
+    return state == reticulum::NetworkEgressState::Pending;
 }
 
 bool LxmfAdapter::sendPathRequestForDestination(
-    const uint8_t destination_hash[reticulum::kTruncatedHashSize])
+    const uint8_t destination_hash[reticulum::kTruncatedHashSize],
+    bool wifi_only)
 {
     if (!destination_hash ||
         isZeroBytes(destination_hash, reticulum::kTruncatedHashSize) ||
-        !identity_.isReady())
+        !identity_.isReady() || !networkStampContextCurrent())
     {
         return false;
     }
@@ -6947,30 +8465,13 @@ bool LxmfAdapter::sendPathRequestForDestination(
         return false;
     }
 
-    uint8_t request_tag[kPathRequestTagSize] = {};
-    fillRandomBytes(request_tag, sizeof(request_tag));
-
-    std::memset(scratch_.path_request_packet,
-                0,
-                sizeof(scratch_.path_request_packet));
-    size_t packet_len = sizeof(scratch_.path_request_packet);
-    if (!reticulum::buildPathRequest(destination_hash, request_tag,
-                                     scratch_.path_request_packet, &packet_len))
-    {
-        return false;
-    }
-
-    if (!routeAndSendPacket(scratch_.path_request_packet,
-                            packet_len,
-                            false,
-                            true))
-    {
-        return false;
-    }
-
-    path_manager_.notePendingPathRequest(
-        destination_hash, now_ms, kMaxPendingPathRequests);
-    return true;
+    const auto state = network_stamp_egress_.requestPath(
+        destination_hash, wifi_only ? 1 : 0, rtnet::active().stamps.stamp_path_requests,
+        rtnet::active().stamps.path_request_value_fp, now_ms,
+        [](void*, uint8_t* output, size_t size)
+        { fillRandomBytes(output, size); return output && size; },
+        nullptr);
+    return state == reticulum::NetworkEgressState::Pending;
 }
 
 bool LxmfAdapter::shouldRequestPath(const PeerInfo& peer) const
@@ -6993,109 +8494,41 @@ LxmfAdapter::LinkSession* LxmfAdapter::ensureOutboundLinkSession(PeerInfo& peer,
                                                                  LocalDestinationKind kind,
                                                                  bool* out_started)
 {
-    if (out_started)
+    if (out_started) *out_started = false;
+    if (!networkStampContextCurrent() || isZeroBytes(peer.destination_hash, sizeof(peer.destination_hash))) return nullptr;
+    if (auto* existing = link_manager_.findOpenSessionByDestination(peer.destination_hash, kind)) return existing;
+    if (network_link_.live)
     {
-        *out_started = false;
-    }
-
-    if (isZeroBytes(peer.destination_hash, sizeof(peer.destination_hash)))
-    {
-        return nullptr;
-    }
-
-    if (LinkSession* session =
-            link_manager_.findOpenSessionByDestination(peer.destination_hash, kind))
-    {
-        return session;
-    }
-
-    const PathEntry* path =
-        path_manager_.findPath(peer.destination_hash, millis(), kPathTtlMs);
-    bool path_requested = false;
-    if (!path && shouldRequestPath(peer))
-    {
-        path_requested = sendPathRequest(peer);
-    }
-
-    const uint32_t now_ms = millis();
-    runtime::LinkSessionSpec session_spec{};
-    session_spec.now_ms = now_ms;
-    session_spec.keepalive_interval_ms = kLinkKeepaliveMaxMs;
-    session_spec.stale_timeout_ms = kLinkKeepaliveMaxMs * 2U;
-    session_spec.remote_destination_hash = peer.destination_hash;
-    session_spec.remote_identity_hash = peer.identity_hash;
-    session_spec.peer_identity_sig_pub = peer.sig_pub;
-    session_spec.expected_hops = path ? path->hops : 0;
-    session_spec.destination = kind;
-    session_spec.state = LinkState::Pending;
-    session_spec.initiator = true;
-    session_spec.remote_identity_known =
-        !isZeroBytes(peer.identity_hash, sizeof(peer.identity_hash));
-
-    LinkSession* new_session =
-        link_manager_.openSession(kMaxLinkSessions, session_spec);
-    if (!new_session)
-    {
-        return nullptr;
-    }
-    LinkSession& session = *new_session;
-
-    Curve25519::dh1(session.local_enc_pub, session.local_enc_priv);
-    char dest_hash[12] = {};
-    formatHashPrefix(peer.destination_hash, dest_hash, sizeof(dest_hash));
-    if (isZeroBytes(session.local_enc_priv, sizeof(session.local_enc_priv)))
-    {
-        Serial.printf("[LXMF][LinkTX] start_failed peer=%08lX dest=%s kind=%u reason=local_key\n",
-                      static_cast<unsigned long>(peer.node_id),
-                      dest_hash,
-                      static_cast<unsigned>(kind));
-        link_manager_.discardSession(session);
-        return nullptr;
-    }
-
-    if (!generateLinkSigningKey(session.local_sig_pub, session.local_sig_priv))
-    {
-        Serial.printf("[LXMF][LinkTX] start_failed peer=%08lX dest=%s kind=%u reason=signing_key\n",
-                      static_cast<unsigned long>(peer.node_id),
-                      dest_hash,
-                      static_cast<unsigned>(kind));
-        link_manager_.discardSession(session);
-        return nullptr;
-    }
-
-    if (!path)
-    {
-        Serial.printf("[LXMF][LinkTX] wait_path peer=%08lX dest=%s kind=%u requested=%u\n",
-                      static_cast<unsigned long>(peer.node_id),
-                      dest_hash,
-                      static_cast<unsigned>(kind),
-                      path_requested ? 1U : 0U);
-        if (out_started)
+        if (network_link_.kind != kind || !hashesEqual(network_link_.destination, peer.destination_hash, 16)) return nullptr;
+        if (!hashesEqual(network_link_.identity, peer.identity_hash, 16))
         {
-            *out_started = true;
+            cancelNetworkLinkPreparation(true);
+            return nullptr;
         }
-        return &session;
     }
-
-    if (!sendLinkRequest(session))
+    else
     {
-        Serial.printf("[LXMF][LinkTX] start_failed peer=%08lX dest=%s kind=%u reason=request_send\n",
-                      static_cast<unsigned long>(peer.node_id),
-                      dest_hash,
-                      static_cast<unsigned>(kind));
-        link_manager_.discardSession(session);
-        return nullptr;
+        network_link_ = {};
+        network_link_.live = true;
+        network_link_.kind = kind;
+        network_link_.started_ms = millis();
+        std::memcpy(network_link_.destination, peer.destination_hash, 16);
+        std::memcpy(network_link_.identity, peer.identity_hash, 16);
     }
-
-    if (out_started)
-    {
-        *out_started = true;
-    }
-    return &session;
+    const auto* path = path_manager_.findPath(peer.destination_hash, millis(), kPathTtlMs);
+    if (!path && shouldRequestPath(peer)) (void)sendPathRequest(peer);
+    auto* session = path ? finishNetworkLinkPreparation(&peer, path) : nullptr;
+    if (out_started) *out_started = session || network_link_.live;
+    return session;
 }
 
 bool LxmfAdapter::prepareLinkRequest(LinkSession& session)
 {
+    const auto* path = path_manager_.findPath(session.remote_destination_hash, millis(), kPathTtlMs);
+    const auto local_mtu = interfaces_.packetCapacity(path ? path->interface_id : session.interface_id);
+    if (local_mtu < reticulum::kPacketHeader1Size + 99) return false;
+    session.mtu = static_cast<uint16_t>(std::min<size_t>(session.mtu, local_mtu));
+    session.mdu = linkMduForMtu(session.mtu);
     if (isZeroBytes(session.remote_destination_hash,
                     sizeof(session.remote_destination_hash)) ||
         isZeroBytes(session.local_enc_pub, sizeof(session.local_enc_pub)) ||
@@ -7114,7 +8547,7 @@ bool LxmfAdapter::prepareLinkRequest(LinkSession& session)
                 session.local_sig_pub,
                 LxmfIdentity::kSigPubKeySize);
     buildLinkSignallingBytes(
-        reticulum::kReticulumMtu,
+        session.mtu,
         scratch_.link_request_payload + kLinkRequestBaseLen);
 
     link_request_packet_len_ = sizeof(scratch_.link_request_packet);
@@ -7269,7 +8702,7 @@ bool LxmfAdapter::sendLinkRequest(LinkSession& session)
     if (sent)
     {
         link_manager_.touchOutbound(session, session.request_ms);
-        session.mtu = reticulum::kReticulumMtu;
+        session.mtu = static_cast<uint16_t>(std::min<size_t>(session.mtu, interfaces_.packetCapacity(session.interface_id ? session.interface_id : tx_result.sent_interface)));
         session.mdu = linkMduForMtu(session.mtu);
         char link_hash[12] = {};
         char next_hop[12] = {};
@@ -7380,13 +8813,19 @@ bool LxmfAdapter::buildGroupMessagePacket(
         return false;
     }
 
-    uint8_t signed_part[kSignedPartMaxLen] = {};
-    size_t signed_part_len = sizeof(signed_part);
+    const auto* group = findConfiguredGroupDestination(destination.destination_hash);
+    if (!group) return false;
+    const auto slot = static_cast<std::size_t>(group - config_.reticulum_groups);
+    const auto& key = group_keys_[slot];
+    if (!key.valid()) return false;
+
+    runtime::RuntimeByteBuffer signed_part(packed_payload_len + 64);
+    size_t signed_part_len = signed_part.size();
     if (!buildSignedPart(destination.destination_hash,
                          identity_.destinationHash(),
                          packed_payload,
                          packed_payload_len,
-                         signed_part,
+                         signed_part.data(),
                          &signed_part_len,
                          out_message_hash))
     {
@@ -7394,19 +8833,19 @@ bool LxmfAdapter::buildGroupMessagePacket(
     }
 
     uint8_t signature[reticulum::kSignatureSize] = {};
-    if (!identity_.sign(signed_part, signed_part_len, signature))
+    if (!identity_.sign(signed_part.data(), signed_part_len, signature))
     {
         return false;
     }
 
-    uint8_t lxmf_message[kMaxLxmfMessageLen] = {};
-    size_t lxmf_message_len = sizeof(lxmf_message);
+    runtime::RuntimeByteBuffer lxmf_message(packed_payload_len + 96);
+    size_t lxmf_message_len = lxmf_message.size();
     if (!packMessage(destination.destination_hash,
                      identity_.destinationHash(),
                      signature,
                      packed_payload,
                      packed_payload_len,
-                     lxmf_message,
+                     lxmf_message.data(),
                      &lxmf_message_len))
     {
         return false;
@@ -7417,13 +8856,22 @@ bool LxmfAdapter::buildGroupMessagePacket(
         return false;
     }
 
+    uint8_t iv[reticulum::kTokenIvSize]{};
+    fillRandomBytes(iv, sizeof(iv));
+    size_t encrypted_len = sizeof(scratch_.encrypted_payload);
+    if (!reticulum::tokenEncrypt(key.bytes, key.size, iv,
+                                 lxmf_message.data() + reticulum::kTruncatedHashSize,
+                                 lxmf_message_len - reticulum::kTruncatedHashSize,
+                                 scratch_.encrypted_payload, &encrypted_len))
+        return false;
+
     return reticulum::buildHeader1Packet(reticulum::PacketType::Data,
                                          reticulum::DestinationType::Group,
                                          reticulum::PacketContext::None,
                                          false,
                                          destination.destination_hash,
-                                         lxmf_message + reticulum::kTruncatedHashSize,
-                                         lxmf_message_len - reticulum::kTruncatedHashSize,
+                                         scratch_.encrypted_payload,
+                                         encrypted_len,
                                          out_packet,
                                          inout_len);
 }
@@ -7695,6 +9143,12 @@ bool LxmfAdapter::shouldProcessWifiIngressPacket(const reticulum::ParsedPacket& 
         return false;
     }
 
+    if (packet.transport_id && packet.packet_type != reticulum::PacketType::Announce &&
+        !hashesEqual(packet.transport_id, identity_.identityHash(), reticulum::kTruncatedHashSize))
+    {
+        return false;
+    }
+
     if (isLocalDestinationHash(packet.destination_hash, nullptr))
     {
         return true;
@@ -7718,9 +9172,16 @@ bool LxmfAdapter::shouldProcessWifiIngressPacket(const reticulum::ParsedPacket& 
         return true;
     }
 
+    const auto* direct_receipt =
+        packet.packet_type == reticulum::PacketType::Proof &&
+                packet.destination_type == reticulum::DestinationType::Single &&
+                packet.context == static_cast<uint8_t>(reticulum::PacketContext::None)
+            ? delivery_attempt_ledger_.findReceiptByProofHash(packet.destination_hash)
+            : nullptr;
     if (packet.packet_type == reticulum::PacketType::Proof &&
         (path_manager_.findReversePath(packet.destination_hash) ||
-         path_manager_.findPendingPingReceipt(packet.destination_hash)))
+         path_manager_.findPendingPingReceipt(packet.destination_hash) ||
+         (direct_receipt && direct_receipt->kind == runtime::DeliveryAttemptKind::DirectPacket)))
     {
         return true;
     }
@@ -8411,7 +9872,7 @@ void LxmfAdapter::updateNomadPageProgressForDestination(
 
 void LxmfAdapter::completeNomadPageRequest(
     PendingNomadPageRequest& request,
-    const runtime::ResourcePayloadBuffer& packed_response)
+    ByteSpan packed_response)
 {
     char destination_text[(reticulum::kTruncatedHashSize * 2U) + 1U] = {};
     formatHashHex(request.destination_hash,
@@ -8419,10 +9880,10 @@ void LxmfAdapter::completeNomadPageRequest(
                   destination_text,
                   sizeof(destination_text));
 
-    runtime::ResourcePayloadBuffer page_body;
-    if (!decodeMsgpackByteString(packed_response.data(),
-                                 packed_response.size(),
-                                 &page_body))
+    msgpack::Reader page(packed_response.data, packed_response.size);
+    const uint8_t* page_data = nullptr;
+    std::size_t page_size = 0;
+    if (!page.binary(page_data, page_size) || !page.finished())
     {
         updateNomadPageProgress(request,
                                 100,
@@ -8434,12 +9895,12 @@ void LxmfAdapter::completeNomadPageRequest(
         LXMF_NOMAD_PAGE_LOG("response decode failed dest=%s path=%s packed=%u\n",
                             destination_text,
                             request.path,
-                            static_cast<unsigned>(packed_response.size()));
+                            static_cast<unsigned>(packed_response.size));
         return;
     }
 
     const char* body =
-        page_body.empty() ? "" : reinterpret_cast<const char*>(page_body.data());
+        !page_size ? "" : reinterpret_cast<const char*>(page_data);
     updateNomadPageProgress(request,
                             95,
                             "Caching Nomad page",
@@ -8451,7 +9912,7 @@ void LxmfAdapter::completeNomadPageRequest(
         rtpage::store_cached_page_now(destination_text,
                                       request.path,
                                       body,
-                                      page_body.size());
+                                      page_size);
     updateNomadPageProgress(request,
                             status.saved ? 100 : 95,
                             status.saved ? "Nomad page loaded"
@@ -8464,7 +9925,7 @@ void LxmfAdapter::completeNomadPageRequest(
     LXMF_NOMAD_PAGE_LOG("response store dest=%s path=%s body=%u saved=%u sd=%u file=%u msg=\"%s\" detail=\"%s\"\n",
                         destination_text,
                         request.path,
-                        static_cast<unsigned>(page_body.size()),
+                        static_cast<unsigned>(page_size),
                         status.saved ? 1U : 0U,
                         status.sd_present ? 1U : 0U,
                         status.file_present ? 1U : 0U,
@@ -8550,7 +10011,7 @@ void LxmfAdapter::pumpNomadPageRequests()
                                                      sizeof(request.request_id));
                 if (pending && pending->response_ready)
                 {
-                    completeNomadPageRequest(request, pending->response);
+                    completeNomadPageRequest(request, runtime::pendingResponseBytes(*pending));
                     link_manager_.erasePendingRequest(*session, *pending);
                     completed = true;
                 }
@@ -8610,7 +10071,7 @@ void LxmfAdapter::pumpNomadPageRequests()
                         kPathRequestMinIntervalMs))
                 {
                     const bool path_sent =
-                        sendPathRequestForDestination(request.destination_hash);
+                        sendPathRequestForDestination(request.destination_hash, true);
                     network_page_client_.notePathRequest(request,
                                                          path_sent,
                                                          now_ms);
@@ -8692,45 +10153,28 @@ void LxmfAdapter::pumpNomadPageRequests()
                              now_ms,
                              kNomadPageSendRetryMs))
                 {
-                    runtime::LinkSessionSpec session_spec{};
-                    session_spec.now_ms = now_ms;
-                    session_spec.keepalive_interval_ms = kLinkKeepaliveMaxMs;
-                    session_spec.stale_timeout_ms = kLinkKeepaliveMaxMs * 2U;
-                    session_spec.remote_destination_hash =
-                        request.destination_hash;
-                    session_spec.expected_hops = path->hops;
-                    session_spec.destination = LocalDestinationKind::NomadPage;
-                    session_spec.state = LinkState::Pending;
-                    session_spec.initiator = true;
-                    LinkSession* new_session =
-                        link_manager_.openSession(kMaxLinkSessions,
-                                                  session_spec);
-                    if (!new_session)
+                    if (network_link_.live &&
+                        (network_link_.kind != LocalDestinationKind::NomadPage ||
+                         !hashesEqual(network_link_.destination, request.destination_hash, 16)))
                     {
-                        updateNomadPageProgress(request,
-                                                10,
-                                                "Nomad page link start failed",
-                                                request.path,
-                                                false,
-                                                false,
-                                                PageFailureKind::Retryable);
                         ++index;
                         continue;
                     }
-                    LinkSession& session = *new_session;
-
-                    Curve25519::dh1(session.local_enc_pub,
-                                    session.local_enc_priv);
-                    const bool link_sent =
-                        !isZeroBytes(session.local_enc_priv,
-                                     sizeof(session.local_enc_priv)) &&
-                        generateLinkSigningKey(session.local_sig_pub,
-                                               session.local_sig_priv) &&
-                        sendLinkRequest(session);
-                    if (!link_sent)
+                    if (!network_link_.live)
                     {
-                        link_manager_.discardSession(session);
+                        network_link_ = {};
+                        network_link_.live = true;
+                        network_link_.kind = LocalDestinationKind::NomadPage;
+                        network_link_.started_ms = now_ms;
+                        std::memcpy(network_link_.destination, request.destination_hash, 16);
                     }
+                    auto* new_session = finishNetworkLinkPreparation(nullptr, path);
+                    if (!new_session && network_link_.live)
+                    {
+                        ++index;
+                        continue; // Preparing is neither a send nor a failed attempt.
+                    }
+                    const bool link_sent = new_session != nullptr;
                     network_page_client_.noteLinkStart(request,
                                                        link_sent,
                                                        now_ms,
@@ -8903,23 +10347,29 @@ bool LxmfAdapter::sendLinkPacketProof(LinkSession& session,
 
     uint8_t packet_hash[reticulum::kFullHashSize] = {};
     reticulum::computePacketHash(raw_packet, raw_len, packet_hash);
+    return sendLinkPacketProofHash(session, packet_hash);
+}
+
+bool LxmfAdapter::sendLinkPacketProofHash(LinkSession& session, const uint8_t* packet_hash)
+{
+    if (!packet_hash) return false;
 
     uint8_t proof_payload[reticulum::kFullHashSize + reticulum::kSignatureSize] = {};
-    memcpy(proof_payload, packet_hash, sizeof(packet_hash));
+    memcpy(proof_payload, packet_hash, reticulum::kFullHashSize);
     bool signed_ok = false;
     if (session.initiator)
     {
         signed_ok = signWithKey(session.local_sig_pub,
                                 session.local_sig_priv,
                                 packet_hash,
-                                sizeof(packet_hash),
-                                proof_payload + sizeof(packet_hash));
+                                reticulum::kFullHashSize,
+                                proof_payload + reticulum::kFullHashSize);
     }
     else
     {
         signed_ok = identity_.sign(packet_hash,
-                                   sizeof(packet_hash),
-                                   proof_payload + sizeof(packet_hash));
+                                   reticulum::kFullHashSize,
+                                   proof_payload + reticulum::kFullHashSize);
     }
     if (!signed_ok)
     {
@@ -9044,7 +10494,7 @@ bool LxmfAdapter::queueOutgoingResource(LinkSession& session,
         fillRandomBytes(bytes, size);
         return true;
     };
-    if (!runtime::prepareOutgoingResource(data, len, session.derived_key, session.mdu,
+    if (!runtime::prepareOutgoingResource(data, len, session.derived_key, runtime::resourcePartCapacity(session.mtu),
                                           flags, request_id, request_id_len, millis(), kResourceWindowSize, random, nullptr, *queued_resource) ||
         !advertiseLinkResource(session, *queued_resource, 0))
     {
@@ -9066,6 +10516,9 @@ bool LxmfAdapter::queueOutgoingResource(LinkSession& session,
 
 void LxmfAdapter::closeLinkSession(LinkSession& session, LinkCloseReason reason)
 {
+    incoming_receipts_.cancelLink(session.link_id, session.incarnation,
+                                  [this](const runtime::IncomingReceipt& receipt)
+                                  { releaseIncomingReceipt(receipt); });
     link_manager_.forEachDeferredPayload(
         session,
         [this, &session, reason](const runtime::DeferredLinkPayload& deferred)
@@ -9099,6 +10552,9 @@ void LxmfAdapter::closeLinkSession(LinkSession& session, LinkCloseReason reason)
     {
         return;
     }
+
+    reticulum::wipeNetworkPrivateBytes(session.local_enc_priv, sizeof(session.local_enc_priv));
+    reticulum::wipeNetworkPrivateBytes(session.local_sig_priv, sizeof(session.local_sig_priv));
 
     if (session.destination == LocalDestinationKind::CallAudio)
     {
@@ -9144,6 +10600,18 @@ void LxmfAdapter::flushDeferredLinkPayloads(LinkSession& session)
     while (const runtime::DeferredLinkPayload* deferred =
                link_manager_.firstDeferredPayload(session))
     {
+        const bool delivery_payload = matchesDeliveryPayload(deferred->payload, deferred->message_id);
+        if (delivery_payload && !deliveryPostageCurrent())
+        {
+            if (!delivery_.failure_notified) delivery_notifier_.failed(deferred->message_id);
+            delivery_.failure_notified = true;
+            delivery_.cancelled = true;
+            link_manager_.popFirstDeferredPayload(session);
+            continue;
+        }
+        // Do not grow shared resource metadata while another transfer owns it.
+        // This preserves the finite one-resource F02 capacity bound.
+        if (delivery_payload && deferred->payload.size() > session.mdu && !session.outgoing_resources.empty()) break;
         bool sent = false;
         if (deferred->payload.size() <= session.mdu)
         {
@@ -9183,6 +10651,17 @@ void LxmfAdapter::flushDeferredLinkPayloads(LinkSession& session)
         if (!sent)
         {
             break;
+        }
+        if (delivery_payload)
+        {
+            delivery_.dispatched = true;
+            if (deferred->payload.size() > session.mdu && !session.outgoing_resources.empty())
+            {
+                const auto& resource = session.outgoing_resources.back();
+                std::copy_n(resource.resource_hash, 32, delivery_.resource_hash.begin());
+                std::copy_n(session.link_id, 16, delivery_.resource_link.begin());
+                delivery_.has_resource = true;
+            }
         }
 
         if (session.destination == LocalDestinationKind::Delivery)
@@ -9470,13 +10949,9 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
         path_manager_.forgetPacket(packet_hash);
     };
 
-    DecodedEnvelope envelope{};
-    bool embedded_destination_hash = false;
-    if (!unpackRnsLxmfEnvelope(expected_destination_hash,
-                               plaintext,
-                               plaintext_len,
-                               &envelope,
-                               &embedded_destination_hash))
+    EnvelopeView envelope{};
+    if (!unpackEnvelopeViewForDestination(expected_destination_hash,
+                                          plaintext, plaintext_len, &envelope))
     {
         Serial.printf("[LXMF][%sRX] drop reason=unpack_envelope_failed dest=%s plaintext_len=%u\n",
                       destination_is_group ? "Group" : "Direct",
@@ -9490,13 +10965,13 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
                      envelope_dest_hash,
                      sizeof(envelope_dest_hash));
     formatHashPrefix(envelope.source_hash, source_hash, sizeof(source_hash));
-    const char* wire_form = embedded_destination_hash ? "full" : "opportunistic_tail";
+    const char* wire_form = envelope.embedded_destination ? "full" : "opportunistic_tail";
     Serial.printf("[LXMF][%sRX] envelope parsed wire=%s dest=%s source=%s payload_len=%u\n",
                   destination_is_group ? "Group" : "Direct",
                   wire_form,
                   envelope_dest_hash,
                   source_hash,
-                  static_cast<unsigned>(envelope.packed_payload.size()));
+                  static_cast<unsigned>(envelope.packed_payload.size));
     if (!hashesEqual(envelope.destination_hash,
                      expected_destination_hash,
                      reticulum::kTruncatedHashSize))
@@ -9509,28 +10984,39 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
         return false;
     }
 
-    const size_t signed_part_required =
-        (reticulum::kTruncatedHashSize * 2) +
-        envelope.packed_payload.size() +
-        reticulum::kFullHashSize;
-    runtime::RuntimeByteBuffer signed_part(signed_part_required);
-    size_t signed_part_len = signed_part.size();
+    runtime::ResourceAdmissionLease::ConsumerExtra consumer_admission;
+    auto* current_consumer = runtime::ConsumerAdmissionScope::current();
+    if (!current_consumer && !consumer_admission.acquire(incoming_delivery_session ? incoming_delivery_session->link_id
+                                                                                   : expected_destination_hash))
+    {
+        release_packet_for_retry();
+        return false;
+    }
+    runtime::ConsumerMemory consumer_memory;
+    consumer_memory.limit = runtime::kEspResourceGlobalBytes;
+    consumer_memory.context = &consumer_admission;
+    consumer_memory.reserve = runtime::ResourceAdmissionLease::ConsumerExtra::reserveBytes;
+    consumer_memory.release = runtime::ResourceAdmissionLease::ConsumerExtra::releaseBytes;
+    consumer_memory.reserve_metadata = runtime::ResourceAdmissionLease::ConsumerExtra::reserveMetadata;
+    consumer_memory.release_metadata = runtime::ResourceAdmissionLease::ConsumerExtra::releaseMetadata;
+    if (current_consumer) current_consumer->configure(consumer_memory);
+    const msgpack::Reader::MemoryPolicy consumer_metadata{
+        runtime::ConsumerMemory::chargeMetadata,
+        runtime::ConsumerMemory::unchargeMetadata, &consumer_memory,
+        runtime::ConsumerMemory::allocationFailed};
+    runtime::ConsumerBuffer signed_part(consumer_memory);
     uint8_t message_hash[reticulum::kFullHashSize] = {};
-    if (!buildSignedPart(envelope.destination_hash,
-                         envelope.source_hash,
-                         envelope.packed_payload.data(),
-                         envelope.packed_payload.size(),
-                         signed_part.data(),
-                         &signed_part_len,
-                         message_hash))
+    if (!buildSignedPartView(envelope, signed_part, message_hash, &consumer_metadata))
     {
         Serial.printf("[LXMF][%sRX] drop reason=signed_part_failed dest=%s source=%s payload_len=%u\n",
                       destination_is_group ? "Group" : "Direct",
                       expected_hash,
                       source_hash,
-                      static_cast<unsigned>(envelope.packed_payload.size()));
+                      static_cast<unsigned>(envelope.packed_payload.size));
+        if (consumer_memory.failed) release_packet_for_retry();
         return false;
     }
+    const size_t signed_part_len = signed_part.size();
     if (out_message_hash)
     {
         copyHash(out_message_hash,
@@ -9551,9 +11037,14 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
     delivery_context.encrypted = encrypted;
     populateRxMeta(&delivery_context.rx_meta);
 
-    runtime::LxmfVerifiedDelivery delivery{};
+    runtime::BorrowedLxmfDelivery delivery{};
     if (!peer)
     {
+        if (!path_manager_.preparePendingPathRequest(envelope.source_hash, kMaxPendingPathRequests))
+        {
+            release_packet_for_retry();
+            return false;
+        }
         const bool path_requested =
             sendPathRequestForDestination(envelope.source_hash);
         delivery_context.peer_node_id =
@@ -9566,37 +11057,39 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
                 : delivery_context.peer_identity;
         delivery_context.source_unverified = true;
 
-        DecodedAppData unverified_app_data{};
-        if (decodeAppDataPayload(envelope.packed_payload.data(),
-                                 envelope.packed_payload.size(),
-                                 &unverified_app_data))
+        if (runtime::isAppDataPayloadView(envelope.packed_payload.data,
+                                          envelope.packed_payload.size))
         {
             Serial.printf("[LXMF][%sRX] unverified ignored kind=app_data dest=%s source=%s msg=%lu port=%lu path_requested=%u transport_ack=1\n",
                           destination_is_group ? "Group" : "Direct",
                           expected_hash,
                           source_hash,
                           static_cast<unsigned long>(delivery_context.message_id),
-                          static_cast<unsigned long>(unverified_app_data.portnum),
+                          static_cast<unsigned long>((uint32_t{envelope.packed_payload.data[6]} << 24) |
+                                                     (uint32_t{envelope.packed_payload.data[7]} << 16) |
+                                                     (uint32_t{envelope.packed_payload.data[8]} << 8) |
+                                                     envelope.packed_payload.data[9]),
                           path_requested ? 1U : 0U);
             return true;
         }
 
-        DecodedTextPayload text_payload{};
-        if (!unpackTextPayload(envelope.packed_payload.data(),
-                               envelope.packed_payload.size(),
-                               &text_payload) ||
-            !runtime::materialiseLxmfTextDelivery(text_payload,
-                                                  delivery_context,
-                                                  &delivery.text))
+        TextPayloadView text_payload{};
+        if (!unpackTextPayloadView(envelope.packed_payload.data,
+                                   envelope.packed_payload.size,
+                                   &text_payload, &consumer_metadata) ||
+            !runtime::materialiseBorrowedTextDelivery(text_payload,
+                                                      delivery_context,
+                                                      &delivery))
         {
             Serial.printf("[LXMF][%sRX] unverified ignored kind=malformed dest=%s source=%s msg=%lu payload_len=%u path_requested=%u transport_ack=1\n",
                           destination_is_group ? "Group" : "Direct",
                           expected_hash,
                           source_hash,
                           static_cast<unsigned long>(delivery_context.message_id),
-                          static_cast<unsigned>(envelope.packed_payload.size()),
+                          static_cast<unsigned>(envelope.packed_payload.size),
                           path_requested ? 1U : 0U);
-            return true;
+            if (consumer_memory.failed) release_packet_for_retry();
+            return false;
         }
         delivery.kind = runtime::LxmfDeliveryKind::Text;
         Serial.printf("[LXMF][%sRX] unverified kind=text msg=%lu from=%08lX dest=%s source=%s path_requested=%u\n",
@@ -9642,19 +11135,22 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
                         sizeof(incoming_delivery_session->peer_identity_sig_pub));
             incoming_delivery_session->remote_identity_known = true;
         }
-        if (!runtime::materialiseVerifiedLxmfDelivery(envelope.packed_payload.data(),
-                                                      envelope.packed_payload.size(),
-                                                      delivery_context,
-                                                      &delivery))
+        if (!runtime::materialiseBorrowedDelivery(envelope.packed_payload.data,
+                                                  envelope.packed_payload.size,
+                                                  delivery_context,
+                                                  &delivery, &consumer_metadata))
         {
             Serial.printf("[LXMF][%sRX] ignored reason=materialise_failed dest=%s source=%s msg=%lu payload_len=%u transport_ack=1\n",
                           destination_is_group ? "Group" : "Direct",
                           expected_hash,
                           source_hash,
                           static_cast<unsigned long>(delivery_context.message_id),
-                          static_cast<unsigned>(envelope.packed_payload.size()));
-            return true;
+                          static_cast<unsigned>(envelope.packed_payload.size));
+            if (consumer_memory.failed) release_packet_for_retry();
+            return false;
         }
+        if (!destination_is_group && hashesEqual(expected_destination_hash, identity_.destinationHash(), 16))
+            observeVerifiedDeliveryTicket(*peer, envelope);
         Serial.printf("[LXMF][%sRX] verified kind=%u msg=%lu from=%08lX dest=%s source=%s\n",
                       destination_is_group ? "Group" : "Direct",
                       static_cast<unsigned>(delivery.kind),
@@ -9732,7 +11228,7 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
     }
 
     ByteSpan custom_type, custom_data;
-    const auto custom_result = extractCustomData(delivery.text.payload, &custom_type, &custom_data);
+    const auto custom_result = extractCustomDataView(delivery.text.payload, &custom_type, &custom_data);
     if (custom_result == CustomDataResult::Invalid)
     {
         release_packet_for_retry();
@@ -9782,26 +11278,30 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
     if (!delivery_context.source_unverified)
     {
         SidebandTelemetryLocation location{};
-        if (decodeSidebandTelemetryLocation(delivery.text.payload, &location))
+        if (decodeSidebandTelemetryLocationView(delivery.text.payload, &location))
         {
             const int32_t altitude_m = location.altitude_cm >= 0
                                            ? (location.altitude_cm + 50) / 100
                                            : (location.altitude_cm - 50) / 100;
-            sys::EventBus::publish(
-                new sys::NodePositionUpdateEvent(
-                    delivery_context.peer_node_id,
-                    location.latitude_e6 * 10,
-                    location.longitude_e6 * 10,
-                    true,
-                    altitude_m,
-                    location.timestamp != 0 ? location.timestamp
-                                            : delivery_context.timestamp_s,
-                    32,
-                    0,
-                    0,
-                    0,
-                    location.accuracy_cm * 10),
-                0);
+            auto* position_event = new (std::nothrow) sys::NodePositionUpdateEvent(
+                delivery_context.peer_node_id,
+                location.latitude_e6 * 10,
+                location.longitude_e6 * 10,
+                true,
+                altitude_m,
+                location.timestamp != 0 ? location.timestamp
+                                        : delivery_context.timestamp_s,
+                32,
+                0,
+                0,
+                0,
+                location.accuracy_cm * 10);
+            if (!position_event)
+            {
+                release_packet_for_retry();
+                return false;
+            }
+            sys::EventBus::publish(position_event, 0);
             Serial.printf("[LXMF][Sideband] telemetry location node=%08lX lat_e6=%ld lon_e6=%ld alt_cm=%ld accuracy_cm=%lu ts=%lu\n",
                           static_cast<unsigned long>(delivery_context.peer_node_id),
                           static_cast<long>(location.latitude_e6),
@@ -9812,8 +11312,8 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
         }
 
         SidebandTelemetryRequest telemetry_request{};
-        if (decodeSidebandTelemetryRequest(delivery.text.payload,
-                                           &telemetry_request))
+        if (decodeSidebandTelemetryRequestView(delivery.text.payload,
+                                               &telemetry_request))
         {
             if (!config_.reticulum_allow_location_requests)
             {
@@ -9828,15 +11328,33 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
         }
     }
 
-    if (delivery.text.text.empty() && !delivery.text.payload.fields_empty)
+    if (delivery.text.text.empty() && delivery.text.payload.field_count != 0)
     {
         Serial.printf("[LXMF][%sRX] accepted fields_only msg=%lu from=%08lX fields=%u unverified=%u\n",
                       destination_is_group ? "Group" : "Direct",
                       static_cast<unsigned long>(delivery_context.message_id),
                       static_cast<unsigned long>(delivery_context.peer_node_id),
-                      static_cast<unsigned>(delivery.text.payload.fields.size()),
+                      static_cast<unsigned>(delivery.text.payload.field_count),
                       delivery_context.source_unverified ? 1U : 0U);
         return true;
+    }
+    runtime::IncomingReceiptLedger<24>::Reservation receipt;
+    if (active_incoming_receipt_)
+    {
+        receipt = reserveIncomingReceipt(delivery.text.incoming, expected_destination_hash,
+                                         envelope.source_hash, incoming_delivery_session);
+        if (!receipt)
+        {
+            if (active_incoming_receipt_failed_) *active_incoming_receipt_failed_ = true;
+            release_packet_for_retry();
+            return false;
+        }
+        if (receipt.delivery_already_pending)
+        {
+            incoming_receipts_.admit(receipt);
+            if (out_awaiting_commit) *out_awaiting_commit = true;
+            return true;
+        }
     }
     ::chat::infra::IncomingQueuePushReport report{};
     if (text_receive_queue_.push(delivery.text.incoming,
@@ -9845,6 +11363,7 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
                                  ::chat::infra::IncomingQueuePriority::P0Critical,
                                  &report))
     {
+        if (receipt) incoming_receipts_.admit(receipt);
         if (out_awaiting_commit)
         {
             *out_awaiting_commit = true;
@@ -9866,6 +11385,10 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
                       delivery.text.incoming.source_unverified ? 1U : 0U);
         return true;
     }
+    if (receipt.inserted)
+        incoming_receipts_.cancel(receipt, [this](const runtime::IncomingReceipt& pending)
+                                  { releaseIncomingReceipt(pending); });
+    if (active_incoming_receipt_failed_) *active_incoming_receipt_failed_ = true;
     Serial.printf("[LXMF] RX text queue drop len=%u depth=%u\n",
                   static_cast<unsigned>(delivery.text.text.size()),
                   static_cast<unsigned>(text_receive_queue_.size()));

@@ -1,4 +1,5 @@
 #include "app/app_context.h"
+#include "sys/epoch_observation.h"
 
 #include "platform/esp/arduino_common/device_identity.h"
 #include "platform/ui/device_runtime.h"
@@ -37,12 +38,14 @@ bool AppContext::syncCurrentEpochSeconds(uint32_t epoch_seconds)
 
 #if defined(TRAIL_MATE_ESP_BOARD_TAB5)
     return platform::esp::idf_common::tab5_rtc_runtime::apply_system_time_and_sync_rtc(
-        static_cast<time_t>(epoch_seconds), "app_context");
+        static_cast<time_t>(epoch_seconds), "app_context", sys::EpochSource::Host);
 #else
     timeval tv{};
     tv.tv_sec = static_cast<time_t>(epoch_seconds);
     tv.tv_usec = 0;
-    return settimeofday(&tv, nullptr) == 0;
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    (void)sys::observe_system_epoch(sys::EpochSource::Host, epoch_seconds);
+    return true;
 #endif
 }
 

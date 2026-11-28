@@ -34,6 +34,7 @@ class LinuxTmsImport
     CommitResult commit(const TmsCommitOptions&);
 
   private:
+    std::array<chat::ReticulumGroupDestinationConfig, chat::kReticulumGroupDestinationMaxCount> groups_;
     std::array<std::vector<platform::linux_runtime::SettingsMutation>, 4> mutations_;
 };
 

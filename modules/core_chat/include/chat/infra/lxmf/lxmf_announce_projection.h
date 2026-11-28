@@ -13,6 +13,7 @@
 #pragma once
 #include "chat/infra/lxmf/lxmf_destination_registry.h"
 #include "chat/infra/lxmf/lxmf_transport_runtime.h"
+#include "chat/infra/reticulum/network_stamp_ingress.h"
 
 namespace chat::lxmf::runtime
 {
@@ -28,6 +29,7 @@ struct AnnounceIngestResult
     Status status = Status::Rejected;
     const char* reason = "invalid";
     reticulum::ParsedAnnounce announce{};
+    reticulum::VerifiedAnnounceApplicationView application{};
     uint8_t identity_hash[reticulum::kTruncatedHashSize] = {};
     uint8_t expected_destination_hash[reticulum::kTruncatedHashSize] = {};
     bool local_destination = false;

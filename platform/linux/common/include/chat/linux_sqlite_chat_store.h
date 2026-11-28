@@ -14,6 +14,11 @@ class LinuxSqliteChatStore final : public ::chat::IChatStore
     LinuxSqliteChatStore();
     ~LinuxSqliteChatStore() override;
 
+    ::chat::ChatStorePersistence persistenceCapability() const override
+    {
+        return ::chat::ChatStorePersistence::Persistent;
+    }
+
     void append(const ::chat::ChatMessage& msg) override;
     bool appendDurably(const ::chat::ChatMessage& msg) override;
     bool appendIncomingDurably(const ::chat::ChatMessage& msg) override;

@@ -72,6 +72,7 @@ bool LinuxReticulumLinks::hasPropagationDestination(const uint8_t destination[16
 void LinuxReticulumLinks::closePropagation(const uint8_t destination[16], uint32_t now, Sender sender, void* context)
 {
     if (!destination) return;
+    cancelNetworkLinkPreparation(destination);
     if (auto* session = links_.findOpenSessionByDestination(destination, state::LocalDestinationKind::Propagation))
     {
         uint8_t id[16];

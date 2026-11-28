@@ -3,6 +3,7 @@
 #include "app/linux_app_config_blob.h"
 #include "app/linux_phone_runtime.h"
 #include "app/linux_tms_store.h"
+#include "chat/runtime/user_identity_policy.h"
 #include "hostlink/identity_restore_request.h"
 #include "hostlink/radio_identity_backup.h"
 #include "platform/linux/application_lifecycle.h"
@@ -11,6 +12,7 @@
 #include "platform/linux/mesh/linux_radio_identity_store.h"
 #include "platform/linux/mesh/linux_reticulum_identity.h"
 #include "platform/linux/runtime_paths.h"
+#include "platform/linux/team_chat_log_store.h"
 #include "platform/linux/team_espnow_pairing.h"
 #include "platform/linux/team_protocol_crypto.h"
 #include "platform/linux/team_snapshot_store.h"
@@ -72,6 +74,7 @@ extern char** environ;
 #include "platform/ui/network_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
 #include "platform/ui/reticulum_group_config_runtime.h"
+#include "platform/ui/reticulum_group_edit.h"
 #include "platform/ui/settings_store.h"
 #include "platform/ui/team_ui_store_runtime.h"
 #include "platform/ui/tracker_runtime.h"
@@ -186,23 +189,6 @@ using PersistedConfigBlob = LinuxAppConfigBlob;
 
 static_assert(std::is_trivially_copyable_v<::app::AppConfig>,
               "LinuxAppServices persists AppConfig as an opaque blob.");
-
-void copy_bounded(char* out, std::size_t out_len, const char* text)
-{
-    if (out == nullptr || out_len == 0)
-    {
-        return;
-    }
-
-    if (text == nullptr)
-    {
-        out[0] = '\0';
-        return;
-    }
-
-    std::strncpy(out, text, out_len - 1U);
-    out[out_len - 1U] = '\0';
-}
 
 bool is_supported_protocol(::chat::MeshProtocol protocol)
 {
@@ -1513,6 +1499,7 @@ struct LinuxAppServices::Implementation
           pairing_service(team_runtime, pairing_event_sink, pairing_transport),
           native_pairing_service(team_runtime, pairing_event_sink),
           team_snapshot_store(::platform::linux_runtime::resolve_paths().settings_root / "team.snapshot"),
+          team_chat_log_store(::platform::linux_runtime::resolve_paths().settings_root / "team-chat.sqlite3"),
           track_source(),
           team_service(team_crypto, mesh_adapter, team_event_sink, team_runtime),
           team_controller(team_service),
@@ -1521,6 +1508,7 @@ struct LinuxAppServices::Implementation
         if (!demo_world_enabled)
         {
             ::team::ui::team_ui_set_snapshot_store(&team_snapshot_store);
+            ::team::ui::team_ui_set_chat_log_store(&team_chat_log_store);
             ::team::ui::TeamUiSnapshot snapshot;
             if (team_snapshot_store.load(snapshot) && snapshot.in_team && snapshot.has_team_id && snapshot.has_team_psk)
                 team_controller.setKeysFromPsk(snapshot.team_id, snapshot.security_round,
@@ -1530,6 +1518,8 @@ struct LinuxAppServices::Implementation
 
     ~Implementation()
     {
+        if (&::team::ui::team_ui_chat_log_store() == &team_chat_log_store)
+            ::team::ui::team_ui_set_chat_log_store(nullptr);
         if (&::team::ui::team_ui_snapshot_store() == &team_snapshot_store)
             ::team::ui::team_ui_set_snapshot_store(nullptr);
     }
@@ -1688,6 +1678,7 @@ struct LinuxAppServices::Implementation
     LinuxLoopbackTeamPairingService pairing_service;
     ::platform::linux_runtime::LinuxEspNowPairing native_pairing_service;
     ::platform::linux_runtime::TeamSnapshotStore team_snapshot_store;
+    ::platform::linux_runtime::TeamChatLogStore team_chat_log_store;
     LinuxGpsTrackSource track_source;
     ::team::TeamService team_service;
     ::team::TeamController team_controller;
@@ -1789,7 +1780,14 @@ bool LinuxAppServices::initialize()
     {
         ::platform::linux_runtime::bind_radio_power(impl_->raw_lora_mesh_adapter.powerRequests());
     }
-    impl().mesh_adapter.setUserInfo(config_.node_name, config_.short_name);
+    char long_name[sizeof(config_.node_name)]{};
+    char short_name[sizeof(config_.short_name)]{};
+    ::chat::runtime::resolveDeviceUserInfo(getSelfNodeId(), config_.node_name, config_.short_name,
+                                           long_name, sizeof(long_name), short_name, sizeof(short_name));
+    const auto names = ::chat::runtime::userInfoForProtocol(config_.mesh_protocol,
+                                                            config_.node_name, config_.short_name,
+                                                            long_name, short_name);
+    impl().mesh_adapter.setUserInfo(names.long_name, names.short_name);
     applyNetworkLimits();
     applyPrivacyConfig();
     applyMeshConfig();
@@ -1901,6 +1899,7 @@ chat::DeviceIdentityRestoreResult LinuxAppServices::restoreDeviceIdentity(const 
         if (::hostlink::management::parseRadioIdentityRestoreRequest({command.body.data(), command.size}, wireless) != ::hostlink::management::Status::Ok) return Result::InvalidInput;
     }
     else if (::hostlink::management::parseIdentityRestoreRequest({command.body.data(), command.size}, request) != ::hostlink::management::Status::Ok) return Result::InvalidInput;
+    if (call::snapshot().preparing) call::hangup();
     if (!call::try_begin_configuration_change()) return Result::Unavailable;
     struct CallGate
     {
@@ -2049,10 +2048,12 @@ const ::app::AppConfig& LinuxAppServices::getConfig() const
 
 ::app::AppConfigEdit LinuxAppServices::beginConfigEdit()
 {
+    if (settings_reset_pending_ || settings_import_pending_ || identity_restore_pending_) return {};
     return ::app::AppConfigEdit(&config_,
                                 this,
                                 &LinuxAppServices::commitConfigEdit,
-                                &LinuxAppServices::cancelConfigEdit);
+                                &LinuxAppServices::cancelConfigEdit,
+                                &LinuxAppServices::persistConfigEdit);
 }
 
 void LinuxAppServices::saveConfig()
@@ -2102,6 +2103,8 @@ bool LinuxAppServices::prepareSettingsFactoryReset()
 {
     if (!initialized_ || identity_restore_pending_) return false;
     if (settings_reset_pending_) return true;
+    ::platform::ui::reticulum_group_edits::MutationLease group_lease;
+    if (!group_lease || !::platform::ui::reticulum_group_edits::idle()) return false;
     // The legacy Linux backend stores an object representation. Clear padding
     // and inactive text tails before constructing defaults in that storage.
     alignas(PersistedConfigBlob) unsigned char default_bytes[sizeof(PersistedConfigBlob)]{};
@@ -2130,6 +2133,13 @@ void LinuxAppServices::commitConfigEdit(void* context,
 
 void LinuxAppServices::cancelConfigEdit(void*)
 {
+}
+
+bool LinuxAppServices::persistConfigEdit(void* context, ::app::AppConfigChangeSet changes)
+{
+    auto* self = static_cast<LinuxAppServices*>(context);
+    return self && !self->settings_reset_pending_ && !self->settings_import_pending_ &&
+           !self->identity_restore_pending_ && (changes.empty() || self->writePersistedConfig(self->config_));
 }
 
 void LinuxAppServices::applyMeshConfig()
@@ -2236,6 +2246,8 @@ LinuxAppServices::SettingsImportResult LinuxAppServices::importSettingsDocument(
     namespace call = ::platform::ui::reticulum_call;
     if (!initialized_ || settings_reset_pending_ || settings_import_pending_ || identity_restore_pending_ ||
         !::platform::linux_runtime::application_lifecycle_active()) return Result::Unavailable;
+    ::platform::ui::reticulum_group_edits::MutationLease group_lease;
+    if (!group_lease || !::platform::ui::reticulum_group_edits::idle()) return Result::Busy;
     auto plan = LinuxTmsImport::prepare(bytes, length, kind);
     if (!plan) return Result::InvalidDocument;
     if (commit)
@@ -2246,6 +2258,7 @@ LinuxAppServices::SettingsImportResult LinuxAppServices::importSettingsDocument(
 #if defined(TRAIL_MATE_LINUX_HAS_MEDIA)
     if (impl_->voice && impl_->voice->snapshot().busy) return Result::Busy;
 #endif
+    if (call::snapshot().preparing) call::hangup();
     if (!call::try_begin_configuration_change()) return Result::Busy;
     struct CallGate
     {
@@ -2693,7 +2706,8 @@ bool LinuxAppServices::loadPersistedConfig()
     {
         config_ = ::app::AppConfig{};
         config_.ble_enabled = false;
-        return !sync_reticulum_group_config(config_) || writePersistedConfig(config_);
+        if (sync_reticulum_group_config(config_) && !writePersistedConfig(config_)) return false;
+        return ::platform::ui::reticulum_group_edits::recover(config_, this, &LinuxAppServices::persistConfigEdit);
     }
     if (read != Result::Ok || length != sizeof(blob))
     {
@@ -2720,19 +2734,12 @@ bool LinuxAppServices::loadPersistedConfig()
         // once. Version 3 also records an intentionally empty modern group list.
         if ((populated || sync_reticulum_group_config(config_)) && !writePersistedConfig(config_)) return false;
     }
-    return true;
+    return ::platform::ui::reticulum_group_edits::recover(config_, this, &LinuxAppServices::persistConfigEdit);
 }
 
 void LinuxAppServices::seedDefaultIdentity()
 {
-    if (config_.node_name[0] == '\0')
-    {
-        copy_bounded(config_.node_name, sizeof(config_.node_name), options_.default_node_name);
-    }
-    if (config_.short_name[0] == '\0')
-    {
-        copy_bounded(config_.short_name, sizeof(config_.short_name), options_.default_short_name);
-    }
+    // Keep empty raw names empty across saves/restarts; presentation derives TM.
     if (!options_.ble_supported) config_.ble_enabled = false;
     applyChatDefaults();
 }
@@ -2740,12 +2747,19 @@ void LinuxAppServices::seedDefaultIdentity()
 void LinuxAppServices::syncLocalIdentity()
 {
     ensureServicesReady();
-    impl().mesh_adapter.setUserInfo(config_.node_name, config_.short_name);
+    char long_name[sizeof(config_.node_name)]{};
+    char short_name[sizeof(config_.short_name)]{};
+    ::chat::runtime::resolveDeviceUserInfo(getSelfNodeId(), config_.node_name, config_.short_name,
+                                           long_name, sizeof(long_name), short_name, sizeof(short_name));
+    const auto names = ::chat::runtime::userInfoForProtocol(config_.mesh_protocol,
+                                                            config_.node_name, config_.short_name,
+                                                            long_name, short_name);
+    impl().mesh_adapter.setUserInfo(names.long_name, names.short_name);
     impl().chat_service.setActiveProtocol(config_.mesh_protocol);
     if (!getSelfNodeId()) return; // A failed protocol identity must never create a local node 0.
     impl().contact_service.updateNodeInfo(getSelfNodeId(),
-                                          config_.short_name,
-                                          config_.node_name,
+                                          short_name,
+                                          long_name,
                                           0.0f,
                                           0.0f,
                                           sys::epoch_seconds_now(),

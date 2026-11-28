@@ -1,4 +1,5 @@
 #include "platform/ui/time_runtime.h"
+#include "sys/epoch_observation.h"
 
 #include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/ui/timezone_profile.h"
@@ -110,7 +111,10 @@ bool set_utc_time(::time_t utc_seconds)
     timeval tv{};
     tv.tv_sec = utc_seconds;
     tv.tv_usec = 0;
-    return settimeofday(&tv, nullptr) == 0;
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    if (static_cast<uint64_t>(utc_seconds) <= UINT32_MAX)
+        (void)sys::observe_system_epoch(sys::EpochSource::Manual, static_cast<uint32_t>(utc_seconds));
+    return true;
 }
 
 } // namespace platform::ui::time

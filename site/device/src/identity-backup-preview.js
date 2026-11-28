@@ -2,17 +2,32 @@ import {decryptIdentityBackup,clearDecryptedIdentityBackup} from './identity-bac
 import {proveDeviceAuthor} from './author-identity.js';
 import {equal} from '../../geocaching/src/protocol.js';
 import {OPERATION} from './management-protocol.js';
+import {decodeIdentityBackupPayload,verifyIdentityBackupPayload} from './identity-backup-payload.js';
 const hex=value=>Array.from(value,byte=>byte.toString(16).padStart(2,'0')).join('');
 const fail=code=>{throw Object.assign(Error(code),{code});};
 
 // The preview exposes public metadata only. Its private plaintext stays in this
 // short-lived closure, never in component state, storage or a downloadable URL.
-export async function previewEncryptedDeviceIdentity(input,password,{session,operations=[],signal,cryptoProvider=globalThis.crypto}={}){
+export async function previewEncryptedDeviceIdentity(input,password,options={}){
+ return openIdentityPreview(()=>decryptIdentityBackup(input,password,{cryptoProvider:options.cryptoProvider===undefined?globalThis.crypto:options.cryptoProvider}),options);
+}
+export async function previewSignedDeviceIdentity(signed,options={}){
+ return openIdentityPreview(async()=>{
+  const payload=signed[0].slice(),signature=signed[1].slice();let decoded;
+  try{
+   decoded=decodeIdentityBackupPayload(payload);
+   const identity=await verifyIdentityBackupPayload([payload,signature],{verified:true,publicKey:decoded.publicKey,generation:decoded.generation});
+   return {identity,signed:[payload,signature]};
+  }catch(error){payload.fill(0);signature.fill(0);throw error;}
+  finally{decoded?.privateKey.fill(0);}
+ },options);
+}
+async function openIdentityPreview(load,{session,operations=[],signal}={}){
  let decoded,closed=false,target,submitting=false;
  const check=()=>{if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');if(closed)fail('IDENTITY_BACKUP_PREVIEW_CLOSED');};
  const close=()=>{closed=true;clearDecryptedIdentityBackup(decoded);decoded=undefined;signal?.removeEventListener('abort',close);};
  try{
-  check();decoded=await decryptIdentityBackup(input,password,{cryptoProvider});check();
+  check();decoded=await load();check();
   if(session){target=await proveDeviceAuthor(session,{signal});check();}
   const identity=decoded.identity;
   const supportsFormat=async()=>{

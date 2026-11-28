@@ -36,12 +36,16 @@ class LinuxReticulumNetwork
         LinuxReticulumIngress::TrackDirectoryObserver track_directory = nullptr;
         LinuxReticulumLinks::CustomReceiver custom = nullptr;
         LinuxReticulumLinks::OutcomeSink custom_outcome = nullptr;
+        LinuxReticulumLinks::TicketObserver ticket = nullptr;
     };
     LinuxReticulumNetwork(const platform::linux_runtime::LinuxReticulumIdentity&, ::chat::IMeshPeerDirectory&, Hooks);
     ~LinuxReticulumNetwork();
     LinuxReticulumNetwork(const LinuxReticulumNetwork&) = delete;
     LinuxReticulumNetwork& operator=(const LinuxReticulumNetwork&) = delete;
     bool configure(const ::chat::reticulum::ReticulumNetworkConfig&, bool anonymous, const char* display_name);
+    void bindStampPolicyGeneration(uint64_t generation);
+    void configureGroups(const ::chat::MeshConfig&, const LinuxReticulumLinks::GroupSecrets&);
+    bool sendGroupPacket(const uint8_t*, size_t);
     void tick(uint32_t now_ms, uint32_t utc_seconds);
     void clear();
     bool ready() const;
@@ -61,10 +65,13 @@ class LinuxReticulumNetwork
     bool hasPropagationUpload(const uint8_t resource_hash[32]) const;
     LinuxReticulumLinks::QueueResult queueText(const ::chat::ReticulumPeerIdentity&, const std::string&,
                                                ::chat::MessageId, double timestamp);
+    LinuxReticulumLinks::QueueResult queuePreparedEnvelope(const ::chat::ReticulumPeerIdentity&,
+                                                           ::chat::lxmf::runtime::ResourcePayloadBuffer&, const uint8_t expected_message_hash[32], ::chat::MessageId);
     LinuxReticulumLinks::QueueResult queueCustom(const ::chat::ReticulumPeerIdentity&, const char* type,
                                                  ::chat::lxmf::ByteSpan, ::chat::MessageId, double timestamp,
                                                  uint8_t accepted_hash[32] = nullptr);
     ::chat::MeshActionResult dial(const ::chat::ReticulumPeerIdentity&);
+    void cancelCallPreparation();
     void commitIncoming(const ::chat::MeshIncomingText&, bool durable);
     std::vector<::chat::MessageId> pendingOutboundIds() const;
     std::vector<std::array<uint8_t, 16>> pathDestinations() const;

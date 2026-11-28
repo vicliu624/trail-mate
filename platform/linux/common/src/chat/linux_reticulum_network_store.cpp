@@ -27,7 +27,8 @@ struct State
     chat::reticulum::ReticulumNetworkConfig network;
     uint64_t seen = 0;
     uint32_t access_seen = 0;
-    tms::ReticulumNetworkRecords records() { return {network, seen, access_seen}; }
+    uint16_t stamp_seen = 0;
+    tms::ReticulumNetworkRecords records() { return {network, seen, access_seen, stamp_seen}; }
 };
 } // namespace
 

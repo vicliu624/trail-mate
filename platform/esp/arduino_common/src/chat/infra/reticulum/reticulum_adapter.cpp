@@ -273,6 +273,12 @@ void ReticulumAdapter::commitIncomingText(const MeshIncomingText& message,
     service_->commitIncomingText(message, durably_accepted);
 }
 
+void ReticulumAdapter::commitIncomingText(const MeshIncomingText& message,
+                                          IncomingDeliveryAcceptance acceptance)
+{
+    service_->commitIncomingText(message, acceptance);
+}
+
 bool ReticulumAdapter::sendAppData(ChannelId channel, uint32_t portnum,
                                    const uint8_t* payload, size_t len,
                                    NodeId dest, bool want_ack,
@@ -345,6 +351,7 @@ bool ReticulumAdapter::setWifiTransportEnabled(bool enabled)
 {
     return service_->setWifiTransportEnabled(enabled);
 }
+void ReticulumAdapter::retireNetworkPreparation() { service_->retireNetworkPreparation(); }
 
 bool ReticulumAdapter::isReady() const
 {

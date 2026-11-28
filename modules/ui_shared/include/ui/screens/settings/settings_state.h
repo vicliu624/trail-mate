@@ -166,6 +166,7 @@ enum class SettingId : std::uint16_t
     ChatClearMessages,
     SystemFactoryReset,
     DeviceNodeId,
+    RtAnnounceState,
 };
 
 struct SettingOption
@@ -262,6 +263,7 @@ struct SettingsData
     bool rt_anonymous_peer = false;
     bool rt_location_requests = false;
     char rt_display_name[32] = "--";
+    char rt_announce_state[40] = "--";
     char rt_identity_hash[36] = "--";
     char rt_lxmf_address[36] = "--";
     char rt_wifi_gateway_host[64] = "";

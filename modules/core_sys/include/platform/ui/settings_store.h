@@ -86,5 +86,14 @@ bool get_blob_into(const char* ns,
                    std::size_t* out_len);
 void remove_keys(const char* ns, const char* const* keys, std::size_t key_count);
 void clear_namespace(const char* ns);
+enum class ClearResult : uint8_t
+{
+    Ok,
+    Unavailable,
+    Uncertain
+};
+// Only Ok acknowledges a complete durable clear. An erase/commit error may
+// already have removed a prefix (or everything); callers must recover it.
+ClearResult clear_namespace_checked(const char* ns);
 
 } // namespace platform::ui::settings_store

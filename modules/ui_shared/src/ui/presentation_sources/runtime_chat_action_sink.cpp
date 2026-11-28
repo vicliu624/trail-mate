@@ -140,6 +140,12 @@ ui::UiActionResult RuntimeChatActionSink::sendMessage(
                               std::chrono::duration_cast<std::chrono::milliseconds>(
                                   std::chrono::steady_clock::now() - started)
                                   .count()));
+        if (core_id.protocol == ::chat::MeshProtocol::Reticulum &&
+            result.failure == ::chat::MeshOperationFailure::NotReady &&
+            (result.detail == 1 || result.detail == 2))
+        {
+            return ui::UiActionResult::fail(ui::UiActionFailure::PeerUnresolved);
+        }
         return ui::UiActionResult::fail(mapMeshFailure(result.failure));
     }
 

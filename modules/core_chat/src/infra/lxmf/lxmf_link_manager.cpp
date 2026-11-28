@@ -96,24 +96,32 @@ bool LinkManager::ensureCapacity(
         return true;
     }
 
-    auto discard = links_.sessions.begin();
-    if (preserve_link_id)
+    // A preserved ID may point into sessions; erase can move that owner.
+    uint8_t preserved_id[reticulum::kTruncatedHashSize] = {};
+    const bool has_preserved_id = preserve_link_id != nullptr;
+    if (has_preserved_id)
     {
-        discard = std::find_if(
+        copyBytes(preserved_id, preserve_link_id, sizeof(preserved_id));
+    }
+    while (links_.sessions.size() >= max_link_sessions)
+    {
+        const auto discard = std::find_if(
             links_.sessions.begin(),
             links_.sessions.end(),
-            [preserve_link_id](const LinkSession& candidate)
+            [has_preserved_id, &preserved_id](const LinkSession& candidate)
             {
-                return !hashesEqual(candidate.link_id,
-                                    preserve_link_id,
-                                    sizeof(candidate.link_id));
+                return candidate.state == LinkState::Closed &&
+                       (!has_preserved_id || !hashesEqual(candidate.link_id,
+                                                          preserved_id,
+                                                          sizeof(candidate.link_id)));
             });
         if (discard == links_.sessions.end())
         {
+            // Live sessions must close through the adapter's normal lifecycle.
             return false;
         }
+        links_.sessions.erase(discard);
     }
-    links_.sessions.erase(discard);
     return true;
 }
 
@@ -189,6 +197,7 @@ LinkSession* LinkManager::openSessionPreserving(
     const LinkSessionSpec& spec,
     const uint8_t preserve_link_id[reticulum::kTruncatedHashSize])
 {
+    if (next_incarnation_ == 0) return nullptr;
     LinkSession* session =
         appendSessionPreserving(max_link_sessions, preserve_link_id);
     if (!session)
@@ -196,6 +205,7 @@ LinkSession* LinkManager::openSessionPreserving(
         return nullptr;
     }
     initialiseSession(*session, spec);
+    session->incarnation = next_incarnation_++;
     return session;
 }
 
@@ -238,11 +248,19 @@ LinkPendingRequest* LinkManager::queuePendingRequest(
     LinkPendingRequest request{};
     if (request_id_len != 0)
     {
+#if defined(ESP_PLATFORM)
+        if (!request.request_id.assign(request_id, request_id + request_id_len)) return nullptr;
+#else
         request.request_id.assign(request_id, request_id + request_id_len);
+#endif
     }
     request.created_ms = created_ms;
     request.awaiting_resource = awaiting_resource;
+#if defined(ESP_PLATFORM)
+    if (!session.pending_requests.push_back(std::move(request))) return nullptr;
+#else
     session.pending_requests.push_back(std::move(request));
+#endif
     return &session.pending_requests.back();
 }
 
@@ -302,6 +320,10 @@ bool LinkManager::markPendingResponseReady(LinkSession& session,
         return false;
     }
 
+#if defined(ESP_PLATFORM)
+    request->resource_response.clear();
+    request->resource_response_admission.release();
+#endif
     request->response_ready = true;
     request->response.clear();
     if (!data_is_nil && response_data && response_len != 0)
@@ -310,6 +332,24 @@ bool LinkManager::markPendingResponseReady(LinkSession& session,
     }
     return true;
 }
+
+#if defined(ESP_PLATFORM)
+bool LinkManager::markPendingResourceResponseReady(LinkSession& session,
+                                                   const uint8_t* request_id, std::size_t request_id_len,
+                                                   ResourceStorage<uint8_t>&& payload, std::size_t offset, std::size_t size,
+                                                   ResourceAdmissionLease&& admission)
+{
+    auto* request = findPendingRequest(session, request_id, request_id_len);
+    if (!request || request->response_ready || !admission.active() || payload.empty() ||
+        payload.size() > kEspResourceDataLimit || offset > payload.size() || size > payload.size() - offset) return false;
+    request->resource_response = std::move(payload);
+    request->resource_response_admission = std::move(admission);
+    request->resource_response_offset = offset;
+    request->resource_response_size = size;
+    request->response_ready = true;
+    return true;
+}
+#endif
 
 bool LinkManager::erasePendingRequest(LinkSession& session,
                                       const LinkPendingRequest& request)
@@ -377,6 +417,7 @@ void LinkManager::touchOutbound(LinkSession& session, uint32_t now_ms)
 void LinkManager::noteKeepaliveSent(LinkSession& session, uint32_t now_ms)
 {
     session.last_keepalive_ms = now_ms;
+    session.keepalive_sent = true;
 }
 
 void LinkManager::markSessionValidatedActive(LinkSession& session,
@@ -388,6 +429,7 @@ void LinkManager::markSessionValidatedActive(LinkSession& session,
     session.keepalive_interval_ms = keepalive_interval_ms;
     session.stale_timeout_ms = keepalive_interval_ms * 2U;
     session.last_keepalive_ms = 0;
+    session.keepalive_sent = false;
     session.state = LinkState::Active;
 }
 
@@ -499,6 +541,23 @@ LinkResourceTransfer* LinkManager::startIncomingResource(
     uint32_t window_size)
 {
     LinkResourceTransfer resource{};
+#if defined(ESP_PLATFORM)
+    const std::size_t overhead = reticulum::kPacketHeader2Size + 1U;
+    if (session.mtu <= overhead || session.mtu > reticulum::kReticulumMtu || !transfer_size ||
+        transfer_size > kEspResourceWireLimit || data_size > kEspResourceDataLimit ||
+        part_count > kEspResourcePartLimit || request_id_len > 16U ||
+        hashmap_len > std::size_t(part_count) * kResourceMapHashLen ||
+        !part_count || part_count != (transfer_size + session.mtu - overhead - 1U) / (session.mtu - overhead))
+    {
+        return nullptr;
+    }
+    const std::size_t metadata = 2U * sizeof(LinkResourceTransfer) + request_id_len + hashmap_len +
+                                 part_count * (sizeof(ResourceTransferStorage<uint8_t>) + 6U);
+    const std::size_t bytes = metadata + 3U * std::size_t(transfer_size) + data_size +
+                              (compressed ? kEspResourceBzipWorkspace : 0U);
+    ResourceAdmissionLease admission;
+    if (!admission.acquire(session.link_id, bytes, metadata)) return nullptr;
+#endif
     if (!runtime::initialiseIncomingResourceTransfer(resource,
                                                      resource_hash,
                                                      random_hash,
@@ -522,7 +581,19 @@ LinkResourceTransfer* LinkManager::startIncomingResource(
     {
         return nullptr;
     }
+#if defined(ESP_PLATFORM)
+    resource.part_capacity = session.mtu - overhead;
+    // Reserve each part before requesting content; later reception never grows.
+    for (std::size_t i = 0; i < resource.parts.size(); ++i)
+    {
+        if (!resource.parts[i].reserve(std::min<std::size_t>(resource.part_capacity,
+                                                             resource.transfer_size - i * resource.part_capacity))) return nullptr;
+    }
+    resource.admission = std::move(admission);
+    if (!session.incoming_resources.push_back(std::move(resource))) return nullptr;
+#else
     session.incoming_resources.push_back(std::move(resource));
+#endif
     return &session.incoming_resources.back();
 }
 

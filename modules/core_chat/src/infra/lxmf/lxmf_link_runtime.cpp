@@ -41,11 +41,6 @@ bool hashesEqual(const uint8_t* a, const uint8_t* b, std::size_t len)
     return true;
 }
 
-uint32_t lastActivityMs(const LinkSession& session)
-{
-    return std::max(session.last_inbound_ms, session.last_outbound_ms);
-}
-
 uint32_t ageSince(uint32_t now_ms, uint32_t then_ms)
 {
     return now_ms - then_ms;
@@ -53,15 +48,15 @@ uint32_t ageSince(uint32_t now_ms, uint32_t then_ms)
 
 uint32_t activityAgeMs(const LinkSession& session, uint32_t now_ms)
 {
-    const uint32_t last_activity = lastActivityMs(session);
-    return (last_activity == 0) ? ageSince(now_ms, session.created_ms)
-                                : ageSince(now_ms, last_activity);
+    // Owners initialize these timestamps and close sets both, including zero.
+    // Compare elapsed ages, since raw timestamps reverse order at millis wrap.
+    return std::min(ageSince(now_ms, session.last_inbound_ms),
+                    ageSince(now_ms, session.last_outbound_ms));
 }
 
 uint32_t inboundAgeMs(const LinkSession& session, uint32_t now_ms)
 {
-    return (session.last_inbound_ms == 0) ? ageSince(now_ms, session.created_ms)
-                                          : ageSince(now_ms, session.last_inbound_ms);
+    return ageSince(now_ms, session.last_inbound_ms);
 }
 
 uint32_t finalStaleTimeoutMs(const LinkSession& session,
@@ -188,6 +183,7 @@ bool closeLinkSession(LinkSession& session,
     session.rtt_s = 0.0f;
     session.validated = false;
     session.last_keepalive_ms = 0;
+    session.keepalive_sent = false;
     std::memset(session.local_enc_priv, 0, sizeof(session.local_enc_priv));
     std::memset(session.local_sig_priv, 0, sizeof(session.local_sig_priv));
     std::memset(session.derived_key, 0, sizeof(session.derived_key));
@@ -223,12 +219,11 @@ LinkRuntimeMaintenance advanceLinkSessionLifecycle(LinkSession& session,
                                                    const LinkRuntimeLimits& limits)
 {
     LinkRuntimeMaintenance maintenance{};
-    const uint32_t age_ms = activityAgeMs(session, now_ms);
     const uint32_t inbound_age_ms = inboundAgeMs(session, now_ms);
 
     if (session.state == LinkState::Pending || session.state == LinkState::Handshake)
     {
-        maintenance.close_timeout = age_ms > limits.handshake_timeout_ms;
+        maintenance.close_timeout = ageSince(now_ms, session.request_ms) > limits.handshake_timeout_ms;
         return maintenance;
     }
 
@@ -245,7 +240,7 @@ LinkRuntimeMaintenance advanceLinkSessionLifecycle(LinkSession& session,
             session.keepalive_interval_ms != 0 &&
             (inbound_age_ms >= session.keepalive_interval_ms ||
              outbound_age_ms >= session.keepalive_interval_ms) &&
-            (session.last_keepalive_ms == 0 ||
+            (!session.keepalive_sent ||
              ageSince(now_ms, session.last_keepalive_ms) >= session.keepalive_interval_ms);
 
         if (session.stale_timeout_ms != 0 && inbound_age_ms >= session.stale_timeout_ms)
@@ -262,12 +257,9 @@ LinkRuntimeMaintenance advanceLinkSessionLifecycle(LinkSession& session,
         return maintenance;
     }
 
-    if (session.state != LinkState::Closed)
-    {
-        maintenance.close_timeout =
-            age_ms > limits.idle_timeout_ms ||
-            ageSince(now_ms, session.created_ms) > limits.session_ttl_ms;
-    }
+    // Established links have no absolute lifetime or generic idle deadline.
+    // Keepalive/stale decisions above govern the connection; each operation
+    // retains its own request/resource deadline.
     return maintenance;
 }
 
@@ -288,23 +280,10 @@ void removeExpiredLinkSessions(LinkRuntime& links,
                        links.sessions.end(),
                        [now_ms, &limits](const LinkSession& session)
                        {
-                           const uint32_t age_ms = activityAgeMs(session, now_ms);
-
-                           if (session.state == LinkState::Closed)
-                           {
-                               return age_ms > limits.closed_retention_ms;
-                           }
-                           if (session.state == LinkState::Pending ||
-                               session.state == LinkState::Handshake)
-                           {
-                               return age_ms > limits.handshake_timeout_ms;
-                           }
-                           if (session.state == LinkState::Stale)
-                           {
-                               return age_ms > limits.idle_timeout_ms;
-                           }
-                           return age_ms > limits.idle_timeout_ms ||
-                                  ageSince(now_ms, session.created_ms) > limits.session_ttl_ms;
+                           // Only the adapter's close path can retire a live
+                           // owner and notify calls, receipts and resources.
+                           return session.state == LinkState::Closed &&
+                                  activityAgeMs(session, now_ms) > limits.closed_retention_ms;
                        }),
         links.sessions.end());
 }

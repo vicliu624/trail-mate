@@ -2,6 +2,8 @@
 
 #include "boards/tdeck_pro/tdeck_pro_board.h"
 #include "board/sd_utils.h"
+#include "sys/epoch_observation.h"
+#include "sys/gnss_epoch.h"
 
 #include <Arduino.h>
 #include <AudioOutputI2S.h>
@@ -1464,35 +1466,15 @@ void TDeckProBoard::powerControl(PowerCtrlChannel_t ch, bool enable)
 bool TDeckProBoard::syncTimeFromGPS(uint32_t gps_task_interval_ms)
 {
     (void)gps_task_interval_ms;
-    if (!gps_.date.isValid() || !gps_.time.isValid())
-    {
-        return false;
-    }
-
-    const int year = gps_.date.year();
-    const uint8_t month = gps_.date.month();
-    const uint8_t day = gps_.date.day();
-    const uint8_t hour = gps_.time.hour();
-    const uint8_t minute = gps_.time.minute();
-    const uint8_t second = gps_.time.second();
-    if (!gpsDatetimeValid(year, month, day, hour, minute, second))
-    {
-        return false;
-    }
-
-    const time_t epoch = gpsDatetimeToEpochUtc(year, month, day, hour, minute, second);
-    if (epoch < kMinValidEpochSeconds)
-    {
-        return false;
-    }
-
+    if (!gps_.date.isValid() || !gps_.time.isValid() || gps_.date.age() > 5000) return false;
+    const uint32_t age_ms = gps_.time.age();
+    uint32_t epoch = 0;
+    if (!sys::gnss_epoch(gps_.date.year(), gps_.date.month(), gps_.date.day(),
+                         gps_.time.hour(), gps_.time.minute(), gps_.time.second(), age_ms, epoch)) return false;
     timeval tv{};
-    tv.tv_sec = epoch;
-    tv.tv_usec = 0;
-    if (settimeofday(&tv, nullptr) != 0)
-    {
-        return false;
-    }
+    tv.tv_sec = static_cast<time_t>(epoch);
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    (void)sys::observe_system_epoch(sys::EpochSource::Gnss, epoch);
     rtc_ready_ = true;
     return true;
 }

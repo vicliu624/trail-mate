@@ -84,18 +84,25 @@ void rememberPropagationTransient(
     bool delivered,
     uint32_t now_s,
     std::size_t max_transients);
+bool tryRememberPropagationTransient(
+    PropagationRuntime& propagation,
+    const uint8_t transient_id[reticulum::kFullHashSize],
+    bool delivered, uint32_t now_s, std::size_t max_transients);
+bool appendPropagationHave(PropagationRuntime& propagation,
+                           const uint8_t transient_id[reticulum::kFullHashSize]);
 
 bool awaitPropagationDeliveryCommit(
     PropagationRuntime& propagation,
     const uint8_t transient_id[reticulum::kFullHashSize],
     const uint8_t message_hash[reticulum::kFullHashSize],
-    std::size_t max_pending);
+    std::size_t max_pending, uint64_t owner_token = 0);
+bool cancelPropagationDelivery(PropagationRuntime& propagation, uint64_t owner_token);
 bool commitPropagationDelivery(
     PropagationRuntime& propagation,
     const uint8_t message_hash[reticulum::kFullHashSize],
     bool accepted,
     uint32_t now_s,
-    std::size_t max_transients);
+    std::size_t max_transients, uint64_t owner_token = 0);
 bool propagationDeliveryCommitsResolved(const PropagationRuntime& propagation);
 bool propagationDeliveryCommitRejected(const PropagationRuntime& propagation);
 void clearPropagationDeliveryCommits(PropagationRuntime& propagation);

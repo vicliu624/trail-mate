@@ -192,6 +192,8 @@ bool LinuxReticulumIdentity::begin()
     chat::reticulum::computeNameHash("lxmf", "delivery", name);
     chat::reticulum::computeDestinationHash(name, identity_.data(), destination_.data());
     ready_ = true;
+    if (fresh) announce_bootstrap_.grant();
+    else announce_bootstrap_.reset();
     return true;
 #endif
 }

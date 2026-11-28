@@ -783,11 +783,7 @@ void ChatService::processIncoming()
                                   static_cast<unsigned long>(msg.peer),
                                   static_cast<unsigned long>(msg.msg_id),
                                   chat::hasReticulumLxmfMessageHash(msg) ? 1U : 0U);
-            if (IIncomingDeliveryCommitPort* commit_port =
-                    adapter_.incomingDeliveryCommitPort())
-            {
-                commit_port->commitIncomingText(incoming_text, true);
-            }
+            reportIncomingAcceptance(incoming_text, incoming_protocol, true);
             continue;
         }
 
@@ -819,11 +815,7 @@ void ChatService::processIncoming()
                                        protocol_name(incoming_protocol),
                                        static_cast<unsigned long>(msg.msg_id),
                                        static_cast<unsigned>(deferred_incoming_.count));
-                if (IIncomingDeliveryCommitPort* commit_port =
-                        adapter_.incomingDeliveryCommitPort())
-                {
-                    commit_port->commitIncomingText(incoming_text, false);
-                }
+                reportIncomingAcceptance(incoming_text, incoming_protocol, false);
             }
             continue;
         }
@@ -956,11 +948,7 @@ void ChatService::commitIncoming(const MeshIncomingText& incoming,
     {
         model_.onIncoming(message);
     }
-    if (IIncomingDeliveryCommitPort* commit_port =
-            adapter_.incomingDeliveryCommitPort())
-    {
-        commit_port->commitIncomingText(incoming, true);
-    }
+    reportIncomingAcceptance(incoming, message.protocol, true);
     for (auto* observer : incoming_message_observers_)
     {
         if (observer)
@@ -975,6 +963,25 @@ void ChatService::commitIncoming(const MeshIncomingText& incoming,
             observer->onIncomingText(incoming);
         }
     }
+}
+
+void ChatService::reportIncomingAcceptance(const MeshIncomingText& incoming,
+                                           MeshProtocol protocol,
+                                           bool accepted)
+{
+    IIncomingDeliveryCommitPort* commit_port = adapter_.incomingDeliveryCommitPort();
+    if (!commit_port) return;
+    if (protocol != MeshProtocol::Reticulum && protocol != MeshProtocol::RNode)
+    {
+        commit_port->commitIncomingText(incoming, accepted);
+        return;
+    }
+    const IncomingDeliveryAcceptance acceptance =
+        !accepted ? IncomingDeliveryAcceptance::Rejected
+        : store_.persistenceCapability() == ChatStorePersistence::Persistent
+            ? IncomingDeliveryAcceptance::Persistent
+            : IncomingDeliveryAcceptance::Volatile;
+    commit_port->commitIncomingText(incoming, acceptance);
 }
 
 void ChatService::retryDeferredIncoming()

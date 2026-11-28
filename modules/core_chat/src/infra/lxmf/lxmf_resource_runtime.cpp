@@ -225,6 +225,24 @@ bool initialiseIncomingResourceTransfer(
         return false;
     }
 
+#if defined(ESP_PLATFORM)
+    // This check also protects direct callers that bypass the adapter decoder.
+    const uint8_t kind = flags & 0x18U;
+    if (!data_size || data_size > kEspResourceDataLimit || !transfer_size ||
+        transfer_size > kEspResourceWireLimit || part_count > kEspResourcePartLimit ||
+        part_count > transfer_size || segment_index != 1 || total_segments != 1 ||
+        split || has_metadata || !encrypted || (flags & 0xa4U) || kind == 0x18U ||
+        ((kind != 0) ? request_id_len != 16 : request_id_len != 0) ||
+        std::memcmp(resource_hash, original_hash, 32) != 0 ||
+        encrypted != ((flags & 1U) != 0) || compressed != ((flags & 2U) != 0) ||
+        transfer_size < 64U || transfer_size % 16U != 0 ||
+        transfer_size > reticulum::tokenSizeForPlaintext(data_size + 4U) ||
+        (!compressed && transfer_size != reticulum::tokenSizeForPlaintext(data_size + 4U)))
+    {
+        return false;
+    }
+#endif
+
     resource = LinkResourceTransfer{};
     copyHash(resource.resource_hash, resource_hash, sizeof(resource.resource_hash));
     copyHash(resource.random_hash, random_hash, sizeof(resource.random_hash));
@@ -253,6 +271,16 @@ bool initialiseIncomingResourceTransfer(
     resource.received_bitmap.assign(part_count, 0);
     resource.map_hashes.resize(part_count);
     resource.map_hash_known.assign(part_count, 0);
+
+#if defined(ESP_PLATFORM)
+    if (resource.request_id.size() != request_id_len || resource.hashmap.size() != hashmap_len ||
+        resource.parts.size() != part_count || resource.received_bitmap.size() != part_count ||
+        resource.map_hashes.size() != part_count || resource.map_hash_known.size() != part_count)
+    {
+        resource = LinkResourceTransfer{};
+        return false;
+    }
+#endif
 
     std::size_t map_index = 0;
     for (std::size_t i = 0; i < resource.hashmap.size() && map_index < resource.part_count;
@@ -303,6 +331,13 @@ bool initialiseOutgoingResourceTransfer(
     resource.map_hashes.resize(part_count);
     resource.map_hash_known.assign(part_count, 1);
     resource.received_bitmap.assign(part_count, 0);
+    if (resource.request_id.size() != request_id_len || resource.parts.size() != part_count ||
+        resource.map_hashes.size() != part_count || resource.map_hash_known.size() != part_count ||
+        resource.received_bitmap.size() != part_count)
+    {
+        resource = LinkResourceTransfer{};
+        return false;
+    }
     return true;
 }
 
@@ -380,7 +415,9 @@ bool applyResourceHashmapUpdate(LinkResourceTransfer& resource,
     }
 
     const std::size_t start_index = static_cast<std::size_t>(segment) * segment_capacity;
-    if (start_index >= resource.part_count)
+    if (segment > resource.part_count / segment_capacity || start_index >= resource.part_count ||
+        hashmap_len / kResourceMapHashLen > resource.part_count - start_index ||
+        start_index > resource.hashmap_height)
     {
         return false;
     }
@@ -388,6 +425,15 @@ bool applyResourceHashmapUpdate(LinkResourceTransfer& resource,
     const std::size_t hash_count = hashmap_len / kResourceMapHashLen;
     const std::size_t applied =
         std::min(hash_count, static_cast<std::size_t>(resource.part_count) - start_index);
+    for (std::size_t index = 0; index < applied; ++index)
+    {
+        if (resource.map_hash_known[start_index + index] &&
+            std::memcmp(resource.map_hashes[start_index + index].data(),
+                        hashmap + index * kResourceMapHashLen, kResourceMapHashLen) != 0)
+        {
+            return false;
+        }
+    }
     for (std::size_t index = 0; index < applied; ++index)
     {
         std::array<uint8_t, kResourceMapHashLen> map_hash{};
@@ -436,11 +482,26 @@ bool recordResourcePart(LinkResourceTransfer& resource,
     {
         return false;
     }
+    if (out_matched_index) *out_matched_index = matched_index;
 
     if (resource.received_bitmap[matched_index] == 0)
     {
+        if (resource.received_bytes > resource.transfer_size ||
+            payload_len > resource.transfer_size - resource.received_bytes ||
+            (resource.part_capacity && payload_len != std::min<std::size_t>(
+                                                          resource.part_capacity, resource.transfer_size - matched_index * resource.part_capacity)))
+        {
+            return false;
+        }
         resource.parts[matched_index].assign(payload, payload + payload_len);
+        if (resource.parts[matched_index].size() != payload_len) return false;
         resource.received_bitmap[matched_index] = 1;
+        resource.received_bytes += static_cast<uint32_t>(payload_len);
+    }
+    else if (resource.parts[matched_index].size() != payload_len ||
+             std::memcmp(resource.parts[matched_index].data(), payload, payload_len) != 0)
+    {
+        return false;
     }
 
     while ((resource.consecutive_complete_index + 1) < static_cast<int32_t>(resource.part_count) &&
@@ -457,7 +518,7 @@ bool recordResourcePart(LinkResourceTransfer& resource,
     }
     if (out_complete)
     {
-        *out_complete = resourceIsComplete(resource);
+        *out_complete = resource.received_bytes == resource.transfer_size && resourceIsComplete(resource);
     }
     return true;
 }
@@ -489,11 +550,16 @@ ResourceAssemblyResult appendResourceAssemblySegment(
         assembly->total_segments = resource.total_segments;
         assembly->flags = resource.flags;
         assembly->last_activity_ms = now_ms;
-        assembly->request_id = resource.request_id;
+        assembly->request_id.assign(resource.request_id.begin(), resource.request_id.end());
     }
 
-    if (assembly->next_segment_index != resource.segment_index)
+    if (assembly->next_segment_index != resource.segment_index ||
+        assembly->total_segments != resource.total_segments || assembly->flags != resource.flags ||
+        assembly->request_id.size() != resource.request_id.size() ||
+        !hashesEqual(assembly->request_id.data(), resource.request_id.data(), resource.request_id.size()) ||
+        payload_data.size() > kMaxAdvertisedResourceBytes - assembly->payload.size())
     {
+        eraseLinkResourceAssemblyByOriginalHash(session, resource.original_hash);
         return ResourceAssemblyResult::Rejected;
     }
 

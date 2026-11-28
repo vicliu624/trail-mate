@@ -1012,13 +1012,18 @@ void remove_keys(const char* ns, const char* const* keys, std::size_t key_count)
 
 void clear_namespace(const char* ns)
 {
+    (void)clear_namespace_checked(ns);
+}
+
+ClearResult clear_namespace_checked(const char* ns)
+{
     using namespace ::platform::esp::common::settings_store_detail;
 
     nvs_handle_t handle = 0;
     if (!open_namespace(ns, false, &handle))
     {
         log_open_failure("CLEAR", ns, nullptr, nullptr);
-        return;
+        return ClearResult::Unavailable;
     }
 
     bool ok = nvs_erase_all(handle) == ESP_OK;
@@ -1038,6 +1043,7 @@ void clear_namespace(const char* ns)
     {
         notify_change(ns, nullptr);
     }
+    return ok ? ClearResult::Ok : ClearResult::Uncertain;
 }
 
 } // namespace platform::ui::settings_store

@@ -40,6 +40,7 @@ class RNodeAdapter : public IMeshAdapter
     bool isReady() const override;
     bool pollIncomingRawPacket(uint8_t* out_data, size_t& out_len, size_t max_len) override;
     void handleRawPacket(const uint8_t* data, size_t size) override;
+    void retireRawPackets();
     float lastRxRssi() const { return last_rx_rssi_; }
     float lastRxSnr() const { return last_rx_snr_; }
 

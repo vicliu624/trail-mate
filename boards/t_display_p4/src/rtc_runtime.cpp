@@ -1,4 +1,5 @@
 #include "boards/t_display_p4/rtc_runtime.h"
+#include "sys/epoch_observation.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -371,12 +372,14 @@ bool apply_system_time(std::time_t epoch_seconds, const char* source)
     return true;
 }
 
-bool apply_system_time_and_sync_rtc(std::time_t epoch_seconds, const char* source)
+bool apply_system_time_and_sync_rtc(std::time_t epoch_seconds, const char* source, sys::EpochSource provenance)
 {
     if (!apply_system_time(epoch_seconds, source))
     {
         return false;
     }
+    if (epoch_seconds >= 0 && static_cast<uint64_t>(epoch_seconds) <= UINT32_MAX)
+        (void)sys::observe_system_epoch(provenance, static_cast<uint32_t>(epoch_seconds));
     return write_rtc_epoch(epoch_seconds, source);
 }
 

@@ -73,6 +73,10 @@ class SdStore final : public IChatStore
         platform::esp::common::storage::StorageOperation operation,
         platform::esp::common::storage::StorageOperationGeneration generation);
 
+    ChatStorePersistence persistenceCapability() const override
+    {
+        return ChatStorePersistence::Persistent;
+    }
     void append(const ChatMessage& msg) override;
     bool appendDurably(const ChatMessage& msg) override;
     bool appendIncomingDurably(const ChatMessage& msg) override;

@@ -17,6 +17,8 @@
 #include "chat/infra/lxmf/lxmf_peer_directory.h"
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/infra/reticulum/announce_verifier.h"
+#include "chat/infra/reticulum/network_stamp_egress.h"
+#include "chat/domain/reticulum_network_stamp_config.h"
 #include "chat/ports/track_delivery_binding.h"
 #include "platform/linux/mesh/linux_reticulum_identity.h"
 #include <array>
@@ -71,22 +73,37 @@ class LinuxReticulumIngress
         track_directory_context_ = context;
     }
     const ::chat::lxmf::runtime::PeerInfo* peer(const uint8_t destination[16]) const;
+    ::chat::reticulum::NetworkStampIngress& networkStampIngress() { return network_stamps_; }
+    void bindNetworkStampEgress(::chat::reticulum::NetworkStampEgress& owner, const ::chat::reticulum::NetworkStampConfig& config)
+    {
+        egress_ = &owner;
+        stamp_config_ = &config;
+    }
     // Caller must have authenticated a service announce or LinkIdentify signature.
     bool rememberAuthenticatedPeer(const uint8_t public_key[64], uint32_t now_s);
     bool receive(const uint8_t*, size_t, uint32_t now_ms, uint32_t now_s, uint8_t interface_id = 0);
-    void retireInterface(uint8_t interface_id) { paths_.retireInterface(interface_id); }
+    void retireInterface(uint8_t interface_id)
+    {
+        paths_.retireInterface(interface_id);
+        network_stamps_.reset();
+    }
     template <class Visitor>
     void forEachPath(Visitor&& visitor) const { paths_.forEachPath(visitor); }
     enum class RequestResult
     {
         Sent,
         CoolingDown,
+        Pending,
+        Busy,
         Invalid,
         NotReady,
         TxFailed
     };
     using PacketSender = bool (*)(void*, const uint8_t*, size_t);
     RequestResult requestPath(const uint8_t destination[16], const uint8_t tag[16], uint32_t now_ms, PacketSender, void*);
+    // Current production requests own one tag in the shared egress admission.
+    // The legacy tag argument remains available to unbound component clients.
+    void emitPendingPaths(uint32_t now_ms, PacketSender, void*);
     bool pendingPath(const uint8_t destination[16]) const;
     void tick(uint32_t now_ms);
     void reset();
@@ -94,11 +111,16 @@ class LinuxReticulumIngress
     const ::chat::lxmf::runtime::PathEntry* path(const uint8_t hash[16], uint32_t now_ms) const;
 
   private:
-    void observeTrackDirectory(const ::chat::reticulum::ParsedAnnounce&, const uint8_t identity[16], const uint8_t destination[16], uint32_t now_s);
+    void observeTrackDirectory(const ::chat::reticulum::ParsedAnnounce&, const ::chat::reticulum::VerifiedAnnounceApplicationView&,
+                               const uint8_t identity[16], const uint8_t destination[16], uint32_t now_s);
     const platform::linux_runtime::LinuxReticulumIdentity& identity_;
     Options options_;
     Statistics stats_;
     ::chat::reticulum::AnnounceVerifier verifier_;
+    ::chat::reticulum::NetworkStampIngress network_stamps_;
+    ::chat::reticulum::NetworkStampEgress* egress_ = nullptr;
+    const ::chat::reticulum::NetworkStampConfig* stamp_config_ = nullptr;
+    uint8_t path_payload_[64]{}, path_packet_[::chat::reticulum::kPacketHeader1Size + 64]{};
     ::chat::lxmf::runtime::PathManager paths_;
     ::chat::lxmf::runtime::ReticulumPacketRouter router_;
     ::chat::lxmf::runtime::DestinationRegistry destinations_;

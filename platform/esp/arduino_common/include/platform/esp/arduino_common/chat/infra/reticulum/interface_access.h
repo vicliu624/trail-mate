@@ -13,6 +13,7 @@
 #include "platform/esp/arduino_common/chat/infra/reticulum/ifac_codec.h"
 #include "platform/memory/psram_ptr.h"
 #include <Crypto.h>
+#include <algorithm>
 
 namespace chat::reticulum
 {
@@ -22,6 +23,13 @@ class InterfaceAccess
   public:
     ~InterfaceAccess() { clean(config_); }
     bool matches(const InterfaceAccessConfig& config) const { return ready_ && config_ == config; }
+    bool protectedAccess() const { return config_.enabled(); }
+    size_t packetCapacity(size_t wire_capacity) const
+    {
+        if (!ready_) return 0;
+        const size_t overhead = config_.enabled() ? config_.ifac_size_bits / 8U : 0;
+        return wire_capacity > overhead ? std::min<size_t>(IfacCodec::kMaxPacketSize, wire_capacity - overhead) : 0;
+    }
     bool configure(const InterfaceAccessConfig& config)
     {
         if (matches(config)) return true;

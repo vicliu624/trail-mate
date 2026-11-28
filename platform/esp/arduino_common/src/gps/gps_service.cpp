@@ -5,6 +5,7 @@
 #include "gps/usecase/gps_runtime_policy.h"
 #include "platform/esp/arduino_common/gps/track_recorder.h"
 #include "platform/esp/arduino_common/power_tier.h"
+#include "sys/epoch_observation.h"
 #include <cstdio>
 #include <cstring>
 #include <esp_heap_caps.h>
@@ -787,7 +788,7 @@ void GpsService::gpsTask(void* pvParameters)
                 gps::TrackPoint track_pt{};
                 bool have_track_point = false;
 
-                if (!service->gps_time_synced_)
+                if (!service->gps_time_synced_ || !sys::has_fresh_epoch_observation(sys::epoch_seconds_now()))
                 {
                     if (service->gps_adapter_.syncTime(kGpsUartPollIntervalMs))
                     {

@@ -304,8 +304,12 @@ it does not certify public endpoint reachability.
 
 [Issue #89](https://github.com/vicliu624/trail-mate/issues/89) is part of the
 network-access redesign's acceptance scope. Manually configured TCP interfaces
-now apply IFAC at the carrier boundary. RNode/LoRa, AutoInterface, device form
-fields and protected discovery candidates remain outstanding. The discovery
+apply IFAC at the carrier boundary. Configured ESP LoRa/RNode, ESP AutoInterface
+and native Linux radio now bind the same access profile before actual framing
+or UDP output, and authenticate complete incoming wire before normal packet
+handling. Native Linux TCP and Auto retain their existing implementations.
+Device interface forms expose access fields through bearer capability bits;
+protected discovery candidates remain outstanding. The discovery
 parser still rejects IFAC metadata instead of silently attempting public access.
 
 `IfacCodec` derives the interface signing identity, authenticates packets,
@@ -350,7 +354,10 @@ without access records retain public behavior. To clear protection, empty both
 credentials and set the size to zero; subsequent saves omit the empty group.
 Use the normal TMS text escaping rules for special characters. Legacy JSON
 migration accepts these same three field names and requires an explicit size.
-IFAC on a non-TCP interface is rejected until its framing path is implemented.
+The same three-record group is accepted for configured TCP, Auto and integrated
+LoRa entries. The access profile belongs to that logical interface. A changed
+profile retires old carrier queues, partial radio reassembly and associated
+Link state; an identical profile retains its existing carrier state.
 
 Every TCP entry owns its access profile. A credential change closes its socket
 and clears both receive queues; identical configuration preserves them. Allocation
@@ -366,6 +373,43 @@ uses the existing transmit buffer in place; receive queues retain only decoded
 500-byte packets. The C6 TCP adapter transports the same framed bytes in chunks;
 it does not own IFAC keys. Protected discovery admission and credential-bearing
 gateway persistence are not enabled by this change.
+
+LoRa/RNode applies IFAC to the complete RNS packet before standard one/two-air-
+packet framing. Receive authenticates only after complete reassembly, then
+copies the decoded packet into the normal bounded receive object. A protected
+carrier does not expose the unauthenticated legacy app-data view. Auto applies
+the same authentication to each UDP datagram without HDLC; its discovery token
+remains a separate mechanism. Complete oversized datagrams are rejected, never
+accepted as a truncated prefix.
+
+The physical RNode container is 508 bytes. After binding a legal access profile,
+the radio owner exposes `min(500, 508 - tag_bytes)` as its RNS packet capacity:
+500 bytes with the default eight-byte tag, and 444 with a 64-byte tag. This is a
+physical boundary of this implementation, not a configuration ban or a claim
+that upstream automatically subtracts IFAC from its MTU. Link request/proof
+signalling uses the selected interface capacity, and the existing per-session
+MTU/MDU drives Resource partitioning. IP remains at 500 RNS bytes. A packet that
+cannot fit fails explicitly; it is not truncated or retried on the same
+interface without protection.
+
+The existing host fixture can exercise actual ESP carrier methods and RNode
+framing through software radio/socket ports. Its explicit current-SDK entry is
+`python tests/reticulum_gateway/ifac_reference.py --carrier-probe BUILD/reticulum_carrier_ifac`
+with RNS 1.6.0. This branch also checks the original 24 vector bytes. The original
+`--check` branch retains its RNS 1.5.4 requirement. These are software boundary
+checks; they do not establish RF/device interoperability or whole-item acceptance.
+
+The existing common Linux runtime build can opt into
+`TRAIL_MATE_RADIO_IFAC_TESTS` to compile the original Worker fixture and native
+TMS CLI against its single runtime archive. Run the installed RNS 1.6.0 oracle
+with `ifac_reference.py --worker-probe BUILD/trailmate_linux_mesh_worker_test`;
+the fixture selects only `--reticulum-carrier`. The actual ESP Adapter fixture
+also has an independent `network_stamp_actual_esp --ifac-mtu` entry for local and
+peer MTU negotiation, signed proof bounds and the Resource SDU derived from
+the session MTU. Resource parts contain an already encrypted stream; their SDU
+is `MTU - HEADER_MAXSIZE - IFAC_MIN_SIZE` (408 at MTU444, 464 at MTU500).
+Encrypted Link advertisements remain bounded by the separate Link MDU. These
+entries preserve the original default scenarios.
 
 The implementation must follow the interface-boundary processing in
 [upstream Transport.py](https://github.com/markqvist/Reticulum/blob/7f2b3b9b524c9386316379af1313b43a5e4f7a5d/RNS/Transport.py):
@@ -438,10 +482,22 @@ normal message-for-propagation client support does not require it.
 
 During synchronization Trail Mate requests the remote transient-ID list,
 downloads only missing messages addressed to its local LXMF delivery
-destination, and acknowledges handled IDs. Seen transient IDs are retained in
+destination, and acknowledges downloaded IDs only after persistent inbox commit.
+Volatile acceptance does not authorize remote propagation-message deletion.
+Seen transient IDs are retained in
 the bounded propagation runtime to suppress duplicate delivery.
 
 For opportunistic direct chat messages, successful transport submission changes
-Queued to Sent. A verified recipient proof changes Sent to Delivered. Expiring
-proof tracking retains Sent and does not claim delivery; a missing proof is not
-evidence that the message remained in the outgoing queue.
+Queued to Sent. A verified standard recipient proof is shown as Received: the
+receiver acknowledged the message. This standard RNS receipt does not certify
+an arbitrary peer's disk durability. Expiring proof tracking retains Sent; a
+missing proof is not evidence that the message remained in the outgoing queue.
+
+Trail Mate holds ordinary text packet and supported single-resource receipts
+until its chat service accepts the message. Persistent inboxes must finish both
+the authoritative message write and durable dedup identity. Storage failure or
+full queues do not release a success receipt; bounded pending ownership permits
+retry, including after a failed proof transmission. With no SD card, the RAM
+inbox can acknowledge actual volatile acceptance. Reticulum message rows then
+show **Volatile: lost on restart** so that local restart loss is explicit.
+Propagation custody acknowledgments retain their stronger persistent-only rule.

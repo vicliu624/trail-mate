@@ -21,4 +21,6 @@ void finish()
     // Linux restarts with exec after orderly teardown. Keep the committed
     // reset quiescent through that teardown so old owners cannot restore it.
 }
+bool pending() { return false; }
+bool recoverBeforeLoad() { return true; }
 } // namespace platform::ui::settings_reset

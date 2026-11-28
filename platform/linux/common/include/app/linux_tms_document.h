@@ -28,7 +28,8 @@ struct LinuxTmsDocument
   private:
     uint64_t network_seen_ = 0;
     uint32_t access_seen_ = 0;
-    app::tms::ReticulumNetworkRecords network_records() { return {network, network_seen_, access_seen_}; }
+    uint16_t stamp_seen_ = 0;
+    app::tms::ReticulumNetworkRecords network_records() { return {network, network_seen_, access_seen_, stamp_seen_}; }
     static app::tms::RecordConsumeResult consume(void*, const app::tms::RecordReader&);
     static bool finish(void*, bool, uint16_t);
     static bool emit(void*, app::tms::RecordWriter&);

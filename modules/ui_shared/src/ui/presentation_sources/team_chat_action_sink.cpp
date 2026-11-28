@@ -4,6 +4,7 @@
 #include "platform/ui/team_ui_snapshot_store.h"
 #include "sys/clock.h"
 #include "team/protocol/team_chat.h"
+#include "ui/runtime/ui_feedback.h"
 
 #include <string>
 
@@ -110,12 +111,20 @@ ui::UiActionResult TeamChatActionSink::sendMessage(
         return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
     }
 
-    (void)chat_log_store_.appendStructured(snap.team_id,
-                                           0,
-                                           false,
-                                           ts,
-                                           team::proto::TeamChatType::Text,
-                                           team_message.payload);
+    const bool saved = chat_log_store_.appendStructured(snap.team_id,
+                                                        0,
+                                                        false,
+                                                        ts,
+                                                        team::proto::TeamChatType::Text,
+                                                        team_message.payload);
+    if (!saved)
+    {
+        (void)::ui::feedback::show_notice({"Sent, but history was not saved", 5000,
+                                           ::ui::feedback::Severity::Warning});
+        // Transport succeeded. Keep success to prevent a duplicate send, while
+        // telling Team UI callers not to overwrite the posted storage warning.
+        return {true, ui::UiActionFailure::StorageError};
+    }
     return ui::UiActionResult::success();
 }
 

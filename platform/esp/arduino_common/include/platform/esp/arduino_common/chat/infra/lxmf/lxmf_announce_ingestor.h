@@ -52,6 +52,7 @@ struct AnnounceIngestOptions
 class AnnounceIngestor
 {
   public:
+    reticulum::NetworkStampIngress& networkStampIngress() { return network_stamps_; }
     bool ingest(const uint8_t* raw_packet,
                 std::size_t raw_len,
                 const reticulum::ParsedPacket& packet,
@@ -63,6 +64,7 @@ class AnnounceIngestor
 
   private:
     reticulum::AnnounceVerifier verifier_;
+    reticulum::NetworkStampIngress network_stamps_;
 };
 
 } // namespace chat::lxmf::runtime

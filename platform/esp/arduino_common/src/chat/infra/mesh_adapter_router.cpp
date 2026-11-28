@@ -195,6 +195,34 @@ std::unique_ptr<IMeshAdapter> MeshAdapterRouter::takeInactiveReticulumCache()
     if (!lock.locked() || core_.isServiceBackend(MeshProtocol::Reticulum)) return {};
     return core_.takeInactiveBackend(MeshProtocol::Reticulum);
 }
+bool MeshAdapterRouter::retireReticulumPreparation()
+{
+    LockGuard lock(mutex_);
+    if (!lock.locked()) return false;
+    // The Reticulum/RNode slot is installed by the product Reticulum factory,
+    // matching the protocol-qualified casts used by the identity boundary.
+    auto* backend = core_.backendForProtocol(MeshProtocol::Reticulum);
+    if (backend) static_cast<reticulum::ReticulumAdapter*>(backend)->retireNetworkPreparation();
+    return true;
+}
+bool MeshAdapterRouter::discardInactiveReticulumForReplacement()
+{
+    LockGuard lock(mutex_);
+    if (!lock.locked() || core_.backendProtocol() == MeshProtocol::Reticulum || core_.backendProtocol() == MeshProtocol::RNode) return false;
+    // Destroy the optional cache/service before its replacement is allocated.
+    // The currently active other protocol remains installed on allocation failure.
+    auto retired = core_.takeInactiveBackend(MeshProtocol::Reticulum);
+    return true;
+}
+bool MeshAdapterRouter::reuseActiveReticulum(MeshProtocol protocol)
+{
+    LockGuard lock(mutex_);
+    if (!lock.locked() || (protocol != MeshProtocol::Reticulum && protocol != MeshProtocol::RNode) ||
+        (core_.backendProtocol() != MeshProtocol::Reticulum && core_.backendProtocol() != MeshProtocol::RNode) ||
+        !core_.backendForProtocol(MeshProtocol::Reticulum)) return false;
+    core_.setActiveProtocol(protocol);
+    return true;
+}
 
 MeshSendResult MeshAdapterRouter::sendGeocachingData(const uint8_t destination_hash[16],
                                                      lxmf::ByteSpan data, bool response, std::array<uint8_t, 32>* accepted_lxmf_hash,
@@ -528,6 +556,19 @@ void MeshAdapterRouter::commitIncomingText(const MeshIncomingText& message,
     {
         commit_port->commitIncomingText(message, durably_accepted);
     }
+}
+
+void MeshAdapterRouter::commitIncomingText(const MeshIncomingText& message,
+                                           IncomingDeliveryAcceptance acceptance)
+{
+    // Serialize with ingress and runtime pumping even when the callback comes
+    // from the lifecycle task after a protocol selection changed.
+    LockGuard lock(mutex_);
+    if (!lock.locked() || !hasReticulumLxmfMessageHash(message) ||
+        !hasReticulumDestinationIdentity(message.reticulum_identity)) return;
+    IMeshAdapter* backend = core_.backendForProtocol(MeshProtocol::Reticulum);
+    IIncomingDeliveryCommitPort* commit_port = backend ? backend->incomingDeliveryCommitPort() : nullptr;
+    if (commit_port) commit_port->commitIncomingText(message, acceptance);
 }
 
 bool MeshAdapterRouter::sendAppData(ChannelId channel, uint32_t portnum,

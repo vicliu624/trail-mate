@@ -41,6 +41,37 @@ void copyBytes(uint8_t* out, const uint8_t* in, std::size_t len)
     }
 }
 
+bool restoreUploadCanonicalData(PendingPropagationUpload& upload, bool owned_stamp)
+{
+    const size_t size = upload.transient_data.size();
+    if (size <= reticulum::kTruncatedHashSize)
+    {
+        return false;
+    }
+
+    uint8_t hash[reticulum::kFullHashSize];
+    reticulum::fullHash(upload.transient_data.data(), size, hash);
+    if (bytesEqual(hash, upload.transient_id, sizeof(hash)))
+    {
+        return true;
+    }
+    if (!owned_stamp || size <= reticulum::kTruncatedHashSize + reticulum::kFullHashSize)
+    {
+        return false;
+    }
+
+    // Ready owns exactly one completed outer stamp. Establish its canonical
+    // prefix against the original transient ID before removing any bytes.
+    const size_t canonical_size = size - reticulum::kFullHashSize;
+    reticulum::fullHash(upload.transient_data.data(), canonical_size, hash);
+    if (!bytesEqual(hash, upload.transient_id, sizeof(hash)))
+    {
+        return false;
+    }
+    upload.transient_data.resize(canonical_size);
+    return true;
+}
+
 } // namespace
 
 PropagationRuntime& PropagationClient::state()
@@ -149,7 +180,10 @@ bool PropagationClient::removeFirstPendingUpload()
 void PropagationClient::markUploadWaitingForNode(
     PendingPropagationUpload& upload)
 {
-    upload.state = PropagationUploadState::WaitingNode;
+    const bool canonical = restoreUploadCanonicalData(
+        upload, upload.state == PropagationUploadState::Ready);
+    upload.state = canonical ? PropagationUploadState::WaitingNode
+                             : PropagationUploadState::Failed;
 #if !defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
     stamp_.reset();
 #endif
@@ -163,6 +197,15 @@ bool PropagationClient::bindUploadNode(PendingPropagationUpload& upload,
                     node.propagation_hash,
                     sizeof(upload.node_hash)) ||
         upload.stamp_cost != node.stamp_cost;
+    if ((node_changed || upload.state == PropagationUploadState::WaitingNode) &&
+        !restoreUploadCanonicalData(upload, upload.state == PropagationUploadState::Ready))
+    {
+#if !defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
+        stamp_.reset();
+#endif
+        upload.state = PropagationUploadState::Failed;
+        return false;
+    }
     if (node_changed)
     {
 #if !defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
@@ -186,6 +229,11 @@ bool PropagationClient::beginUploadStamp(PendingPropagationUpload& upload)
     {
         return false;
     }
+    if (!restoreUploadCanonicalData(upload, false))
+    {
+        upload.state = PropagationUploadState::Failed;
+        return false;
+    }
 #if !defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
     if (stamp_.begin(upload.transient_id, upload.stamp_cost))
     {
@@ -201,7 +249,8 @@ bool PropagationClient::completeUploadStamp(
     PendingPropagationUpload& upload,
     const uint8_t stamp[reticulum::kFullHashSize])
 {
-    if (!stamp || upload.state != PropagationUploadState::Stamping)
+    if (!stamp || upload.state != PropagationUploadState::Stamping ||
+        !restoreUploadCanonicalData(upload, false))
     {
         upload.state = PropagationUploadState::Failed;
         return false;
@@ -319,7 +368,7 @@ const PropagationIdList& PropagationClient::syncWants() const
     return state_.sync_wants;
 }
 
-const PropagationIdList& PropagationClient::syncHaves() const
+const PropagationHaveList& PropagationClient::syncHaves() const
 {
     return state_.sync_haves;
 }
@@ -368,20 +417,20 @@ void PropagationClient::noteListingResult(const PropagationIdList& remote_ids,
 bool PropagationClient::registerDeliveryCommit(
     const uint8_t transient_id[reticulum::kFullHashSize],
     const uint8_t message_hash[reticulum::kFullHashSize],
-    std::size_t max_pending)
+    std::size_t max_pending, uint64_t owner_token)
 {
     return awaitPropagationDeliveryCommit(state_,
                                           transient_id,
                                           message_hash,
-                                          std::max<std::size_t>(1U, max_pending));
+                                          std::max<std::size_t>(1U, max_pending), owner_token);
 }
 
-void PropagationClient::rememberDeliveredTransient(
+bool PropagationClient::rememberDeliveredTransient(
     const uint8_t transient_id[reticulum::kFullHashSize],
     uint32_t now_s,
     std::size_t max_transients)
 {
-    rememberDeliveredPropagationTransient(state_, transient_id, now_s, max_transients);
+    return tryRememberDeliveredPropagationTransient(state_, transient_id, now_s, max_transients);
 }
 
 void PropagationClient::noteDownloadResult(bool registration_failed,
@@ -399,9 +448,9 @@ bool PropagationClient::noteDeliveryCommit(
     const uint8_t message_hash[reticulum::kFullHashSize],
     bool accepted,
     uint32_t now_s,
-    std::size_t max_transients)
+    std::size_t max_transients, uint64_t owner_token)
 {
-    return notePropagationDeliveryCommit(state_, message_hash, accepted, now_s, max_transients);
+    return notePropagationDeliveryCommit(state_, message_hash, accepted, now_s, max_transients, owner_token);
 }
 
 void PropagationClient::markAcknowledged()
@@ -510,14 +559,16 @@ bool PropagationClient::planServiceResponse(
     const PropagationServicePeerContext& peer_context,
     uint32_t now_s,
     const PropagationServiceLimits& limits,
-    PropagationServiceResponse* out_response)
+    PropagationServiceResponse* out_response,
+    const PropagationServiceStorage* custody)
 {
     return planPropagationServiceResponse(state_,
                                           request,
                                           peer_context,
                                           now_s,
                                           limits,
-                                          out_response);
+                                          out_response,
+                                          custody);
 }
 
 #if !defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)

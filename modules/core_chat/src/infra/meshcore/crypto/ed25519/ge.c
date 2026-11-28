@@ -376,7 +376,8 @@ static void select(ge_precomp* t, int pos, signed char b)
 {
     ge_precomp minust;
     unsigned char bnegative = negative(b);
-    unsigned char babs = b - (((-bnegative) & b) << 1);
+    /* Trail Mate alteration: b is in [-8,8]; avoid shifting a negative digit. */
+    unsigned char babs = b - (((-bnegative) & b) * 2);
     fe_1(t->yplusx);
     fe_1(t->yminusx);
     fe_0(t->xy2d);
