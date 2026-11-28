@@ -87,6 +87,21 @@ class LxmfAdapter
     Pages network_page_client_;
     Propagation propagation_client_;
     Deferred deferred_discovery_;
+    struct
+    {
+        bool live = false;
+    } network_link_;
+    unsigned ticket_invalidations = 0, stamp_resets = 0;
+    struct Ingestor
+    {
+        unsigned resets = 0;
+        Ingestor& networkStampIngress() { return *this; }
+        void reset() { ++resets; }
+    } announce_ingestor_;
+    // Retirement collaborators are observable here; their owner/crypto behavior
+    // is covered by the current actual-adapter postage and stamp controls.
+    void invalidateDeliveryTickets() { ++ticket_invalidations; }
+    void resetNetworkStampEgress() { ++stamp_resets; }
     uint32_t gateway_custom_activity_ms_ = 0;
     bool gateway_custom_activity_seen_ = false;
     unsigned closed = 0;
@@ -101,7 +116,7 @@ class LxmfAdapter
 
 int main()
 {
-    for (unsigned condition = 0; condition < 11; ++condition)
+    for (unsigned condition = 0; condition < 12; ++condition)
     {
         LxmfAdapter adapter;
         adapter.link_manager_.sessions.emplace_back();
@@ -141,10 +156,14 @@ int main()
         case 10:
             adapter.propagation_client_.deliveries = 1;
             break;
+        case 11:
+            adapter.network_link_.live = true;
+            break;
         }
         adapter.maintainGatewayDiscovery();
         assert(!adapter.interfaces_.permitted && adapter.interfaces_.active == 32);
         assert(adapter.path_manager_.retired.empty() && adapter.closed == 0);
+        assert(adapter.ticket_invalidations == 0 && adapter.stamp_resets == 0 && adapter.announce_ingestor_.resets == 0);
     }
     LxmfAdapter idle;
     idle.link_manager_.sessions.emplace_back();
@@ -157,8 +176,10 @@ int main()
     assert(idle.closed == 1 && idle.link_manager_.sessions.front().state == LinkState::Closed);
     assert(idle.link_manager_.sessions.back().state == LinkState::Active);
     assert(idle.path_manager_.retired == std::vector<uint8_t>{32} && idle.deferred_discovery_.clears == 1);
+    assert(idle.ticket_invalidations == 1 && idle.stamp_resets == 1 && idle.announce_ingestor_.resets == 1);
     idle.maintainGatewayDiscovery();
     assert(idle.closed == 1 && idle.path_manager_.retired.size() == 1);
+    assert(idle.ticket_invalidations == 1 && idle.stamp_resets == 1 && idle.announce_ingestor_.resets == 1);
     LxmfAdapter custom;
     custom.gateway_custom_activity_seen_ = true;
     custom.gateway_custom_activity_ms_ = UINT32_MAX - 1000;

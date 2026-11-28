@@ -66,7 +66,10 @@ write('network_configure.inc',method(network,'bool LinuxReticulumNetwork::config
 write('network_owner.inc',method(network,'    void syncStampOwner()'))
 write('worker_cleanup.inc',between(worker,'            const auto advance_delivery_generation =', '            LinuxReticulumUpload propagation_upload;')+
     between(worker,'                    // Release the previous generation', '                    const auto modulation'))
-write('worker_binding.inc',between(worker,'                    auto network_config = settings.network_explicit', '                    LinuxReticulumLinks::GroupSecrets group_keys;'))
+# Radio IFAC owner setup lies between configuration selection and stamp binding.
+# It is exercised by the actual carrier probe, not this stamp activation fixture.
+write('worker_binding.inc',between(worker,'                    auto network_config = settings.network_explicit', '                    const size_t radio_descriptor_count')+
+    between(worker,'                    const auto stamp_config = network_config.stamps;', '                    LinuxReticulumLinks::GroupSecrets group_keys;'))
 write('worker_queue.inc',method(worker,'void LinuxMeshWorker::applyReticulumNetworkConfig('))
 write('envelope.inc',method(links,'bool LinuxReticulumLinks::textFitsTransport(')+method(outgoing,'bool LinuxReticulumLinks::buildTextEnvelope('))
 write('fakes/platform/esp/arduino_common/chat/infra/reticulum/reticulum_interfaces.h',

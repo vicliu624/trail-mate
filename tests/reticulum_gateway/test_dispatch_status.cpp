@@ -1,3 +1,4 @@
+#include "chat/infra/lxmf/lxmf_wire.h"
 #include "platform/esp/arduino_common/chat/infra/lxmf/lxmf_delivery_planner.h"
 #include <cassert>
 #include <cstddef>
@@ -82,6 +83,9 @@ struct LxmfAdapter
     bool transport_ok = true;
     bool ratchet = true;
     bool link_available = false;
+    bool postage_accepts = true;
+    unsigned postage_admissions = 0;
+    std::vector<uint8_t> postage_payload;
     LinkSession link;
     struct Identity
     {
@@ -115,6 +119,23 @@ struct LxmfAdapter
     bool buildSignedMessagePacket(PeerInfo&, const uint8_t*, size_t, uint8_t*, size_t*, uint8_t*) { return true; }
     bool routeAndSendPacket(const uint8_t*, size_t, bool) { return transport_ok; }
     LinkSession* ensureOutboundLinkSession(PeerInfo&, LocalDestinationKind, bool*) { return link_available ? &link : nullptr; }
+    // This is the explicit asynchronous-admission collaborator, not a postage
+    // implementation. Actual ticket/PoW/handoff runs in the F02 sender controls.
+    bool queueDeliveryPostage(const PeerInfo&, chat::lxmf::ByteSpan payload, bool, OutboundLxmfDispatch& result)
+    {
+        ++postage_admissions;
+        if (!postage_accepts) return false;
+        postage_payload.assign(payload.data, payload.data + payload.size);
+        result.ok = true;
+        result.result_event_deferred = true;
+        result.message_id = 42;
+        return true;
+    }
+    bool queueNetworkLinkPayload(runtime::RuntimeByteBuffer&&, uint32_t)
+    {
+        assert(false && "Asynchronous network preparation is outside this dispatcher fixture");
+        return false;
+    }
     bool dispatchLxmfPayload(PeerInfo&, const uint8_t*, size_t, bool, OutboundLxmfDispatch*, bool);
 };
 #include "dispatch_actual.inc"
@@ -126,24 +147,35 @@ int main()
     OutboundLxmfDispatch result;
     LxmfAdapter success;
     assert(success.dispatchLxmfPayload(peer, payload, sizeof(payload), true, &result, false));
-    assert(success.delivery_attempt_ledger_.receipts == 1);
-    assert(success.delivery_notifier_.sent_ids == std::vector<uint32_t>{42});
+    assert(result.result_event_deferred && success.postage_admissions == 1);
+    assert(success.postage_payload == std::vector<uint8_t>({1, 2, 3}));
+    assert(success.delivery_attempt_ledger_.receipts == 0);
+    assert(success.delivery_notifier_.sent_ids.empty());
+
+    LxmfAdapter rejected;
+    rejected.postage_accepts = false;
+    assert(!rejected.dispatchLxmfPayload(peer, payload, sizeof(payload), true, &result, false));
+    assert(rejected.postage_admissions == 1 && rejected.postage_payload.empty());
+    assert(rejected.delivery_attempt_ledger_.receipts == 0 && rejected.delivery_notifier_.sent_ids.empty());
 
     LxmfAdapter custom;
     assert(custom.dispatchLxmfPayload(peer, payload, sizeof(payload), false, &result, false));
     assert(custom.delivery_attempt_ledger_.receipts == 0);
     assert(custom.delivery_notifier_.sent_ids.empty());
+    assert(custom.postage_admissions == 0);
 
     LxmfAdapter failed;
     failed.transport_ok = false;
-    assert(!failed.dispatchLxmfPayload(peer, payload, sizeof(payload), true, &result, false));
+    assert(!failed.dispatchLxmfPayload(peer, payload, sizeof(payload), false, &result, false));
     assert(failed.delivery_notifier_.sent_ids.empty());
+    assert(failed.postage_admissions == 0 && failed.delivery_attempt_ledger_.receipts == 0);
 
     LxmfAdapter deferred;
     deferred.transport_ok = false;
     deferred.link_available = true;
-    assert(deferred.dispatchLxmfPayload(peer, payload, sizeof(payload), true, &result, false));
-    assert(result.result_event_deferred);
+    assert(deferred.dispatchLxmfPayload(peer, payload, sizeof(payload), false, &result, false));
+    assert(!result.result_event_deferred);
     assert(deferred.link_manager_.queued == 1);
     assert(deferred.delivery_notifier_.sent_ids.empty());
+    assert(deferred.postage_admissions == 0 && deferred.delivery_attempt_ledger_.receipts == 0);
 }
