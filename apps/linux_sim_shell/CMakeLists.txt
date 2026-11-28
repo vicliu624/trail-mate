@@ -827,6 +827,7 @@ if(BUILD_TESTING)
         "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/infra/reticulum/reticulum_wire.cpp")
     target_include_directories(trailmate_reticulum_supported_subset_vectors_smoke
         PRIVATE
+            "${TRAIL_MATE_REPO_ROOT}/modules/core_sys/include"
             "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/include"
             "${TRAIL_MATE_REPO_ROOT}/modules/core_team/include")
     target_compile_definitions(trailmate_reticulum_supported_subset_vectors_smoke

@@ -103,7 +103,7 @@ jobs:
           mkdir -p .codex-build/rns-lxmf-interop/results
           cmake -S tests/reticulum_gateway -B .codex-build/reticulum-gateway -G Ninja
           cmake --build .codex-build/reticulum-gateway --target reticulum_gateway reticulum_ifac reticulum_access_config reticulum_carrier_ifac --parallel 2
-          ctest --test-dir .codex-build/reticulum-gateway --output-on-failure
+          ctest --test-dir .codex-build/reticulum-gateway --output-on-failure -R '^(reticulum_gateway|reticulum_ifac|reticulum_access_config)$'
           .codex-build/rns-lxmf-reference/bin/python tests/reticulum_gateway/ifac_reference.py --carrier-probe .codex-build/reticulum-gateway/reticulum_carrier_ifac > .codex-build/rns-lxmf-interop/results/ifac-carrier.log
       - name: Retain RNS and LXMF source evidence
         if: always()

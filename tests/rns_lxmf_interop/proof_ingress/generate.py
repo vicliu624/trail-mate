@@ -58,14 +58,17 @@ priority = between(interfaces, 'bool isPriorityRxFrame(', 'bool copyHost(')
 (output / 'queue_actual.inc').write_text(priority + queue, encoding='utf-8')
 auto_header = between(header, 'class AutoReticulumInterface', 'class ReticulumInterfaceSet')
 auto_peer = between(auto_header, '    struct Peer', '    static constexpr size_t kMaxPeers')
+auto_access = between(auto_header, '    reticulum::InterfaceAccess access_;', '    sys::RingBuffer<RxPacket, kRxQueueDepth>')
 auto_fixture = '''class AutoReticulumInterface {
 public:
 ''' + auto_peer + '''
     std::array<Peer, 6> peers_{};
     int data_socket_ = 1;
     RxPacket rx_scratch_{};
+''' + auto_access + '''
     sys::RingBuffer<RxPacket, 8> rx_queue_;
     // Bootstrap/readiness is a collaborator; receiveData and poll are actual.
+    AutoReticulumInterface() { assert(access_.configure({})); }
     void maintain() { receiveData(); }
     void receiveData();
     bool pollPacket(RxPacket*);
