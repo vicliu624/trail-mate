@@ -44,8 +44,12 @@ jobs:
           retention-days: 7
 
   rns_lxmf_core:
-    name: RNS and LXMF production source regressions
+    name: RNS and LXMF source regressions (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, consumer, ifac]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,6 +68,7 @@ jobs:
           .codex-build/rns-lxmf-reference/bin/python -m pip install -r tests/rns_lxmf_interop/requirements-reference.txt
           npm ci --prefix site
       - name: Build and verify RNS and LXMF production paths
+        if: matrix.suite == 'core'
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -75,6 +80,7 @@ jobs:
           .codex-build/rns-lxmf-reference/bin/python tests/rns_lxmf_interop/run_reference_suite.py --build .codex-build/rns-lxmf-interop --output .codex-build/rns-lxmf-interop/results --rns-source
           node --test tests/site/config-collections.test.mjs tests/site/config-interface-capabilities.test.mjs tests/site/reticulum-identity-import.test.mjs tests/site/identity-backup-payload.test.mjs tests/site/identity-backup-file.test.mjs tests/site/identity-backup-export.test.mjs tests/site/identity-backup-preview.test.mjs
       - name: Verify actual consumer allocation failure handling
+        if: matrix.suite == 'consumer'
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -87,10 +93,12 @@ jobs:
           done
           .codex-build/rns-lxmf-reference/bin/python tests/rns_lxmf_interop/esp_consumer_memory/pn_fault_reference.py --probe .codex-build/esp-consumer-memory/esp_consumer_pn --probe-local-file .codex-build/esp-consumer-memory/esp_consumer_pn --source-revision "$(git rev-parse HEAD)" --output .codex-build/rns-lxmf-interop/results/consumer/pn.json
       - name: Verify actual IFAC carrier boundaries
+        if: matrix.suite == 'ifac'
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
+          mkdir -p .codex-build/rns-lxmf-interop/results
           cmake -S tests/reticulum_gateway -B .codex-build/reticulum-gateway -G Ninja
           cmake --build .codex-build/reticulum-gateway --target reticulum_gateway reticulum_ifac reticulum_access_config reticulum_carrier_ifac --parallel 2
           ctest --test-dir .codex-build/reticulum-gateway --output-on-failure
@@ -99,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rns-lxmf-source-evidence
+          name: rns-lxmf-source-evidence-${{ matrix.suite }}
           path: .codex-build/rns-lxmf-interop/results/
           if-no-files-found: ignore
           retention-days: 7
