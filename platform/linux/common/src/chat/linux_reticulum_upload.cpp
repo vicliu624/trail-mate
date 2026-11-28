@@ -15,12 +15,25 @@
 namespace trailmate::linux_app
 {
 LinuxReticulumLinks::QueueResult LinuxReticulumUpload::start(const LinuxReticulumLinks& encoder, const uint8_t destination[16], const uint8_t key[64],
-                                                             const std::string& text, chat::MessageId id, double timestamp, uint32_t now)
+                                                             const std::string& text, chat::MessageId id, double timestamp, uint32_t now,
+                                                             const uint8_t* verified_ratchet)
 {
     using Queue = LinuxReticulumLinks::QueueResult;
     if (active() || result_) return Queue::Busy;
     uint8_t message_hash[32];
-    if (!id || !encoder.encodePropagatedText(destination, key, text, timestamp, encrypted_, message_hash, transient_.data())) return Queue::Invalid;
+    if (!id || !encoder.encodePropagatedText(destination, key, text, timestamp, encrypted_, message_hash, transient_.data(), verified_ratchet)) return Queue::Invalid;
+    message_ = id;
+    started_ms_ = now;
+    stage_ = Stage::WaitingNode;
+    return Queue::Queued;
+}
+LinuxReticulumLinks::QueueResult LinuxReticulumUpload::startPrepared(const LinuxReticulumLinks& encoder, const uint8_t destination[16], const uint8_t key[64],
+                                                                     chat::lxmf::ByteSpan envelope, const uint8_t expected_message_hash[32],
+                                                                     chat::MessageId id, uint32_t now, const uint8_t* verified_ratchet)
+{
+    using Queue = LinuxReticulumLinks::QueueResult;
+    if (active() || result_) return Queue::Busy;
+    if (!id || !encoder.encodePropagatedEnvelope(destination, key, envelope, expected_message_hash, encrypted_, transient_.data(), verified_ratchet)) return Queue::Invalid;
     message_ = id;
     started_ms_ = now;
     stage_ = Stage::WaitingNode;
@@ -104,7 +117,7 @@ void LinuxReticulumUpload::tick(const chat::reticulum::LxmfPropagationClientConf
     if (stage_ == Stage::Opening)
     {
         const auto opened = transport.open(*node_);
-        if (opened == LinuxReticulumLinks::OpenResult::Opening || opened == LinuxReticulumLinks::OpenResult::Pending) return;
+        if (opened == LinuxReticulumLinks::OpenResult::Preparing || opened == LinuxReticulumLinks::OpenResult::Opening || opened == LinuxReticulumLinks::OpenResult::Pending) return;
         if (opened != LinuxReticulumLinks::OpenResult::Active)
         {
             finish(transport, false);

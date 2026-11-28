@@ -1,4 +1,7 @@
-#include "chat/linux_raw_lora_mesh_adapter.h"
+// Keep the codec's private SHA class definition ahead of OpenSSL function
+// declarations; consumers of the adapter only need its forward declaration.
+#include "chat/infra/reticulum/interface_access_codec.h"
+
 #include "chat/infra/meshcore/meshcore_payload_helpers.h"
 #include "chat/infra/reticulum/interface_policy.h"
 #include "chat/infra/reticulum/reticulum_wire.h"
@@ -6,6 +9,7 @@
 #include "chat/linux_meshcore_advert_wire.h"
 #include "chat/linux_meshcore_direct_wire.h"
 #include "chat/linux_meshcore_group_wire.h"
+#include "chat/linux_raw_lora_mesh_adapter.h"
 #include "chat/runtime/meshcore_runtime.h"
 #include "chat/runtime/meshtastic_runtime.h"
 #include "platform/linux/mesh/linux_radio_identity_store.h"
@@ -1098,7 +1102,11 @@ void LinuxRawLoraMeshAdapter::tick()
             if (packet.size <= packet.data.size() &&
                 ::chat::rnode::feedAirPacket(&reticulum_reassembly_, packet.data.data(), packet.size,
                                              reticulum_rx_.data.data(), &reticulum_rx_.size, &complete) &&
-                complete)
+                complete && reticulum_access_ready_ && reticulum_radio_enabled_ &&
+                (reticulum_access_ ? reticulum_access_->decode(reticulum_rx_.data.data(), reticulum_rx_.size, reticulum_rx_.data.size())
+                                   : reticulum_rx_.size >= 3 && reticulum_rx_.size <= ::chat::reticulum::kReticulumMtu &&
+                                         !(reticulum_rx_.data[0] & 0x80U)) &&
+                reticulum_rx_.size <= reticulumPacketCapacity())
             {
                 reticulum_rx_.rssi_dbm = packet.rssi_dbm;
                 reticulum_rx_.snr_db = packet.snr_db;
@@ -1195,13 +1203,54 @@ void LinuxRawLoraMeshAdapter::setReticulumPacketSink(ReticulumPacketSink sink, v
     reticulum_sink_ = sink;
     reticulum_context_ = context;
 }
+bool LinuxRawLoraMeshAdapter::configureReticulumAccess(const ::chat::reticulum::InterfaceAccessConfig& config, bool enabled)
+{
+    if (reticulum_access_ready_ && enabled == reticulum_radio_enabled_ && config == reticulum_access_config_) return true;
+    reticulum_reassembly_.reset();
+    reticulum_rx_ = {};
+    reticulum_access_.reset();
+    reticulum_access_ready_ = false;
+    if (reticulum_access_generation_ == UINT64_MAX) return false;
+    ++reticulum_access_generation_;
+    reticulum_access_config_ = config;
+    reticulum_radio_enabled_ = enabled;
+    if (!config.valid()) return false;
+    if (enabled && config.enabled())
+    {
+        try
+        {
+            reticulum_access_ = std::make_unique<::chat::reticulum::InterfaceAccessCodec>();
+        }
+        catch (...)
+        {
+            return false;
+        }
+        if (!reticulum_access_->configure(config.network_name, config.passphrase, config.ifac_size_bits / 8U)) return false;
+    }
+    reticulum_access_ready_ = true;
+    return true;
+}
+
+size_t LinuxRawLoraMeshAdapter::reticulumPacketCapacity() const
+{
+    if (!reticulum_access_ready_ || !reticulum_radio_enabled_) return 0;
+    const size_t overhead = reticulum_access_config_.enabled() ? reticulum_access_config_.ifac_size_bits / 8U : 0;
+    return std::min<size_t>(::chat::reticulum::kReticulumMtu, ::chat::rnode::kRNodeMaxPayloadSize - overhead);
+}
+
 bool LinuxRawLoraMeshAdapter::sendReticulumControl(const uint8_t* bytes, size_t size)
 {
     if (active_protocol_ != ::chat::MeshProtocol::Reticulum || !tx_enabled_ || !bytes || !size ||
-        size > ::chat::reticulum::kReticulumMtu || !ensureRadioReady()) return false;
+        size < 3 || size > reticulumPacketCapacity() || !ensureRadioReady()) return false;
+    std::memcpy(reticulum_wire_.data(), bytes, size);
+    if (reticulum_access_)
+    {
+        if (!reticulum_access_->encode(reticulum_wire_.data(), size, reticulum_wire_.size())) return false;
+    }
+    else if (bytes[0] & 0x80U) return false;
     const auto sequence = reticulum_sequence_;
     reticulum_sequence_ = static_cast<uint8_t>((sequence + 1U) & 0x0FU);
-    if (!::chat::rnode::encodeAirPacketSet(bytes, size, sequence, &reticulum_tx_)) return false;
+    if (!::chat::rnode::encodeAirPacketSet(reticulum_wire_.data(), size, sequence, &reticulum_tx_)) return false;
     return radio_.transmit(reticulum_tx_.first, reticulum_tx_.first_len) &&
            (reticulum_tx_.count == 1 || radio_.transmit(reticulum_tx_.second, reticulum_tx_.second_len));
 }

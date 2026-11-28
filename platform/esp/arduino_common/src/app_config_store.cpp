@@ -2,7 +2,9 @@
 #include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 #include "platform/ui/reticulum_group_config_runtime.h"
+#include "platform/ui/reticulum_group_metadata.h"
 #include "platform/ui/reticulum_network_config_runtime.h"
+#include "platform/ui/settings_reset_runtime.h"
 
 #include <Arduino.h>
 #include <Preferences.h>
@@ -626,6 +628,10 @@ bool loadAppConfigFromPreferences(AppConfig& config,
                                   Preferences& prefs,
                                   bool emit_logs)
 {
+    const auto group_result = ::platform::ui::reticulum_group_metadata::load(
+        config.reticulumConfig().reticulum_groups);
+    if (group_result != ::platform::ui::settings_store::BlobReadResult::Ok &&
+        group_result != ::platform::ui::settings_store::BlobReadResult::Missing) return false;
     auto& chat_policy = config.chat_policy;
     auto& meshtastic_config = config.meshtastic_config;
     auto& meshcore_config = config.meshcore_config;
@@ -1227,7 +1233,8 @@ bool saveAppConfigToPreferences(const AppConfig& config,
         return true;
     }
 
-    bool ok = true;
+    bool ok = !save_chat || ::platform::ui::reticulum_group_metadata::save(
+                                config.reticulumConfig().reticulum_groups);
 
     if (save_chat && !begin_namespace(prefs, "chat", false, "SAVE", emit_logs))
     {
@@ -1593,6 +1600,7 @@ uint8_t loadMessageToneVolume()
 
 bool loadAppConfig(AppConfig& config)
 {
+    if (!::platform::ui::settings_reset::recoverBeforeLoad()) return false;
     const sd_tms::LoadResult sd_result = sd_tms::loadWorkingConfig(config);
     if (sd_result == sd_tms::LoadResult::Applied)
     {
@@ -1714,6 +1722,7 @@ bool loadAppConfig(AppConfig& config)
 
 bool saveAppConfig(const AppConfig& config, AppConfigChangeSet changes)
 {
+    if (::platform::ui::settings_reset::pending()) return false;
     sd_tms::bindWorkingConfig(config);
     const bool sd_present =
         ::platform::esp::arduino_common::storage::sd_card_ready();

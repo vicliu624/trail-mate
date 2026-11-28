@@ -1,4 +1,5 @@
 #include "platform/esp/arduino_common/hostlink/hostlink_config_service.h"
+#include "sys/epoch_observation.h"
 
 #include "hostlink/hostlink_config_codec.h"
 
@@ -294,14 +295,17 @@ bool apply_config(const uint8_t* data, size_t len, uint32_t* out_err)
 
 bool set_time_epoch(uint64_t epoch_seconds)
 {
+    if (epoch_seconds > UINT32_MAX) return false;
 #if defined(TRAIL_MATE_ESP_BOARD_TAB5)
     return platform::esp::idf_common::tab5_rtc_runtime::apply_system_time_and_sync_rtc(
-        static_cast<time_t>(epoch_seconds), "hostlink");
+        static_cast<time_t>(epoch_seconds), "hostlink", sys::EpochSource::Host);
 #else
     timeval tv;
     tv.tv_sec = static_cast<time_t>(epoch_seconds);
     tv.tv_usec = 0;
-    return settimeofday(&tv, nullptr) == 0;
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    (void)sys::observe_system_epoch(sys::EpochSource::Host, static_cast<uint32_t>(epoch_seconds));
+    return true;
 #endif
 }
 

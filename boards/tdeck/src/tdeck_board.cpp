@@ -1,5 +1,6 @@
 #if defined(ARDUINO_T_DECK)
 #include "boards/tdeck/tdeck_board.h"
+#include "boards/tdeck/gps_auto_baud.h"
 #include "board/sd_utils.h"
 #include "display/drivers/ST7789TDeck.h"
 #include "platform/esp/arduino_common/power/battery_adc.h"
@@ -8,6 +9,8 @@
 #include "platform/esp/common/shared_spi_coordinator.h"
 #include "platform/radio/radio_power.h"
 #include "sys/bus_access_scope.h"
+#include "sys/epoch_observation.h"
+#include "sys/gnss_epoch.h"
 #include <Wire.h>
 #include <ctime>
 #include <driver/gpio.h>
@@ -320,10 +323,23 @@ bool TDeckBoard::initGPS()
         protocol = explicit_ubx_profile ? gps::GpsReceiverProtocol::Ubx : gps::GpsReceiverProtocol::Unknown;
         signature = explicit_ubx_profile ? "ubx_profile" : "not_probed";
     }
-    else if (gps_receiver_init_configured_ && gps_init_config_.profile == kGpsProfileAuto)
+    else if (gps_init_config_.profile == kGpsProfileAuto)
     {
-        selected_baud = kGpsDefaultBaud;
-        selected_source = "auto_direct";
+        const auto result = boards::tdeck::gps_auto_baud::probe({
+            nullptr,
+            [](void*, uint32_t baud)
+            {
+                Serial1.end();
+                delay(10);
+                Serial1.begin(baud, SERIAL_8N1, GPS_RX, GPS_TX);
+                (void)gpio_set_pull_mode(static_cast<gpio_num_t>(GPS_RX), GPIO_PULLUP_ONLY);
+            },
+            [](void*) { return Serial1.available() > 0 ? Serial1.read() : -1; },
+            [](void*) { return static_cast<uint32_t>(millis()); },
+            [](void*, uint32_t ms) { delay(ms); }});
+        selected_baud = result.baud;
+        selected_source = result.detected ? "auto_passive" : "auto_no_valid_frame";
+        signature = result.detected ? "checksum_valid_frame" : "not_detected";
     }
     else
     {
@@ -1044,60 +1060,17 @@ int TDeckBoard::getKeyChar(char* c)
 
 bool TDeckBoard::syncTimeFromGPS(uint32_t gps_task_interval_ms)
 {
-    if (!gps_.date.isValid() || !gps_.time.isValid())
-    {
-        return false;
-    }
-
-    uint16_t year = gps_.date.year();
-    uint8_t month = gps_.date.month();
-    uint8_t day = gps_.date.day();
-    uint8_t hour = gps_.time.hour();
-    uint8_t minute = gps_.time.minute();
-    uint8_t second = gps_.time.second();
-
-    if (!gps_datetime_valid(year, month, day, hour, minute, second))
-    {
-        Serial.printf("[TDeckBoard] GPS time rejected: %04u-%02u-%02u %02u:%02u:%02u\n",
-                      year, month, day, hour, minute, second);
-        return false;
-    }
-
-    // NMEA timestamps are typically not "now"; apply a conservative compensation.
-    const uint32_t read_start_ms = millis();
-    uint32_t task_interval_comp_ms = 0;
-    if (gps_task_interval_ms > 5000)
-    {
-        task_interval_comp_ms = gps_task_interval_ms / 2;
-        if (task_interval_comp_ms > 5000)
-        {
-            task_interval_comp_ms = 5000;
-        }
-    }
-    const uint32_t processing_delay_ms = millis() - read_start_ms;
-    const uint32_t total_delay_ms = 2000 + task_interval_comp_ms + processing_delay_ms;
-
-    time_t epoch = gps_datetime_to_epoch_utc(year, month, day, hour, minute, second);
-    if (epoch < kMinValidEpochSeconds)
-    {
-        return false;
-    }
-    epoch += static_cast<time_t>((total_delay_ms + 500) / 1000);
-
+    (void)gps_task_interval_ms;
+    if (!gps_.date.isValid() || !gps_.time.isValid() || gps_.date.age() > 5000) return false;
+    const uint32_t age_ms = gps_.time.age();
+    uint32_t epoch = 0;
+    if (!sys::gnss_epoch(gps_.date.year(), gps_.date.month(), gps_.date.day(),
+                         gps_.time.hour(), gps_.time.minute(), gps_.time.second(), age_ms, epoch)) return false;
     timeval tv{};
-    tv.tv_sec = epoch;
-    tv.tv_usec = 0;
-    if (settimeofday(&tv, nullptr) != 0)
-    {
-        Serial.println("[TDeckBoard] settimeofday() failed");
-        return false;
-    }
-
+    tv.tv_sec = static_cast<time_t>(epoch);
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    (void)sys::observe_system_epoch(sys::EpochSource::Gnss, epoch);
     rtc_ready_ = true;
-    Serial.printf("[TDeckBoard] Time synced from GPS: %04u-%02u-%02u %02u:%02u:%02u (sat=%u fix=%d)\n",
-                  year, month, day, hour, minute, second,
-                  static_cast<unsigned>(gps_.satellites.value()),
-                  gps_.location.isValid() ? 1 : 0);
     return true;
 }
 

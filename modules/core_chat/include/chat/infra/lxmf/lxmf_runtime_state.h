@@ -18,7 +18,9 @@
 #pragma once
 
 #include "chat/domain/chat_types.h"
+#include "chat/domain/reticulum_delivery_postage.h"
 #include "chat/infra/lxmf/lxmf_memory.h"
+#include "chat/infra/lxmf/lxmf_resource_storage.h"
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/infra/reticulum/lxst_call_state_machine.h"
 
@@ -48,6 +50,7 @@ struct PeerInfo
     uint32_t last_seen_s = 0;
     uint32_t last_path_request_ms = 0;
     uint32_t ratchet_seen_s = 0;
+    ReticulumDeliveryStampCost delivery_stamp_cost{};
     bool has_ratchet = false;
 };
 
@@ -100,7 +103,7 @@ struct PendingPathRequest
 };
 
 using PendingPathRequestList =
-    std::vector<PendingPathRequest, PsramAllocator<PendingPathRequest>>;
+    ResourceTransferStorage<PendingPathRequest>;
 
 struct PendingPingReceipt
 {
@@ -155,15 +158,38 @@ enum class LinkCloseReason : uint8_t
 
 struct LinkPendingRequest
 {
+#if defined(ESP_PLATFORM)
+    ResourceStorage<uint8_t> request_id;
+#else
     ResourceMetadataBuffer request_id;
+#endif
     uint32_t created_ms = 0;
     bool awaiting_resource = false;
     bool response_ready = false;
     ResourcePayloadBuffer response;
+#if defined(ESP_PLATFORM)
+    ResourceStorage<uint8_t> resource_response;
+    ResourceAdmissionLease resource_response_admission;
+    std::size_t resource_response_offset = 0;
+    std::size_t resource_response_size = 0;
+#endif
 };
 
+inline ByteSpan pendingResponseBytes(const LinkPendingRequest& request)
+{
+#if defined(ESP_PLATFORM)
+    if (!request.resource_response.empty())
+        return {request.resource_response.data() + request.resource_response_offset, request.resource_response_size};
+#endif
+    return {request.response.data(), request.response.size()};
+}
+
+#if defined(ESP_PLATFORM)
+using LinkPendingRequestList = ResourceStorage<LinkPendingRequest>;
+#else
 using LinkPendingRequestList =
     std::vector<LinkPendingRequest, PsramAllocator<LinkPendingRequest>>;
+#endif
 
 struct DeferredLinkPayload
 {
@@ -182,12 +208,17 @@ struct LinkResourceTransfer
     uint8_t random_hash[4] = {};
     uint8_t original_hash[reticulum::kFullHashSize] = {};
     uint8_t expected_proof[reticulum::kFullHashSize] = {};
-    ResourceMetadataBuffer request_id;
-    ResourceMetadataBuffer hashmap;
-    ResourceMapHashList map_hashes;
-    ResourceBitmapBuffer map_hash_known;
-    ResourcePayloadList parts;
-    ResourceBitmapBuffer received_bitmap;
+    ResourceTransferStorage<uint8_t> request_id;
+    ResourceTransferStorage<uint8_t> hashmap;
+    ResourceTransferStorage<RuntimeMapHash> map_hashes;
+    ResourceTransferStorage<uint8_t> map_hash_known;
+    ResourceTransferStorage<ResourceTransferStorage<uint8_t>> parts;
+    ResourceTransferStorage<uint8_t> received_bitmap;
+#if defined(ESP_PLATFORM)
+    ResourceAdmissionLease admission;
+#endif
+    uint32_t received_bytes = 0;
+    uint16_t part_capacity = 0;
     uint32_t data_size = 0;
     uint32_t transfer_size = 0;
     uint32_t part_count = 0;
@@ -211,7 +242,7 @@ struct LinkResourceTransfer
 };
 
 using LinkResourceTransferList =
-    std::vector<LinkResourceTransfer, PsramAllocator<LinkResourceTransfer>>;
+    ResourceTransferStorage<LinkResourceTransfer>;
 
 struct LinkResourceAssembly
 {
@@ -229,6 +260,7 @@ using LinkResourceAssemblyList =
 
 struct LinkSession
 {
+    uint64_t incarnation = 0;
     uint8_t link_id[reticulum::kTruncatedHashSize] = {};
     uint8_t remote_destination_hash[reticulum::kTruncatedHashSize] = {};
     uint8_t remote_identity_hash[reticulum::kTruncatedHashSize] = {};
@@ -250,6 +282,7 @@ struct LinkSession
     uint32_t keepalive_interval_ms = 15000;
     uint32_t stale_timeout_ms = 30000;
     uint32_t last_keepalive_ms = 0;
+    bool keepalive_sent = false;
     uint8_t interface_id = 0;
     uint8_t expected_hops = 0;
     bool initiator = false;
@@ -292,9 +325,15 @@ struct PropagationTransientEntry
     bool delivered = false;
 };
 
+#if defined(ESP_PLATFORM)
+using PropagationTransientEntryList = ResourceStorage<PropagationTransientEntry>;
+using PropagationHaveList = ResourceStorage<std::array<uint8_t, reticulum::kFullHashSize>>;
+#else
 using PropagationTransientEntryList =
     std::vector<PropagationTransientEntry,
                 PsramAllocator<PropagationTransientEntry>>;
+using PropagationHaveList = PropagationIdList;
+#endif
 
 enum class PropagationUploadState : uint8_t
 {
@@ -333,13 +372,18 @@ struct PendingPropagationDelivery
 {
     uint8_t transient_id[reticulum::kFullHashSize] = {};
     uint8_t message_hash[reticulum::kFullHashSize] = {};
+    uint64_t owner_token = 0;
     PropagationDeliveryCommitState state =
         PropagationDeliveryCommitState::AwaitingPersistence;
 };
 
+#if defined(ESP_PLATFORM)
+using PendingPropagationDeliveryList = ResourceStorage<PendingPropagationDelivery>;
+#else
 using PendingPropagationDeliveryList =
     std::vector<PendingPropagationDelivery,
                 PsramAllocator<PendingPropagationDelivery>>;
+#endif
 
 enum class PropagationSyncStage : uint8_t
 {
@@ -402,7 +446,7 @@ struct PropagationRuntime
     PendingPropagationUploadList pending_uploads;
     PendingPropagationDeliveryList pending_deliveries;
     PropagationIdList sync_wants;
-    PropagationIdList sync_haves;
+    PropagationHaveList sync_haves;
     uint8_t active_node_hash[reticulum::kTruncatedHashSize] = {};
     uint8_t sync_request_id[reticulum::kTruncatedHashSize] = {};
     uint32_t last_sync_s = 0;

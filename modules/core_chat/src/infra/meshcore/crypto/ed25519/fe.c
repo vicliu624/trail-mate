@@ -1,3 +1,6 @@
+/* Trail Mate alteration: signed carry values can be negative. Their limb
+ * bounds keep multiplication by the radix representable; unlike signed
+ * left shift, multiplication is defined for negative operands. */
 #include "fe.h"
 #include "fixedint.h"
 
@@ -714,46 +717,46 @@ void fe_mul(fe h, const fe f, const fe g)
 
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
 
     carry1 = (h1 + (int64_t)(1 << 24)) >> 25;
     h2 += carry1;
-    h1 -= carry1 << 25;
+    h1 -= carry1 * 33554432;
     carry5 = (h5 + (int64_t)(1 << 24)) >> 25;
     h6 += carry5;
-    h5 -= carry5 << 25;
+    h5 -= carry5 * 33554432;
 
     carry2 = (h2 + (int64_t)(1 << 25)) >> 26;
     h3 += carry2;
-    h2 -= carry2 << 26;
+    h2 -= carry2 * 67108864;
     carry6 = (h6 + (int64_t)(1 << 25)) >> 26;
     h7 += carry6;
-    h6 -= carry6 << 26;
+    h6 -= carry6 * 67108864;
 
     carry3 = (h3 + (int64_t)(1 << 24)) >> 25;
     h4 += carry3;
-    h3 -= carry3 << 25;
+    h3 -= carry3 * 33554432;
     carry7 = (h7 + (int64_t)(1 << 24)) >> 25;
     h8 += carry7;
-    h7 -= carry7 << 25;
+    h7 -= carry7 * 33554432;
 
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry8 = (h8 + (int64_t)(1 << 25)) >> 26;
     h9 += carry8;
-    h8 -= carry8 << 26;
+    h8 -= carry8 * 67108864;
 
     carry9 = (h9 + (int64_t)(1 << 24)) >> 25;
     h0 += carry9 * 19;
-    h9 -= carry9 << 25;
+    h9 -= carry9 * 33554432;
 
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
 
     h[0] = (int32_t)h0;
     h[1] = (int32_t)h1;
@@ -813,35 +816,35 @@ void fe_mul121666(fe h, fe f)
 
     carry9 = (h9 + (int64_t)(1 << 24)) >> 25;
     h0 += carry9 * 19;
-    h9 -= carry9 << 25;
+    h9 -= carry9 * 33554432;
     carry1 = (h1 + (int64_t)(1 << 24)) >> 25;
     h2 += carry1;
-    h1 -= carry1 << 25;
+    h1 -= carry1 * 33554432;
     carry3 = (h3 + (int64_t)(1 << 24)) >> 25;
     h4 += carry3;
-    h3 -= carry3 << 25;
+    h3 -= carry3 * 33554432;
     carry5 = (h5 + (int64_t)(1 << 24)) >> 25;
     h6 += carry5;
-    h5 -= carry5 << 25;
+    h5 -= carry5 * 33554432;
     carry7 = (h7 + (int64_t)(1 << 24)) >> 25;
     h8 += carry7;
-    h7 -= carry7 << 25;
+    h7 -= carry7 * 33554432;
 
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     carry2 = (h2 + (int64_t)(1 << 25)) >> 26;
     h3 += carry2;
-    h2 -= carry2 << 26;
+    h2 -= carry2 * 67108864;
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry6 = (h6 + (int64_t)(1 << 25)) >> 26;
     h7 += carry6;
-    h6 -= carry6 << 26;
+    h6 -= carry6 * 67108864;
     carry8 = (h8 + (int64_t)(1 << 25)) >> 26;
     h9 += carry8;
-    h8 -= carry8 << 26;
+    h8 -= carry8 * 67108864;
 
     h[0] = (int32_t)h0;
     h[1] = (int32_t)h1;
@@ -1114,40 +1117,40 @@ void fe_sq(fe h, const fe f)
     int64_t carry9;
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry1 = (h1 + (int64_t)(1 << 24)) >> 25;
     h2 += carry1;
-    h1 -= carry1 << 25;
+    h1 -= carry1 * 33554432;
     carry5 = (h5 + (int64_t)(1 << 24)) >> 25;
     h6 += carry5;
-    h5 -= carry5 << 25;
+    h5 -= carry5 * 33554432;
     carry2 = (h2 + (int64_t)(1 << 25)) >> 26;
     h3 += carry2;
-    h2 -= carry2 << 26;
+    h2 -= carry2 * 67108864;
     carry6 = (h6 + (int64_t)(1 << 25)) >> 26;
     h7 += carry6;
-    h6 -= carry6 << 26;
+    h6 -= carry6 * 67108864;
     carry3 = (h3 + (int64_t)(1 << 24)) >> 25;
     h4 += carry3;
-    h3 -= carry3 << 25;
+    h3 -= carry3 * 33554432;
     carry7 = (h7 + (int64_t)(1 << 24)) >> 25;
     h8 += carry7;
-    h7 -= carry7 << 25;
+    h7 -= carry7 * 33554432;
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry8 = (h8 + (int64_t)(1 << 25)) >> 26;
     h9 += carry8;
-    h8 -= carry8 << 26;
+    h8 -= carry8 * 67108864;
     carry9 = (h9 + (int64_t)(1 << 24)) >> 25;
     h0 += carry9 * 19;
-    h9 -= carry9 << 25;
+    h9 -= carry9 * 33554432;
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     h[0] = (int32_t)h0;
     h[1] = (int32_t)h1;
     h[2] = (int32_t)h2;
@@ -1287,40 +1290,40 @@ void fe_sq2(fe h, const fe f)
     h9 += h9;
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry1 = (h1 + (int64_t)(1 << 24)) >> 25;
     h2 += carry1;
-    h1 -= carry1 << 25;
+    h1 -= carry1 * 33554432;
     carry5 = (h5 + (int64_t)(1 << 24)) >> 25;
     h6 += carry5;
-    h5 -= carry5 << 25;
+    h5 -= carry5 * 33554432;
     carry2 = (h2 + (int64_t)(1 << 25)) >> 26;
     h3 += carry2;
-    h2 -= carry2 << 26;
+    h2 -= carry2 * 67108864;
     carry6 = (h6 + (int64_t)(1 << 25)) >> 26;
     h7 += carry6;
-    h6 -= carry6 << 26;
+    h6 -= carry6 * 67108864;
     carry3 = (h3 + (int64_t)(1 << 24)) >> 25;
     h4 += carry3;
-    h3 -= carry3 << 25;
+    h3 -= carry3 * 33554432;
     carry7 = (h7 + (int64_t)(1 << 24)) >> 25;
     h8 += carry7;
-    h7 -= carry7 << 25;
+    h7 -= carry7 * 33554432;
     carry4 = (h4 + (int64_t)(1 << 25)) >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry8 = (h8 + (int64_t)(1 << 25)) >> 26;
     h9 += carry8;
-    h8 -= carry8 << 26;
+    h8 -= carry8 * 67108864;
     carry9 = (h9 + (int64_t)(1 << 24)) >> 25;
     h0 += carry9 * 19;
-    h9 -= carry9 << 25;
+    h9 -= carry9 * 33554432;
     carry0 = (h0 + (int64_t)(1 << 25)) >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     h[0] = (int32_t)h0;
     h[1] = (int32_t)h1;
     h[2] = (int32_t)h2;
@@ -1454,33 +1457,33 @@ void fe_tobytes(unsigned char* s, const fe h)
     /* Goal: Output h-2^255 q, which is between 0 and 2^255-20. */
     carry0 = h0 >> 26;
     h1 += carry0;
-    h0 -= carry0 << 26;
+    h0 -= carry0 * 67108864;
     carry1 = h1 >> 25;
     h2 += carry1;
-    h1 -= carry1 << 25;
+    h1 -= carry1 * 33554432;
     carry2 = h2 >> 26;
     h3 += carry2;
-    h2 -= carry2 << 26;
+    h2 -= carry2 * 67108864;
     carry3 = h3 >> 25;
     h4 += carry3;
-    h3 -= carry3 << 25;
+    h3 -= carry3 * 33554432;
     carry4 = h4 >> 26;
     h5 += carry4;
-    h4 -= carry4 << 26;
+    h4 -= carry4 * 67108864;
     carry5 = h5 >> 25;
     h6 += carry5;
-    h5 -= carry5 << 25;
+    h5 -= carry5 * 33554432;
     carry6 = h6 >> 26;
     h7 += carry6;
-    h6 -= carry6 << 26;
+    h6 -= carry6 * 67108864;
     carry7 = h7 >> 25;
     h8 += carry7;
-    h7 -= carry7 << 25;
+    h7 -= carry7 * 33554432;
     carry8 = h8 >> 26;
     h9 += carry8;
-    h8 -= carry8 << 26;
+    h8 -= carry8 * 67108864;
     carry9 = h9 >> 25;
-    h9 -= carry9 << 25;
+    h9 -= carry9 * 33554432;
 
     /* h10 = carry9 */
     /*
@@ -1501,7 +1504,7 @@ void fe_tobytes(unsigned char* s, const fe h)
     s[9] = (unsigned char)((h2 >> 21) | (h3 << 5));
     s[10] = (unsigned char)(h3 >> 3);
     s[11] = (unsigned char)(h3 >> 11);
-    s[12] = (unsigned char)((h3 >> 19) | (h4 << 6));
+    s[12] = (unsigned char)((h3 >> 19) | ((uint32_t)h4 << 6));
     s[13] = (unsigned char)(h4 >> 2);
     s[14] = (unsigned char)(h4 >> 10);
     s[15] = (unsigned char)(h4 >> 18);

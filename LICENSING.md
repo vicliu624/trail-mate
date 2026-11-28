@@ -106,7 +106,13 @@ authors' notices while correcting the project's own outdated notice copies.
 This packaging does not update historical downloads or supply permission to
 release an otherwise unauthorized or incompatible combined work.
 
-Affected releases remain paused. LXST authorization, compatibility of combined
+RNS/LXMF source corrections can be published under their applicable Reticulum
+License with the original notices and complete license texts preserved. This
+source-only scope does not include new LXST-derived changes or authorize a
+combined firmware or installation package. Mark's acknowledgement of the
+RNS/LXMF notice corrections does not grant a separate LXST license.
+
+Affected combined releases remain paused. LXST authorization, compatibility of combined
 GPL/AGPL and Reticulum-licensed works, and the treatment of historical release
 artifacts remain unresolved. Correcting source notices does not repair previously
 distributed packages or supply a missing license.

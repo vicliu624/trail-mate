@@ -67,6 +67,7 @@ class ReticulumAdapter final : public IMeshAdapter,
                               IMeshPeerDirectory* peer_directory = nullptr,
                               ReticulumUsage usage = ReticulumUsage::ActiveChat);
     ~ReticulumAdapter() override;
+    void retireNetworkPreparation();
 
     ReticulumAdapter(const ReticulumAdapter&) = delete;
     ReticulumAdapter& operator=(const ReticulumAdapter&) = delete;
@@ -110,6 +111,8 @@ class ReticulumAdapter final : public IMeshAdapter,
     IIncomingDeliveryCommitPort* incomingDeliveryCommitPort() override;
     void commitIncomingText(const MeshIncomingText& message,
                             bool durably_accepted) override;
+    void commitIncomingText(const MeshIncomingText& message,
+                            IncomingDeliveryAcceptance acceptance) override;
     bool sendAppData(ChannelId channel, uint32_t portnum,
                      const uint8_t* payload, size_t len,
                      NodeId dest = 0, bool want_ack = false,

@@ -103,9 +103,14 @@ void notePropagationListingResult(PropagationRuntime& propagation, const Propaga
         {
             continue;
         }
-        if (hasSeenPropagationTransient(propagation, transient_id.data(), nullptr))
+        bool delivered = false;
+        if (hasSeenPropagationTransient(propagation, transient_id.data(), &delivered) && delivered)
         {
-            propagation.sync_haves.push_back(transient_id);
+            if (!appendPropagationHave(propagation, transient_id.data()))
+            {
+                propagation.sync_stage = PropagationSyncStage::Failed;
+                return;
+            }
         }
         else if (propagation.sync_wants.size() < limit)
         {
@@ -122,22 +127,15 @@ void rememberDeliveredPropagationTransient(PropagationRuntime& propagation,
                                            uint32_t now_s,
                                            std::size_t max_transients)
 {
-    rememberPropagationTransient(propagation, transient_id, true, now_s, max_transients);
-    const bool already_have =
-        std::any_of(propagation.sync_haves.begin(),
-                    propagation.sync_haves.end(),
-                    [transient_id](const auto& have)
-                    {
-                        return have.size() == reticulum::kFullHashSize &&
-                               bytesEqual(have.data(),
-                                          transient_id,
-                                          reticulum::kFullHashSize);
-                    });
-    if (!already_have)
-    {
-        propagation.sync_haves.emplace_back(transient_id,
-                                            transient_id + reticulum::kFullHashSize);
-    }
+    (void)tryRememberDeliveredPropagationTransient(propagation, transient_id, now_s, max_transients);
+}
+
+bool tryRememberDeliveredPropagationTransient(PropagationRuntime& propagation,
+                                              const uint8_t transient_id[reticulum::kFullHashSize],
+                                              uint32_t now_s, std::size_t max_transients)
+{
+    return tryRememberPropagationTransient(propagation, transient_id, true, now_s, max_transients) &&
+           appendPropagationHave(propagation, transient_id);
 }
 
 void notePropagationDownloadResult(PropagationRuntime& propagation, bool registration_failed,
@@ -180,13 +178,13 @@ bool notePropagationDeliveryCommit(PropagationRuntime& propagation,
                                    const uint8_t message_hash[reticulum::kFullHashSize],
                                    bool accepted,
                                    uint32_t now_s,
-                                   std::size_t max_transients)
+                                   std::size_t max_transients, uint64_t owner_token)
 {
     const bool matched = commitPropagationDelivery(propagation,
                                                    message_hash,
                                                    accepted,
                                                    now_s,
-                                                   max_transients);
+                                                   max_transients, owner_token);
     if (matched &&
         propagation.sync_stage == PropagationSyncStage::AwaitingPersistence &&
         propagationDeliveryCommitsResolved(propagation))

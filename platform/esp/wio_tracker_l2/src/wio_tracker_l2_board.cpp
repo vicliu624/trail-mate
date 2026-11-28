@@ -7,6 +7,8 @@
 #include "platform/esp/wio_tracker_l2/es8311_output_gain.h"
 #include "platform/radio/radio_power.h"
 #include "platform/ui/screen_runtime.h"
+#include "sys/epoch_observation.h"
+#include "sys/gnss_epoch.h"
 
 // Keep the codec library's GPIO class out of the global ESP/Lovyan namespace.
 #define NO_USING_NAMESPACE_AUDIO_DRIVER 1
@@ -594,24 +596,20 @@ void WioTrackerL2Board::powerControl(PowerCtrlChannel_t channel, bool enabled)
     }
 }
 
-bool WioTrackerL2Board::syncTimeFromGPS(uint32_t)
+bool WioTrackerL2Board::syncTimeFromGPS(uint32_t gps_task_interval_ms)
 {
-    if (!gps_.date.isValid() || !gps_.time.isValid() || gps_.date.age() > 5000 || gps_.time.age() > 5000) return false;
-    int year = gps_.date.year();
-    const unsigned month = gps_.date.month();
-    const unsigned day = gps_.date.day();
-    if (year < 2020 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return false;
-    // Civil UTC date to Unix days; independent of the configured local timezone.
-    year -= month <= 2;
-    const int era = year / 400;
-    const unsigned yoe = static_cast<unsigned>(year - era * 400);
-    const unsigned doy = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    const int64_t days = static_cast<int64_t>(era) * 146097 + doe - 719468;
+    (void)gps_task_interval_ms;
+    if (!gps_.date.isValid() || !gps_.time.isValid() || gps_.date.age() > 5000) return false;
+    const uint32_t age_ms = gps_.time.age();
+    uint32_t epoch = 0;
+    if (!sys::gnss_epoch(gps_.date.year(), gps_.date.month(), gps_.date.day(),
+                         gps_.time.hour(), gps_.time.minute(), gps_.time.second(), age_ms, epoch)) return false;
     timeval tv{};
-    tv.tv_sec = days * 86400 + gps_.time.hour() * 3600 + gps_.time.minute() * 60 + gps_.time.second() + gps_.time.age() / 1000;
-    time_ready_ = settimeofday(&tv, nullptr) == 0;
-    return time_ready_;
+    tv.tv_sec = static_cast<time_t>(epoch);
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    (void)sys::observe_system_epoch(sys::EpochSource::Gnss, epoch);
+    time_ready_ = true;
+    return true;
 }
 
 int WioTrackerL2Board::transmitRadio(const uint8_t* data, size_t len)

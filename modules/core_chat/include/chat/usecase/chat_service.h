@@ -210,6 +210,11 @@ class ChatService
         return active_protocol_;
     }
 
+    ChatStorePersistence getStorePersistence() const
+    {
+        return store_.persistenceCapability();
+    }
+
     /**
      * @brief Get current channel
      */
@@ -344,6 +349,9 @@ class ChatService
                                            MeshProtocol protocol);
     void commitIncoming(const MeshIncomingText& incoming,
                         const ChatMessage& message);
+    void reportIncomingAcceptance(const MeshIncomingText& incoming,
+                                  MeshProtocol protocol,
+                                  bool accepted);
     void retryDeferredIncoming();
     MeshSendResult sendTextResolvedDetailed(
         ChannelId channel,

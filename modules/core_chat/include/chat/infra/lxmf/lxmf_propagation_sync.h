@@ -39,6 +39,9 @@ void rememberDeliveredPropagationTransient(PropagationRuntime& propagation,
                                            const uint8_t transient_id[reticulum::kFullHashSize],
                                            uint32_t now_s,
                                            std::size_t max_transients);
+bool tryRememberDeliveredPropagationTransient(PropagationRuntime& propagation,
+                                              const uint8_t transient_id[reticulum::kFullHashSize],
+                                              uint32_t now_s, std::size_t max_transients);
 
 void notePropagationDownloadResult(PropagationRuntime& propagation, bool registration_failed,
                                    uint32_t now_ms);
@@ -49,7 +52,7 @@ bool notePropagationDeliveryCommit(PropagationRuntime& propagation,
                                    const uint8_t message_hash[reticulum::kFullHashSize],
                                    bool accepted,
                                    uint32_t now_s,
-                                   std::size_t max_transients);
+                                   std::size_t max_transients, uint64_t owner_token = 0);
 
 void markPropagationAcknowledged(PropagationRuntime& propagation);
 

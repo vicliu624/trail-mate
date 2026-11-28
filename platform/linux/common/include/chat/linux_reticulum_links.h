@@ -14,10 +14,15 @@
 #pragma once
 #include "chat/delivery/chat_delivery_types.h"
 #include "chat/domain/chat_types.h"
+#include "chat/domain/lxmf_delivery_ticket.h"
+#include "chat/domain/reticulum_network_stamp_config.h"
 #include "chat/infra/lxmf/lxmf_delivery_attempt_ledger.h"
 #include "chat/infra/lxmf/lxmf_link_manager.h"
+#include "chat/infra/reticulum/network_stamp_egress.h"
+#include "chat/infra/reticulum/network_stamp_ingress.h"
 #include "chat/ports/i_geocaching_transport.h"
 #include "platform/linux/mesh/linux_reticulum_identity.h"
+#include "platform/ui/reticulum_group_keys.h"
 #include <array>
 
 namespace trailmate::linux_app
@@ -31,11 +36,58 @@ class LinuxReticulumLinks
     ~LinuxReticulumLinks();
     LinuxReticulumLinks(const LinuxReticulumLinks&) = delete;
     LinuxReticulumLinks& operator=(const LinuxReticulumLinks&) = delete;
+    void bindNetworkStampIngress(::chat::reticulum::NetworkStampIngress& ingress) { network_stamp_ingress_ = &ingress; }
+    void bindNetworkStampEgress(::chat::reticulum::NetworkStampEgress& owner, const ::chat::reticulum::NetworkStampConfig& config)
+    {
+        network_stamp_egress_ = &owner;
+        network_stamp_config_ = &config;
+    }
+    void cancelNetworkLinkPreparation(const uint8_t destination[16])
+    {
+        if (network_stamp_egress_ && network_stamp_egress_->linkPendingFor(destination)) network_stamp_egress_->releaseLink();
+    }
+    void configureNetworkStamps(const ::chat::reticulum::NetworkStampIngressOptions& options)
+    {
+        if (network_stamp_ingress_) network_stamp_ingress_->configure(options);
+        else network_stamp_options_ = options;
+    }
+    bool verifyNetworkLinkRequest(const ::chat::reticulum::ParsedPacket& packet)
+    {
+        if (network_stamp_ingress_)
+            return network_stamp_ingress_->bind(identity_.identityHash().data(), identity_.generation()) && !network_stamp_ingress_->verifyLinkRequest(packet);
+        auto link_policy = network_stamp_options_.policy;
+        link_policy.enabled = true; // LR enforcement is independent of announce/PR checking.
+        return packet.valid && packet.packet_type == ::chat::reticulum::PacketType::LinkRequest &&
+               packet.destination_type == ::chat::reticulum::DestinationType::Single && packet.context == 0 &&
+               !::chat::reticulum::verifyLinkRequestNetworkStamp(packet.destination_hash, packet.payload, packet.payload_len,
+                                                                 link_policy, network_stamp_scratch_, sizeof(network_stamp_scratch_));
+    }
     bool receive(const uint8_t*, size_t, uint32_t now, Sender, void*, const ::chat::RxMeta* = nullptr);
     using TextReceiver = bool (*)(void*, const ::chat::MeshIncomingText&);
     using PeerResolver = bool (*)(void*, const uint8_t destination[16], uint8_t public_key[64], bool* ignored);
     using PeerObserver = void (*)(void*, const uint8_t public_key[64], uint32_t now_s);
+    using GroupSecrets = std::array<::platform::ui::reticulum_group_keys::Secret, ::chat::kReticulumGroupDestinationMaxCount>;
+    void configureGroups(const ::chat::MeshConfig&, const GroupSecrets&);
+    bool groupReady(const uint8_t destination[16]) const;
+    static bool groupTextFitsSinglePacket(const std::string&);
+    bool buildGroupText(const uint8_t destination[16], const std::string&, double timestamp,
+                        ::chat::lxmf::runtime::ResourcePayloadBuffer&, uint8_t message_hash[32]) const;
+    using AuthorRequest = void (*)(void*, const uint8_t destination[16]);
+    void setAuthorRequest(AuthorRequest request, void* context)
+    {
+        author_request_ = request;
+        author_context_ = context;
+    }
     void setIncomingHooks(TextReceiver receiver, PeerResolver resolver, void* context, PeerObserver = nullptr);
+    // Only authenticated local unicast delivery fields reach this observer.
+    // Arguments are borrowed for this call; the observer must copy on admission
+    // and apply trusted UTC/generation checks before remembering the ticket.
+    using TicketObserver = void (*)(void*, const ::chat::LxmfDeliveryTicket&);
+    void setTicketObserver(TicketObserver observer, void* context)
+    {
+        ticket_observer_ = observer;
+        ticket_context_ = context;
+    }
     // Worker-owned, synchronous borrowed views. True requires durable business
     // acceptance or a completely processed ephemeral control exchange.
     using CustomReceiver = bool (*)(void*, ::chat::lxmf::ByteSpan type, const ::chat::lxmf::CustomDeliveryView&);
@@ -61,12 +113,21 @@ class LinuxReticulumLinks
     {
         Queued,
         Pending,
+        Preparing,
         Invalid,
         Busy,
         TxFailed
     };
     static bool textFitsSinglePacket(const std::string&);
     static bool textFitsTransport(const std::string&);
+    bool buildTextEnvelope(const uint8_t destination[16], const std::string&, double timestamp,
+                           ::chat::lxmf::runtime::ResourcePayloadBuffer&, uint8_t message_hash[32]) const;
+    bool validatePreparedEnvelope(const uint8_t destination[16], ::chat::lxmf::ByteSpan,
+                                  const uint8_t expected_message_hash[32]) const;
+    QueueResult queuePreparedEnvelope(const uint8_t destination[16], const uint8_t public_key[64],
+                                      ::chat::lxmf::runtime::ResourcePayloadBuffer&, const uint8_t expected_message_hash[32],
+                                      ::chat::MessageId, uint32_t now, Sender, void*,
+                                      uint8_t expected_hops = 1, const uint8_t* next_hop = nullptr);
     QueueResult queueText(const uint8_t destination[16], const uint8_t public_key[64], const std::string& text,
                           ::chat::MessageId, double timestamp, uint32_t now, Sender, void*,
                           uint8_t expected_hops = 1, const uint8_t* next_hop = nullptr);
@@ -84,6 +145,7 @@ class LinuxReticulumLinks
         Opening,
         Active,
         Pending,
+        Preparing,
         Invalid,
         Full,
         TxFailed
@@ -126,7 +188,11 @@ class LinuxReticulumLinks
     bool decodePropagatedText(const uint8_t* message, size_t size, const ::chat::RxMeta*,
                               ::chat::MeshIncomingText&, uint8_t message_hash[32], uint8_t* missing_author = nullptr);
     bool encodePropagatedText(const uint8_t destination[16], const uint8_t verified_public_key[64], const std::string&,
-                              double timestamp, ::chat::lxmf::runtime::ResourcePayloadBuffer&, uint8_t message_hash[32], uint8_t transient_id[32]) const;
+                              double timestamp, ::chat::lxmf::runtime::ResourcePayloadBuffer&, uint8_t message_hash[32], uint8_t transient_id[32],
+                              const uint8_t* verified_ratchet = nullptr) const;
+    bool encodePropagatedEnvelope(const uint8_t destination[16], const uint8_t verified_public_key[64], ::chat::lxmf::ByteSpan,
+                                  const uint8_t expected_message_hash[32], ::chat::lxmf::runtime::ResourcePayloadBuffer&,
+                                  uint8_t transient_id[32], const uint8_t* verified_ratchet = nullptr) const;
     struct CallPeer
     {
         uint8_t link[16]{}, destination[16]{}, identity[16]{};
@@ -158,6 +224,16 @@ class LinuxReticulumLinks
     bool closeCall(const uint8_t link[16], uint32_t now, Sender, void*);
     void tick(uint32_t now);
     void reset();
+    void bindLocalMtu(size_t capacity)
+    {
+        const uint16_t mtu = capacity >= ::chat::reticulum::kPacketHeader1Size + 99 &&
+                                     capacity <= ::chat::reticulum::kReticulumMtu
+                                 ? static_cast<uint16_t>(capacity)
+                                 : 0;
+        if (mtu == local_mtu_) return;
+        reset();
+        local_mtu_ = mtu;
+    }
     struct Statistics
     {
         size_t sessions = 0, active = 0;
@@ -198,13 +274,13 @@ class LinuxReticulumLinks
         ::chat::lxmf::DecodedTextPayload payload;
         std::array<uint8_t, 16> peer_identity{};
         std::array<uint8_t, 32> message_hash{};
+        bool group = false;
     };
-    bool authenticateDelivery(const Session*, const uint8_t*, size_t, AuthenticatedDelivery&, uint8_t* missing_author = nullptr);
+    bool authenticateDelivery(const Session*, const uint8_t*, size_t, AuthenticatedDelivery&, uint8_t* missing_author = nullptr,
+                              const uint8_t* group_destination = nullptr);
     bool materialiseVerifiedText(const AuthenticatedDelivery&, const ::chat::RxMeta*, ::chat::MeshIncomingText&) const;
     QueueResult queueEnvelope(const uint8_t*, const uint8_t*, ::chat::lxmf::runtime::ResourcePayloadBuffer&,
                               ::chat::MessageId, uint32_t, Sender, void*, uint8_t, const uint8_t*);
-    bool buildTextEnvelope(const uint8_t destination[16], const std::string&, double timestamp,
-                           ::chat::lxmf::runtime::ResourcePayloadBuffer&, uint8_t message_hash[32]) const;
     bool serviceResponse(Session&, const uint8_t*, size_t, const uint8_t* resource_request_id = nullptr);
     void outcome(::chat::MessageId, ::chat::MessageStatus, ::chat::delivery::SendFailureKind = ::chat::delivery::SendFailureKind::None);
     ::chat::lxmf::runtime::DeliveryAttemptLedger attempts_;
@@ -216,7 +292,7 @@ class LinuxReticulumLinks
     struct PendingIncoming
     {
         bool used = false, durable = false;
-        bool resource = false;
+        bool resource = false, group = false;
         uint8_t link[16]{}, destination[16]{}, identity[16]{}, message_hash[32]{}, packet_hash[32]{};
         uint32_t created = 0, last_try = 0;
         uint8_t resource_hash[32]{};
@@ -252,16 +328,41 @@ class LinuxReticulumLinks
     bool processResources(uint32_t, Sender, void*);
     bool acknowledge(Session&, PendingIncoming&, uint32_t, Sender, void*);
     std::array<PendingIncoming, 32> incoming_{};
+    struct DeferredGroup
+    {
+        size_t size = 0;
+        uint32_t created = 0, last_try = 0, requested = 0;
+        std::array<uint8_t, ::chat::reticulum::kReticulumMtu> wire{};
+        ::chat::RxMeta meta{};
+    };
+    std::array<DeferredGroup, 4> deferred_groups_{};
+    std::array<::chat::ReticulumGroupDestinationConfig, ::chat::kReticulumGroupDestinationMaxCount> groups_{};
+    GroupSecrets group_keys_{};
+    size_t groupSlot(const uint8_t*) const;
+    bool incomingGroup(const uint8_t*, size_t, const ::chat::reticulum::ParsedPacket&, uint32_t, const ::chat::RxMeta*, bool defer,
+                       uint8_t* missing_author = nullptr);
+    void retryGroups(uint32_t);
+    void requestAuthor(const uint8_t*);
+    AuthorRequest author_request_ = nullptr;
+    void* author_context_ = nullptr;
     TextReceiver text_receiver_ = nullptr;
     CustomReceiver custom_receiver_ = nullptr;
     void* custom_context_ = nullptr;
     PeerResolver peer_resolver_ = nullptr;
     PeerObserver peer_observer_ = nullptr;
     void* incoming_context_ = nullptr;
+    TicketObserver ticket_observer_ = nullptr;
+    void* ticket_context_ = nullptr;
     const platform::linux_runtime::LinuxReticulumIdentity& identity_;
+    ::chat::reticulum::NetworkStampIngress* network_stamp_ingress_ = nullptr;
+    ::chat::reticulum::NetworkStampEgress* network_stamp_egress_ = nullptr;
+    const ::chat::reticulum::NetworkStampConfig* network_stamp_config_ = nullptr;
+    ::chat::reticulum::NetworkStampIngressOptions network_stamp_options_;
+    uint8_t network_stamp_scratch_[48]{};
     ::chat::lxmf::runtime::LinkManager links_;
     Statistics counters_;
     size_t last_packet_size_ = 0;
+    uint16_t local_mtu_ = ::chat::reticulum::kReticulumMtu;
     std::array<uint8_t, ::chat::reticulum::kReticulumMtu> packet_{}, plain_{}, token_{};
 };
 } // namespace trailmate::linux_app

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../domain/chat_types.h"
+#include "chat/domain/reticulum_announce_state.h"
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/ports/device_author.h"
 #include "chat/ports/device_identity_restore.h"
@@ -75,6 +76,7 @@ struct ReticulumLocalIdentityInfo
 {
     bool ready = false;
     bool anonymous_peer = false;
+    ReticulumAnnounceState announce_state = ReticulumAnnounceState::Pending;
     NodeId node_id = 0;
     char display_name[32] = {};
     uint8_t identity_hash[kReticulumPeerHashSize] = {};

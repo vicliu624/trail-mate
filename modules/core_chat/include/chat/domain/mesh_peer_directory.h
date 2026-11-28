@@ -2,6 +2,7 @@
 
 #include "chat/domain/chat_types.h"
 #include "chat/domain/contact_types.h"
+#include "chat/domain/reticulum_delivery_postage.h"
 #include "chat/domain/reticulum_identity.h"
 
 #include <cstddef>
@@ -100,6 +101,7 @@ struct ReticulumPeerFacts
     bool has_ratchet = false;
     uint8_t ratchet_pub[kMeshPeerReticulumRatchetLen] = {};
     uint32_t ratchet_seen_s = 0;
+    ReticulumDeliveryStampCost delivery_stamp_cost{};
     bool delivery = false;
     bool propagation = false;
 };

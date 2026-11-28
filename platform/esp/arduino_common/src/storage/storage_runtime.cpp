@@ -1,4 +1,6 @@
 #include "platform/esp/arduino_common/storage/storage_runtime.h"
+#include "chat/time_utils.h"
+#include "platform/esp/arduino_common/chat/infra/store/esp_nvs_lxmf_tickets.h"
 #include "platform/esp/arduino_common/geocaching/browse_runtime.h"
 
 #include "platform/esp/arduino_common/chat/infra/store/sd_protocol_peer_repository.h"
@@ -21,7 +23,15 @@ namespace
 
 constexpr uint32_t kStorageTaskStackBytes = 8U * 1024U;
 constexpr UBaseType_t kStorageTaskPriority = 0;
-constexpr size_t kStorageInternalReservation = kStorageTaskStackBytes;
+// The provider arena is static, separate from this existing worker's heap.
+// Budget the task/queue controls and payload as well as its 8192-byte stack.
+// The allowance covers allocator metadata conservatively, not NVS internals.
+constexpr size_t kStorageAllocatorAllowance = 256U;
+constexpr size_t kStorageInternalReservation = kStorageTaskStackBytes +
+                                               sizeof(StaticTask_t) + sizeof(StaticQueue_t) +
+                                               platform::esp::common::storage::StorageMaintenanceOwner::kQueueLength *
+                                                   platform::esp::common::storage::StorageMaintenanceOwner::eventStorageBytes() +
+                                               kStorageAllocatorAllowance;
 constexpr size_t kStorageInternalFloor = 40U * 1024U;
 
 struct WorkerContext
@@ -46,6 +56,41 @@ using ResultKind =
 
 WorkerContext s_context{};
 Owner s_owner{};
+std::atomic<bool> s_stop_requested{false};
+std::atomic<bool> s_private_started{false};
+
+double ticketUtc(void*) noexcept
+{
+    const uint32_t seconds = chat::now_epoch_seconds();
+    return chat::is_valid_epoch(seconds) ? static_cast<double>(seconds) : 0.0;
+}
+
+void notifyTickets(void*) noexcept
+{
+    (void)s_owner.notifyPrivateWork();
+}
+
+chat::infra::EspNvsLxmfTickets s_tickets{1, {&ticketUtc, nullptr, &notifyTickets, nullptr}};
+
+bool ticketsPending(void* context)
+{
+    return static_cast<chat::infra::EspNvsLxmfTickets*>(context)->pending();
+}
+
+void serviceTickets(void* context)
+{
+    (void)static_cast<chat::infra::EspNvsLxmfTickets*>(context)->serviceOne();
+}
+
+void stopTickets(void* context)
+{
+    static_cast<chat::infra::EspNvsLxmfTickets*>(context)->stop();
+}
+
+void resumeTickets(void* context)
+{
+    static_cast<chat::infra::EspNvsLxmfTickets*>(context)->resume();
+}
 
 Result makeResult(Operation operation,
                   OperationGeneration generation,
@@ -401,41 +446,64 @@ bool startupGateSatisfied()
 
 void configureOwner()
 {
-    const bool shared_storage_topology =
-        ::platform::esp::boards::storageCapabilities()
-            .requiresDisplayTransactionGate();
+    // Construct and seal callback/context wiring before the task can run. The
+    // worker survives Stop, so subsequent lifecycles never rewrite this config.
+    static const bool configured = []
+    {
+        const bool shared_storage_topology =
+            ::platform::esp::boards::storageCapabilities()
+                .requiresDisplayTransactionGate();
 
-    OwnerConfig config{};
-    config.task_name = "storage_owner";
-    config.stack_bytes = kStorageTaskStackBytes;
-    config.priority = kStorageTaskPriority;
-    config.core = 1;
-    config.startup_gate = shared_storage_topology
-                              ? platform::esp::common::storage::StorageStartupGate::
-                                    DisplayTransaction
-                              : platform::esp::common::storage::StorageStartupGate::Immediate;
-    config.context = &s_context;
-    config.adapter = &s_adapter;
-    config.admit = &admitOwner;
-    config.now = &ownerNow;
-    config.on_started = &ownerStarted;
-    config.on_finished = &ownerFinished;
-    s_owner.configure(config);
+        OwnerConfig config{};
+        config.task_name = "storage_owner";
+        config.stack_bytes = kStorageTaskStackBytes;
+        config.priority = kStorageTaskPriority;
+        config.core = 1;
+        config.startup_gate = shared_storage_topology
+                                  ? platform::esp::common::storage::StorageStartupGate::
+                                        DisplayTransaction
+                                  : platform::esp::common::storage::StorageStartupGate::Immediate;
+        config.context = &s_context;
+        config.adapter = &s_adapter;
+        config.admit = &admitOwner;
+        config.now = &ownerNow;
+        config.on_started = &ownerStarted;
+        config.on_finished = &ownerFinished;
+        config.private_context = &s_tickets;
+        config.private_pending = &ticketsPending;
+        config.private_step = &serviceTickets;
+        config.private_stop = &stopTickets;
+        config.private_resume = &resumeTickets;
+        s_owner.configure(config);
+        return true;
+    }();
+    (void)configured;
 }
 
 } // namespace
 
 bool prepare_deferred_storage()
 {
-    if (!sd_card_ready()) return false;
-    if (!s_owner.isArmed()) configureOwner();
-    return s_owner.prepareTask();
+    configureOwner();
+    if (s_stop_requested.load(std::memory_order_acquire)) return false;
+    if (!s_owner.prepareTask()) return false;
+    if (!s_private_started.load(std::memory_order_acquire))
+    {
+        if (!s_owner.resumePrivateWork()) return false;
+        s_private_started.store(true, std::memory_order_release);
+    }
+    (void)s_owner.notifyPrivateWork();
+    return true;
 }
+
+chat::infra::EspNvsLxmfTickets& lxmf_ticket_provider() { return s_tickets; }
 
 void start_deferred_storage(chat::SdStore* chat_store,
                             chat::SdProtocolPeerRepository* peer_store,
                             chat::MeshProtocol active_protocol)
 {
+    if (s_stop_requested.load(std::memory_order_acquire)) return;
+    (void)prepare_deferred_storage();
     if (s_owner.isArmed())
     {
         return;
@@ -450,12 +518,17 @@ void start_deferred_storage(chat::SdStore* chat_store,
     s_context.chat_store = chat_store;
     s_context.peer_directory = peer_store;
     s_context.active_protocol = active_protocol;
-    configureOwner();
     (void)s_owner.arm(millis(), startupGateSatisfied());
 }
 
 void tick_deferred_storage()
 {
+    if (s_stop_requested.load(std::memory_order_acquire)) return;
+    // Retry task/resume admission independently of SD and the display gate.
+    if (!s_private_started.load(std::memory_order_acquire))
+        (void)prepare_deferred_storage();
+    else
+        (void)s_owner.notifyPrivateWork();
     if (!s_owner.isArmed())
     {
         return;
@@ -482,16 +555,22 @@ void tick_deferred_storage()
 
 void stop_deferred_storage()
 {
+    s_stop_requested.store(true, std::memory_order_release);
+    s_tickets.requestStop();
     (void)s_owner.requestStop();
 }
 
 bool deferred_storage_stopped()
 {
-    return !s_owner.isArmed();
+    return s_owner.stopped() && s_tickets.state() == chat::infra::EspNvsLxmfTickets::State::Stopped;
 }
 
 void resume_deferred_storage()
 {
+    if (!deferred_storage_stopped()) return;
+    s_private_started.store(false, std::memory_order_release);
+    s_stop_requested.store(false, std::memory_order_release);
+    (void)prepare_deferred_storage();
     start_deferred_storage(s_context.chat_store, s_context.peer_directory, s_context.active_protocol);
 }
 

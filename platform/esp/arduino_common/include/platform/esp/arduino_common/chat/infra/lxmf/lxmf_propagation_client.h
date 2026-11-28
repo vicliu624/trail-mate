@@ -83,7 +83,7 @@ class PropagationClient
     bool syncDue(uint32_t now_s, uint32_t sync_interval_s) const;
     PropagationSyncStage syncStage() const;
     const PropagationIdList& syncWants() const;
-    const PropagationIdList& syncHaves() const;
+    const PropagationHaveList& syncHaves() const;
     bool syncHavesEmpty() const;
     std::size_t pendingDeliveryCount() const;
     bool startSyncIfDue(uint32_t now_s,
@@ -99,8 +99,8 @@ class PropagationClient
     bool registerDeliveryCommit(
         const uint8_t transient_id[reticulum::kFullHashSize],
         const uint8_t message_hash[reticulum::kFullHashSize],
-        std::size_t max_pending);
-    void rememberDeliveredTransient(
+        std::size_t max_pending, uint64_t owner_token = 0);
+    bool rememberDeliveredTransient(
         const uint8_t transient_id[reticulum::kFullHashSize],
         uint32_t now_s,
         std::size_t max_transients);
@@ -109,7 +109,7 @@ class PropagationClient
     bool noteDeliveryCommit(const uint8_t message_hash[reticulum::kFullHashSize],
                             bool accepted,
                             uint32_t now_s,
-                            std::size_t max_transients);
+                            std::size_t max_transients, uint64_t owner_token = 0);
     void markAcknowledged();
     std::size_t syncHaveCount() const;
     void finishSyncComplete(uint32_t now_s);
@@ -140,7 +140,8 @@ class PropagationClient
                              const PropagationServicePeerContext& peer_context,
                              uint32_t now_s,
                              const PropagationServiceLimits& limits,
-                             PropagationServiceResponse* out_response);
+                             PropagationServiceResponse* out_response,
+                             const PropagationServiceStorage* custody = nullptr);
 
 #if !defined(TRAIL_MATE_RETICULUM_PARSE_ONLY)
     PropagationStampRuntime& stamp();

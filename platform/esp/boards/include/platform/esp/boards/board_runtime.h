@@ -1,4 +1,5 @@
 #pragma once
+#include "sys/epoch_observation_types.h"
 
 #include <cstdint>
 #include <ctime>
@@ -65,7 +66,8 @@ AppContextInitHandles resolveAppContextInitHandles();
 bool lockDisplay(uint32_t timeout_ms);
 void unlockDisplay();
 bool syncSystemTimeFromBoardRtc();
-bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* source);
+bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* source,
+                                    sys::EpochSource provenance = sys::EpochSource::None);
 BoardIdentity defaultIdentity();
 BoardStorageCapabilities storageCapabilities();
 bool storageStartupGateSatisfied();

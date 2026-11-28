@@ -827,6 +827,7 @@ if(BUILD_TESTING)
         "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/infra/reticulum/reticulum_wire.cpp")
     target_include_directories(trailmate_reticulum_supported_subset_vectors_smoke
         PRIVATE
+            "${TRAIL_MATE_REPO_ROOT}/modules/core_sys/include"
             "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/include"
             "${TRAIL_MATE_REPO_ROOT}/modules/core_team/include")
     target_compile_definitions(trailmate_reticulum_supported_subset_vectors_smoke
@@ -1536,6 +1537,7 @@ if(BUILD_TESTING)
              COMMAND trailmate_team_page_runtime_port_smoke)
 
     add_executable(trailmate_team_page_activity_sink_smoke
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/support/ui_feedback_capture.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/test_team_page_activity_sink.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/src/ui/screens/team/team_page_activity_sink.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/core_team/src/protocol/team_chat.cpp"
@@ -1698,6 +1700,7 @@ if(BUILD_TESTING)
              COMMAND trailmate_team_page_flow_controller_smoke)
 
     add_executable(trailmate_team_chat_action_sink_smoke
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/support/ui_feedback_capture.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/test_team_chat_action_sink.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/src/ui/presentation_sources/team_chat_action_sink.cpp"
         "${TRAIL_MATE_REPO_ROOT}/platform/linux/common/src/platform/ui/team_ui_store_runtime.cpp"
@@ -1783,6 +1786,11 @@ if(BUILD_TESTING)
         PRIVATE cxx_std_17)
     add_test(NAME trailmate_team_action_types_smoke
              COMMAND trailmate_team_action_types_smoke)
+
+    if(SQLite3_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_subdirectory("${TRAIL_MATE_REPO_ROOT}/tests/linux_team_chat_history"
+                         "${CMAKE_CURRENT_BINARY_DIR}/team_chat_history")
+    endif()
 
     foreach(ux_pack_test IN ITEMS
         screen_registry

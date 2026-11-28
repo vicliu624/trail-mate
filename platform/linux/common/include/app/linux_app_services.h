@@ -185,6 +185,7 @@ class LinuxAppServices final
     static void commitConfigEdit(void* context,
                                  ::app::AppConfigChangeSet changes);
     static void cancelConfigEdit(void* context);
+    static bool persistConfigEdit(void* context, ::app::AppConfigChangeSet changes);
 
     LinuxAppServicesOptions options_{};
     ::app::AppConfig config_{};

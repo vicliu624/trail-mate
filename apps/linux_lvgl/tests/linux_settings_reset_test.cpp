@@ -161,7 +161,7 @@ int child(char* const argv[], const std::filesystem::path& root)
         assert(!reset_storage::factory_reset_committed());
         assert(storage::get_uint("reset_fixture_metadata", "pid", 0) == uint32_t(getpid()));
         assert(storage::get_uint("reset_fixture_metadata", "node", 0) == services.getSelfNodeId());
-        assert(std::string(services.getConfig().node_name) == "Reset fixture default");
+        assert(services.getConfig().node_name[0] == '\0'); // Device labels are derived, not stored as user input.
         for (const auto& group : services.getConfig().reticulumConfig().reticulum_groups)
             assert(!chat::hasReticulumDestinationIdentity(group.identity));
         chat::reticulum::ReticulumNetworkConfig network;

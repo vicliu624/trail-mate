@@ -151,9 +151,13 @@ LoRaReticulumInterface::LoRaReticulumInterface(LoraBoard& board)
 {
 }
 
-void LoRaReticulumInterface::applyConfig(const MeshConfig& config, bool enabled)
+void LoRaReticulumInterface::applyConfig(const MeshConfig& config, bool enabled,
+                                         const reticulum::InterfaceAccessConfig* access)
 {
-    enabled_ = enabled;
+    static constexpr reticulum::InterfaceAccessConfig public_access{};
+    const auto& next_access = access ? *access : public_access;
+    if (enabled != enabled_ || !access_.matches(next_access)) raw_.retireRawPackets();
+    enabled_ = access_.configure(next_access) && enabled;
     if (enabled_)
     {
         raw_.applyConfig(config);
@@ -170,11 +174,14 @@ bool LoRaReticulumInterface::isReady() const
 
 bool LoRaReticulumInterface::sendPacket(const uint8_t* data, size_t len)
 {
-    if (!isReady())
+    if (!isReady() || !data || !len || len > packetCapacity())
     {
         return false;
     }
-    return raw_.sendAppData(ChannelId::PRIMARY, 0, data, len);
+    std::memcpy(wire_scratch_, data, len);
+    size_t wire_len = len;
+    return access_.encode(wire_scratch_, wire_len, sizeof(wire_scratch_)) &&
+           raw_.sendAppData(ChannelId::PRIMARY, 0, wire_scratch_, wire_len);
 }
 
 bool LoRaReticulumInterface::pollPacket(RxPacket* out)
@@ -185,11 +192,13 @@ bool LoRaReticulumInterface::pollPacket(RxPacket* out)
     }
 
     size_t len = 0;
-    if (!raw_.pollIncomingRawPacket(out->data, len, sizeof(out->data)))
+    if (!raw_.pollIncomingRawPacket(wire_scratch_, len, sizeof(wire_scratch_)) ||
+        !access_.decode(wire_scratch_, len, sizeof(wire_scratch_)) || len > sizeof(out->data))
     {
         return false;
     }
 
+    std::memcpy(out->data, wire_scratch_, len);
     out->len = len;
     out->interface_kind = InterfaceKind::LoRa;
     out->interface_id = kLoRaInterfaceId;
@@ -204,7 +213,8 @@ bool LoRaReticulumInterface::pollPacket(RxPacket* out)
 
 bool LoRaReticulumInterface::pollLegacyIncomingData(MeshIncomingData* out)
 {
-    return enabled_ && raw_.pollIncomingData(out);
+    // This legacy raw app-data view has no authentication boundary of its own.
+    return enabled_ && !access_.protectedAccess() && raw_.pollIncomingData(out);
 }
 
 void LoRaReticulumInterface::handleRawPacket(const uint8_t* data, size_t size)
@@ -525,8 +535,7 @@ void WifiGatewayReticulumInterface::syncSocketState()
                           host_,
                           static_cast<unsigned>(port_));
         }
-        socket_online_ = true;
-        socket_open_pending_ = false;
+        markSocketOnline();
         return;
     }
     if (status.state == WifiTcpState::Opening)
@@ -549,6 +558,13 @@ void WifiGatewayReticulumInterface::syncSocketState()
     socket_online_ = false;
     socket_open_pending_ = false;
 #endif
+}
+
+void WifiGatewayReticulumInterface::markSocketOnline()
+{
+    if (!socket_online_ && ++connection_generation_ == 0) ++connection_generation_;
+    socket_online_ = true;
+    socket_open_pending_ = false;
 }
 
 bool WifiGatewayReticulumInterface::ensureSocket()
@@ -685,8 +701,7 @@ bool WifiGatewayReticulumInterface::ensureSocket()
     }
     client_ = WiFiClient(socket);
     client_.setNoDelay(true);
-    socket_online_ = true;
-    socket_open_pending_ = false;
+    markSocketOnline();
     reconnect_.connected(now_ms);
     hdlc_in_frame_ = false;
     hdlc_escape_ = false;
@@ -702,8 +717,7 @@ bool WifiGatewayReticulumInterface::ensureSocket()
     using ::platform::esp::idf_common::wireless_companion::WifiTcpState;
     if (tcp_status.state == WifiTcpState::Connected)
     {
-        socket_online_ = true;
-        socket_open_pending_ = false;
+        markSocketOnline();
         return true;
     }
     if (tcp_status.state == WifiTcpState::Opening)
@@ -985,12 +999,14 @@ void AutoReticulumInterface::applyConfig(
         next_enabled && config->discovery_port != 0 ? config->discovery_port : 29716;
     const uint16_t next_data_port =
         next_enabled && config->data_port != 0 ? config->data_port : 42671;
+    static constexpr reticulum::InterfaceAccessConfig public_access{};
+    const auto& next_access = next_enabled ? config->access : public_access;
     const bool changed = next_enabled != enabled_ ||
                          std::strcmp(next_group, group_id_) != 0 ||
                          next_discovery_port != discovery_port_ ||
-                         next_data_port != data_port_;
+                         next_data_port != data_port_ || !access_.matches(next_access);
 
-    enabled_ = next_enabled;
+    enabled_ = access_.configure(next_access) && next_enabled;
     auto_connect_wifi_ = auto_connect_wifi;
     copyHost(group_id_, sizeof(group_id_), next_group);
     discovery_port_ = next_discovery_port;
@@ -1132,6 +1148,14 @@ bool AutoReticulumInterface::isConfigured() const
     return enabled_;
 }
 
+uint32_t AutoReticulumInterface::announceGeneration(InterfaceId interface_id) const
+{
+    if (!isReady()) return 0;
+    for (const auto& peer : peers_)
+        if (peer.active && peer.interface_id == interface_id) return peer.generation;
+    return 0;
+}
+
 bool AutoReticulumInterface::sendPacket(const uint8_t* data,
                                         size_t len,
                                         const uint8_t* call_link_id,
@@ -1188,6 +1212,9 @@ bool AutoReticulumInterface::sendPacketOn(InterfaceId interface_id,
     }
 
 #if TRAIL_MATE_RETICULUM_WIFI_CLIENT_AVAILABLE && LWIP_IPV6
+    std::memcpy(tx_wire_, data, len);
+    size_t wire_len = len;
+    if (!access_.encode(tx_wire_, wire_len, sizeof(tx_wire_))) return false;
     sockaddr_in6 destination{};
     destination.sin6_family = AF_INET6;
     destination.sin6_port = htons(data_port_);
@@ -1196,12 +1223,12 @@ bool AutoReticulumInterface::sendPacketOn(InterfaceId interface_id,
                 peer->address,
                 sizeof(peer->address));
     const int written = lwip_sendto(data_socket_,
-                                    data,
-                                    len,
+                                    tx_wire_,
+                                    wire_len,
                                     0,
                                     reinterpret_cast<sockaddr*>(&destination),
                                     sizeof(destination));
-    if (written == static_cast<int>(len))
+    if (written == static_cast<int>(wire_len))
     {
         return true;
     }
@@ -1368,6 +1395,12 @@ bool AutoReticulumInterface::ensureSockets()
     }
 
     sockets_ready_ = true;
+    for (auto& peer : peers_)
+        if (peer.active)
+        {
+            if (++next_peer_generation_ == 0) ++next_peer_generation_;
+            peer.generation = next_peer_generation_;
+        }
     last_announce_ms_ = 0;
     Serial.printf("[Reticulum][IF][Auto] online ifindex=%u peers=0\n",
                   static_cast<unsigned>(interface_index_));
@@ -1555,8 +1588,8 @@ void AutoReticulumInterface::receiveData()
         sockaddr_in6 source{};
         socklen_t source_len = sizeof(source);
         const int read = lwip_recvfrom(data_socket_,
-                                       rx_scratch_.data,
-                                       sizeof(rx_scratch_.data),
+                                       rx_wire_,
+                                       sizeof(rx_wire_),
                                        0,
                                        reinterpret_cast<sockaddr*>(&source),
                                        &source_len);
@@ -1576,13 +1609,15 @@ void AutoReticulumInterface::receiveData()
                 break;
             }
         }
-        if (!peer || read <= 0 ||
-            read > static_cast<int>(reticulum::kReticulumMtu))
+        if (!peer || read <= 0 || read > static_cast<int>(kMaxWirePacketSize))
         {
             continue;
         }
+        size_t plain_len = static_cast<size_t>(read);
+        if (!access_.decode(rx_wire_, plain_len, kMaxWirePacketSize) || plain_len > sizeof(rx_scratch_.data)) continue;
+        std::memcpy(rx_scratch_.data, rx_wire_, plain_len);
         peer->last_seen_ms = millis();
-        rx_scratch_.len = static_cast<std::size_t>(read);
+        rx_scratch_.len = plain_len;
         rx_scratch_.interface_kind = InterfaceKind::Auto;
         rx_scratch_.interface_id = peer->interface_id;
         fillTimestamp(&rx_scratch_.rx_meta);
@@ -1640,6 +1675,8 @@ AutoReticulumInterface::Peer* AutoReticulumInterface::upsertPeer(
             peer.last_seen_ms = millis();
             peer.last_reverse_announce_ms = 0;
             peer.interface_id = static_cast<InterfaceId>(kAutoInterfaceIdBase + index);
+            if (++next_peer_generation_ == 0) ++next_peer_generation_;
+            peer.generation = next_peer_generation_;
             peer.active = true;
             Serial.printf("[Reticulum][IF][Auto] peer_added id=%u peers=%u\n",
                           static_cast<unsigned>(peer.interface_id),
@@ -1688,6 +1725,7 @@ void ReticulumInterfaceSet::applyConfig(
     }
 
     bool lora_configured = false;
+    const reticulum::InterfaceAccessConfig* lora_access = nullptr;
     const reticulum::NetworkInterfaceConfig* auto_config = nullptr;
     tcp_count_ = 0;
     constexpr size_t tcp_capacity = reticulum::kMaxTcpClientInterfaces;
@@ -1705,6 +1743,7 @@ void ReticulumInterfaceSet::applyConfig(
         {
         case reticulum::NetworkInterfaceType::IntegratedLoRa:
             lora_configured = owns_integrated_radio_;
+            lora_access = &interface_config.access;
             break;
         case reticulum::NetworkInterfaceType::Auto:
             if (!auto_config)
@@ -1732,7 +1771,7 @@ void ReticulumInterfaceSet::applyConfig(
                                 kInvalidInterfaceId);
     }
 
-    lora_.applyConfig(config_, lora_configured);
+    lora_.applyConfig(config_, lora_configured, lora_access);
     auto_.applyConfig(auto_config, config_.reticulum_wifi_auto_connect);
     maintain();
     syncSharedLoRaRxGate();
@@ -1906,6 +1945,52 @@ bool ReticulumInterfaceSet::isInterfaceSelected(InterfaceId interface_id) const
         }
     }
     return false;
+}
+
+size_t ReticulumInterfaceSet::collectAnnounceTargets(AnnounceTarget* out, size_t capacity)
+{
+    if (!out || !capacity) return 0;
+    size_t count = 0;
+    const bool lora_ready = loraSelectedForRuntime() && lora_.isReady();
+    if (lora_ready && !announce_lora_ready_ && ++announce_lora_generation_ == 0)
+        ++announce_lora_generation_;
+    announce_lora_ready_ = lora_ready;
+    if (lora_ready) out[count++] = {kLoRaInterfaceId, InterfaceKind::LoRa, announce_lora_generation_};
+    if (!wifiSelectedForRuntime()) return count;
+    // A policy lease can temporarily suspend writes on a live connection.
+    // Keep its announcements pending without spending carrier-failure retries.
+    const auto budget = platform::ui::wifi_access::traffic_budget(
+        platform::ui::wifi_access::Client::ReticulumGateway,
+        platform::ui::wifi_access::Priority::Messaging,
+        nullptr, platform::ui::wifi_access::AccessKind::LongLivedSocket);
+    if (!budget.allow_write || budget.tx_byte_budget == 0) return count;
+    for (size_t index = 0; index < AutoReticulumInterface::kMaxAnnouncePeers && count < capacity; ++index)
+    {
+        const auto id = static_cast<InterfaceId>(kAutoInterfaceIdBase + index);
+        const auto generation = auto_.announceGeneration(id);
+        if (generation) out[count++] = {id, InterfaceKind::Auto, generation};
+    }
+    for (uint8_t index = 0; index < tcp_count_ && count < capacity; ++index)
+        if (tcp_[index].isReady())
+            out[count++] = {tcp_[index].interfaceId(), InterfaceKind::WifiGateway, tcp_[index].connectionGeneration()};
+    return count;
+}
+
+size_t ReticulumInterfaceSet::packetCapacity(InterfaceId interface_id) const
+{
+    return interface_id == kLoRaInterfaceId ? lora_.packetCapacity() : reticulum::kReticulumMtu;
+}
+
+uint32_t ReticulumInterfaceSet::announceGeneration(InterfaceId interface_id) const
+{
+    if (interface_id == kLoRaInterfaceId)
+        return loraSelectedForRuntime() && lora_.isReady() ? announce_lora_generation_ : 0;
+    if (!wifiSelectedForRuntime()) return 0;
+    if (auto_.owns(interface_id)) return auto_.announceGeneration(interface_id);
+    for (uint8_t index = 0; index < tcp_count_; ++index)
+        if (tcp_[index].interfaceId() == interface_id && tcp_[index].isReady())
+            return tcp_[index].connectionGeneration();
+    return 0;
 }
 
 bool ReticulumInterfaceSet::sendPacket(const uint8_t* data, size_t len)

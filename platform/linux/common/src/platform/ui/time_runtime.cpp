@@ -1,4 +1,5 @@
 #include "platform/ui/time_runtime.h"
+#include "sys/epoch_observation.h"
 
 #include "platform/ui/settings_store.h"
 #include "platform/ui/timezone_profile.h"
@@ -209,7 +210,10 @@ bool set_utc_time(::time_t utc_seconds)
 #if defined(__linux__)
     if (utc_seconds < 0) return false;
     const ::timespec value{utc_seconds, 0};
-    return ::clock_settime(CLOCK_REALTIME, &value) == 0;
+    if (::clock_settime(CLOCK_REALTIME, &value) != 0) return false;
+    if (static_cast<uint64_t>(utc_seconds) <= UINT32_MAX)
+        (void)sys::observe_system_epoch(sys::EpochSource::Manual, static_cast<uint32_t>(utc_seconds));
+    return true;
 #else
     (void)utc_seconds;
     return false;

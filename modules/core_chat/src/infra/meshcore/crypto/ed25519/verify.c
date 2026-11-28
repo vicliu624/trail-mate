@@ -53,7 +53,22 @@ int ed25519_verify(const unsigned char* signature, const unsigned char* message,
     ge_p3 A;
     ge_p2 R;
 
-    if (signature[63] & 224)
+    /* Trail Mate alteration: RFC 8032 requires S < L, not just S < 2^253.
+     * Unsigned subtraction propagates a borrow in a fixed 32-iteration loop.
+     * Each subtraction is in [-256,255] modulo 2^32; bit 31 is the borrow.
+     * Signature bytes are public, and no secret-dependent structure changes. */
+    static const unsigned char order[32] = {
+        0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58,
+        0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10};
+    uint32_t borrow = 0;
+    size_t i;
+    for (i = 0; i < 32; ++i)
+    {
+        borrow = ((uint32_t)signature[32 + i] - order[i] - borrow) >> 31;
+    }
+    if (!borrow)
     {
         return 0;
     }

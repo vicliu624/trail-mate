@@ -22,7 +22,8 @@ namespace
 
 constexpr uint32_t kMeshPeerDirectoryMagic = 0x5244504DUL; // MPDR
 constexpr uint8_t kMeshPeerDirectoryPersistVersionV1 = 1;
-constexpr uint8_t kMeshPeerDirectoryPersistVersion = 2;
+constexpr uint8_t kMeshPeerDirectoryPersistVersionV2 = 2;
+constexpr uint8_t kMeshPeerDirectoryPersistVersion = 3;
 
 TRAILMATE_PACK_PUSH
 struct PersistedMeshPeerDirectoryHeaderV1
@@ -111,6 +112,17 @@ struct PersistedMeshPeerEntryV2
 {
     PersistedMeshPeerEntryV1 peer{};
     char user_alias[kMeshPeerUserAliasMaxLen + 1] = {};
+} TRAILMATE_PACKED;
+TRAILMATE_PACK_POP
+
+TRAILMATE_PACK_PUSH
+struct PersistedMeshPeerEntryV3
+{
+    PersistedMeshPeerEntryV2 peer{};
+    uint32_t delivery_stamp_cost_seen_s = 0;
+    uint16_t delivery_stamp_cost_q8 = 0;
+    uint8_t delivery_stamp_cost_state = 0;
+    uint8_t reserved = 0;
 } TRAILMATE_PACKED;
 TRAILMATE_PACK_POP
 
@@ -340,6 +352,29 @@ bool copyFromPersisted(MeshPeerRecord& dst,
     return true;
 }
 
+void copyIntoPersisted(PersistedMeshPeerEntryV3& dst, const MeshPeerRecord& src)
+{
+    dst = {};
+    copyIntoPersisted(dst.peer, src);
+    if (src.reticulum.delivery_stamp_cost.valid())
+    {
+        dst.delivery_stamp_cost_seen_s = src.reticulum.delivery_stamp_cost.seen_s;
+        dst.delivery_stamp_cost_q8 = src.reticulum.delivery_stamp_cost.q8;
+        dst.delivery_stamp_cost_state = static_cast<uint8_t>(src.reticulum.delivery_stamp_cost.state);
+    }
+}
+bool copyFromPersisted(MeshPeerRecord& dst, const PersistedMeshPeerEntryV3& src)
+{
+    if (!copyFromPersisted(dst, src.peer)) return false;
+    ReticulumDeliveryStampCost cost{};
+    cost.seen_s = src.delivery_stamp_cost_seen_s;
+    cost.q8 = src.delivery_stamp_cost_q8;
+    cost.state = static_cast<ReticulumDeliveryStampCostState>(src.delivery_stamp_cost_state);
+    // Preserve the peer if a future/corrupt cost field cannot be used.
+    dst.reticulum.delivery_stamp_cost = cost.valid() ? cost : ReticulumDeliveryStampCost{};
+    return true;
+}
+
 bool textContains(const char* haystack, const char* needle)
 {
     return haystack && needle && std::strstr(haystack, needle) != nullptr;
@@ -518,6 +553,9 @@ void mergeReticulumFacts(ReticulumPeerFacts& dst,
         dst.ratchet_seen_s = src.ratchet_seen_s;
     }
     dst.delivery = dst.delivery || src.delivery;
+    if (src.delivery_stamp_cost.known() &&
+        (!dst.delivery_stamp_cost.known() || src.delivery_stamp_cost.seen_s >= dst.delivery_stamp_cost.seen_s))
+        dst.delivery_stamp_cost = src.delivery_stamp_cost;
     dst.propagation = dst.propagation || src.propagation;
 }
 
@@ -1128,7 +1166,7 @@ uint32_t MeshPeerDirectoryCore::persistenceRevision() const
 std::size_t MeshPeerDirectoryCore::persistenceSnapshotSize() const
 {
     return sizeof(PersistedMeshPeerDirectoryHeaderV1) +
-           records_.size() * sizeof(PersistedMeshPeerEntryV2);
+           records_.size() * sizeof(PersistedMeshPeerEntryV3);
 }
 
 bool MeshPeerDirectoryCore::encodePersistenceSnapshot(
@@ -1142,14 +1180,14 @@ bool MeshPeerDirectoryCore::encodePersistenceSnapshot(
     }
 
     const std::size_t entries_len =
-        records_.size() * sizeof(PersistedMeshPeerEntryV2);
+        records_.size() * sizeof(PersistedMeshPeerEntryV3);
     auto* entries_data =
         out + sizeof(PersistedMeshPeerDirectoryHeaderV1);
     for (std::size_t index = 0; index < records_.size(); ++index)
     {
-        PersistedMeshPeerEntryV2 persisted{};
+        PersistedMeshPeerEntryV3 persisted{};
         copyIntoPersisted(persisted, records_[index]);
-        std::memcpy(entries_data + index * sizeof(PersistedMeshPeerEntryV2),
+        std::memcpy(entries_data + index * sizeof(PersistedMeshPeerEntryV3),
                     &persisted,
                     sizeof(persisted));
     }
@@ -1223,6 +1261,7 @@ bool MeshPeerDirectoryCore::decodeBlob(std::vector<MeshPeerRecord>& out,
     std::memcpy(&header, data, sizeof(header));
     if (header.magic != kMeshPeerDirectoryMagic ||
         (header.version != kMeshPeerDirectoryPersistVersionV1 &&
+         header.version != kMeshPeerDirectoryPersistVersionV2 &&
          header.version != kMeshPeerDirectoryPersistVersion))
     {
         return false;
@@ -1232,7 +1271,8 @@ bool MeshPeerDirectoryCore::decodeBlob(std::vector<MeshPeerRecord>& out,
     const std::size_t entry_size =
         header.version == kMeshPeerDirectoryPersistVersionV1
             ? sizeof(PersistedMeshPeerEntryV1)
-            : sizeof(PersistedMeshPeerEntryV2);
+        : header.version == kMeshPeerDirectoryPersistVersionV2 ? sizeof(PersistedMeshPeerEntryV2)
+                                                               : sizeof(PersistedMeshPeerEntryV3);
     if ((entries_len % entry_size) != 0 ||
         (entries_len / entry_size) != header.count)
     {
@@ -1258,12 +1298,18 @@ bool MeshPeerDirectoryCore::decodeBlob(std::vector<MeshPeerRecord>& out,
                         sizeof(persisted));
             valid = copyFromPersisted(record, persisted);
         }
-        else
+        else if (header.version == kMeshPeerDirectoryPersistVersionV2)
         {
             PersistedMeshPeerEntryV2 persisted{};
             std::memcpy(&persisted,
                         entries_data + index * entry_size,
                         sizeof(persisted));
+            valid = copyFromPersisted(record, persisted);
+        }
+        else
+        {
+            PersistedMeshPeerEntryV3 persisted{};
+            std::memcpy(&persisted, entries_data + index * entry_size, sizeof(persisted));
             valid = copyFromPersisted(record, persisted);
         }
         if (valid)
@@ -1279,15 +1325,15 @@ void MeshPeerDirectoryCore::encodeBlob(
     const std::vector<MeshPeerRecord>& records)
 {
     const std::size_t entries_len =
-        records.size() * sizeof(PersistedMeshPeerEntryV2);
+        records.size() * sizeof(PersistedMeshPeerEntryV3);
     out.assign(sizeof(PersistedMeshPeerDirectoryHeaderV1) + entries_len, 0);
 
     auto* entries_data = out.data() + sizeof(PersistedMeshPeerDirectoryHeaderV1);
     for (std::size_t index = 0; index < records.size(); ++index)
     {
-        PersistedMeshPeerEntryV2 persisted{};
+        PersistedMeshPeerEntryV3 persisted{};
         copyIntoPersisted(persisted, records[index]);
-        std::memcpy(entries_data + index * sizeof(PersistedMeshPeerEntryV2),
+        std::memcpy(entries_data + index * sizeof(PersistedMeshPeerEntryV3),
                     &persisted,
                     sizeof(persisted));
     }

@@ -294,9 +294,17 @@ void rememberPropagationTransient(
     uint32_t now_s,
     std::size_t max_transients)
 {
+    (void)tryRememberPropagationTransient(propagation, transient_id, delivered, now_s, max_transients);
+}
+
+bool tryRememberPropagationTransient(
+    PropagationRuntime& propagation,
+    const uint8_t transient_id[reticulum::kFullHashSize],
+    bool delivered, uint32_t now_s, std::size_t max_transients)
+{
     if (!transient_id)
     {
-        return;
+        return false;
     }
 
     for (auto& entry : propagation.transients)
@@ -305,7 +313,7 @@ void rememberPropagationTransient(
         {
             entry.seen_s = now_s;
             entry.delivered = entry.delivered || delivered;
-            return;
+            return true;
         }
     }
 
@@ -318,14 +326,36 @@ void rememberPropagationTransient(
     copyHash(entry.transient_id, transient_id, sizeof(entry.transient_id));
     entry.seen_s = now_s;
     entry.delivered = delivered;
+#if defined(ESP_PLATFORM)
+    return propagation.transients.push_back(entry);
+#else
     propagation.transients.push_back(entry);
+    return true;
+#endif
+}
+
+bool appendPropagationHave(PropagationRuntime& propagation,
+                           const uint8_t transient_id[reticulum::kFullHashSize])
+{
+    if (!transient_id) return false;
+    for (const auto& have : propagation.sync_haves)
+        if (have.size() == reticulum::kFullHashSize &&
+            hashesEqual(have.data(), transient_id, reticulum::kFullHashSize)) return true;
+#if defined(ESP_PLATFORM)
+    std::array<uint8_t, reticulum::kFullHashSize> have;
+    std::memcpy(have.data(), transient_id, have.size());
+    return propagation.sync_haves.push_back(have);
+#else
+    propagation.sync_haves.emplace_back(transient_id, transient_id + reticulum::kFullHashSize);
+    return true;
+#endif
 }
 
 bool awaitPropagationDeliveryCommit(
     PropagationRuntime& propagation,
     const uint8_t transient_id[reticulum::kFullHashSize],
     const uint8_t message_hash[reticulum::kFullHashSize],
-    std::size_t max_pending)
+    std::size_t max_pending, uint64_t owner_token)
 {
     if (!transient_id || !message_hash || max_pending == 0)
     {
@@ -338,6 +368,9 @@ bool awaitPropagationDeliveryCommit(
                         transient_id,
                         reticulum::kFullHashSize))
         {
+            if (pending.owner_token != owner_token) return false;
+            if (owner_token != 0)
+                return hashesEqual(pending.message_hash, message_hash, reticulum::kFullHashSize);
             std::memcpy(pending.message_hash,
                         message_hash,
                         sizeof(pending.message_hash));
@@ -358,8 +391,25 @@ bool awaitPropagationDeliveryCommit(
     std::memcpy(pending.message_hash,
                 message_hash,
                 sizeof(pending.message_hash));
+    pending.owner_token = owner_token;
+#if defined(ESP_PLATFORM)
+    return propagation.pending_deliveries.push_back(pending);
+#else
     propagation.pending_deliveries.push_back(pending);
     return true;
+#endif
+}
+
+bool cancelPropagationDelivery(PropagationRuntime& propagation, uint64_t owner_token)
+{
+    if (owner_token == 0) return false;
+    const auto before = propagation.pending_deliveries.size();
+    propagation.pending_deliveries.erase(
+        std::remove_if(propagation.pending_deliveries.begin(), propagation.pending_deliveries.end(),
+                       [owner_token](const PendingPropagationDelivery& pending)
+                       { return pending.owner_token == owner_token; }),
+        propagation.pending_deliveries.end());
+    return before != propagation.pending_deliveries.size();
 }
 
 bool commitPropagationDelivery(
@@ -367,7 +417,7 @@ bool commitPropagationDelivery(
     const uint8_t message_hash[reticulum::kFullHashSize],
     bool accepted,
     uint32_t now_s,
-    std::size_t max_transients)
+    std::size_t max_transients, uint64_t owner_token)
 {
     if (!message_hash)
     {
@@ -377,41 +427,31 @@ bool commitPropagationDelivery(
     bool matched = false;
     for (auto& pending : propagation.pending_deliveries)
     {
-        if (!hashesEqual(pending.message_hash,
-                         message_hash,
-                         reticulum::kFullHashSize))
+        if (pending.owner_token != owner_token || !hashesEqual(pending.message_hash,
+                                                               message_hash,
+                                                               reticulum::kFullHashSize))
         {
             continue;
         }
 
+        // A late rejection cannot retract a completed persistent acceptance.
+        if (pending.state == PropagationDeliveryCommitState::Accepted)
+        {
+            matched = true;
+            continue;
+        }
+        if (accepted)
+        {
+            if (!tryRememberPropagationTransient(propagation,
+                                                 pending.transient_id,
+                                                 true,
+                                                 now_s,
+                                                 max_transients) ||
+                !appendPropagationHave(propagation, pending.transient_id)) continue;
+        }
         pending.state = accepted ? PropagationDeliveryCommitState::Accepted
                                  : PropagationDeliveryCommitState::Rejected;
         matched = true;
-        if (accepted)
-        {
-            rememberPropagationTransient(propagation,
-                                         pending.transient_id,
-                                         true,
-                                         now_s,
-                                         max_transients);
-            const bool already_have =
-                std::any_of(propagation.sync_haves.begin(),
-                            propagation.sync_haves.end(),
-                            [&pending](const auto& transient_id)
-                            {
-                                return transient_id.size() ==
-                                           reticulum::kFullHashSize &&
-                                       hashesEqual(transient_id.data(),
-                                                   pending.transient_id,
-                                                   reticulum::kFullHashSize);
-                            });
-            if (!already_have)
-            {
-                propagation.sync_haves.emplace_back(
-                    pending.transient_id,
-                    pending.transient_id + reticulum::kFullHashSize);
-            }
-        }
     }
     return matched;
 }

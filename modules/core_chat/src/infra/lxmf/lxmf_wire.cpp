@@ -16,6 +16,7 @@
  */
 
 #include "chat/infra/lxmf/lxmf_wire.h"
+#include "chat/infra/lxmf/lxmf_msgpack.h"
 
 #include <algorithm>
 #include <cstring>
@@ -782,6 +783,84 @@ void copyAnnounceDisplayName(const std::vector<uint8_t>& name,
             (byte == '\t' || byte == '\r' || byte == '\n') ? ' ' : static_cast<char>(byte);
     }
     out_display_name[copy_len] = '\0';
+}
+
+bool unpackPeerAnnounceDeliveryData(const uint8_t* data, size_t len,
+                                    char* out_display_name, size_t display_name_len,
+                                    ReticulumDeliveryStampCost& out_cost, uint32_t seen_s)
+{
+    out_cost = {};
+    if (!out_display_name || !display_name_len || (!data && len)) return false;
+    out_display_name[0] = '\0';
+    ReticulumDeliveryStampCost parsed{};
+    parsed.state = ReticulumDeliveryStampCostState::AdvertisedNone;
+    parsed.seen_s = seen_s;
+    const auto copy_name = [&](const uint8_t* bytes, size_t size)
+    {
+        const size_t count = std::min(size, display_name_len - 1);
+        for (size_t i = 0; i < count; ++i)
+            out_display_name[i] = bytes[i] == '\t' || bytes[i] == '\r' || bytes[i] == '\n' ? ' ' : char(bytes[i]);
+        out_display_name[count] = '\0';
+    };
+    // Match the official delivery announce format discriminator. Raw legacy
+    // names, absent app data and nil costs are explicit no-cost observations.
+    if (!len || !((data[0] >= 0x90 && data[0] <= 0x9f) || data[0] == 0xdc))
+    {
+        if (len) copy_name(data, len);
+        out_cost = parsed;
+        return true;
+    }
+    msgpack::Reader reader(data, len);
+    uint32_t count = 0;
+    if (!reader.array(count)) return false;
+    bool has_number = false;
+    bool invalid_legacy = false;
+    double selected = 0;
+    for (uint32_t index = 0; index < count; ++index)
+    {
+        if (index == 0 && reader.peek() != 0xc0)
+        {
+            const uint8_t* name = nullptr;
+            size_t size = 0;
+            if (!reader.binary(name, size)) return false;
+            copy_name(name, size);
+        }
+        else if (index == 1 || index == 3)
+        {
+            auto candidate = reader;
+            double numeric = 0;
+            if (candidate.number(numeric))
+            {
+                if (!std::isfinite(numeric))
+                {
+                    if (index == 3) return false;
+                    invalid_legacy = true;
+                }
+                else
+                {
+                    selected = numeric;
+                    has_number = true;
+                    invalid_legacy = false;
+                }
+                reader = candidate;
+            }
+            else
+            {
+                if (index == 1 && reader.peek() != 0xc0) invalid_legacy = true;
+                if (!reader.skip()) return false;
+            }
+        }
+        else if (!reader.skip()) return false;
+    }
+    if (!reader.finished() || invalid_legacy) return false;
+    if (has_number)
+    {
+        parsed.state = ReticulumDeliveryStampCostState::AdvertisedCostQ8;
+        selected = std::max(0.0, std::min(100.0, selected));
+        parsed.q8 = static_cast<uint16_t>(std::floor(selected * 256.0 + 0.5));
+    }
+    out_cost = parsed;
+    return true;
 }
 
 bool unpackPeerAnnounceAppData(const uint8_t* data, size_t len,
@@ -2341,18 +2420,20 @@ void computeMessageHash(const uint8_t destination_hash[reticulum::kTruncatedHash
                         size_t packed_payload_len,
                         uint8_t out_hash[reticulum::kFullHashSize])
 {
-    std::vector<uint8_t> material((reticulum::kTruncatedHashSize * 2) + packed_payload_len);
-    size_t used = 0;
-    memcpy(material.data() + used, destination_hash, reticulum::kTruncatedHashSize);
-    used += reticulum::kTruncatedHashSize;
-    memcpy(material.data() + used, source_hash, reticulum::kTruncatedHashSize);
-    used += reticulum::kTruncatedHashSize;
-    if (packed_payload && packed_payload_len != 0)
+    runtime::RuntimeByteBuffer canonical;
+    const uint8_t* signed_payload = nullptr;
+    size_t signed_payload_len = 0;
+    if (!destination_hash || !source_hash || !out_hash ||
+        !msgpack::signingPayload(packed_payload, packed_payload_len, canonical,
+                                 signed_payload, signed_payload_len))
     {
-        memcpy(material.data() + used, packed_payload, packed_payload_len);
-        used += packed_payload_len;
+        if (out_hash) std::memset(out_hash, 0, reticulum::kFullHashSize);
+        return;
     }
-    reticulum::fullHash(material.data(), used, out_hash);
+    uint8_t prefix[reticulum::kTruncatedHashSize * 2];
+    memcpy(prefix, destination_hash, reticulum::kTruncatedHashSize);
+    memcpy(prefix + reticulum::kTruncatedHashSize, source_hash, reticulum::kTruncatedHashSize);
+    reticulum::fullHashJoined(prefix, sizeof(prefix), signed_payload, signed_payload_len, out_hash);
 }
 
 bool buildSignedPart(const uint8_t destination_hash[reticulum::kTruncatedHashSize],
@@ -2368,7 +2449,13 @@ bool buildSignedPart(const uint8_t destination_hash[reticulum::kTruncatedHashSiz
         return false;
     }
 
-    computeMessageHash(destination_hash, source_hash, packed_payload, packed_payload_len, out_message_hash);
+    runtime::RuntimeByteBuffer canonical;
+    const uint8_t* signed_payload = nullptr;
+    size_t signed_payload_len = 0;
+    if (!msgpack::signingPayload(packed_payload, packed_payload_len, canonical,
+                                 signed_payload, signed_payload_len)) return false;
+    packed_payload = signed_payload;
+    packed_payload_len = signed_payload_len;
 
     const size_t total_len = (reticulum::kTruncatedHashSize * 2) +
                              packed_payload_len +
@@ -2389,6 +2476,9 @@ bool buildSignedPart(const uint8_t destination_hash[reticulum::kTruncatedHashSiz
         memcpy(out_signed_part + used, packed_payload, packed_payload_len);
         used += packed_payload_len;
     }
+    // This prefix is already validated and canonicalised. Hash it directly:
+    // parsing again could fail after the first successful metadata allocation.
+    if (!reticulum::fullHashJoined(out_signed_part, used, nullptr, 0, out_message_hash)) return false;
     memcpy(out_signed_part + used, out_message_hash, reticulum::kFullHashSize);
     used += reticulum::kFullHashSize;
 
@@ -2457,105 +2547,61 @@ bool unpackMessageEnvelope(const uint8_t* data, size_t len, DecodedEnvelope* out
 
 bool unpackTextPayload(const uint8_t* data, size_t len, DecodedTextPayload* out_payload)
 {
-    if (!data || len < 4 || !out_payload)
-    {
-        return false;
-    }
-
-    Cursor cursor;
-    cursor.data = data;
-    cursor.len = len;
-    cursor.pos = 0;
-
-    size_t element_count = 0;
-    if (!readArrayHeader(cursor, &element_count) || element_count < 4 || element_count > 5)
-    {
-        return false;
-    }
-
+    if (!data || !out_payload || len > msgpack::kMaxPayloadBytes) return false;
+    msgpack::Reader validation(data, len);
+    if (!validation.skip() || !validation.finished()) return false;
+    msgpack::Reader cursor(data, len);
+    uint32_t element_count = 0;
+    if (!cursor.array(element_count) || element_count < 4) return false;
     DecodedTextPayload decoded{};
-    if (!readFloat64(cursor, &decoded.timestamp))
+    if (!cursor.number(decoded.timestamp)) return false;
+    const uint8_t* title = nullptr;
+    const uint8_t* content = nullptr;
+    size_t title_size = 0, content_size = 0;
+    if (!cursor.binary(title, title_size) || !cursor.binary(content, content_size)) return false;
+    decoded.title.assign(reinterpret_cast<const char*>(title), title_size);
+    decoded.content.assign(reinterpret_cast<const char*>(content), content_size);
+    uint32_t map_count = 0;
+    if (!cursor.map(map_count)) return false;
+    decoded.fields_empty = map_count == 0;
+    for (uint32_t index = 0; index < map_count; ++index)
     {
-        return false;
-    }
-
-    std::vector<uint8_t> title_bytes;
-    std::vector<uint8_t> content_bytes;
-    if (!readBinary(cursor, &title_bytes) || !readBinary(cursor, &content_bytes))
-    {
-        return false;
-    }
-    decoded.title.assign(title_bytes.begin(), title_bytes.end());
-    decoded.content.assign(content_bytes.begin(), content_bytes.end());
-
-    size_t map_count = 0;
-    if (!readMapHeader(cursor, &map_count))
-    {
-        return false;
-    }
-    decoded.fields_empty = (map_count == 0);
-    for (size_t i = 0; i < map_count; ++i)
-    {
-        Cursor key_cursor = cursor;
-        uint32_t field_key = 0;
-        const bool numeric_key = readUint(key_cursor, &field_key);
-        if (numeric_key)
+        auto key_cursor = cursor;
+        uint32_t key = 0;
+        const bool numeric = key_cursor.fieldKey(key);
+        if (numeric) cursor = key_cursor;
+        else if (!cursor.skip()) return false;
+        const size_t value_start = cursor.position();
+        if (!cursor.skip()) return false;
+        if (numeric && (key == kFieldTelemetry || key == kFieldTelemetryStream ||
+                        key == kFieldCommands || key == kFieldCustomType || key == kFieldCustomData))
         {
-            cursor = key_cursor;
-        }
-        else if (!skipObject(cursor))
-        {
-            return false;
-        }
-
-        const size_t value_start = cursor.pos;
-        if (!skipObject(cursor))
-        {
-            return false;
-        }
-        if (numeric_key &&
-            (field_key == kFieldTelemetry ||
-             field_key == kFieldTelemetryStream ||
-             field_key == kFieldCommands ||
-             field_key == kFieldCustomType ||
-             field_key == kFieldCustomData))
-        {
-            if ((field_key == kFieldCustomType && cursor.pos - value_start > 258) ||
-                (field_key == kFieldCustomData && cursor.pos - value_start > 8195))
-            {
-                return false;
-            }
+            const size_t size = cursor.position() - value_start;
+            if ((key == kFieldCustomType && size > 258) || (key == kFieldCustomData && size > 8195)) return false;
             DecodedField field{};
-            field.key = field_key;
-            field.encoded_value.assign(data + value_start, data + cursor.pos);
+            field.key = static_cast<uint32_t>(key);
+            field.encoded_value.assign(data + value_start, data + cursor.position());
             decoded.fields.push_back(std::move(field));
         }
     }
-
-    if (element_count == 5)
+    if (element_count > 4)
     {
-        uint8_t next = 0;
-        if (!peekByte(cursor, &next))
+        if (cursor.peek() == 0xc0)
         {
-            return false;
-        }
-        if (next == 0xC0)
-        {
-            if (!readNil(cursor))
-            {
-                return false;
-            }
+            if (!cursor.skip()) return false;
         }
         else
         {
+            const uint8_t* stamp = nullptr;
+            size_t stamp_size = 0;
+            if (!cursor.binary(stamp, stamp_size)) return false;
             decoded.has_stamp = true;
-            if (!readBinary(cursor, &decoded.stamp))
-            {
-                return false;
-            }
+            decoded.stamp.assign(stamp, stamp + stamp_size);
         }
     }
-
+    for (uint32_t index = 5; index < element_count; ++index)
+        if (!cursor.skip()) return false;
+    if (!cursor.finished()) return false;
     *out_payload = std::move(decoded);
     return true;
 }

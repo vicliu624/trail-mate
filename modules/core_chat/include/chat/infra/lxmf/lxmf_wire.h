@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "chat/domain/reticulum_delivery_postage.h"
 #include "chat/infra/reticulum/reticulum_wire.h"
 
 #include <cstddef>
@@ -212,6 +213,9 @@ bool packPeerAnnounceAppData(const char* display_name,
                              uint8_t* out_data,
                              size_t* inout_len);
 
+bool unpackPeerAnnounceDeliveryData(const uint8_t* data, size_t len,
+                                    char* out_display_name, size_t display_name_len,
+                                    ReticulumDeliveryStampCost& out_cost, uint32_t seen_s);
 bool unpackPeerAnnounceAppData(const uint8_t* data, size_t len,
                                char* out_display_name, size_t display_name_len,
                                bool* out_has_stamp_cost,

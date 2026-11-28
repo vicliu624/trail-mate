@@ -11,17 +11,20 @@ class AppConfigEdit
   public:
     using CommitFn = void (*)(void* context, AppConfigChangeSet changes);
     using CancelFn = void (*)(void* context);
+    using PersistFn = bool (*)(void* context, AppConfigChangeSet changes);
 
     AppConfigEdit() = default;
 
     AppConfigEdit(AppConfig* config,
                   void* context,
                   CommitFn commit,
-                  CancelFn cancel)
+                  CancelFn cancel,
+                  PersistFn persist = nullptr)
         : config_(config),
           context_(context),
           commit_(commit),
-          cancel_(cancel)
+          cancel_(cancel),
+          persist_(persist)
     {
     }
 
@@ -32,7 +35,8 @@ class AppConfigEdit
         : config_(other.config_),
           context_(other.context_),
           commit_(other.commit_),
-          cancel_(other.cancel_)
+          cancel_(other.cancel_),
+          persist_(other.persist_)
     {
         other.clear();
     }
@@ -46,6 +50,7 @@ class AppConfigEdit
             context_ = other.context_;
             commit_ = other.commit_;
             cancel_ = other.cancel_;
+            persist_ = other.persist_;
             other.clear();
         }
         return *this;
@@ -69,6 +74,25 @@ class AppConfigEdit
     const AppConfig& config() const
     {
         return *config_;
+    }
+
+    // Specialized multi-store owners may persist while retaining this edit's
+    // lock. A successful write is not, by itself, their transaction commit.
+    // An empty change set is a non-writing admission check. Ordinary settings
+    // must continue using the debounced commit() path.
+    bool persist(AppConfigChangeSet changes)
+    {
+        return config_ && persist_ && persist_(context_, changes);
+    }
+
+    bool supportsPersistence() const
+    {
+        return config_ && persist_;
+    }
+
+    void finishPersisted()
+    {
+        cancel();
     }
 
     void commit(AppConfigChangeSet changes)
@@ -110,12 +134,14 @@ class AppConfigEdit
         context_ = nullptr;
         commit_ = nullptr;
         cancel_ = nullptr;
+        persist_ = nullptr;
     }
 
     AppConfig* config_ = nullptr;
     void* context_ = nullptr;
     CommitFn commit_ = nullptr;
     CancelFn cancel_ = nullptr;
+    PersistFn persist_ = nullptr;
 };
 
 } // namespace app

@@ -7,7 +7,8 @@ namespace platform::sync
 enum class Resource : uint8_t
 {
     AudioFocus,
-    MusicArtwork
+    MusicArtwork,
+    ReticulumNetworkWork
 };
 void enter(Resource resource);
 void leave(Resource resource);

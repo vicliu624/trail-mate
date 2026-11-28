@@ -44,7 +44,11 @@ test('IFAC adds a complete optional triple, enforces combinations and removes it
  next.set('rt.net.interface.2.ifac_size',64);assert.deepEqual(configCollectionIssues(next),[]);
  next.set('rt.net.interface.2.passphrase','secret');const cleared=changeConfigCollection(next,'interfaces','remove-access',2);
  assert.throws(()=>cleared.get('rt.net.interface.2.passphrase'));assert.equal(cleared.get('rt.net.interface.2.vendor').raw,'inactive-future');
- assert.deepEqual(configCollectionIssues(cleared),[]);assert.throws(()=>changeConfigCollection(fixture(),'interfaces','access',0));
+ assert.deepEqual(configCollectionIssues(cleared),[]);
+ const radio=changeConfigCollection(fixture(),'interfaces','access',0);
+ radio.set('rt.net.interface.0.network_name','Private radio');radio.set('rt.net.interface.0.ifac_size',512);
+ assert.deepEqual(configCollectionIssues(radio),[]);
+ radio.set('rt.net.interface.0.ifac_size',520);assert.ok(configCollectionIssues(radio).some(issue=>issue.key==='rt.net.interface.0.ifac_size'&&issue.code==='CONFIG_RANGE'));
 });
 test('collection capacities and type limits reject operations without mutating the source',()=>{
  let next=fixture();assert.throws(()=>changeConfigCollection(next,'interfaces','add',undefined,0));assert.throws(()=>changeConfigCollection(next,'interfaces','add',undefined,1));

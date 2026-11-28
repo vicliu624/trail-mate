@@ -614,6 +614,10 @@ void update_page(const call::Snapshot& snapshot)
     {
         std::snprintf(status, sizeof(status), "%s", "Identifying caller");
     }
+    else if (snapshot.preparing)
+    {
+        std::snprintf(status, sizeof(status), "%s", "Connecting to peer");
+    }
     else if (closing)
     {
         std::snprintf(status, sizeof(status), "%s", "Hanging up");
@@ -762,7 +766,7 @@ void tick()
 {
     call::service_ui_runtime();
     const call::Snapshot snapshot = call::snapshot();
-    const bool active = snapshot.realtime_phase != call::RealtimePhase::Idle;
+    const bool active = snapshot.preparing || snapshot.realtime_phase != call::RealtimePhase::Idle;
     if (snapshot.failed_dial_revision && snapshot.failed_dial_revision != s_failed_dial_revision)
     {
         s_failed_dial_revision = snapshot.failed_dial_revision;

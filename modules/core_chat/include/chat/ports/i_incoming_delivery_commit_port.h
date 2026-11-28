@@ -10,6 +10,13 @@
 namespace chat
 {
 
+enum class IncomingDeliveryAcceptance : uint8_t
+{
+    Rejected,
+    Volatile,
+    Persistent
+};
+
 class IIncomingDeliveryCommitPort
 {
   public:
@@ -24,6 +31,17 @@ class IIncomingDeliveryCommitPort
      */
     virtual void commitIncomingText(const MeshIncomingText& message,
                                     bool durably_accepted) = 0;
+
+    /**
+     * Report actual business acceptance and local storage capability.
+     * Legacy custody implementations receive true only for persistent commit;
+     * adapters that support ordinary volatile receipts override this overload.
+     */
+    virtual void commitIncomingText(const MeshIncomingText& message,
+                                    IncomingDeliveryAcceptance acceptance)
+    {
+        commitIncomingText(message, acceptance == IncomingDeliveryAcceptance::Persistent);
+    }
 };
 
 } // namespace chat

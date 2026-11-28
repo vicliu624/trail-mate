@@ -111,6 +111,17 @@ bool AnnounceIngestor::ingest(const uint8_t* raw_packet,
         return false;
     }
 
+    if (!network_stamps_.bind(local_identity.identityHash(), local_identity.authorGeneration()))
+    {
+        result.reason = "network_stamp_owner_invalid";
+        return false;
+    }
+    if (const char* error = network_stamps_.verifyAnnounce(raw_packet, raw_len, packet, result.announce, result.application))
+    {
+        result.reason = error;
+        return false;
+    }
+
     if (options.resolve_local_destination)
     {
         result.local_destination =
@@ -190,6 +201,7 @@ bool AnnounceIngestor::ingest(const uint8_t* raw_packet,
         result.reason = "path_observe_failed";
         return false;
     }
+    network_stamps_.acceptAnnounce(result.application, options.now_ms, !restore_cached);
 
     VerifiedAnnounceProjectionOptions projection;
     projection.now_s = options.now_s;

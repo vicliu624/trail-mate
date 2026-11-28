@@ -127,6 +127,7 @@ struct ContactsPageState
     lv_obj_t* reticulum_group_modal = nullptr;
     lv_obj_t* reticulum_group_name_textarea = nullptr;
     lv_obj_t* reticulum_group_destination_textarea = nullptr;
+    lv_obj_t* reticulum_group_key_textarea = nullptr;
     lv_obj_t* reticulum_group_error_label = nullptr;
     lv_obj_t* del_confirm_modal = nullptr;
     lv_obj_t* action_menu_modal = nullptr;
@@ -134,6 +135,7 @@ struct ContactsPageState
     lv_group_t* modal_group = nullptr;
     lv_group_t* prev_group = nullptr;
     uint32_t modal_node_id = 0;
+    chat::ReticulumPeerIdentity modal_reticulum_group{};
     bool modal_is_edit = false;
     bool reticulum_group_storage_supported = false;
     bool reticulum_group_storage_ready = false;

@@ -57,6 +57,9 @@ class PathManager
         const uint8_t destination_hash[reticulum::kTruncatedHashSize],
         uint32_t now_ms,
         std::size_t max_pending_path_requests);
+    bool preparePendingPathRequest(
+        const uint8_t destination_hash[reticulum::kTruncatedHashSize],
+        std::size_t max_pending_path_requests);
     void resolvePendingPathRequest(
         const uint8_t destination_hash[reticulum::kTruncatedHashSize]);
     bool pendingPathRequestCoolingDown(

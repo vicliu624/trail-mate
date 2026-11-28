@@ -1,4 +1,4 @@
-"""Check native AutoInterface IFAC and ESP first-pass capability rejection."""
+"""Check native/ESP protected interface round trips and invalid first-pass rejection."""
 import struct
 import subprocess
 import sys
@@ -23,5 +23,11 @@ def status(document):
 
 
 assert status(source) == 0
-assert status(roundtrip) == 1  # Validation failure, never the mutating second pass.
-print("Native AutoInterface IFAC roundtrip and ESP validation-only rejection passed")
+assert status(roundtrip) == 0
+assert status(roundtrip.replace(b'ifac_size=u16:128', b'ifac_size=u16:129')) == 1
+assert status(roundtrip.replace(b'rt.net.interface.1.passphrase=str:test-secret\n', b'')) == 1
+radio_extension = extension.replace(b'interface.1.', b'interface.0.').replace(b'u16:128', b'u16:512')
+radio = source.replace(b'END\n', radio_extension + b'END\n')
+radio_roundtrip = subprocess.check_output([native, '--roundtrip'], input=radio, stderr=subprocess.PIPE)
+assert radio_extension in radio_roundtrip and status(radio_roundtrip) == 0
+print('Native/ESP Auto and LoRa IFAC roundtrip and validation-only rejection passed')

@@ -12,11 +12,12 @@
 #include "board/GpsBoard.h"
 #include "board/LoraBoard.h"
 #include "board/MotionBoard.h"
-#include "chat/infra/lxmf/lxmf_announce_defaults.h"
 #include "chat/infra/mesh_protocol_utils.h"
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/runtime/self_identity_policy.h"
+#include "chat/runtime/user_identity_policy.h"
 #include "chat/usecase/contact_service.h"
+#include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/esp/arduino_common/app_tasks.h"
 #include "platform/esp/arduino_common/chat/infra/mesh_adapter_router.h"
 #include "platform/esp/arduino_common/memory_diag.h"
@@ -25,6 +26,8 @@
 #include "platform/ui/quick_controls_runtime.h"
 #include "platform/ui/reticulum_call_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
+#include "platform/ui/reticulum_group_edit.h"
+#include "platform/ui/reticulum_group_metadata.h"
 #include "sys/event_bus.h"
 #include "ui/chat_ui_runtime_proxy.h"
 #include "ui/chat_voice_runtime.h"
@@ -311,6 +314,11 @@ bool AppContext::preloadConfig()
         Serial.printf("[AppContext] ERROR: app config preload failed\n");
         return false;
     }
+    if (!::platform::ui::reticulum_group_edits::recover(config_, this, &AppContext::persistConfigEdit))
+    {
+        Serial.println("[AppContext] ERROR: GROUP edit recovery requires storage repair");
+        return false;
+    }
     config_preloaded_ = true;
     return true;
 }
@@ -537,6 +545,7 @@ void AppContext::requestSaveConfig(AppConfigChangeSet changes)
 
 AppConfigEdit AppContext::beginConfigEdit()
 {
+    if (::app::sd_tms::webConfigurationRestartPending()) return {};
     ensureConfigPersistenceLock();
     if (config_state_mutex_ == nullptr ||
         xSemaphoreTake(config_state_mutex_, kConfigSaveMutexWait) != pdTRUE)
@@ -548,7 +557,8 @@ AppConfigEdit AppContext::beginConfigEdit()
     return AppConfigEdit(&config_,
                          this,
                          &AppContext::commitConfigEdit,
-                         &AppContext::cancelConfigEdit);
+                         &AppContext::cancelConfigEdit,
+                         &AppContext::persistConfigEdit);
 }
 
 void AppContext::ensureConfigPersistenceLock()
@@ -656,6 +666,17 @@ void AppContext::cancelConfigEdit(void* context)
     }
 }
 
+bool AppContext::persistConfigEdit(void* context, AppConfigChangeSet changes)
+{
+    auto* self = static_cast<AppContext*>(context);
+    return self && !::app::sd_tms::webConfigurationRestartPending() &&
+           self->platform_bindings_.save_app_config &&
+           (changes.empty() ||
+            (self->platform_bindings_.save_app_config(self->config_, changes) &&
+             ::platform::ui::reticulum_group_metadata::matches(
+                 self->config_.reticulumConfig().reticulum_groups)));
+}
+
 void AppContext::flushConfigPersistence(uint32_t now_ms)
 {
     if (!platform_bindings_.save_app_config || config_state_mutex_ == nullptr)
@@ -730,7 +751,10 @@ void AppContext::applyUserInfo()
         char long_name[sizeof(config_.node_name)];
         char short_name[sizeof(config_.short_name)];
         getEffectiveUserInfo(long_name, sizeof(long_name), short_name, sizeof(short_name));
-        mesh_router_->setUserInfo(long_name, short_name);
+        const auto names = chat::runtime::userInfoForProtocol(config_.mesh_protocol,
+                                                              config_.node_name, config_.short_name,
+                                                              long_name, short_name);
+        mesh_router_->setUserInfo(names.long_name, names.short_name);
     }
 }
 
@@ -878,13 +902,39 @@ bool AppContext::switchMeshProtocol(chat::MeshProtocol protocol, bool persist)
         return false;
     }
 
-    std::unique_ptr<chat::IMeshAdapter> backend = createMeshBackend(normalized);
-    if (!backend)
+    if (!AppTasks::pauseRadioTasks())
     {
         return false;
     }
-    if (!AppTasks::pauseRadioTasks())
+
+    namespace call = ::platform::ui::reticulum_call;
+    // The ESP factory installs MeshAdapterRouter behind the shared port.
+    // Keep its platform-only lifecycle methods at this concrete boundary.
+    auto* const router = static_cast<chat::MeshAdapterRouter*>(mesh_router_.get());
+    if (!router->retireReticulumPreparation() || !call::try_begin_configuration_change())
     {
+        AppTasks::resumeRadioTasks();
+        return false;
+    }
+    struct CallGate
+    {
+        ~CallGate() { call::end_configuration_change(); }
+    } call_gate;
+    const bool reuse_reticulum = chat::infra::isReticulumMeshProtocol(normalized) &&
+                                 chat::infra::isReticulumMeshProtocol(mesh_router_->backendProtocol()) &&
+                                 mesh_router_->backendForProtocol(chat::MeshProtocol::Reticulum);
+    if (chat::infra::isReticulumMeshProtocol(normalized) && !reuse_reticulum &&
+        !router->discardInactiveReticulumForReplacement())
+    {
+        AppTasks::resumeRadioTasks();
+        return false;
+    }
+    std::unique_ptr<chat::IMeshAdapter> backend;
+    if (!reuse_reticulum) backend = createMeshBackend(normalized);
+    auto* prepared_backend = reuse_reticulum ? mesh_router_->backendForProtocol(chat::MeshProtocol::Reticulum) : backend.get();
+    if (!prepared_backend)
+    {
+        AppTasks::resumeRadioTasks();
         return false;
     }
 
@@ -896,17 +946,20 @@ bool AppContext::switchMeshProtocol(chat::MeshProtocol protocol, bool persist)
         AppTasks::setRadioReceiveSuppressed(false);
     }
 
-    backend->applyConfig(config_.activeMeshConfig());
+    prepared_backend->applyConfig(config_.activeMeshConfig());
 
     char long_name[sizeof(config_.node_name)];
     char short_name[sizeof(config_.short_name)];
     getEffectiveUserInfo(long_name, sizeof(long_name),
                          short_name, sizeof(short_name));
-    backend->setUserInfo(long_name, short_name);
-    backend->setNetworkLimits(config_.net_duty_cycle, config_.net_channel_util);
-    backend->setPrivacyConfig(config_.privacy_encrypt_mode);
+    const auto names = chat::runtime::userInfoForProtocol(config_.mesh_protocol,
+                                                          config_.node_name, config_.short_name,
+                                                          long_name, short_name);
+    prepared_backend->setUserInfo(names.long_name, names.short_name);
+    prepared_backend->setNetworkLimits(config_.net_duty_cycle, config_.net_channel_util);
+    prepared_backend->setPrivacyConfig(config_.privacy_encrypt_mode);
 
-    if (!mesh_router_->installBackend(normalized, std::move(backend)))
+    if (!(reuse_reticulum ? router->reuseActiveReticulum(normalized) : mesh_router_->installBackend(normalized, std::move(backend))))
     {
         config_.mesh_protocol = previous_protocol;
         sync_reticulum_group_config(config_);
@@ -957,25 +1010,8 @@ void AppContext::getEffectiveUserInfo(char* out_long, size_t long_len,
         return;
     }
 
-    chat::runtime::SelfIdentityInput input{};
-    input.node_id = getSelfNodeId();
-    input.configured_long_name = config_.node_name;
-    if (config_.mesh_protocol == chat::MeshProtocol::Reticulum)
-    {
-        input.configured_long_name = chat::lxmf::announceDisplayName(config_.node_name, config_.short_name);
-    }
-    input.configured_short_name = config_.short_name;
-    input.fallback_long_prefix = "TM";
-    input.fallback_ble_prefix = "TrailMate";
-    input.allow_short_hex_fallback = true;
-
-    chat::runtime::EffectiveSelfIdentity identity{};
-    (void)chat::runtime::resolveEffectiveSelfIdentity(input, &identity);
-
-    strncpy(out_long, identity.long_name, long_len - 1);
-    out_long[long_len - 1] = '\0';
-    strncpy(out_short, identity.short_name, short_len - 1);
-    out_short[short_len - 1] = '\0';
+    chat::runtime::resolveDeviceUserInfo(getSelfNodeId(), config_.node_name, config_.short_name,
+                                         out_long, long_len, out_short, short_len);
 }
 
 void AppContext::updateCoreServices()

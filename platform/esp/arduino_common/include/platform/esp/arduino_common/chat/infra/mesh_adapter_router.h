@@ -46,6 +46,9 @@ class MeshAdapterRouter : public IMeshAdapter,
     std::unique_ptr<IMeshAdapter> takeServiceBackend(MeshProtocol protocol, const IMeshAdapter* expected = nullptr);
     // Retire a cached former chat instance, never an active/shared service.
     std::unique_ptr<IMeshAdapter> takeInactiveReticulumCache();
+    bool retireReticulumPreparation();
+    bool discardInactiveReticulumForReplacement();
+    bool reuseActiveReticulum(MeshProtocol protocol);
     bool processServiceQueue(MeshProtocol protocol);
     // Resolve and validate under the same lock as dispatch. No backend pointer
     // escapes; expected identity is mandatory for durable publication jobs.
@@ -103,6 +106,8 @@ class MeshAdapterRouter : public IMeshAdapter,
     IIncomingDeliveryCommitPort* incomingDeliveryCommitPort() override;
     void commitIncomingText(const MeshIncomingText& message,
                             bool durably_accepted) override;
+    void commitIncomingText(const MeshIncomingText& message,
+                            IncomingDeliveryAcceptance acceptance) override;
     bool sendAppData(ChannelId channel, uint32_t portnum,
                      const uint8_t* payload, size_t len,
                      NodeId dest = 0, bool want_ack = false,

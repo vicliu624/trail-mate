@@ -1,0 +1,93 @@
+{
+  "source": "RFC8032 Edwards curve arithmetic; complete 8-torsion subgroup plus noncanonical encodings",
+  "points": [
+    {
+      "name": "torsion_0_order_1",
+      "raw": "0100000000000000000000000000000000000000000000000000000000000000",
+      "order": 1
+    },
+    {
+      "name": "torsion_1_order_8",
+      "raw": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "order": 8
+    },
+    {
+      "name": "torsion_2_order_4",
+      "raw": "0000000000000000000000000000000000000000000000000000000000000080",
+      "order": 4
+    },
+    {
+      "name": "torsion_3_order_8",
+      "raw": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "order": 8
+    },
+    {
+      "name": "torsion_4_order_2",
+      "raw": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "order": 2
+    },
+    {
+      "name": "torsion_5_order_8",
+      "raw": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "order": 8
+    },
+    {
+      "name": "torsion_6_order_4",
+      "raw": "0000000000000000000000000000000000000000000000000000000000000000",
+      "order": 4
+    },
+    {
+      "name": "torsion_7_order_8",
+      "raw": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "order": 8
+    },
+    {
+      "name": "noncanonical_y_0_sign_0",
+      "raw": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "noncanonical_y_0_sign_1",
+      "raw": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "name": "noncanonical_y_1_sign_0",
+      "raw": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "noncanonical_y_1_sign_1",
+      "raw": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "name": "noncanonical_y_2_sign_0",
+      "raw": "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "noncanonical_y_2_sign_1",
+      "raw": "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "name": "noncanonical_y_18_sign_0",
+      "raw": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "noncanonical_y_18_sign_1",
+      "raw": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "name": "noncanonical_y_18_sign_0",
+      "raw": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+    },
+    {
+      "name": "noncanonical_y_18_sign_1",
+      "raw": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "name": "zero_x_sign_one_y_1",
+      "raw": "0100000000000000000000000000000000000000000000000000000000000080"
+    },
+    {
+      "name": "zero_x_sign_one_y_57896044618658097711785492504343953926634992332820282019728792003956564819948",
+      "raw": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ]
+}

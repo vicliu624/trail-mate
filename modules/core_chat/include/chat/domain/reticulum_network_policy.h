@@ -25,6 +25,7 @@ inline void reset_config(NetworkConfig* config)
         interface_config = InterfaceConfig{};
     }
     config->propagation = chat::reticulum::LxmfPropagationClientConfig{};
+    config->stamps = NetworkStampConfig{};
 }
 
 inline bool append_default_interface(NetworkConfig* config,

@@ -96,6 +96,12 @@ class LinkManager
                                   const uint8_t* response_data,
                                   std::size_t response_len,
                                   bool data_is_nil);
+#if defined(ESP_PLATFORM)
+    bool markPendingResourceResponseReady(LinkSession& session,
+                                          const uint8_t* request_id, std::size_t request_id_len,
+                                          ResourceStorage<uint8_t>&& payload, std::size_t offset, std::size_t size,
+                                          ResourceAdmissionLease&& admission);
+#endif
     bool erasePendingRequest(LinkSession& session,
                              const LinkPendingRequest& request);
     std::size_t pendingRequestCount(const LinkSession& session) const;
@@ -302,6 +308,7 @@ class LinkManager
                         const uint8_t preserve_link_id[reticulum::kTruncatedHashSize]);
 
     LinkRuntime links_;
+    uint64_t next_incarnation_ = 1;
 };
 
 } // namespace chat::lxmf::runtime

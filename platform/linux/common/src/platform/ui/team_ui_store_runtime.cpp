@@ -3,6 +3,7 @@
 #include "gps/gpx/track_writer.h"
 
 #include "platform/linux/runtime_paths.h"
+#include "platform/linux/team_chat_log_store.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -223,6 +224,7 @@ class TeamUiRuntimeChatLogStore final : public ITeamUiChatLogStore
 };
 
 TeamUiRuntimeChatLogStore s_chat_log_store{};
+ITeamUiChatLogStore* s_chat_log_override = nullptr;
 
 } // namespace
 
@@ -275,7 +277,12 @@ void team_ui_set_store(ITeamUiStore* store)
 
 ITeamUiChatLogStore& team_ui_chat_log_store()
 {
-    return s_chat_log_store;
+    return s_chat_log_override ? *s_chat_log_override : s_chat_log_store;
+}
+
+void team_ui_set_chat_log_store(ITeamUiChatLogStore* store)
+{
+    s_chat_log_override = store;
 }
 
 bool team_ui_append_key_event(const TeamId& team_id,

@@ -291,6 +291,7 @@ bool LxmfIdentity::generateAndPersist()
     recomputeDerivedFields();
     ready_ = saveToPrefs();
     identity_storage_error_ = !ready_;
+    if (ready_) announce_bootstrap_.grant();
     if (ready_) (void)platform::esp::common::syncIdentityGeneration(identity_hash_.data(), author_generation_);
     return ready_;
 }

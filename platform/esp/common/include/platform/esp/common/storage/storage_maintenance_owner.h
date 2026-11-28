@@ -14,6 +14,9 @@ namespace platform::esp::common::storage
 
 using StorageMaintenanceAdmitFn = bool (*)(void* context);
 using StorageMaintenanceNowFn = uint32_t (*)(void* context);
+using StoragePrivatePendingFn = bool (*)(void* context);
+using StoragePrivateStepFn = void (*)(void* context);
+using StoragePrivateLifecycleFn = void (*)(void* context);
 using StorageMaintenanceStartedFn = void (*)(
     void* context,
     StorageOperation operation,
@@ -40,6 +43,12 @@ struct StorageMaintenanceOwnerConfig
     StorageMaintenanceNowFn now = nullptr;
     StorageMaintenanceStartedFn on_started = nullptr;
     StorageMaintenanceFinishedFn on_finished = nullptr;
+    // Stable before task creation. This lane has no SD/display/hydration gate.
+    void* private_context = nullptr;
+    StoragePrivatePendingFn private_pending = nullptr;
+    StoragePrivateStepFn private_step = nullptr;
+    StoragePrivateLifecycleFn private_stop = nullptr;
+    StoragePrivateLifecycleFn private_resume = nullptr;
 };
 
 // A stable active object for maintenance. Its task is created once and stays
@@ -131,9 +140,17 @@ class StorageMaintenanceOwner final
 
     bool requestStop()
     {
-        if (!armed_.load(std::memory_order_acquire))
+        stop_requested_.store(true, std::memory_order_release);
+        if (!task_created_.load(std::memory_order_acquire) &&
+            !task_creation_busy_.load(std::memory_order_acquire))
         {
-            return false;
+            // No task has ever entered private or SD I/O. Do not allocate a
+            // worker just to acknowledge a stop of an unstarted lifecycle.
+            armed_.store(false, std::memory_order_release);
+            arm_event_pending_.store(false, std::memory_order_release);
+            private_resume_pending_.store(false, std::memory_order_release);
+            private_stop_ack_.store(true, std::memory_order_release);
+            return true;
         }
         stop_event_pending_.store(true, std::memory_order_release);
         ensureTask();
@@ -143,8 +160,43 @@ class StorageMaintenanceOwner final
 
     void configure(const StorageMaintenanceOwnerConfig& config)
     {
+        // The task survives Stop. Rewriting any task-visible callback/context
+        // after creation would race its private lane even when SD is unarmed.
+        if (config_sealed_.load(std::memory_order_acquire)) return;
         config_ = config;
+        private_stop_ack_.store(!config_.private_step, std::memory_order_release);
     }
+
+    bool notifyPrivateWork()
+    {
+        if (!config_.private_pending || !config_.private_step ||
+            stop_requested_.load(std::memory_order_acquire) ||
+            !config_.private_pending(config_.private_context)) return false;
+        private_event_pending_.store(true, std::memory_order_release);
+        if (!ensureTask()) return false;
+        enqueuePendingStop();
+        return enqueuePrivateWork();
+    }
+
+    bool resumePrivateWork()
+    {
+        if (!config_.private_step) return false;
+        private_resume_pending_.store(true, std::memory_order_release);
+        private_stop_ack_.store(false, std::memory_order_release);
+        if (!ensureTask()) return false;
+        enqueuePendingStop();
+        return enqueuePrivateResume();
+    }
+
+    bool stopped() const
+    {
+        return !armed_.load(std::memory_order_acquire) &&
+               private_stop_ack_.load(std::memory_order_acquire) &&
+               !private_resume_pending_.load(std::memory_order_acquire) &&
+               !stop_event_pending_.load(std::memory_order_acquire);
+    }
+
+    static constexpr size_t eventStorageBytes() { return sizeof(Event); }
 
     // The owner is the sole authority for whether its command stream may
     // accept ticks or a new configuration. A queued Stop remains armed until
@@ -221,6 +273,8 @@ class StorageMaintenanceOwner final
         Arm,
         Tick,
         Stop,
+        PrivateWork,
+        PrivateResume,
     };
 
     struct Event
@@ -240,6 +294,15 @@ class StorageMaintenanceOwner final
 
     bool ensureTask()
     {
+        bool expected = false;
+        if (!task_creation_busy_.compare_exchange_strong(expected, true,
+                                                         std::memory_order_acq_rel)) return false;
+        struct ReleaseCreation
+        {
+            std::atomic<bool>& busy;
+            ~ReleaseCreation() { busy.store(false, std::memory_order_release); }
+        } release{task_creation_busy_};
+        if (task_ != nullptr) return true;
         const uint32_t now_ms =
             config_.now ? config_.now(config_.context) : 0U;
         if (task_retry_due_ms_ != 0U &&
@@ -257,16 +320,13 @@ class StorageMaintenanceOwner final
                 return false;
             }
         }
-        if (task_ != nullptr)
-        {
-            return true;
-        }
         if (config_.admit && !config_.admit(config_.context))
         {
             task_retry_due_ms_ = now_ms + kTaskRetryDelayMs;
             return false;
         }
 
+        config_sealed_.store(true, std::memory_order_release);
         if (xTaskCreatePinnedToCore(&taskEntry,
                                     config_.task_name,
                                     config_.stack_bytes,
@@ -280,7 +340,45 @@ class StorageMaintenanceOwner final
             return false;
         }
         task_retry_due_ms_ = 0U;
+        task_created_.store(true, std::memory_order_release);
         return true;
+    }
+
+    bool enqueuePrivateResume()
+    {
+        if (!queue_ || !private_resume_pending_.load(std::memory_order_acquire)) return false;
+        bool expected = false;
+        if (!private_resume_queued_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return true;
+        Event event{};
+        event.kind = EventKind::PrivateResume;
+        if (xQueueSend(queue_, &event, 0U) == pdPASS) return true;
+        private_resume_queued_.store(false, std::memory_order_release);
+        return false;
+    }
+
+    bool enqueuePrivateWork()
+    {
+        if (!queue_ || !private_event_pending_.load(std::memory_order_acquire) ||
+            private_suspended_.load(std::memory_order_acquire) ||
+            stop_requested_.load(std::memory_order_acquire)) return false;
+        bool expected = false;
+        if (!private_event_queued_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return true;
+        Event event{};
+        event.kind = EventKind::PrivateWork;
+        if (xQueueSend(queue_, &event, 0U) == pdPASS) return true;
+        private_event_queued_.store(false, std::memory_order_release);
+        return false;
+    }
+
+    void enqueuePrivatePending()
+    {
+        enqueuePendingStop();
+        enqueuePrivateResume();
+        if (!private_suspended_.load(std::memory_order_acquire) &&
+            !stop_requested_.load(std::memory_order_acquire) && config_.private_pending &&
+            config_.private_pending(config_.private_context))
+            private_event_pending_.store(true, std::memory_order_release);
+        enqueuePrivateWork();
     }
 
     void enqueuePendingArm()
@@ -388,6 +486,8 @@ class StorageMaintenanceOwner final
 
             if (event.kind == EventKind::Stop)
             {
+                private_suspended_.store(true, std::memory_order_release);
+                if (config_.private_stop) config_.private_stop(config_.private_context);
                 const StorageRuntimeSnapshot current =
                     state_machine_.snapshot();
                 const StorageOperation operation =
@@ -404,6 +504,35 @@ class StorageMaintenanceOwner final
                 armed_.store(false, std::memory_order_release);
                 tick_event_pending_.store(false, std::memory_order_release);
                 tick_event_queued_.store(false, std::memory_order_release);
+                private_event_pending_.store(false, std::memory_order_release);
+                private_stop_ack_.store(true, std::memory_order_release);
+                enqueuePrivatePending();
+                continue;
+            }
+
+            if (event.kind == EventKind::PrivateResume)
+            {
+                private_resume_queued_.store(false, std::memory_order_release);
+                if (private_resume_pending_.exchange(false, std::memory_order_acq_rel))
+                {
+                    if (config_.private_resume) config_.private_resume(config_.private_context);
+                    stop_requested_.store(false, std::memory_order_release);
+                    private_suspended_.store(false, std::memory_order_release);
+                    private_stop_ack_.store(false, std::memory_order_release);
+                }
+                enqueuePrivatePending();
+                continue;
+            }
+            if (event.kind == EventKind::PrivateWork)
+            {
+                private_event_queued_.store(false, std::memory_order_release);
+                private_event_pending_.store(false, std::memory_order_release);
+                if (!private_suspended_.load(std::memory_order_acquire) &&
+                    !stop_requested_.load(std::memory_order_acquire) && config_.private_pending &&
+                    config_.private_pending(config_.private_context) && config_.private_step)
+                    config_.private_step(config_.private_context);
+                // Exactly one private slice; requeue behind existing SD/Stop.
+                enqueuePrivatePending();
                 continue;
             }
 
@@ -444,6 +573,7 @@ class StorageMaintenanceOwner final
             execute(command, event.now_ms);
             enqueuePendingStop();
             enqueueLatestTick();
+            enqueuePrivatePending();
         }
     }
 
@@ -587,8 +717,18 @@ class StorageMaintenanceOwner final
 
     StorageMaintenanceOwnerConfig config_{};
     StorageMaintenanceStateMachine state_machine_{};
-    QueueHandle_t queue_ = nullptr;
+    std::atomic<QueueHandle_t> queue_{nullptr};
     TaskHandle_t task_ = nullptr;
+    std::atomic<bool> task_creation_busy_{false};
+    std::atomic<bool> task_created_{false};
+    std::atomic<bool> config_sealed_{false};
+    std::atomic<bool> stop_requested_{false};
+    std::atomic<bool> private_suspended_{true};
+    std::atomic<bool> private_stop_ack_{true};
+    std::atomic<bool> private_event_pending_{false};
+    std::atomic<bool> private_event_queued_{false};
+    std::atomic<bool> private_resume_pending_{false};
+    std::atomic<bool> private_resume_queued_{false};
     std::atomic<bool> armed_{false};
     std::atomic<bool> arm_event_pending_{false};
     uint32_t initial_now_ms_ = 0U;

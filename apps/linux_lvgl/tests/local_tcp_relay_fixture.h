@@ -16,7 +16,7 @@ namespace tcp_test
 // Fork before endpoint threads start. The parent only forwards bytes and
 // supervises both children; endpoint framing and protocol work remain real.
 template <class Endpoint>
-bool pair(Endpoint endpoint)
+bool pair(Endpoint endpoint, bool reconnect = false)
 {
     const int listener = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     assert(listener >= 0);
@@ -67,11 +67,24 @@ bool pair(Endpoint endpoint)
                     eof[side] = true;
                 }
             }
-            if (eof[1 - side] && pending[side].empty() && !shutdown_sent[side])
+            if (!reconnect && eof[1 - side] && pending[side].empty() && !shutdown_sent[side])
             {
                 shutdown(peers[side], SHUT_WR);
                 shutdown_sent[side] = true;
             }
+        }
+        if (reconnect && (eof[0] || eof[1]))
+        {
+            // Configuration reapply intentionally recreates worker sockets.
+            // Start a fresh stream pair and discard the retired epoch's bytes.
+            for (unsigned side = 0; side < 2; ++side)
+            {
+                if (peers[side] >= 0) close(peers[side]);
+                peers[side] = -1;
+                pending[side].clear();
+                eof[side] = shutdown_sent[side] = false;
+            }
+            accepted = 0;
         }
         for (unsigned side = 0; side < 2; ++side)
             if (!ended[side])

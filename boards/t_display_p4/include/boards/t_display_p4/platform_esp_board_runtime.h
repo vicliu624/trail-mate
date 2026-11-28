@@ -136,9 +136,9 @@ inline bool syncSystemTimeFromBoardRtc()
     return ::boards::t_display_p4::rtc_runtime::sync_system_time_from_hardware_rtc();
 }
 
-inline bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* source)
+inline bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* source, sys::EpochSource provenance)
 {
-    return ::boards::t_display_p4::rtc_runtime::apply_system_time_and_sync_rtc(epoch_seconds, source);
+    return ::boards::t_display_p4::rtc_runtime::apply_system_time_and_sync_rtc(epoch_seconds, source, provenance);
 }
 
 inline BoardIdentity defaultIdentity()

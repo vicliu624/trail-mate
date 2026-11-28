@@ -24,6 +24,7 @@ struct ParseState
 {
     uint64_t network_seen = 0;
     uint32_t access_seen = 0;
+    uint16_t stamp_seen = 0;
     NetworkConfig network;
 } s_state;
 bool key_equals(const tms::RecordReader& reader, const char* key) { return !std::strcmp(reader.key(), key); }
@@ -100,7 +101,13 @@ int main()
     }
     entry.access.ifac_size_bits = 128;
     entry.type = chat::reticulum::NetworkInterfaceType::IntegratedLoRa;
-    assert(!validate_config(source)); // Until LoRa access framing is implemented.
+    assert(validate_config(source) && decode(emit()));
+    assert(s_state.network.interfaces[0].access == entry.access);
+    entry.access.ifac_size_bits = 512;
+    assert(validate_config(source) && decode(emit())); // Legal config; actual carrier capacity is bound at runtime.
+    assert(s_state.network.interfaces[0].access.ifac_size_bits == 512);
+    entry.type = chat::reticulum::NetworkInterfaceType::Auto;
+    assert(validate_config(source) && decode(emit()));
     entry.type = chat::reticulum::NetworkInterfaceType::TcpClient;
     std::memset(entry.access.network_name, 'x', sizeof(entry.access.network_name));
     assert(!validate_config(source));

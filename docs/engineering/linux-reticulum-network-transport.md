@@ -21,8 +21,8 @@ timeout. These API lifetime requirements follow the
 [libcurl connection-only contract](https://curl.se/libcurl/c/CURLOPT_CONNECT_ONLY.html)
 and [raw nonblocking send contract](https://curl.se/libcurl/c/curl_easy_send.html).
 
-TCP framing uses the Reticulum HDLC flag and escape format, followed by the
-interface access codec. See the
+TCP transmit authenticates/masks the RNS packet before Reticulum HDLC escaping;
+receive decodes HDLC before authenticating/unmasking. See the
 [upstream TCP interface](https://github.com/markqvist/Reticulum/blob/master/RNS/Interfaces/TCPInterface.py)
 for that framing. The native port retains this project's shared 500-byte
 Reticulum MTU. It bounds partial input to the MTU plus the largest IFAC tag,
@@ -43,6 +43,22 @@ ESP code. `IfacCodec` remains the ESP API and enforces its original external-RAM
 placement rule before delegating. Arduino's `core_chat` source discovery and the
 explicit ESP-IDF source list include the shared implementation. Native Debian
 packages include the vendored Crypto license notice.
+
+Configured native radio uses an independent instance of the same codec, bound
+from the enabled integrated-LoRa descriptor on the Worker thread. IFAC precedes
+RNode air framing on transmit and follows complete reassembly on receive. The
+normal RNS parser and stamp/proof owners see decoded packets only. A changed
+access generation retires radio ingress and Link state, including changes that
+keep the same tag size; IP owners remain independent. MeshCore, Meshtastic and
+voice branches do not pass through the Reticulum codec.
+
+The two-air-packet container remains 508 bytes. A bound radio profile therefore
+provides a local packet limit of `min(500, 508 - tag_bytes)` to its existing Link
+request/proof and Resource MTU/MDU parameters. Legal access settings are retained;
+an oversized wire packet fails instead of being truncated or sent publicly.
+TCP and native Auto keep their 500-byte RNS limit plus IFAC wire overhead. The
+installed standard RNS RNode code does not automatically apply this subtraction,
+so a configured upstream size alone is not proof of physical interoperability.
 
 Four encoding vectors were captured from the original ESP implementation before
 extraction, for 1-, 8-, 16- and 64-byte tags. Both the shared implementation and

@@ -80,6 +80,11 @@ bool prepareOutgoingResource(const uint8_t* data, size_t size, const uint8_t key
         {
             const size_t offset = index * mdu, count = std::min<size_t>(mdu, encrypted.size() - offset);
             output.parts[index].assign(encrypted.begin() + offset, encrypted.begin() + offset + count);
+            if (output.parts[index].size() != count)
+            {
+                output = {};
+                return false;
+            }
             uint8_t hash[32];
             if (!resourceJoinedHash(output.parts[index].data(), count, output.random_hash, 4, hash))
             {
@@ -95,6 +100,11 @@ bool prepareOutgoingResource(const uint8_t* data, size_t size, const uint8_t key
             }
             output.map_hashes[index] = map;
             output.hashmap.insert(output.hashmap.end(), map.begin(), map.end());
+            if (output.hashmap.size() != (index + 1U) * kResourceMapHashLen)
+            {
+                output = {};
+                return false;
+            }
             recent.push_back(map);
             if (recent.size() > guard) recent.erase(recent.begin());
         }

@@ -1,5 +1,6 @@
 ﻿#include "platform/esp/idf_common/gps_runtime.h"
 
+#include "sys/epoch_observation.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -405,6 +406,9 @@ void maybe_sync_time_from_rmc_locked(const std::array<char*, kMaxFields>& fields
     const bool needs_commit = !s_runtime.time_sync_committed;
     if (!needs_system_update && !needs_commit)
     {
+        // This RMC sample was just parsed and validated. It independently
+        // confirms the running clock even when another write is unnecessary.
+        (void)sys::observe_system_epoch(sys::EpochSource::Gnss, static_cast<uint32_t>(gnss_epoch));
         return;
     }
 
@@ -414,7 +418,7 @@ void maybe_sync_time_from_rmc_locked(const std::array<char*, kMaxFields>& fields
     }
 
     s_runtime.last_time_sync_attempt_ms = ts;
-    if (platform::esp::boards::applySystemTimeAndSyncBoardRtc(gnss_epoch, "gnss_rmc"))
+    if (platform::esp::boards::applySystemTimeAndSyncBoardRtc(gnss_epoch, "gnss_rmc", sys::EpochSource::Gnss))
     {
         s_runtime.last_time_sync_epoch = gnss_epoch;
         s_runtime.time_sync_committed = true;

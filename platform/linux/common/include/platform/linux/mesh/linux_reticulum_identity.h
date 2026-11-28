@@ -11,6 +11,7 @@
  */
 
 #pragma once
+#include "chat/infra/lxmf/lxmf_announce_bootstrap.h"
 #include "chat/ports/device_identity_restore.h"
 #include <array>
 #include <cstddef>
@@ -33,6 +34,13 @@ class LinuxReticulumIdentity
     bool begin();
     bool ready() const { return ready_; }
     uint32_t generation() const { return ready_ ? generation_ : 0; }
+    bool hasFreshAnnouncePermit(uint8_t purpose) const
+    {
+        return ready_ && !retired_ && announce_bootstrap_.allows(purpose);
+    }
+    void consumeFreshAnnouncePermit(uint8_t purpose) const { announce_bootstrap_.consume(purpose); }
+    void noteAnnounceState(uint8_t purpose, chat::ReticulumAnnounceState state) const { announce_bootstrap_.noteState(purpose, state); }
+    chat::ReticulumAnnounceState announceState(uint8_t active_mask) const { return announce_bootstrap_.state(active_mask); }
     const std::array<uint8_t, 64>& publicKey() const { return public_; }
     const std::array<uint8_t, 16>& identityHash() const { return identity_; }
     const std::array<uint8_t, 16>& destinationHash() const { return destination_; }
@@ -61,6 +69,7 @@ class LinuxReticulumIdentity
     std::array<uint8_t, 16> identity_{}, destination_{};
     uint32_t generation_ = 0;
     uint8_t format_ = 1;
+    chat::lxmf::runtime::AnnounceBootstrapPermits announce_bootstrap_;
     int owner_fd_ = -1;
     bool retired_ = false;
     bool ready_ = false;

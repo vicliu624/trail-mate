@@ -38,7 +38,11 @@ class LinuxReticulumUpload
         bool uploaded = false;
     };
     LinuxReticulumLinks::QueueResult start(const LinuxReticulumLinks&, const uint8_t destination[16], const uint8_t key[64],
-                                           const std::string&, chat::MessageId, double timestamp, uint32_t now);
+                                           const std::string&, chat::MessageId, double timestamp, uint32_t now,
+                                           const uint8_t* verified_ratchet = nullptr);
+    LinuxReticulumLinks::QueueResult startPrepared(const LinuxReticulumLinks&, const uint8_t destination[16], const uint8_t key[64],
+                                                   chat::lxmf::ByteSpan, const uint8_t expected_message_hash[32],
+                                                   chat::MessageId, uint32_t now, const uint8_t* verified_ratchet = nullptr);
     void tick(const chat::reticulum::LxmfPropagationClientConfig&, bool allowed,
               const chat::lxmf::runtime::PropagationPeerState*, uint32_t now, uint32_t utc, Transport&);
     void cancel(Transport&);

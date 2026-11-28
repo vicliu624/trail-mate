@@ -5,6 +5,7 @@ import {APP_TYPE, bytes, decode, encode, equal, integer, validText, validateSumm
 import {compressionProvider, MAX_LXMF_BYTES} from './compression.js';
 import {countryContains} from './country-boundaries.js';
 import {createLiveRefresh} from './live-refresh.js';
+import {createVisitorAnnouncements} from './visitor-announcements.js';
 import {publishSignedCache} from './publish-signed.js';
 import {readDirectoryCurrent} from './directory-current.js';
 import {readDirectoryPublicationReceipt} from './directory-receipt.js';
@@ -60,7 +61,7 @@ export class DirectoryClient {
   publish(signed,{directoryKey,authorPublicKey}={}){
     return publishSignedCache(this,directoryKey,signed,authorPublicKey);
   }
-  constructor(notify = () => {}, appType = APP_TYPE) {
+  constructor(notify = () => {}, appType = APP_TYPE, announcementClock = {}) {
     if(![APP_TYPE,'trailmate.track.v1'].includes(appType))throw Error('Unsupported browser directory protocol');
     this.appType=appType;
     this.notify = notify;
@@ -72,6 +73,8 @@ export class DirectoryClient {
     this.generation = 0;
     this.pending = null;
     this.closed = false;
+    this.connectionReady = false;
+    this.announcementClock = announcementClock;
   }
 
   async connect(url, privateKey = null, discoverySeeds = []) {
@@ -81,6 +84,7 @@ export class DirectoryClient {
     if (endpoint.username || endpoint.password || endpoint.hash ||
         !(endpoint.protocol === 'wss:' || (endpoint.protocol === 'ws:' &&
           ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)))) throw Error('Use a WSS endpoint');
+    if (this.interface || this.closed) throw Error('Directory client is already connected or closed');
     this.rns = new Reticulum({compressionProvider, logLevel: typeof __GEOCACHING_LOG_LEVEL__ === 'undefined' ? 'ERROR' : __GEOCACHING_LOG_LEVEL__});
     this.identity = privateKey ? await Identity.fromPrivateKey(privateKey) : await Identity.generate();
     this.router = new BrowserLXMRouter(this.identity, this.rns);
@@ -90,6 +94,13 @@ export class DirectoryClient {
     // A long-lived map must recover after a NAS restart or prolonged outage.
     // The interface owns one cancellable retry loop; keep its rate bounded.
     this.interface = new WebSocketClientInterface({url: endpoint.href, framing: 'raw', maxReconnectTries: null, reconnectWait: 15});
+    this.visitorAnnouncements = createVisitorAnnouncements({...this.announcementClock,
+      isReady:()=>!this.closed && this.interface.online,
+      send:()=>this.enqueue(async()=>{
+        if (this.closed || !this.interface.online) return false;
+        await this.router.announce('Trail Mate web visitor');
+        return true;
+      })});
     this.discoveryRefresh=createLiveRefresh({isVisible:()=>true,
       canRefresh:()=>!this.closed && this.interface.online && !this.pending,
       refresh:()=>this.enqueue(async()=>{
@@ -99,19 +110,26 @@ export class DirectoryClient {
         }
       })});
     this.interface.addEventListener('disconnected', () => {
+      this.connectionReady = false;
+      this.visitorAnnouncements.cancel();
       this.discoveryRefresh.setReady(false);
       this.generation++;
       this.pending?.reject(Error('Map connection interrupted'));
       this.notify({type: 'status', state: 'disconnected'});
     });
     this.interface.addEventListener('connected', () => {
+      if (this.closed || this.connectionReady || !this.interface.online) return;
+      this.connectionReady = true;
+      const generation = this.generation;
       this.discoveryRefresh.setReady(discoverySeeds.length>0);
       this.notify({type: 'status', state: 'discovering'});
+      this.visitorAnnouncements.request();
       this.enqueue(async () => {
-        await this.router.announce('Trail Mate web visitor');
+        if (!this.interface.online || generation !== this.generation) return;
         // Drop failed reconnect handshakes before soliciting new announces;
         // otherwise discover() suppresses their responses as known peers.
         await this.revalidateDirectories();
+        if (!this.interface.online || generation !== this.generation) return;
         // Operator-owned discovery hints only: discover() still verifies the
         // signed announcement and binds the service to its delivery identity.
         for (const seed of discoverySeeds) {
@@ -378,6 +396,8 @@ export class DirectoryClient {
 
   async close() {
     this.closed = true; this.generation++;
+    this.connectionReady = false;
+    this.visitorAnnouncements?.stop();
     this.querySnapshots.clear();
     this.discoveryRefresh?.stop();
     this.pending?.reject(Error('Disconnected'));

@@ -2,6 +2,7 @@
 
 #include "team/protocol/team_position.h"
 #include "team/protocol/team_waypoint.h"
+#include "ui/runtime/ui_feedback.h"
 
 #include <cstddef>
 #include <limits>
@@ -143,24 +144,29 @@ void TeamPageActivitySink::consumeChat(
     const uint32_t ts =
         fallbackTimestamp(event.msg.header.ts, event.ctx.timestamp);
 
-    chat_log_.appendStructuredChat(state.team_id,
-                                   from_id,
-                                   true,
-                                   ts,
-                                   event.msg.header.type,
-                                   event.msg.payload);
+    const bool saved = chat_log_.appendStructuredChat(state.team_id,
+                                                      from_id,
+                                                      true,
+                                                      ts,
+                                                      event.msg.header.type,
+                                                      event.msg.payload);
 
+    if (!saved)
+    {
+        (void)::ui::feedback::show_notice({"Team message history was not saved", 5000,
+                                           ::ui::feedback::Severity::Warning});
+    }
     const uint32_t previous_unread = state.team_chat_unread;
     const bool incoming =
         from_id != 0 && from_id != context_.self_node_id;
-    if (incoming && !context_.team_chat_visible)
+    if (saved && incoming && !context_.team_chat_visible)
     {
         if (state.team_chat_unread < std::numeric_limits<uint32_t>::max())
         {
             state.team_chat_unread += 1;
         }
     }
-    else if (context_.team_chat_visible)
+    else if (saved && context_.team_chat_visible)
     {
         state.team_chat_unread = 0;
     }

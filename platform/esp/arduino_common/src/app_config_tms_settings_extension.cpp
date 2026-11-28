@@ -55,6 +55,7 @@ struct ParseState : tms::SettingsRecords
     bool applying = false;
     uint64_t network_seen = 0U;
     uint32_t access_seen = 0U;
+    uint16_t stamp_seen = 0U;
     ::chat::reticulum::ReticulumNetworkConfig network{};
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
     tms::c6::Config companion{};
@@ -150,13 +151,13 @@ bool key_equals(const tms::RecordReader& reader, const char* key)
 
 tms::RecordConsumeResult consume_network_record(const tms::RecordReader& reader)
 {
-    return tms::ReticulumNetworkRecords(s_state.network, s_state.network_seen, s_state.access_seen)
+    return tms::ReticulumNetworkRecords(s_state.network, s_state.network_seen, s_state.access_seen, s_state.stamp_seen)
         .consume_network_record(reader);
 }
 
 bool valid_network_records(uint16_t schema_version)
 {
-    return tms::ReticulumNetworkRecords(s_state.network, s_state.network_seen, s_state.access_seen)
+    return tms::ReticulumNetworkRecords(s_state.network, s_state.network_seen, s_state.access_seen, s_state.stamp_seen)
                .valid_network_records(schema_version) &&
            (!s_state.network_seen || ::platform::ui::reticulum_network_config::validateForTms(s_state.network));
 }
@@ -164,7 +165,7 @@ bool valid_network_records(uint16_t schema_version)
 bool write_network_records(tms::RecordWriter& writer, const AppConfig& config)
 {
     return ::platform::ui::reticulum_network_config::snapshotForTms(config.reticulumConfig(), &s_state.network) &&
-           tms::ReticulumNetworkRecords(s_state.network, s_state.network_seen, s_state.access_seen)
+           tms::ReticulumNetworkRecords(s_state.network, s_state.network_seen, s_state.access_seen, s_state.stamp_seen)
                .write_network_records(writer);
 }
 
@@ -564,7 +565,7 @@ bool finishDocument(void*, bool applying, uint16_t schema_version)
     if (s_state.companion.seen && !tms::c6::valid(s_state.companion, s_state.wifi_enabled)) return false;
 #endif
     const bool contains_extension_records =
-        s_state.seen != 0U || s_state.network_seen != 0U || s_state.cellular_seen != 0U
+        s_state.seen != 0U || s_state.network_seen != 0U || s_state.stamp_seen != 0U || s_state.cellular_seen != 0U
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
         || s_state.companion.seen != 0U
 #endif

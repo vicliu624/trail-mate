@@ -8,6 +8,7 @@
 #include "platform/radio/radio_power.h"
 #include "platform/ui/reticulum_call_runtime.h"
 #include "platform/ui/screen_runtime.h"
+#include "platform/ui/reticulum_network_work.h"
 #include "platform/ui/settings_store.h"
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -825,6 +826,7 @@ void AppTasks::meshTask(void* pvParameters)
         if (radio_tasks_paused_)
         {
             mesh_task_quiesced_ = true;
+            (void)::platform::ui::reticulum_network_work::service(millis());
             vTaskDelay(pdMS_TO_TICKS(5));
             continue;
         }
@@ -845,7 +847,7 @@ void AppTasks::meshTask(void* pvParameters)
             {
                 adapter_->processSendQueue();
             }
-            vTaskDelay(poll_delay);
+            vTaskDelay(::platform::ui::reticulum_network_work::service(millis()) ? 1 : poll_delay);
             continue;
         }
         if (xQueueReceive(mesh_queue_, &rx_packet, 0) == pdPASS)
@@ -878,7 +880,7 @@ void AppTasks::meshTask(void* pvParameters)
             adapter_->processSendQueue();
         }
 
-        vTaskDelay(poll_delay);
+        vTaskDelay(::platform::ui::reticulum_network_work::service(millis()) ? 1 : poll_delay);
     }
 }
 

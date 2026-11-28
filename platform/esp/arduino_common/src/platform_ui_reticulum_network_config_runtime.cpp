@@ -128,6 +128,7 @@ void reset_config(NetworkConfig* config)
         interface_config = InterfaceConfig{};
     }
     config->propagation = chat::reticulum::LxmfPropagationClientConfig{};
+    config->stamps = chat::reticulum::NetworkStampConfig{};
 }
 
 bool build_defaults(const chat::MeshConfig& legacy_config, NetworkConfig* out)
@@ -138,11 +139,6 @@ bool build_defaults(const chat::MeshConfig& legacy_config, NetworkConfig* out)
 bool validate_config(const NetworkConfig& config)
 {
     if (!chat::reticulum::validateNetworkConfig(config)) return false;
-    // Generic documents can carry protected AutoInterface data. This ESP
-    // bearer currently owns IFAC only for TCP; reject unsupported application
-    // before any platform owner mutates saved configuration.
-    for (size_t i = 0; i < config.interface_count; ++i)
-        if (config.interfaces[i].access.enabled() && config.interfaces[i].type != chat::reticulum::NetworkInterfaceType::TcpClient) return false;
     return true;
 }
 

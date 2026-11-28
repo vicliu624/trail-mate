@@ -2,6 +2,9 @@
 #include "boards/tlora_pager/tlora_pager_board.h"
 #include "board/sd_utils.h"
 #include "platform/radio/radio_power.h"
+#include "sys/epoch_observation.h"
+#include "sys/gnss_epoch.h"
+#include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -2144,140 +2147,24 @@ uint8_t TLoRaPagerBoard::keyboardGetBrightness()
 
 bool TLoRaPagerBoard::syncTimeFromGPS(uint32_t gps_task_interval_ms)
 {
-    // Check if GPS time is valid
-    if (!gps.date.isValid() || !gps.time.isValid())
+    (void)gps_task_interval_ms;
+    if (!gps.date.isValid() || !gps.time.isValid() || gps.date.age() > 5000) return false;
+    const uint32_t age_ms = gps.time.age();
+    uint32_t epoch = 0;
+    if (!sys::gnss_epoch(gps.date.year(), gps.date.month(), gps.date.day(),
+                         gps.time.hour(), gps.time.minute(), gps.time.second(), age_ms, epoch)) return false;
+    timeval tv{};
+    tv.tv_sec = static_cast<time_t>(epoch);
+    if (settimeofday(&tv, nullptr) != 0) return false;
+    (void)sys::observe_system_epoch(sys::EpochSource::Gnss, epoch);
+    if (isRTCReady())
     {
-        GPS_BOARD_LOG("[TLoRaPagerBoard::syncTimeFromGPS] GPS time not valid (date valid=%d, time valid=%d)\n",
-                      gps.date.isValid(), gps.time.isValid());
-        return false;
+        // System time remains usable even if the optional RTC is unavailable.
+        const time_t applied = static_cast<time_t>(epoch);
+        tm utc{};
+        if (gmtime_r(&applied, &utc))
+            rtc.setDateTime(utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec);
     }
-
-    // Check if RTC is ready
-    if (!isRTCReady())
-    {
-        GPS_BOARD_LOG("[TLoRaPagerBoard::syncTimeFromGPS] RTC not ready\n");
-        return false;
-    }
-
-    // Record timestamp when we start reading GPS time (for delay compensation)
-    uint32_t read_start_ms = millis();
-
-    // Get GPS date and time
-    uint16_t year = gps.date.year();
-    uint8_t month = gps.date.month();
-    uint8_t day = gps.date.day();
-    uint8_t hour = gps.time.hour();
-    uint8_t minute = gps.time.minute();
-    uint8_t second = gps.time.second();
-
-    // Get satellite count for logging (may be 0 even if time is valid)
-    uint8_t sat_count = gps.satellites.value();
-    bool has_fix = gps.location.isValid();
-
-    // Validate date/time values (basic sanity check)
-    if (year < 2020 || year > 2100 ||
-        month < 1 || month > 12 ||
-        day < 1 || day > 31 ||
-        hour >= 24 || minute >= 60 || second >= 60)
-    {
-        GPS_BOARD_LOG("[TLoRaPagerBoard::syncTimeFromGPS] Invalid GPS time values: %04d-%02d-%02d %02d:%02d:%02d\n",
-                      year, month, day, hour, minute, second);
-        return false;
-    }
-
-    // Calculate delay compensation:
-    // The GPS task runs periodically, so we need to compensate for various delays:
-    // 1. GPS NMEA message age: NMEA messages are typically 0.5-2 seconds old when received
-    //    (depends on GPS module update rate, typically 1Hz = 1 second intervals)
-    // 2. GPS task interval: If task runs every N seconds, GPS data could be up to N seconds old
-    //    However, GPS module updates time every second, so worst case is ~1s old (not N seconds)
-    // 3. Processing delay: time from reading GPS data to setting RTC (typically < 100ms)
-    // 4. RTC write delay: I2C communication time (typically < 50ms)
-
-    uint32_t processing_delay_ms = millis() - read_start_ms;
-
-    // Estimate GPS message age: NMEA messages are typically 1 second old (1Hz update rate)
-    // For higher update rates (5Hz, 10Hz), this would be smaller, but 1Hz is most common
-    // Note: Even if GPS task runs every 60s, GPS module itself updates time every second,
-    // so the time data is at most ~1 second old (worst case: we read just before next update)
-    const uint32_t estimated_gps_message_age_ms = 1000; // Typical NMEA 1Hz update = 1 second old
-
-    // However, we should also consider that GPS time might not be perfectly synchronized
-    // with the actual current time. GPS time from satellites can have some inherent delay.
-    // For better accuracy, we use a more conservative estimate: 2 seconds total
-    // But if GPS task interval is very large (e.g., 60s), we should be more conservative
-    const uint32_t base_delay_ms = 2000; // Base conservative estimate: 2 seconds
-
-    // If GPS task interval is provided and is large, add additional compensation
-    // (though GPS module updates every second, large task intervals mean we might miss
-    //  the most recent update, so add half the interval as additional safety margin)
-    // However, we cap this at a reasonable maximum (e.g., 5 seconds) to avoid over-compensation
-    uint32_t task_interval_compensation_ms = 0;
-    if (gps_task_interval_ms > 0 && gps_task_interval_ms > 5000)
-    {
-        // For large intervals (>5s), add compensation, but cap at 5 seconds
-        // This accounts for the possibility that we read GPS data just before it updates
-        task_interval_compensation_ms = (gps_task_interval_ms / 2);
-        if (task_interval_compensation_ms > 5000)
-        {
-            task_interval_compensation_ms = 5000; // Cap at 5 seconds
-        }
-    }
-
-    // Total delay = base delay + task interval compensation + processing delay
-    uint32_t total_delay_ms = base_delay_ms + task_interval_compensation_ms + processing_delay_ms;
-
-    // Log original GPS time before compensation for debugging
-    GPS_BOARD_LOG("[TLoRaPagerBoard::syncTimeFromGPS] Original GPS time: %04d-%02d-%02d %02d:%02d:%02d\n",
-                  year, month, day, hour, minute, second);
-
-    // Add delay compensation to seconds (round to nearest second)
-    uint32_t total_seconds = (uint32_t)hour * 3600 + (uint32_t)minute * 60 + (uint32_t)second;
-    uint32_t delay_seconds = (total_delay_ms + 500) / 1000; // Round to nearest second
-    total_seconds += delay_seconds;
-
-    // Handle day overflow
-    if (total_seconds >= 86400)
-    {
-        total_seconds -= 86400;
-        day++;
-        // Handle month overflow (simplified - doesn't handle all edge cases like Feb 29)
-        uint8_t days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-        uint8_t max_days = days_in_month[month - 1];
-        // Handle leap year for February
-        if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)))
-        {
-            max_days = 29;
-        }
-        if (day > max_days)
-        {
-            day = 1;
-            month++;
-            if (month > 12)
-            {
-                month = 1;
-                year++;
-            }
-        }
-    }
-
-    // Convert back to hour, minute, second
-    hour = (total_seconds / 3600) % 24;
-    minute = (total_seconds / 60) % 60;
-    second = total_seconds % 60;
-
-    // Set RTC time from GPS (with delay compensation)
-    rtc.setDateTime(year, month, day, hour, minute, second);
-
-    // Record timestamp after RTC write (for logging)
-    uint32_t write_end_ms = millis();
-    uint32_t total_operation_ms = write_end_ms - read_start_ms;
-
-    // Note: GPS time can be valid even without location fix
-    // Time information requires fewer satellites than location fix (typically 1-2 vs 4+)
-    GPS_BOARD_LOG("[TLoRaPagerBoard::syncTimeFromGPS] Time synced: %04d-%02d-%02d %02d:%02d:%02d (sat=%d, has_fix=%d, base_delay=%lums, task_comp=%lums, proc_delay=%lums, total_delay=%lums, op_time=%lums)\n",
-                  year, month, day, hour, minute, second, sat_count, has_fix,
-                  base_delay_ms, task_interval_compensation_ms, processing_delay_ms, total_delay_ms, total_operation_ms);
     return true;
 }
 

@@ -6,6 +6,8 @@
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 #include "platform/ui/device_runtime.h"
 #include "platform/ui/reticulum_group_config_runtime.h"
+#include "platform/ui/reticulum_group_edit.h"
+#include "platform/ui/reticulum_group_import_guard.h"
 #include "platform/ui/reticulum_network_config_runtime.h"
 #include "platform/ui/settings_store.h"
 
@@ -15,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
 #if defined(ESP_PLATFORM)
 #include <esp_heap_caps.h>
@@ -164,7 +167,9 @@ bool read_document(const char* path,
                    tms::DocumentKind kind,
                    AppConfig* target,
                    uint16_t* schema_version,
-                   tms::DocumentInfo* info)
+                   tms::DocumentInfo* info,
+                   bool guard_groups = false,
+                   bool allow_group_recovery = false)
 {
     if (schema_version)
     {
@@ -188,18 +193,64 @@ bool read_document(const char* path,
     const uint64_t size = file.size();
     if (size == 0U || size > tms::kMaxDocumentBytes)
     {
+        // An opened empty document is missing its header, unlike an open or
+        // read failure whose unset error must preserve possible authority.
+        if (size == 0U && info) info->error = tms::DecodeError::MissingMagic;
         file.close();
         return false;
     }
 
     ScopedLineScratch scratch;
     if (!scratch.ready()) return false;
+    // Decode replacement metadata privately. The finalizer checks key
+    // ownership before any settings extension can write independent NVS.
+    std::unique_ptr<AppConfig> staged;
+    if (target || guard_groups)
+    {
+        staged.reset(new (std::nothrow) AppConfig);
+        if (!staged) return false;
+        if (target) *staged = *target;
+    }
+    struct ReadContext
+    {
+        AppConfig* config;
+        bool applying, guard_groups, allow_recovery;
+    } context{staged.get(), target != nullptr, target != nullptr || guard_groups, allow_group_recovery};
     settings_extension::beginRead(target != nullptr);
-    tms::Decoder decoder(target,
+    tms::Decoder decoder(staged.get(),
                          kind,
                          settings_extension::consumeRecord,
-                         nullptr,
-                         settings_extension::finishDocument);
+                         &context,
+                         [](void* opaque, bool, uint16_t schema)
+                         {
+                             const auto& context = *static_cast<ReadContext*>(opaque);
+                             // Legacy documents are partial. Their first pass
+                             // only discovers the schema; the guarded application
+                             // pass starts from the loaded migration baseline.
+                             const bool legacy_probe = context.allow_recovery && !context.applying && schema < tms::kSchemaVersion;
+                             if (context.guard_groups && !legacy_probe)
+                             {
+                                 uint8_t recovery_destination[16]{};
+                                 const uint8_t* recovery = nullptr;
+                                 if (context.allow_recovery && !::platform::ui::reticulum_group_edits::idle())
+                                 {
+                                     if (!::platform::ui::reticulum_group_edits::GroupEditJournal::importRecoveryDestination(
+                                             *context.config, recovery_destination)) return false;
+                                     recovery = recovery_destination;
+                                 }
+                                 const auto& groups = context.config->reticulumConfig().reticulum_groups;
+                                 if (::platform::ui::reticulum_group_import::check(
+                                         groups, chat::kReticulumGroupDestinationMaxCount,
+                                         [](const char* ns, const char* key, void* out, size_t capacity, size_t* size)
+                                         { return ::platform::ui::settings_store::read_blob_into(ns, key, out, capacity, size); },
+                                         recovery) != ::platform::ui::reticulum_group_import::Result::Ready)
+                                 {
+                                     std::printf("[AppCfg][TMS] GROUP key ownership blocks replacement\n");
+                                     return false;
+                                 }
+                             }
+                             return settings_extension::finishDocument(nullptr, context.applying, schema);
+                         });
     std::size_t line_length = 0U;
     bool ok = true;
     for (uint64_t offset = 0U; offset < size; ++offset)
@@ -244,6 +295,7 @@ bool read_document(const char* path,
         *info = decoder.info();
     }
     settings_extension::endRead();
+    if (finished && target) *target = *staged;
     return finished;
 }
 
@@ -316,8 +368,18 @@ bool promote_candidate(const char* temporary_path,
 
 bool recover_transaction(const char* final_path,
                          const char* temporary_path,
-                         const char* recovery_path)
+                         const char* recovery_path,
+                         tms::DocumentKind kind = tms::DocumentKind::Working,
+                         bool allow_group_recovery = false)
 {
+    // Validate the document that recovery will retain/promote before it can
+    // rename authority or remove any recovery files.
+    const char* selected = ::platform::esp::arduino_common::storage::sd_exists(final_path)
+                               ? final_path
+                           : ::platform::esp::arduino_common::storage::sd_exists(recovery_path)
+                               ? recovery_path
+                               : nullptr;
+    if (selected && !read_document(selected, kind, nullptr, nullptr, nullptr, true, allow_group_recovery)) return false;
     return chat::storage::v2::recoverAtomicFile(final_path,
                                                 temporary_path,
                                                 recovery_path);
@@ -416,6 +478,8 @@ bool remove_backup_documents()
 LoadResult loadWorkingConfig(AppConfig& config)
 {
     s_repair_required = false;
+    ::platform::ui::reticulum_group_edits::MutationLease group_lease;
+    if (!group_lease) return LoadResult::Invalid;
     if (!sd_available())
     {
         return LoadResult::Unavailable;
@@ -431,39 +495,67 @@ LoadResult loadWorkingConfig(AppConfig& config)
             return LoadResult::Invalid;
         }
     }
-    if (!recover_transaction(kConfigPath, kConfigTempPath, kConfigRecoveryPath))
-    {
-        s_repair_required = true;
-        return LoadResult::Invalid;
-    }
-    if (!::platform::esp::arduino_common::storage::sd_exists(kConfigPath))
+    const char* source_path = ::platform::esp::arduino_common::storage::sd_exists(kConfigPath)
+                                  ? kConfigPath
+                              : ::platform::esp::arduino_common::storage::sd_exists(kConfigRecoveryPath)
+                                  ? kConfigRecoveryPath
+                                  : nullptr;
+    if (!source_path)
     {
         return LoadResult::Missing;
     }
 
     uint16_t schema = 0U;
     tms::DocumentInfo info{};
-    if (!read_document(kConfigPath,
+    if (!read_document(source_path,
                        tms::DocumentKind::Working,
                        nullptr,
                        &schema,
-                       &info))
+                       &info, true, true))
     {
         std::printf("[AppCfg][TMS] invalid working file error=%s\n",
                     tms::decodeErrorName(info.error));
-        s_repair_required = true;
-        return LoadResult::Invalid;
+        // A retained transaction backup can survive a reset together with a
+        // torn final directory entry. Validate it before removing that entry.
+        // Do not roll back a structurally valid document whose GROUP ownership
+        // guard failed, and never substitute a partial legacy migration source.
+        uint16_t recovery_schema = 0U;
+        tms::DocumentInfo current_info{};
+        const bool recoverable = source_path == kConfigPath &&
+            ::platform::esp::arduino_common::storage::sd_exists(kConfigRecoveryPath) &&
+            !read_document(kConfigPath, tms::DocumentKind::Working, nullptr, nullptr, &current_info) &&
+            // Open/read/allocation failures leave error unset. They do not
+            // establish corruption and must preserve the possible authority.
+            current_info.error != tms::DecodeError::None &&
+            current_info.error != tms::DecodeError::UnsupportedSchema &&
+            read_document(kConfigRecoveryPath, tms::DocumentKind::Working,
+                          nullptr, &recovery_schema, nullptr, true, true) &&
+            recovery_schema == tms::kSchemaVersion;
+        if (!recoverable || !::platform::esp::arduino_common::storage::sd_remove(kConfigPath))
+        {
+            s_repair_required = true;
+            return LoadResult::Invalid;
+        }
+        // The valid backup remains authoritative if promotion fails or another
+        // reset happens here. The ordinary recovery path retries its rename.
+        schema = recovery_schema;
     }
     if (schema != tms::kSchemaVersion)
     {
         return LoadResult::Legacy;
     }
 
+    if (!recover_transaction(kConfigPath, kConfigTempPath, kConfigRecoveryPath, tms::DocumentKind::Working, true))
+    {
+        s_repair_required = true;
+        return LoadResult::Invalid;
+    }
+
     if (!read_document(kConfigPath,
                        tms::DocumentKind::Working,
                        &config,
                        nullptr,
-                       &info))
+                       &info, true, true))
     {
         std::printf("[AppCfg][TMS] working file changed during apply error=%s\n",
                     tms::decodeErrorName(info.error));
@@ -475,9 +567,14 @@ LoadResult loadWorkingConfig(AppConfig& config)
 
 bool applyLegacyWorkingConfig(AppConfig& config)
 {
+    ::platform::ui::reticulum_group_edits::MutationLease group_lease;
+    if (!group_lease) return false;
+    const char* source_path = ::platform::esp::arduino_common::storage::sd_exists(kConfigPath)
+                                  ? kConfigPath
+                                  : kConfigRecoveryPath;
     uint16_t schema = 0U;
     tms::DocumentInfo info{};
-    if (!read_document(kConfigPath,
+    if (!read_document(source_path,
                        tms::DocumentKind::Working,
                        nullptr,
                        &schema,
@@ -486,11 +583,12 @@ bool applyLegacyWorkingConfig(AppConfig& config)
     {
         return false;
     }
-    return read_document(kConfigPath,
+    return read_document(source_path,
                          tms::DocumentKind::Working,
                          &config,
                          nullptr,
-                         &info);
+                         &info, true, true) &&
+           recover_transaction(kConfigPath, kConfigTempPath, kConfigRecoveryPath, tms::DocumentKind::Working, true);
 }
 
 bool workingConfigRequiresRepair()
@@ -581,7 +679,7 @@ void serviceWorkingConfig()
 
 bool syncWorkingConfig(const AppConfig& config)
 {
-    if (s_web_restart_at != 0U || s_repair_required || !sd_available() ||
+    if (s_reset_in_progress || s_web_restart_at != 0U || s_repair_required || !sd_available() ||
         !write_document_candidate(config,
                                   tms::DocumentKind::Working,
                                   kConfigDir,
@@ -607,8 +705,10 @@ bool backupWorkingConfig(const AppConfig& config)
 
 bool restoreWorkingConfig()
 {
-    if (s_web_restart_at != 0U || !sd_available() ||
-        !recover_transaction(kBackupPath, kBackupTempPath, kBackupRecoveryPath) ||
+    ::platform::ui::reticulum_group_edits::MutationLease group_lease;
+    if (!group_lease || !::platform::ui::reticulum_group_edits::idle() ||
+        s_web_restart_at != 0U || !sd_available() ||
+        !recover_transaction(kBackupPath, kBackupTempPath, kBackupRecoveryPath, tms::DocumentKind::Backup) ||
         !::platform::esp::arduino_common::storage::sd_exists(kBackupPath))
     {
         return false;
@@ -618,19 +718,21 @@ bool restoreWorkingConfig()
                        tms::DocumentKind::Backup,
                        nullptr,
                        nullptr,
-                       &info) ||
+                       &info, true) ||
         !copy_backup_as_working_candidate() ||
         !read_document(kConfigTempPath,
                        tms::DocumentKind::Working,
                        nullptr,
                        nullptr,
-                       &info))
+                       &info, true))
     {
         (void)remove_if_present(kConfigTempPath);
         return false;
     }
     s_repair_required = false;
-    return promote_candidate(kConfigTempPath, kConfigPath, kConfigRecoveryPath);
+    if (!promote_candidate(kConfigTempPath, kConfigPath, kConfigRecoveryPath)) return false;
+    scheduleWebManagementRestart();
+    return true;
 }
 
 void beginWorkingConfigReset()
@@ -668,13 +770,15 @@ bool validateWebWorkingCandidate()
     uint16_t schema = 0;
     tms::DocumentInfo info{};
     return read_document(kWebCandidatePath, tms::DocumentKind::Working, nullptr,
-                         &schema, &info) &&
+                         &schema, &info, true) &&
            schema == tms::kSchemaVersion;
 }
 
 bool commitWebWorkingCandidate()
 {
-    if (!validateWebWorkingCandidate() ||
+    ::platform::ui::reticulum_group_edits::MutationLease group_lease;
+    if (!group_lease || !::platform::ui::reticulum_group_edits::idle() ||
+        !validateWebWorkingCandidate() ||
         !promote_candidate(kWebCandidatePath, kConfigPath, kConfigRecoveryPath)) return false;
     s_sync_pending = false;
     s_web_restart_at = millis() + 2000U;

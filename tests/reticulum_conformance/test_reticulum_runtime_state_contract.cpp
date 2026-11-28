@@ -1005,9 +1005,17 @@ int main()
     propagation_client.finishSyncComplete(220);
     assert(propagation_client.state().sync_stage == PropagationSyncStage::Idle);
     assert(!propagation_client.state().initial_sync_pending);
+    PendingPropagationUpload invalid_upload{};
+    invalid_upload.state = PropagationUploadState::WaitingNode;
+    assert(!propagation_client.bindUploadNode(invalid_upload,
+                                              active_propagation_peer));
+    assert(invalid_upload.state == PropagationUploadState::Failed);
     PendingPropagationUpload upload_a{};
     upload_a.created_ms = 1000;
     upload_a.state = PropagationUploadState::WaitingNode;
+    upload_a.transient_data.assign(reticulum::kTruncatedHashSize + 1, 0x5A);
+    reticulum::fullHash(upload_a.transient_data.data(),
+                        upload_a.transient_data.size(), upload_a.transient_id);
     PendingPropagationUpload* queued_upload =
         propagation_client.queueUpload(std::move(upload_a), 2);
     assert(queued_upload != nullptr);
@@ -1509,7 +1517,7 @@ int main()
                                               first_hashmap.data(),
                                               first_hashmap.size(),
                                               6,
-                                              9,
+                                              6,
                                               3,
                                               1,
                                               1,
@@ -1656,6 +1664,7 @@ int main()
                               &matched_index,
                               &resource_complete));
     assert(matched_index == 2);
+    assert(incoming_resource.received_bytes == incoming_resource.transfer_size);
     assert(resource_complete);
     markResourceComplete(incoming_resource, 570);
     assert(incoming_resource.complete);
@@ -1944,78 +1953,37 @@ int main()
     local_propagated.push_back(0xA1);
     local_propagated.push_back(0xA2);
     local_propagated.push_back(0xA3);
-    assert(planPropagationMessageAcceptance(message_propagation,
-                                            local_propagated.data(),
-                                            local_propagated.size(),
-                                            message_context,
-                                            &message_acceptance));
-    assert(message_acceptance.action == PropagationMessageAction::DeliverLocal);
-    assert(same_hash(message_acceptance.destination_hash, delivery_hash));
-    assert(message_acceptance.local_delivery_payload.size() == 3);
-    assert(message_acceptance.local_delivery_payload[0] == 0xA1);
-    assert(!hasSeenPropagationTransient(message_propagation,
-                                        message_acceptance.transient_id,
-                                        nullptr));
-    notePropagationLocalDeliveryResult(message_propagation,
-                                       message_acceptance.transient_id,
-                                       true,
-                                       1201,
-                                       propagation_limits.max_transients);
-    assert(hasSeenPropagationTransient(message_propagation,
-                                       message_acceptance.transient_id,
-                                       &delivered));
-    assert(delivered);
-    assert(planPropagationMessageAcceptance(message_propagation,
-                                            local_propagated.data(),
-                                            local_propagated.size(),
-                                            message_context,
-                                            &message_acceptance));
-    assert(message_acceptance.action == PropagationMessageAction::Duplicate);
-
-    PropagationRuntime forwarded_propagation{};
-    PropagationPeerState& forwarded_peer =
-        upsertPropagationPeer(forwarded_propagation,
-                              propagation_hash.data(),
-                              delivery_hash.data(),
-                              identity_hash.data(),
-                              propagation_limits.max_peers);
-    markPropagationPeerSeen(forwarded_peer, 1000);
-    PropagationMessageContext forwarded_context = message_context;
-    forwarded_context.now_s = 1210;
+    // This state-only smoke has no durable custody or postage-validation owner.
+    // Such contexts must not fall back to the old in-memory acceptance path.
+    // Durable success/replay/authenticated deletion is exercised by the source
+    // suite's pn_server_custody and PN consumer controls.
+    assert(!planPropagationMessageAcceptance(message_propagation,
+                                             local_propagated.data(),
+                                             local_propagated.size(),
+                                             message_context,
+                                             &message_acceptance));
+    assert(message_acceptance.action == PropagationMessageAction::Rejected);
+    assert(message_acceptance.custody_result == chat::PropagationCustodyResult::Unavailable);
+    assert(message_acceptance.local_delivery_payload.empty());
+    assert(!message_acceptance.local_delivery);
+    assert(message_propagation.entries.empty());
+    assert(message_propagation.transients.empty());
+    assert(message_peer.last_seen_s == 1000);
 
     const auto nonlocal_delivery_hash =
         filled_hash<reticulum::kTruncatedHashSize>(0x55);
-    std::vector<uint8_t> nonlocal_propagated;
-    nonlocal_propagated.insert(nonlocal_propagated.end(),
-                               nonlocal_delivery_hash.begin(),
-                               nonlocal_delivery_hash.end());
+    std::vector<uint8_t> nonlocal_propagated(nonlocal_delivery_hash.begin(),
+                                            nonlocal_delivery_hash.end());
     nonlocal_propagated.push_back(0xB1);
     nonlocal_propagated.push_back(0xB2);
-    assert(planPropagationMessageAcceptance(forwarded_propagation,
-                                            nonlocal_propagated.data(),
-                                            nonlocal_propagated.size(),
-                                            forwarded_context,
-                                            &message_acceptance));
-    assert(message_acceptance.action == PropagationMessageAction::Stored);
-    const PropagationEntry* stored_message =
-        findPropagationEntry(forwarded_propagation, message_acceptance.transient_id);
-    assert(stored_message != nullptr);
-    assert(same_hash(stored_message->destination_hash, nonlocal_delivery_hash));
-    assert(stored_message->lxmf_data.size() == nonlocal_propagated.size());
-    assert(hasSeenPropagationTransient(forwarded_propagation,
-                                       message_acceptance.transient_id,
-                                       &delivered));
-    assert(!delivered);
-    PropagationPeerState* stored_peer =
-        findPropagationPeer(forwarded_propagation, propagation_hash.data());
-    assert(stored_peer != nullptr);
-    assert(stored_peer->last_seen_s == 1210);
-    assert(planPropagationMessageAcceptance(forwarded_propagation,
-                                            nonlocal_propagated.data(),
-                                            nonlocal_propagated.size(),
-                                            forwarded_context,
-                                            &message_acceptance));
-    assert(message_acceptance.action == PropagationMessageAction::Duplicate);
+    assert(!planPropagationMessageAcceptance(message_propagation,
+                                             nonlocal_propagated.data(),
+                                             nonlocal_propagated.size(),
+                                             message_context,
+                                             &message_acceptance));
+    assert(message_acceptance.action == PropagationMessageAction::Rejected);
+    assert(message_propagation.entries.empty());
+    assert(message_propagation.transients.empty());
 
     PropagationRuntime batch_propagation{};
     PropagationBatchContext batch_context{};
@@ -2031,54 +1999,29 @@ int main()
         propagation_limits.max_transients,
         propagation_limits.max_peers,
         1};
-
-    std::vector<std::vector<uint8_t>> batch_messages;
-    batch_messages.push_back(local_propagated);
-    batch_messages.push_back(nonlocal_propagated);
+    std::vector<std::vector<uint8_t>> batch_messages{local_propagated, nonlocal_propagated};
     std::vector<uint8_t> encoded_batch(128, 0);
     std::size_t encoded_batch_len = encoded_batch.size();
-    assert(::chat::lxmf::encodePropagationBatch(1300.5,
-                                                batch_messages,
+    assert(::chat::lxmf::encodePropagationBatch(1300.5, batch_messages,
                                                 encoded_batch.data(),
                                                 &encoded_batch_len));
     encoded_batch.resize(encoded_batch_len);
-
     PropagationBatchAcceptance batch_acceptance{};
-    assert(!planPropagationBatchAcceptance(batch_propagation,
-                                           encoded_batch.data(),
-                                           encoded_batch.size(),
-                                           batch_context,
-                                           batch_limits,
-                                           &batch_acceptance));
-    assert(batch_acceptance.messages.empty());
-
-    batch_context.offer_validated = true;
-    assert(planPropagationBatchAcceptance(batch_propagation,
-                                          encoded_batch.data(),
-                                          encoded_batch.size(),
-                                          batch_context,
-                                          batch_limits,
-                                          &batch_acceptance));
-    assert(batch_acceptance.remote_propagation_hash_known);
-    assert(same_hash(batch_acceptance.remote_propagation_hash, propagation_hash));
-    assert(batch_acceptance.messages.size() == 2);
-    assert(batch_acceptance.messages[0].action ==
-           PropagationMessageAction::DeliverLocal);
-    assert(batch_acceptance.messages[1].action == PropagationMessageAction::Stored);
-    PropagationPeerState* batch_peer =
-        findPropagationPeer(batch_propagation, propagation_hash.data());
-    assert(batch_peer != nullptr);
-    assert(batch_peer->last_seen_s == 1300);
-    assert(findPropagationEntry(batch_propagation,
-                                batch_acceptance.messages[1].transient_id) != nullptr);
-    notePropagationLocalDeliveryResult(batch_propagation,
-                                       batch_acceptance.messages[0].transient_id,
-                                       true,
-                                       1301,
-                                       propagation_limits.max_transients);
-    notePropagationBatchMessageHandled(batch_propagation, batch_acceptance);
-    notePropagationBatchMessageHandled(batch_propagation, batch_acceptance);
-    assert(batch_peer->incoming_messages == 2);
+    for (bool offered : {false, true})
+    {
+        batch_context.offer_validated = offered;
+        assert(!planPropagationBatchAcceptance(batch_propagation,
+                                               encoded_batch.data(),
+                                               encoded_batch.size(),
+                                               batch_context, batch_limits,
+                                               &batch_acceptance));
+        assert(batch_acceptance.messages.empty());
+        assert(!batch_acceptance.all_durable && !batch_acceptance.pending);
+        assert(batch_acceptance.accepted_count == 0);
+        assert(batch_propagation.entries.empty());
+        assert(batch_propagation.transients.empty());
+        assert(batch_propagation.peers.empty());
+    }
 
     PropagationRuntime service_propagation{};
     PropagationServicePeerContext service_peer{};
@@ -2087,113 +2030,24 @@ int main()
     copy_hash(service_peer.remote_delivery_hash, delivery_hash);
     copy_hash(service_peer.remote_identity_hash, identity_hash);
     const PropagationServiceLimits service_limits{
-        propagation_limits.max_transients,
-        propagation_limits.max_peers,
-        24,
-        16};
-
-    std::vector<std::vector<uint8_t>> service_offer_ids;
-    service_offer_ids.emplace_back(transient_a.begin(), transient_a.end());
-    std::vector<uint8_t> encoded_offer_ids(64, 0);
-    std::size_t encoded_offer_ids_len = encoded_offer_ids.size();
-    assert(::chat::lxmf::encodePropagationIdListPayload(service_offer_ids,
-                                                        encoded_offer_ids.data(),
-                                                        &encoded_offer_ids_len));
-    encoded_offer_ids.resize(encoded_offer_ids_len);
-
-    std::vector<uint8_t> offer_payload;
-    offer_payload.push_back(0x92);
-    offer_payload.push_back(0xC4);
-    offer_payload.push_back(0x01);
-    offer_payload.push_back(0xA5);
-    offer_payload.insert(offer_payload.end(),
-                         encoded_offer_ids.begin(),
-                         encoded_offer_ids.end());
-
-    ::chat::lxmf::DecodedLinkRequest service_request{};
-    propagationServicePathHash(PropagationServicePath::Offer,
-                               service_request.path_hash);
-    service_request.packed_data = offer_payload;
-    PropagationServiceResponse service_response{};
-    assert(planPropagationServiceResponse(service_propagation,
-                                          service_request,
-                                          service_peer,
-                                          1100,
-                                          service_limits,
-                                          &service_response));
-    assert(service_response.send_response);
-    assert(service_response.offer_validated);
-    assert(!service_response.response_data_is_nil);
-    assert(service_response.packed_response.size() == 1);
-    assert(service_response.packed_response[0] == 0xC3);
-    PropagationPeerState* service_peer_state =
-        findPropagationPeer(service_propagation, propagation_hash.data());
-    assert(service_peer_state != nullptr);
-    assert(service_peer_state->last_seen_s == 1100);
-
-    assert(rememberPropagationEntry(service_propagation,
-                                    transient_a.data(),
-                                    delivery_hash.data(),
-                                    propagated_a,
-                                    sizeof(propagated_a),
-                                    1110,
-                                    propagation_limits.max_entries));
-
-    ::chat::lxmf::DecodedLinkRequest get_list_request{};
-    propagationServicePathHash(PropagationServicePath::Get,
-                               get_list_request.path_hash);
-    get_list_request.packed_data = {0x92, 0xC0, 0xC0};
-    service_response = {};
-    assert(planPropagationServiceResponse(service_propagation,
-                                          get_list_request,
-                                          service_peer,
-                                          1120,
-                                          service_limits,
-                                          &service_response));
-    assert(service_response.send_response);
-    assert(service_response.packed_response.size() ==
-           3 + reticulum::kFullHashSize);
-    assert(service_response.packed_response[0] == 0x91);
-    assert(service_response.packed_response[1] == 0xC4);
-    assert(service_response.packed_response[2] == reticulum::kFullHashSize);
-    assert(std::memcmp(service_response.packed_response.data() + 3,
-                       transient_a.data(),
-                       reticulum::kFullHashSize) == 0);
-
-    std::vector<uint8_t> encoded_wants(64, 0);
-    std::size_t encoded_wants_len = encoded_wants.size();
-    assert(::chat::lxmf::encodePropagationIdListPayload(service_offer_ids,
-                                                        encoded_wants.data(),
-                                                        &encoded_wants_len));
-    encoded_wants.resize(encoded_wants_len);
-    ::chat::lxmf::DecodedLinkRequest get_messages_request{};
-    propagationServicePathHash(PropagationServicePath::Get,
-                               get_messages_request.path_hash);
-    get_messages_request.packed_data.push_back(0x93);
-    get_messages_request.packed_data.insert(get_messages_request.packed_data.end(),
-                                            encoded_wants.begin(),
-                                            encoded_wants.end());
-    get_messages_request.packed_data.push_back(0xC0);
-    get_messages_request.packed_data.push_back(0x01);
-    service_response = {};
-    assert(planPropagationServiceResponse(service_propagation,
-                                          get_messages_request,
-                                          service_peer,
-                                          1130,
-                                          service_limits,
-                                          &service_response));
-    assert(service_response.send_response);
-    assert(service_response.packed_response.size() == 3 + sizeof(propagated_a));
-    assert(service_response.packed_response[0] == 0x91);
-    assert(service_response.packed_response[1] == 0xC4);
-    assert(service_response.packed_response[2] == sizeof(propagated_a));
-    assert(std::memcmp(service_response.packed_response.data() + 3,
-                       propagated_a,
-                       sizeof(propagated_a)) == 0);
-    service_peer_state = findPropagationPeer(service_propagation,
-                                             propagation_hash.data());
-    assert(service_peer_state != nullptr);
-    assert(service_peer_state->served_messages == 1);
+        propagation_limits.max_transients, propagation_limits.max_peers, 24, 16};
+    for (auto path : {PropagationServicePath::Offer, PropagationServicePath::Get})
+    {
+        ::chat::lxmf::DecodedLinkRequest service_request{};
+        propagationServicePathHash(path, service_request.path_hash);
+        service_request.packed_data = {0x92, 0xC0, 0xC0};
+        PropagationServiceResponse service_response{};
+        assert(!planPropagationServiceResponse(service_propagation,
+                                               service_request, service_peer,
+                                               1100, service_limits,
+                                               &service_response));
+        assert(!service_response.send_response && !service_response.offer_validated);
+        assert(service_response.custody_result == chat::PropagationCustodyResult::Unavailable);
+        assert(service_response.packed_response.empty());
+        assert(service_propagation.entries.empty());
+        assert(service_propagation.transients.empty());
+        assert(service_propagation.peers.empty());
+    }
 
     LxmfDeliveryContext delivery_context{};
     delivery_context.peer_node_id = 0x01020304;

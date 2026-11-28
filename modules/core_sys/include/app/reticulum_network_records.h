@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/reticulum_network_stamp_records.h"
 #include "app/tms_config_codec.h"
 #include "chat/domain/reticulum_network_validation.h"
 #include <cstdio>
@@ -16,6 +17,7 @@ class ReticulumNetworkRecords
         chat::reticulum::ReticulumNetworkConfig& network;
         uint64_t& network_seen;
         uint32_t& access_seen;
+        uint16_t& stamp_seen;
     } s_state;
     static constexpr std::size_t kNetworkInterfaceFieldCount = 8U;
     static constexpr std::size_t kNetworkPropagationFieldCount = 8U;
@@ -33,8 +35,8 @@ class ReticulumNetworkRecords
 
   public:
     ReticulumNetworkRecords(chat::reticulum::ReticulumNetworkConfig& network,
-                            uint64_t& network_seen, uint32_t& access_seen)
-        : s_state{network, network_seen, access_seen} {}
+                            uint64_t& network_seen, uint32_t& access_seen, uint16_t& stamp_seen)
+        : s_state{network, network_seen, access_seen, stamp_seen} {}
 
     bool mark_network_once(std::size_t index)
     {
@@ -77,6 +79,8 @@ class ReticulumNetworkRecords
 
     tms::RecordConsumeResult consume_network_record(const tms::RecordReader& reader)
     {
+        const auto stamp = ReticulumNetworkStampRecords(s_state.network.stamps, s_state.stamp_seen).consume(reader);
+        if (stamp != tms::RecordConsumeResult::Unhandled) return stamp;
         if (key_equals(reader, "rt.net.version"))
         {
             uint16_t version = 0U;
@@ -248,6 +252,8 @@ class ReticulumNetworkRecords
 
     bool valid_network_records(uint16_t schema_version)
     {
+        if (s_state.stamp_seen && !s_state.network_seen) return false;
+        if (!ReticulumNetworkStampRecords(s_state.network.stamps, s_state.stamp_seen).valid_records()) return false;
         for (std::size_t index = 0; index < ::chat::reticulum::kMaxNetworkInterfaces; ++index)
         {
             const auto fields = (s_state.access_seen >> (index * 3U)) & 7U;
@@ -337,7 +343,8 @@ class ReticulumNetworkRecords
                writer.boolean("rt.net.propagation.sync_on_start", propagation.sync_on_start) &&
                writer.u32("rt.net.propagation.sync_interval_s", propagation.sync_interval_s) &&
                writer.u8("rt.net.propagation.max_messages_per_sync",
-                         propagation.max_messages_per_sync);
+                         propagation.max_messages_per_sync) &&
+               ReticulumNetworkStampRecords(s_state.network.stamps, s_state.stamp_seen).write(writer);
     }
 };
 } // namespace app::tms

@@ -425,7 +425,7 @@ bool handle_binary_frame(const ::hostlink::Frame& frame)
     if (decision.type == ::hostlink::HostlinkFrameDecisionType::CompleteHello)
     {
         ::hostlink::HelloAckPayloadInfo info;
-        info.capabilities = ::hostlink::CapStatus | ::hostlink::CapManagement | ::hostlink::CapAutoInterfaceIfac;
+        info.capabilities = ::hostlink::CapStatus | ::hostlink::CapManagement | ::hostlink::CapAutoInterfaceIfac | ::hostlink::CapIntegratedLoRaIfac;
         info.model = "Trail Mate Linux";
         info.firmware = ::platform::linux_runtime::runtime_firmware_version();
         std::vector<uint8_t> payload;

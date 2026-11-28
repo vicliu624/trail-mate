@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "chat/domain/reticulum_network_stamp_config.h"
 #include "chat/infra/reticulum/reticulum_wire.h"
 
 #include <cstddef>
@@ -87,6 +88,7 @@ struct ReticulumNetworkConfig
     NetworkInterfaceConfig interfaces[kMaxNetworkInterfaces] = {};
     uint8_t interface_count = 0;
     LxmfPropagationClientConfig propagation{};
+    NetworkStampConfig stamps{};
 };
 
 } // namespace chat::reticulum

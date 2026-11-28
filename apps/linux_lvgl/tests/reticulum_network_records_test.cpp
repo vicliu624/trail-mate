@@ -12,6 +12,7 @@ struct NetworkDocument
     r::ReticulumNetworkConfig network;
     uint64_t seen = 0;
     uint32_t access_seen = 0;
+    uint16_t stamp_seen = 0;
 };
 
 std::string encode(r::ReticulumNetworkConfig network)
@@ -28,7 +29,7 @@ std::string encode(r::ReticulumNetworkConfig network)
         [](void* context, tms::RecordWriter& writer)
         {
             auto& state = *static_cast<NetworkDocument*>(context);
-            return tms::ReticulumNetworkRecords(state.network, state.seen, state.access_seen).write_network_records(writer);
+            return tms::ReticulumNetworkRecords(state.network, state.seen, state.access_seen, state.stamp_seen).write_network_records(writer);
         },
         &state));
     return output;
@@ -42,13 +43,13 @@ bool decode(const std::string& document, r::ReticulumNetworkConfig& output)
         [](void* context, const tms::RecordReader& reader)
         {
             auto& state = *static_cast<NetworkDocument*>(context);
-            return tms::ReticulumNetworkRecords(state.network, state.seen, state.access_seen).consume_network_record(reader);
+            return tms::ReticulumNetworkRecords(state.network, state.seen, state.access_seen, state.stamp_seen).consume_network_record(reader);
         },
         &candidate,
         [](void* context, bool, uint16_t version)
         {
             auto& state = *static_cast<NetworkDocument*>(context);
-            return tms::ReticulumNetworkRecords(state.network, state.seen, state.access_seen).valid_network_records(version);
+            return tms::ReticulumNetworkRecords(state.network, state.seen, state.access_seen, state.stamp_seen).valid_network_records(version);
         });
     size_t cursor = 0;
     while (cursor < document.size())
@@ -115,7 +116,7 @@ int main()
         ++tested;
         cursor = end;
     }
-    assert(tested == 61);
+    assert(tested == 75);
     source = r::ReticulumNetworkConfig{};
     assert(decode(encode(source), output) && output.interface_count == 0);
     assert(!decode(document.substr(0, document.size() / 2), output));

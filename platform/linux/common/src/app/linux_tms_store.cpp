@@ -4,8 +4,10 @@
 #include "chat/linux_reticulum_network_store.h"
 #include "platform/linux/geocaching_crypto.h"
 #include "platform/linux/settings_reset_storage.h"
+#include "platform/ui/reticulum_group_import_guard.h"
 #include "platform/ui/screen_power_state_machine.h"
 #include "platform/ui/wifi_profile_snapshot.h"
+#include <algorithm>
 #include <cstring>
 
 namespace trailmate::linux_app
@@ -126,6 +128,8 @@ std::unique_ptr<LinuxTmsImport> LinuxTmsImport::prepare(const char* bytes, size_
     auto staged = LinuxTmsDocument::parse(bytes, length, kind);
     if (!staged) return nullptr;
     auto plan = std::unique_ptr<LinuxTmsImport>(new LinuxTmsImport);
+    std::copy(std::begin(staged->config.reticulumConfig().reticulum_groups),
+              std::end(staged->config.reticulumConfig().reticulum_groups), plan->groups_.begin());
     // Linux keeps the phone protocol disabled, independently of imported data.
     staged->config.ble_enabled = false;
     auto blob = std::make_unique<LinuxAppConfigBlob>();
@@ -179,7 +183,18 @@ bool LinuxTmsImport::commit()
     const char* namespaces[] = {native::settings_storage::kAppNamespace, native::settings_storage::kNetworkNamespace, "settings", "power"};
     std::array<native::SettingsNamespaceBatch, 4> batches;
     for (size_t i = 0; i < batches.size(); ++i) batches[i] = {namespaces[i], mutations_[i].data(), mutations_[i].size()};
-    return native::commit_settings_import(batches.data(), batches.size());
+    return native::commit_settings_import_if(
+        batches.data(), batches.size(),
+        [](void* context, const native::SettingsReadView& view)
+        {
+            const auto& plan = *static_cast<const LinuxTmsImport*>(context);
+            return platform::ui::reticulum_group_import::check(
+                       plan.groups_.data(), plan.groups_.size(),
+                       [&](const char* ns, const char* key, void* out, size_t capacity, size_t* size)
+                       { return view.read_blob_into(ns, key, out, capacity, size); }) ==
+                   platform::ui::reticulum_group_import::Result::Ready;
+        },
+        this);
 }
 LinuxTmsImport::CommitResult LinuxTmsImport::commit(const TmsCommitOptions& options)
 {
@@ -192,13 +207,21 @@ LinuxTmsImport::CommitResult LinuxTmsImport::commit(const TmsCommitOptions& opti
     struct Check
     {
         const TmsCommitOptions& options;
+        const LinuxTmsImport& plan;
         bool compared = false, matched = false;
-    } check{options};
+        bool orphan = false;
+    } check{options, *this};
     const bool committed = native::commit_settings_import_if(
         batches.data(), batches.size(),
         [](void* context, const native::SettingsReadView& view)
         {
             auto& check = *static_cast<Check*>(context);
+            const auto ownership = platform::ui::reticulum_group_import::check(
+                check.plan.groups_.data(), check.plan.groups_.size(),
+                [&](const char* ns, const char* key, void* out, size_t capacity, size_t* size)
+                { return view.read_blob_into(ns, key, out, capacity, size); });
+            check.orphan = ownership == platform::ui::reticulum_group_import::Result::WouldOrphan;
+            if (ownership != platform::ui::reticulum_group_import::Result::Ready) return false;
             std::string document;
             std::array<uint8_t, 32> hash{};
             native::LinuxGeocachingCrypto crypto;
@@ -210,6 +233,6 @@ LinuxTmsImport::CommitResult LinuxTmsImport::commit(const TmsCommitOptions& opti
         },
         &check);
     if (committed) return CommitResult::Committed;
-    return check.compared && !check.matched ? CommitResult::Conflict : CommitResult::StorageError;
+    return check.orphan || (check.compared && !check.matched) ? CommitResult::Conflict : CommitResult::StorageError;
 }
 } // namespace trailmate::linux_app

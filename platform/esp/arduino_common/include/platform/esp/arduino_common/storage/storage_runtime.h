@@ -6,6 +6,10 @@ namespace chat
 {
 class SdStore;
 class SdProtocolPeerRepository;
+namespace infra
+{
+class EspNvsLxmfTickets;
+}
 } // namespace chat
 
 namespace platform::esp::arduino_common::storage
@@ -24,8 +28,12 @@ struct RuntimeDiagnostics
 
 RuntimeDiagnostics runtime_diagnostics();
 
+// Stable, private runtime instance; never exported through peer/config backups.
+chat::infra::EspNvsLxmfTickets& lxmf_ticket_provider();
+
 // Reserves the existing worker's queue and stack before optional startup
-// allocations. Does not arm recovery or perform SD I/O.
+// allocations, including on no-SD boards. Initializes the independent private
+// ticket lane; it does not arm SD recovery or publish hydration readiness.
 bool prepare_deferred_storage();
 
 // Arms the stable storage maintenance owner. The task remains blocked on its

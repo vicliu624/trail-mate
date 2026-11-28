@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "platform/ui/reticulum_call_preparation.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -87,6 +89,9 @@ struct Snapshot
     uint8_t peer_destination_hash[kHashSize] = {};
     uint8_t peer_identity_hash[kHashSize] = {};
     char peer_name[kDisplayNameSize] = {};
+    // Outgoing intent before publication; link_id is empty and no media or
+    // realtime admission has started. A preparation token is never a Link ID.
+    bool preparing = false;
     uint32_t updated_ms = 0;
     uint32_t rx_packets = 0;
     uint32_t tx_packets = 0;
@@ -140,6 +145,18 @@ bool begin_incoming(const Peer& peer);
 bool begin_incoming_identifying(const Peer& peer);
 bool mark_incoming_ringing(const uint8_t link_id[kHashSize]);
 bool begin_outgoing(const Peer& peer);
+// The original full delivery destination, identity and wire/codec bind this
+// opaque owner. Repeating the same ensure returns its token without restarting
+// a deadline or updating UI time. Peer::link_id must be empty.
+PreparationToken begin_preparing(const Peer& peer);
+bool preparation_current(PreparationToken token);
+// Caller must already have the complete Ready64/67-byte LR and its final real
+// Link ID. No private key, LR bytes or borrowed Peer pointer are retained here.
+// Incoming/configuration admission is busy until preparation is cancelled or
+// finalized, including cleanup of an external finalization hook.
+bool finalize_preparing(PreparationToken token, const Peer& final_peer);
+bool cancel_preparing(PreparationToken token);
+bool fail_preparing(PreparationToken token);
 // Atomically excludes new calls only when signalling, media and closing work
 // are idle. Also rejects outgoing admissions currently executing external hooks.
 // Release on a failed replacement; retain through successful restart teardown.

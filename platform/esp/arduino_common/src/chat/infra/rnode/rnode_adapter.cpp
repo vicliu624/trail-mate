@@ -188,6 +188,9 @@ void RNodeAdapter::applyConfig(const MeshConfig& config)
     const int8_t tx_power =
         clampValue<int8_t>(config_.tx_power != 0 ? config_.tx_power : kDefaultTxPowerDbm, -9, 22);
 
+    if (radio_freq_hz_ != static_cast<uint32_t>(std::lround(freq_mhz * 1000000.0f)) ||
+        radio_bw_hz_ != static_cast<uint32_t>(std::lround(bw_khz * 1000.0f)) || radio_sf_ != sf || radio_cr_ != cr)
+        retireRawPackets();
     radio_freq_hz_ = static_cast<uint32_t>(std::lround(freq_mhz * 1000000.0f));
     radio_bw_hz_ = static_cast<uint32_t>(std::lround(bw_khz * 1000.0f));
     radio_sf_ = sf;
@@ -219,11 +222,25 @@ bool RNodeAdapter::pollIncomingRawPacket(uint8_t* out_data, size_t& out_len, siz
         return false;
     }
 
-    const size_t copy_len = std::min(last_raw_packet_.len, max_len);
-    memcpy(out_data, last_raw_packet_.data, copy_len);
-    out_len = copy_len;
+    if (last_raw_packet_.len > max_len)
+    {
+        has_pending_raw_packet_ = false;
+        out_len = 0;
+        return false;
+    }
+    memcpy(out_data, last_raw_packet_.data, last_raw_packet_.len);
+    out_len = last_raw_packet_.len;
     has_pending_raw_packet_ = false;
     return true;
+}
+
+void RNodeAdapter::retireRawPackets()
+{
+    reassembly_.reset();
+    std::memset(last_raw_packet_.data, 0, sizeof(last_raw_packet_.data));
+    last_raw_packet_.len = 0;
+    has_pending_raw_packet_ = false;
+    app_receive_queue_.clear();
 }
 
 void RNodeAdapter::handleRawPacket(const uint8_t* data, size_t size)

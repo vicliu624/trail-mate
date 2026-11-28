@@ -64,6 +64,13 @@ constexpr InterfaceId kAutoInterfaceIdBase = 16;
 constexpr InterfaceId kTcpClientInterfaceIdBase = 32;
 constexpr InterfaceId kDiscoveredTcpInterfaceId = kTcpClientInterfaceIdBase + reticulum::kMaxTcpClientInterfaces;
 
+struct AnnounceTarget
+{
+    InterfaceId interface_id = kInvalidInterfaceId;
+    InterfaceKind kind = InterfaceKind::LoRa;
+    uint32_t generation = 0;
+};
+
 struct RxPacket
 {
     uint8_t data[reticulum::kReticulumMtu] = {};
@@ -98,7 +105,9 @@ class LoRaReticulumInterface
   public:
     explicit LoRaReticulumInterface(LoraBoard& board);
 
-    void applyConfig(const MeshConfig& config, bool enabled);
+    void applyConfig(const MeshConfig& config, bool enabled,
+                     const reticulum::InterfaceAccessConfig* access = nullptr);
+    size_t packetCapacity() const { return enabled_ ? access_.packetCapacity(chat::rnode::kRNodeMaxPayloadSize) : 0; }
     bool isReady() const;
     bool sendPacket(const uint8_t* data, size_t len);
     bool pollPacket(RxPacket* out);
@@ -110,6 +119,8 @@ class LoRaReticulumInterface
 
   private:
     rnode::RNodeAdapter raw_;
+    reticulum::InterfaceAccess access_;
+    uint8_t wire_scratch_[chat::rnode::kRNodeMaxPayloadSize]{};
     bool enabled_ = true;
 };
 
@@ -140,6 +151,7 @@ class WifiGatewayReticulumInterface
                     bool call_admission_control = false);
     bool pollPacket(RxPacket* out);
     InterfaceId interfaceId() const { return interface_id_; }
+    uint32_t connectionGeneration() const { return connection_generation_; }
     const char* host() const { return host_; }
     uint16_t port() const { return port_; }
 
@@ -167,6 +179,7 @@ class WifiGatewayReticulumInterface
     char host_[kReticulumGatewayHostMaxLen + 1] = {};
     uint16_t port_ = 4242;
     bool socket_online_ = false;
+    uint32_t connection_generation_ = 0;
     bool socket_open_pending_ = false;
     reticulum::TcpRetry reconnect_;
     uint32_t last_socket_read_ms_ = 0;
@@ -197,6 +210,7 @@ class WifiGatewayReticulumInterface
     void stop();
     bool connected() const;
     void syncSocketState();
+    void markSocketOnline();
     bool ensureSocket();
     void readAvailable();
     void feedHdlcByte(uint8_t byte);
@@ -207,6 +221,7 @@ class WifiGatewayReticulumInterface
 class AutoReticulumInterface
 {
   public:
+    static constexpr size_t kMaxAnnouncePeers = 6;
     AutoReticulumInterface();
 
     void applyConfig(const reticulum::NetworkInterfaceConfig* config,
@@ -227,6 +242,7 @@ class AutoReticulumInterface
     bool pollPacket(RxPacket* out);
     bool owns(InterfaceId interface_id) const;
     uint8_t peerCount() const;
+    uint32_t announceGeneration(InterfaceId interface_id) const;
 
   private:
     struct Peer
@@ -235,11 +251,12 @@ class AutoReticulumInterface
         uint32_t scope_id = 0;
         uint32_t last_seen_ms = 0;
         uint32_t last_reverse_announce_ms = 0;
+        uint32_t generation = 0;
         InterfaceId interface_id = kInvalidInterfaceId;
         bool active = false;
     };
 
-    static constexpr size_t kMaxPeers = 6;
+    static constexpr size_t kMaxPeers = kMaxAnnouncePeers;
     static constexpr size_t kRxQueueDepth = 8;
     static constexpr uint32_t kAnnounceIntervalMs = 1600;
     static constexpr uint32_t kPeerTimeoutMs = 22000;
@@ -265,7 +282,13 @@ class AutoReticulumInterface
     uint32_t wifi_connect_retry_not_before_ms_ = 0;
     bool wifi_connect_suspended_ = false;
     std::array<Peer, kMaxPeers> peers_{};
+    uint32_t next_peer_generation_ = 0;
     RxPacket rx_scratch_{};
+    reticulum::InterfaceAccess access_;
+    static constexpr size_t kMaxWirePacketSize = reticulum::kReticulumMtu + reticulum::IfacCodec::kMaxTagSize;
+    uint8_t tx_wire_[kMaxWirePacketSize]{};
+    // One extra byte detects oversized datagrams without accepting a truncated frame.
+    uint8_t rx_wire_[kMaxWirePacketSize + 1]{};
     sys::RingBuffer<RxPacket, kRxQueueDepth> rx_queue_;
 
     void stop();
@@ -284,6 +307,7 @@ class AutoReticulumInterface
 class ReticulumInterfaceSet
 {
   public:
+    static constexpr size_t kMaxAnnounceTargets = 1 + AutoReticulumInterface::kMaxAnnouncePeers + reticulum::kMaxTcpClientInterfaces + 1;
     explicit ReticulumInterfaceSet(LoraBoard& board, bool owns_integrated_radio = true);
 
     void applyConfig(const MeshConfig& config,
@@ -307,6 +331,9 @@ class ReticulumInterfaceSet
     bool hasReadyWifiGateway() const;
     bool wifiGatewayConfigured() const;
     bool isInterfaceSelected(InterfaceId interface_id) const;
+    size_t packetCapacity(InterfaceId interface_id) const;
+    size_t collectAnnounceTargets(AnnounceTarget* out, size_t capacity);
+    uint32_t announceGeneration(InterfaceId interface_id) const;
     bool sendPacket(const uint8_t* data, size_t len);
     bool sendPacketOn(InterfaceId interface_id,
                       const uint8_t* data,
@@ -347,6 +374,8 @@ class ReticulumInterfaceSet
     uint8_t next_tcp_ = 0;
     uint8_t next_poll_index_ = 0;
     bool shared_lora_rx_suppressed_ = false;
+    bool announce_lora_ready_ = false;
+    uint32_t announce_lora_generation_ = 0;
 
     bool loraAllowed() const;
     bool wifiAllowed() const;

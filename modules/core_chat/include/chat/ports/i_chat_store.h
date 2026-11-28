@@ -14,6 +14,12 @@
 namespace chat
 {
 
+enum class ChatStorePersistence : uint8_t
+{
+    Volatile,
+    Persistent
+};
+
 /**
  * @brief Chat storage interface
  * Abstracts storage implementation (RAM, Flash, etc.)
@@ -22,6 +28,12 @@ class IChatStore
 {
   public:
     virtual ~IChatStore() = default;
+
+    /** Storage capability, independent of readiness and each write's result. */
+    virtual ChatStorePersistence persistenceCapability() const
+    {
+        return ChatStorePersistence::Volatile;
+    }
 
     /**
      * Report whether the store's authoritative in-memory view is available.
