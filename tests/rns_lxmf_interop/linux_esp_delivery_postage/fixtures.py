@@ -15,7 +15,7 @@ from RNS.vendor import umsgpack
 
 
 def require_pinned_oracle():
-    expected = {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "46.0.6"}
+    expected = {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "50.0.0"}
     for name, version in expected.items():
         assert importlib.metadata.version(name) == version, name
     return expected

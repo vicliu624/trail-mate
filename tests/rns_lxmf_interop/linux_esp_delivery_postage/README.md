@@ -3,7 +3,7 @@
 This standalone target exercises the production `DeliveryPostageOwner` with the
 existing `DeliveryStampJob` and rweather software SHA implementation. It links
 no Linux common archive and changes no Worker, Links, Adapter or ticket provider.
-The official oracle is pinned to RNS 1.6.0, LXMF 1.3.0 and cryptography 46.0.6.
+The official oracle is pinned to RNS 1.6.0, LXMF 1.3.0 and cryptography 50.0.0.
 
 From the repository root on Linux, with the pinned Python packages available:
 

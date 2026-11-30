@@ -170,7 +170,7 @@ modules = [importlib.import_module(name) for name in
             'LXMF.LXMessage', 'LXMF.LXMRouter', 'LXMF.Storage')]
 oracle_before = {str(Path(module.__file__)): digest(Path(module.__file__)) for module in modules}
 versions = {name: importlib.metadata.version(name) for name in ('rns', 'lxmf', 'cryptography')}
-assert versions == {'rns': '1.6.0', 'lxmf': '1.3.0', 'cryptography': '46.0.6'}
+assert versions == {'rns': '1.6.0', 'lxmf': '1.3.0', 'cryptography': '50.0.0'}
 epoch = 1794441600
 runtime = types.SimpleNamespace(is_connected_to_shared_instance=False,
     is_blackholed=lambda identity_hash: False, get_packet_rssi=lambda packet_hash: None,
@@ -312,6 +312,16 @@ def ticket_rows(native):
     with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as connection:
         # This witness never writes or calls a production/provider test hook.
         return connection.execute('SELECT local_source,remote_destination,ticket,expires FROM lxmf_outbound_tickets').fetchall()
+
+
+def invalid_ticket_stamp(message_hash, valid_ticket_stamp, target_cost):
+    """Choose a negative control that fails ticket matching AND PoW fallback."""
+    workblock = RNS.Stamps.stamp_workblock(message_hash)
+    for nonce in range(256):
+        candidate = nonce.to_bytes(16, 'big')
+        if candidate != valid_ticket_stamp and not RNS.Stamps.stamp_valid(candidate, target_cost, workblock):
+            return candidate
+    raise AssertionError('No invalid 16-byte stamp found for negative control')
 
 
 with tempfile.TemporaryDirectory(prefix='f02-ticket-vertical-') as temporary, tempfile.TemporaryFile() as errors:
@@ -465,7 +475,8 @@ with tempfile.TemporaryDirectory(prefix='f02-ticket-vertical-') as temporary, te
                     assert router.lxmf_delivery(message.packed, RNS.Destination.LINK, allow_duplicate=True)
                     unpacked = umsgpack.unpackb(message.packed[96:])
                     stripped = message.packed[:96] + umsgpack.packb(unpacked[:4])
-                    wrong = message.packed[:96] + umsgpack.packb(unpacked[:4] + [bytes(16)])
+                    wrong_stamp = invalid_ticket_stamp(message.hash, expected_stamp, destination.stamp_cost)
+                    wrong = message.packed[:96] + umsgpack.packb(unpacked[:4] + [wrong_stamp])
                     assert not router.lxmf_delivery(stripped, RNS.Destination.LINK, allow_duplicate=True)
                     assert not router.lxmf_delivery(wrong, RNS.Destination.LINK, allow_duplicate=True)
                     cases.append({'control': 'cold_actual_worker_ticket_first', 'advertised_cost': cost,

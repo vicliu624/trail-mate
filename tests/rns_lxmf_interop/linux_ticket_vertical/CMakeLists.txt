@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(linux_ticket_vertical LANGUAGES C CXX)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME ticket_negative_stamp
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/test_negative_stamp.py")
+
 option(F02_BUILD_TICKET_VERTICAL "Build actual Worker ticket ingress/cold sender companion" OFF)
 if(F02_BUILD_TICKET_VERTICAL)
     if(NOT TARGET linux_ratchet_runtime)

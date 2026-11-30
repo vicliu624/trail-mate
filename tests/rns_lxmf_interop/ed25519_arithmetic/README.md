@@ -54,7 +54,7 @@ The deterministic corpus contains 3,998 cases:
 - All five plain Ed25519 vectors in [RFC 8032 section 7.1](https://www.rfc-editor.org/rfc/rfc8032#section-7.1),
   including the 1,023-byte message; 128 further random seed/message pairs.
 - 133 byte-identical key/signature comparisons and 133 valid verifications with
-  pinned `cryptography==46.0.6` (OpenSSL backend); 655 invalid controls.
+  pinned `cryptography==50.0.0` (OpenSSL backend); 655 invalid controls.
 - 2,700 field/scalar operations against Python arbitrary-precision modular
   arithmetic, including negative limb extrema, all scalar bit positions,
   reductions near the group order, and randomized multiplication/addition.
