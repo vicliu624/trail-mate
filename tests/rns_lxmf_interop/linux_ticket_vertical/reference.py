@@ -170,7 +170,7 @@ modules = [importlib.import_module(name) for name in
             'LXMF.LXMessage', 'LXMF.LXMRouter', 'LXMF.Storage')]
 oracle_before = {str(Path(module.__file__)): digest(Path(module.__file__)) for module in modules}
 versions = {name: importlib.metadata.version(name) for name in ('rns', 'lxmf', 'cryptography')}
-assert versions == {'rns': '1.6.0', 'lxmf': '1.3.0', 'cryptography': '46.0.6'}
+assert versions == {'rns': '1.6.0', 'lxmf': '1.3.0', 'cryptography': '50.0.0'}
 epoch = 1794441600
 runtime = types.SimpleNamespace(is_connected_to_shared_instance=False,
     is_blackholed=lambda identity_hash: False, get_packet_rssi=lambda packet_hash: None,

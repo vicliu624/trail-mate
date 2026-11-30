@@ -59,7 +59,7 @@ closure = [value for value in commands if any(name in value.get("command", "") f
     ("linux_ratchet_runtime.dir", "f02_postage_sender.dir"))]
 assert closure and all("-fsanitize=address,undefined" in value["command"] for value in closure)
 versions = {name: importlib.metadata.version(name) for name in ("rns", "lxmf", "cryptography")}
-assert versions == {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "46.0.6"}
+assert versions == {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "50.0.0"}
 identity_module = importlib.import_module("RNS.Identity")
 oracle_path = Path(identity_module.__file__)
 oracle_hash = digest(oracle_path)

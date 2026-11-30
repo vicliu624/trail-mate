@@ -86,7 +86,7 @@ oracle_modules = [importlib.import_module(name) for name in
 oracle_before = {str(Path(module.__file__)): hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
                  for module in oracle_modules}
 versions = {name: importlib.metadata.version(name) for name in ("rns", "lxmf", "cryptography")}
-assert versions == {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "46.0.6"}
+assert versions == {"rns": "1.6.0", "lxmf": "1.3.0", "cryptography": "50.0.0"}
 binary_before = hashlib.sha256(args.probe.read_bytes()).hexdigest()
 cases, runs, transcript = [], [], []
 
