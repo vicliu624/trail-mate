@@ -23,6 +23,10 @@ for index in range(count):
     sections[kind] = (original[offset:offset + length], rows, root)
 
 names = ["West Camp", "East Road"] if "--ascii" in sys.argv[3:] else ["West Camp 起点", "East Camp 终点"]
+if "--relevance-exact" in sys.argv[3:]:
+    names = ["宁德 - 贡山", "贡山"]
+elif "--relevance-prefix" in sys.argv[3:]:
+    names = ["宁德 - 贡山", "贡山县人民政府"]
 text = page(10, 4, 0)
 documents = page(9, 2, 48)
 pois = bytearray(sections[20][0])

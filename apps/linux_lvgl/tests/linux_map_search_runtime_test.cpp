@@ -28,7 +28,7 @@ search::Snapshot finish(Results& results)
 }
 int main(int argc, char** argv)
 {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 4);
     char pattern[] = "/tmp/trailmate-map-search-XXXXXX";
     const char* temporary = mkdtemp(pattern);
     assert(temporary && setenv("TRAIL_MATE_SD_ROOT", temporary, 1) == 0);
@@ -87,6 +87,22 @@ int main(int argc, char** argv)
     const auto partial = finish(results);
     assert(partial.status == search::Status::Ready && partial.incomplete && partial.count == 2);
     search::cancel();
+    if (argc == 4)
+    {
+        fs::remove(root / "maps/tmap/osm/broken.tmap");
+        for (int fixture = 2; fixture < 4; ++fixture)
+        {
+            fs::copy_file(argv[fixture], root / "maps/tmap/osm/ranking.tmap", fs::copy_options::overwrite_existing);
+            assert(search::submit("贡山", 0, 0));
+            const auto ranked = finish(results);
+            assert(ranked.status == search::Status::Ready && !ranked.incomplete && ranked.count == 2);
+            assert(std::strcmp(results[0].name, fixture == 2 ? "贡山" : "贡山县人民政府") == 0);
+            assert(std::strcmp(results[1].name, "宁德 - 贡山") == 0);
+            assert(results[0].distance_m > results[1].distance_m);
+            assert(results[0].match < results[1].match);
+            search::cancel();
+        }
+    }
     fs::remove_all(root);
     fs::remove_all(root.string() + ".removed"); // Both belong to this mkdtemp fixture.
     std::cout << "Native POI search, Unicode, ranking, query replacement, regions and media checks passed\n";

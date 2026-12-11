@@ -239,6 +239,9 @@ void top_bar_init(TopBar& bar, lv_obj_t* parent, const TopBarConfig& config)
     lv_obj_set_style_text_align(bar.right_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_font(bar.right_label, status_font, 0);
     lv_obj_set_style_bg_opa(bar.right_label, LV_OPA_TRANSP, 0);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    lv_obj_add_flag(bar.right_label, LV_OBJ_FLAG_HIDDEN);
+#endif
 
     if (config.power_indicator)
     {
@@ -247,6 +250,7 @@ void top_bar_init(TopBar& bar, lv_obj_t* parent, const TopBarConfig& config)
 #if defined(ARDUINO_T_LORA_PAGER) || defined(TRAIL_MATE_PLATFORM_LINUX)
     if (config.page_help)
     {
+#if !defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
         // Dialog headers own their shortcuts. Registering them as pages would
         // make H open another Help instead of closing the current dialog.
         auto* help_hint = lv_label_create(bar.container);
@@ -270,6 +274,7 @@ void top_bar_init(TopBar& bar, lv_obj_t* parent, const TopBarConfig& config)
         }
         lv_obj_add_event_cb(help_hint, help_event_cb, LV_EVENT_CLICKED, parent);
         lv_obj_move_to_index(help_hint, lv_obj_get_index(bar.right_label));
+#endif
         ui::input::pager::install_help(parent, bar.title_label);
     }
 #endif

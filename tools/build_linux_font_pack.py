@@ -111,7 +111,7 @@ def build(stage: Path, version: str) -> dict:
     (control / "control").write_text(
         f"Package: trailmate-linux-fonts\nVersion: {version}\nArchitecture: all\nSection: fonts\nPriority: optional\n"
         "Maintainer: TrailMate Maintainers <vicliu624@users.noreply.github.com>\n"
-        "Depends: trailmate (>= 1.2.0) | trailmate-cardputer-zero (>= 1.2.0) | trailmate-cm0 (>= 1.2.0)\n"
+        "Depends: trailmate (>= 1.2.0) | trailmate-cardputer-zero (>= 1.2.0) | trailmate-cm0 (>= 1.2.0) | trailmate-uconsole (>= 1.2.0)\n"
         "Description: Optional full CJK, color emoji and display languages for TrailMate Linux LVGL\n"
         " Disk-backed Noto fonts, compact CBDT emoji and released language tables.\n"
         " Glyph images use a bounded runtime cache. User data and identity stay unchanged.\n", encoding="utf-8")

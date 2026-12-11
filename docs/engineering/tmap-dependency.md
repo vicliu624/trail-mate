@@ -7,22 +7,24 @@ records the KML implementation before that work; it is not the current completio
 status of the native-route branch.
 
 Trail Mate consumes the independent [TMAP SDK](https://github.com/vicliu624/tmap)
-as a third-party dependency. The application owns storage adapters, UI policy,
+as a separately versioned dependency. The application owns storage adapters, UI policy,
 GPS integration and task scheduling. SDK readers and algorithms are not maintained
 as a second copy under `modules/core_tmap`.
 
 ## Locked release
 
-- Version: `0.2.0`, experimental pre-release.
-- Commit: `d74b084acb61653149dec1ac161df58a92278cff`.
+- Version: `0.3.0`, experimental pre-release.
+- Commit: `967a3feb91f19563d35f24251eb9862c6dde779f`.
 - Published source archive SHA-256:
-  `50cda6657a184587a1901aba965b885b335d7bc332793fcbd90cbab2bcfce371`.
-- License/provenance: the pinned historical package declares AGPL-3.0-only and
-  retains its LICENSE, COPYRIGHT and NOTICE. Eligible Liu Weikai (Vic Liu)-owned
-  originals also have the [additional MIT grant](../../LICENSES/TMAP-MIT.txt)
-  recorded in the [relicensing scope](../licensing/TMAP_RELICENSING.md).
-  Third-party terms and valid prior grants remain applicable; the package pin
-  and its original metadata are unchanged.
+  `c8b70d0c3b8864d1efc6882842408593e9c014f76f92d3f13e1a18d852a3d4d7`.
+- License/provenance: the 0.3.0 archive declares MIT and includes third-party
+  provenance. Historical 0.2.0 owner-held originals were additionally granted MIT;
+  [grant and exclusions](../licensing/TMAP_RELICENSING.md), full
+  [MIT text](../../LICENSES/TMAP-MIT.txt) and
+  [dependency license record](../licensing/tmap-dependency-license.json).
+  The historical 0.2.0 package declares AGPL-3.0-only. Its original notices,
+  valid prior grants and third-party terms are preserved. This is an additional
+  grant for the existing source pin, not a replacement or newly published archive.
 
 PlatformIO declares the immutable Git dependency in `platformio.ini` and
 `modules/ui_map_runtime/library.json`. CMake's `cmake/TrailMateTmap.cmake`
@@ -30,6 +32,12 @@ downloads the release archive through FetchContent, verifies its hash and expose
 `tmap::tmap` to ESP-IDF, Linux and native test consumers. Normal builds do not
 depend on a sibling source checkout. The documented FetchContent source override
 is an explicit offline-development option, not the release configuration.
+
+File-wide Raw/LZ4 raster storage is included in the published SDK. CMake and
+PlatformIO consume it directly without a local dependency patch. See
+[raster storage integration](tmap-raster-storage.md) for the wire/API extension,
+mixed-card selection and decoder-disabled builds. The historical 0.2.0 release
+did not include compressed-raster support.
 
 Application builds disable SDK tests, examples, host producers and desktop file
 adapters, and enable the bounded-stack/no-exception configuration. The upstream

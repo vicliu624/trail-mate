@@ -460,6 +460,13 @@ void menuButtonKeyCallback(lv_event_t* e)
     }
 
     uint32_t key = lv_event_get_key(e);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    if (key == 'h' || key == 'H')
+    {
+        (void)ui::menu_runtime::handleShortcutKey(static_cast<char>(key), 1);
+        return;
+    }
+#endif
     if (ui::menu::dashboard::handleKey(key)) return;
     switch (key)
     {
@@ -1367,6 +1374,38 @@ void createAppGrid()
     updateZeroFooter();
 #else
     s_bottom_node_chip = createBottomBarChip(s_bottom_bar_left, profile, lv_color_hex(0xF1B75A), "-");
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    // Keep mouse controls on the same launcher key path without stealing the
+    // selected application's keyboard focus on mouse press.
+    const struct
+    {
+        uint32_t key;
+        const char* label;
+    } actions[] = {{LV_KEY_UP, LV_SYMBOL_UP}, {LV_KEY_LEFT, LV_SYMBOL_LEFT},
+                   {LV_KEY_DOWN, LV_SYMBOL_DOWN}, {LV_KEY_RIGHT, LV_SYMBOL_RIGHT},
+                   {LV_KEY_ENTER, "Enter Open"}, {'h', "H Help"}};
+    for (const auto& action : actions)
+    {
+        auto* button = ::ui::components::bottom_bar::add_button(
+            s_bottom_bar, action.label, [](lv_event_t* event)
+            {
+                const auto key = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(lv_event_get_user_data(event)));
+                if (key == 'h')
+                    (void)ui::menu_runtime::handleShortcutKey('h', 1);
+                else if (menu_g)
+                {
+                    if (key == LV_KEY_ENTER)
+                    {
+                        if (auto* focused = lv_group_get_focused(menu_g))
+                            lv_obj_send_event(focused, LV_EVENT_CLICKED, nullptr);
+                    }
+                    else lv_group_send_data(menu_g, key);
+                }
+            }, reinterpret_cast<void*>(static_cast<uintptr_t>(action.key)));
+        lv_group_remove_obj(button);
+        lv_obj_remove_flag(button, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    }
+#endif
     if (showBottomHelpShortcut())
     {
         const std::string help_text = renderBottomHelpText(kBottomHelpPlainPrefix);

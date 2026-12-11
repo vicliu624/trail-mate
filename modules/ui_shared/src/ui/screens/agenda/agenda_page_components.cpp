@@ -1,5 +1,6 @@
 #include "ui/screens/agenda/agenda_page_components.h"
 #include "ui/assets/fonts/font_utils.h"
+#include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/agenda/agenda_editor_runtime.h"
@@ -326,7 +327,15 @@ void create(lv_obj_t* parent)
     lv_obj_set_pos(s.body, 0, top);
     lv_obj_set_size(s.body, LV_PCT(100), LV_PCT(100));
     lv_obj_update_layout(s.root);
-    lv_obj_set_height(s.body, lv_obj_get_height(s.root) - top);
+    lv_obj_set_height(s.body, lv_obj_get_height(s.root) - top
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+                                  - ::ui::components::bottom_bar::kHeight
+#endif
+    );
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    auto* footer = ::ui::components::bottom_bar::create(s.root);
+    lv_obj_align(footer, LV_ALIGN_BOTTOM_MID, 0, 0);
+#endif
 }
 void render()
 {

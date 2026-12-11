@@ -25,8 +25,8 @@ void copy(char* destination, size_t capacity, const char* source)
 }
 bool better(const Result& first, const Result& second)
 {
-    if (first.distance_m != second.distance_m) return first.distance_m < second.distance_m;
     if (first.match != second.match) return first.match < second.match;
+    if (first.distance_m != second.distance_m) return first.distance_m < second.distance_m;
     if (first.importance != second.importance) return first.importance > second.importance;
     return first.id < second.id;
 }
@@ -247,9 +247,10 @@ class Runtime
                 work.snapshot.incomplete = true;
                 return Status::Error;
             }
-            if (!work.file.open(path) || work.reader.open(work.file) != tmap::Status::Ok)
+            const auto opened = work.file.open(path) ? work.reader.open(work.file) : tmap::Status::IoError;
+            if (opened != tmap::Status::Ok)
             {
-                work.snapshot.incomplete = true;
+                if (opened != tmap::Status::Unsupported) work.snapshot.incomplete = true;
                 work.reader.close();
                 work.file.close();
                 continue;

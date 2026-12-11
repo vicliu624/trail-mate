@@ -91,7 +91,7 @@ void render()
     else if (snapshot.status == search::Status::NoMaps) message = "No searchable TMAP maps";
     else if (snapshot.status == search::Status::Error || snapshot.incomplete) message = "Some maps could not be searched";
     else if (snapshot.status == search::Status::Ready)
-        message = snapshot.count ? snapshot.limited ? "Nearest 24 results; refine your search" : "Nearest places; select a result" : "No results";
+        message = snapshot.count ? snapshot.limited ? "24 matching places; refine your search" : "Matching places; select a result" : "No results";
     i18n::set_label_text(state.status, message);
 }
 void poll(lv_timer_t*)

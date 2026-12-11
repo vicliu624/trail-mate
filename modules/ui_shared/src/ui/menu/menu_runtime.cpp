@@ -281,12 +281,16 @@ void openMenuHelpModal()
         rows[row_count++] = {"V", nullptr, "Open widget screen"};
         rows[row_count++] = {"WASD", "Wheel", "Select app"};
 #else
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+        rows[row_count++] = {"Arrows", nullptr, "Select app"};
+#else
         rows[row_count++] = {"WASD", nullptr, "Select app"};
+#endif
 #endif
         rows[row_count++] = {"Enter", nullptr, "Open app"};
 #if defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2)
         rows[row_count++] = {"A", nullptr, "Widgets at left edge"};
-#elif defined(TRAIL_MATE_UI_P4_TOUCH)
+#elif defined(TRAIL_MATE_UI_P4_TOUCH) && !defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
         rows[row_count++] = {"Swipe", nullptr, "More dashboard widgets"};
 #endif
     }
@@ -298,7 +302,9 @@ void openMenuHelpModal()
     {
         rows[row_count++] = {"K", nullptr, "Cycle keyboard backlight"};
     }
+#if !defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
     rows[row_count++] = {"Space", nullptr, "Walkie PTT when monitor is on"};
+#endif
     if (screenshotShortcutHelpEnabled())
     {
         rows[row_count++] = {"ALT", "ALT", "Save screenshot"};
@@ -690,6 +696,9 @@ void setWalkieRecording(bool recording)
 void createTopBar()
 {
     const auto& profile = ui::menu_profile::current();
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    if (!profile.show_top_bar) return;
+#endif
     lv_obj_t* menu_topbar = lv_obj_create(s_runtime.menu_panel);
     lv_obj_set_size(menu_topbar, LV_PCT(100), profile.top_bar_height);
     lv_obj_align(menu_topbar, LV_ALIGN_TOP_MID, 0, 0);

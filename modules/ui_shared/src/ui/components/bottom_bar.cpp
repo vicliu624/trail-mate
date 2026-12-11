@@ -1,6 +1,10 @@
 #include "ui/components/bottom_bar.h"
 
 #include "ui/input/cardputer_softkeys.h"
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+#include "ui/app_runtime.h"
+#include "ui/input/pager_navigation.h"
+#endif
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include <algorithm>
@@ -23,6 +27,20 @@ void plain(lv_obj_t* object)
     lv_obj_set_style_radius(object, 0, LV_PART_MAIN);
     lv_obj_set_scrollbar_mode(object, LV_SCROLLBAR_MODE_OFF);
 }
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+void help_clicked(lv_event_t* event)
+{
+    auto* group = lv_group_get_default();
+    for (auto* device = lv_indev_get_next(nullptr); device; device = lv_indev_get_next(device))
+        if (lv_indev_get_type(device) == LV_INDEV_TYPE_KEYPAD && lv_indev_get_group(device))
+        {
+            group = lv_indev_get_group(device);
+            break;
+        }
+    if (!group) group = app_g;
+    ::ui::input::pager::open_help(static_cast<lv_obj_t*>(lv_event_get_user_data(event)), group);
+}
+#endif
 } // namespace
 
 lv_obj_t* create(lv_obj_t* parent)
@@ -39,8 +57,21 @@ lv_obj_t* create(lv_obj_t* parent)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     ::ui::input::cardputer::softkeys::install_row(bar);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    add_help(bar, parent);
+#endif
     return bar;
 }
+
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+lv_obj_t* add_help(lv_obj_t* bar, lv_obj_t* page)
+{
+    auto* help = add_button(bar, "H Help", help_clicked, page);
+    lv_obj_clear_flag(help, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_group_remove_obj(help);
+    return help;
+}
+#endif
 
 void style_item(lv_obj_t* item)
 {

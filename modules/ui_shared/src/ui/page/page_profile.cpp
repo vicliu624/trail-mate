@@ -257,6 +257,42 @@ PageLayoutProfile make_t_display_p4_profile()
     profile.ime_candidate_button_height = 32;
     profile.ime_keyboard_height = 188;
 #endif
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    // uConsole keeps the shared pages, with desktop mouse/keyboard metrics.
+    profile.name = "uconsole-desktop";
+    profile.variant = LayoutVariant::HybridCompact;
+    profile.large_touch_hitbox = false;
+    profile.top_content_gap = 4;
+    profile.title_font = &lv_font_montserrat_14;
+    profile.body_font = &lv_font_montserrat_14;
+    profile.caption_font = &lv_font_montserrat_12;
+    profile.content_pad_left = 6;
+    profile.content_pad_right = 6;
+    profile.content_pad_top = 4;
+    profile.content_pad_bottom = 4;
+    profile.filter_panel_width = 140;
+    profile.filter_panel_pad_row = 3;
+    profile.filter_button_height = 26;
+    profile.list_panel_pad_row = 3;
+    profile.list_panel_pad_left = 4;
+    profile.list_panel_pad_right = 4;
+    profile.list_panel_margin_bottom = 4;
+    profile.list_item_height = 30;
+    profile.control_button_height = 26;
+    profile.control_button_min_width = 80;
+    profile.compact_button_min_width = 48;
+    profile.modal_min_width = 320;
+    profile.modal_min_height = 160;
+    profile.modal_margin = 12;
+    profile.modal_pad = 8;
+    profile.popup_title_height = 26;
+    profile.icon_picker_button_size = 36;
+    profile.ime_bar_height = 26;
+    profile.ime_toggle_width = 44;
+    profile.ime_toggle_height = 22;
+    profile.ime_candidate_button_height = 24;
+    profile.ime_keyboard_height = 0;
+#endif
     return profile;
 }
 

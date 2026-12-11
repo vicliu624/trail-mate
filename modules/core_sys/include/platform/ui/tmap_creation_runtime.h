@@ -18,6 +18,7 @@ struct Plan
     double west = 0, south = 0, east = 0, north = 0;
     uint8_t min_zoom = 13, max_zoom = 14;
     bool osm = true, terrain = false, satellite = false;
+    bool compress_raster = false;
     uint64_t revision = 1, maximum_bytes = 512ULL * 1024 * 1024;
 };
 enum class Phase : uint8_t

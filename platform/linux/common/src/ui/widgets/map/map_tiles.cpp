@@ -960,7 +960,18 @@ bool create_packaged_tile_card(TileContext& ctx, MapTile& tile, int screen_x, in
     const auto metadata = ctx.packaged->snapshot();
     if (metadata.mode == native::PackagedMapMode::Legacy) return false;
     if (metadata.mode == native::PackagedMapMode::Pending) return true;
-    auto base = metadata.mode == native::PackagedMapMode::Tmap ? ctx.packaged->request(base_tile_ref(tile.z, tile.x, tile.y, tile.map_source)) : nullptr;
+    auto base_ref = base_tile_ref(tile.z, tile.x, tile.y, tile.map_source);
+    // Terrain packs can start above the overview zooms. Keep the selected
+    // source, but use the installed OSM overview where Terrain has no level.
+    // A missing tile inside a supported level remains a coverage miss.
+    if (metadata.mode == native::PackagedMapMode::Tmap &&
+        base_ref.layer == mt::MapTileLayer::Terrain && base_ref.z < 32)
+    {
+        const uint32_t level = uint32_t{1} << base_ref.z;
+        if (metadata.coverage[1] && !(metadata.coverage[1] & level) && (metadata.coverage[0] & level))
+            base_ref.layer = mt::MapTileLayer::Osm;
+    }
+    auto base = metadata.mode == native::PackagedMapMode::Tmap ? ctx.packaged->request(base_ref) : nullptr;
     std::shared_ptr<const native::PackagedMapTile> major, minor, poi;
     bool pending = metadata.mode == native::PackagedMapMode::Tmap && !base;
     if (metadata.mode == native::PackagedMapMode::Tmap)

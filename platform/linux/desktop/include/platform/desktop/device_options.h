@@ -8,6 +8,7 @@
 #include "platform/linux/runtime_mode.h"
 #include "platform/linux/runtime_paths.h"
 #include <string>
+#include <vector>
 
 namespace platform::desktop
 {
@@ -15,10 +16,12 @@ struct DeviceOptions
 {
     std::string title = "Trail Mate";
     std::string ux_pack;
+    std::vector<std::string> disabled_apps;
     int width = 0;
     int height = 0;
     int rotation = 0;
     bool fullscreen = true;
+    bool resize_to_window = false;
     bool hardware_keyboard = false;
     bool auto_keyboard = false;
     bool tmap_creation = false;

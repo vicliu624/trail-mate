@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "@CMAKE_INSTALL_FULL_BINDIR@/trailmate-linux" --profile "@CMAKE_INSTALL_FULL_DATADIR@/trailmate/devices/uconsole.conf" "$@"

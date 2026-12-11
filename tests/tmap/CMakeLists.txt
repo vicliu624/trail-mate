@@ -54,3 +54,8 @@ else()
     target_compile_definitions(tmap_source_probe PRIVATE _FILE_OFFSET_BITS=64)
 endif()
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../navigation" navigation)
+add_executable(tmap_storage_modes storage_modes.cpp
+    ${REPO}/modules/ui_map_runtime/src/map_tiles/tmap_map_tile_source.cpp)
+target_include_directories(tmap_storage_modes PRIVATE
+    ${REPO}/modules/ui_map_runtime/include ${REPO}/modules/ui_presentation/include)
+target_link_libraries(tmap_storage_modes PRIVATE tmap::tmap)

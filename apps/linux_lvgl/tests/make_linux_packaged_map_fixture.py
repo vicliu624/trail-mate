@@ -23,9 +23,13 @@ layers = bytearray()
 for layer, semantic, codec in [(1, 1, 1), (2, 2, 1), (3, 3, 2), (4, 104, 2), (5, 114, 2)]:
     locations = [(x, y) for x in range(131070, 131075) for y in range(131070, 131073)] if layer == 1 else [(131072, 131072)]
     locations.sort(key=lambda xy: tile_key(18, *xy))
+    locations = [(18, x, y) for x, y in locations]
+    if layer == 1:
+        locations.append((17, 65536, 65536))  # OSM overview below Terrain's first zoom.
     table = page(3, len(locations), 32, 4096)
     pixels = bytearray()
-    for row, (x, y) in enumerate(locations):
+    entries = []
+    for z, x, y in locations:
         if codec == 1:
             # Distinct solid native-endian-independent wire pixels.
             color = 0xF800 if layer == 1 else 0x07E0
@@ -40,11 +44,13 @@ for layer, semantic, codec in [(1, 1, 1), (2, 2, 1), (3, 3, 2), (4, 104, 2), (5,
                     visible = abs((py if layer == 4 else px) - 64) < 3
                     rgba = (0, 0, 255, 128 if visible else 0) if layer == 4 else (0, 255, 0, 128 if visible else 0)
                 payload[at * 4:at * 4 + 4] = bytes(rgba)
-        struct.pack_into("<QQIIHHI", table, 64 + row * 32, tile_key(18, x, y), len(pixels), len(payload), len(payload), codec, 0, crc32c(payload))
+        entries.append((tile_key(z, x, y), len(pixels), len(payload), len(payload), codec, 0, crc32c(payload)))
         pixels += payload
+    for row, entry in enumerate(sorted(entries)):
+        struct.pack_into("<QQIIHHI", table, 64 + row * 32, *entry)
     index_id, pixels_id = 100 + layer * 2, 101 + layer * 2
     descriptor = bytearray(96)
-    struct.pack_into("<IHHI", descriptor, 0, layer, semantic, 256, 1 << 18)
+    struct.pack_into("<IHHI", descriptor, 0, layer, semantic, 256, sum(1 << z for z in {p[0] for p in locations}))
     struct.pack_into("<2I", descriptor, 16, index_id, pixels_id)
     layers += descriptor
     sections[index_id] = (10, 2, layer, bytes(4096) + seal(table), len(locations), 4096)
@@ -79,7 +85,7 @@ for identity, (kind, flags, owner, payload, count, root) in sorted(sections.item
 struct.pack_into("<Q", header, 32, 8192 + len(body))
 struct.pack_into("<I", header, 48, len(sections))
 struct.pack_into("<4i", header, 120, -100000, -100000, 100000, 100000)
-struct.pack_into("<I", header, 136, 1 << 18)
+struct.pack_into("<I", header, 136, (1 << 17) | (1 << 18))
 struct.pack_into("<I", header, 164, crc32c(directory))
 struct.pack_into("<I", header, 160, 0)
 struct.pack_into("<I", header, 160, crc32c(header[:256]))

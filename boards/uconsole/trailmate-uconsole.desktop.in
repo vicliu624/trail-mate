@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Trail Mate
+Comment=Trail Mate shared CM0 interface for uConsole
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/trailmate-uconsole
+Icon=trailmate
+Terminal=false
+Categories=Network;
+StartupNotify=true

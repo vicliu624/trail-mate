@@ -81,6 +81,7 @@ std::string plan_json(const tc::Plan& p, const std::filesystem::path& output, co
         << ",\"Tmap\":{\"FileName\":" << json(p.filename) << ",\"PackageKey\":" << json(p.package_key)
         << ",\"CountryCode\":" << json(p.country) << ",\"AdminCode\":" << json(p.admin)
         << ",\"Tier\":\"Custom\",\"Revision\":" << p.revision << ",\"MaximumOutputBytes\":" << p.maximum_bytes
+        << ",\"RasterStorage\":\"" << (p.compress_raster ? "Lz4" : "Raw") << '"'
         << ",\"SourceCacheDirectory\":" << json(cache.string()) << "}}";
     return out.str();
 }
@@ -168,7 +169,7 @@ struct LinuxTmapCreation::Impl
             result.tiles += uint64_t(x(p.east) - x(p.west) + 1) * uint64_t(y(p.south) - y(p.north) + 1) * layers;
         }
         result.raster_bytes = result.tiles * 131072ULL;
-        if (!p.maximum_bytes || p.maximum_bytes > 8ULL * 1024 * 1024 * 1024 || result.raster_bytes > p.maximum_bytes) return invalid("Tile payload exceeds the output budget; reduce area or maximum zoom.");
+        if (!p.maximum_bytes || p.maximum_bytes > 8ULL * 1024 * 1024 * 1024 || (!p.compress_raster && result.raster_bytes > p.maximum_bytes)) return invalid("Tile payload exceeds the output budget; reduce area or maximum zoom.");
         if (source_bytes > (UINT64_MAX - result.raster_bytes * 3 - 64 * 1024 * 1024) / 3) return invalid("Source exceeds the working-space budget.");
         result.working_bytes = result.raster_bytes * 3 + source_bytes * 3 + 64 * 1024 * 1024;
         if (!result.available_bytes || result.working_bytes > result.available_bytes) return invalid("Insufficient free storage for source processing and map staging.");

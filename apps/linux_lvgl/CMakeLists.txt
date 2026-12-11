@@ -17,6 +17,7 @@ option(TRAIL_MATE_LINUX_BUILD_APP "Build the Linux desktop executable" ON)
 option(TRAIL_MATE_LINUX_ENABLE_LR2021 "Build the configurable Linux LR2021 backend" ON)
 option(TRAIL_MATE_LINUX_ENABLE_ONESEG_MEDIA "Build the native 1seg video/PCM engineering composition" OFF)
 option(TRAIL_MATE_LINUX_ENABLE_MEDIA "Build the shared music player with Linux PCM output" ON)
+option(TRAIL_MATE_LINUX_DASHBOARD_WIDGETS "Enable the shared launcher dashboard widgets" ON)
 if(TRAIL_MATE_LINUX_ENABLE_ONESEG_MEDIA)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         message(FATAL_ERROR "1seg TV requires a Linux target")
@@ -106,6 +107,9 @@ if(TRAIL_MATE_LINUX_BUILD_APP)
     endif()
     trailmate_add_linux_ui_shell(trailmate_desktop_ui trailmate_desktop_linux_common
         UX_PACK "${TRAIL_MATE_LINUX_UX_PACK}")
+    if(NOT TRAIL_MATE_LINUX_DASHBOARD_WIDGETS)
+        target_compile_definitions(trailmate_desktop_ui PRIVATE TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS=1)
+    endif()
     add_library(trailmate_linux_sdl_host
         "${TRAIL_MATE_REPO_ROOT}/platform/linux/desktop/src/sdl_lvgl_host.cpp")
     target_link_libraries(trailmate_linux_sdl_host PUBLIC
@@ -646,7 +650,16 @@ if(TRAIL_MATE_LINUX_BUILD_APP)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/make_linux_search_fixture.py"
             "${trailmate_navigation_sdk_source}" "${CMAKE_CURRENT_BINARY_DIR}/linux-search.tmap")
         set_tests_properties(linux_map_search_fixture PROPERTIES FIXTURES_SETUP linux_search_map)
-        add_test(NAME linux_map_search_runtime COMMAND trailmate_linux_map_search_runtime_test "${CMAKE_CURRENT_BINARY_DIR}/linux-search.tmap")
+        foreach(match exact prefix)
+            add_test(NAME linux_map_search_${match}_fixture COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/make_linux_search_fixture.py"
+                "${trailmate_navigation_sdk_source}" "${CMAKE_CURRENT_BINARY_DIR}/linux-search-${match}.tmap" "--relevance-${match}")
+            set_tests_properties(linux_map_search_${match}_fixture PROPERTIES FIXTURES_SETUP linux_search_map)
+        endforeach()
+        add_test(NAME linux_map_search_runtime COMMAND trailmate_linux_map_search_runtime_test
+            "${CMAKE_CURRENT_BINARY_DIR}/linux-search.tmap"
+            "${CMAKE_CURRENT_BINARY_DIR}/linux-search-exact.tmap"
+            "${CMAKE_CURRENT_BINARY_DIR}/linux-search-prefix.tmap")
         set_tests_properties(linux_map_search_runtime PROPERTIES FIXTURES_REQUIRED linux_search_map)
         add_executable(trailmate_linux_navigation_runtime_test tests/linux_navigation_runtime_test.cpp)
         target_link_libraries(trailmate_linux_navigation_runtime_test PRIVATE trailmate_desktop_linux_common)
@@ -1027,11 +1040,11 @@ if(TRAIL_MATE_LINUX_BUILD_APP)
         DESTINATION "${CMAKE_INSTALL_DATADIR}/pixmaps" RENAME trailmate.png
         PERMISSIONS ${TRAIL_MATE_DATA_PERMISSIONS} COMPONENT Runtime)
     if(TRAIL_MATE_LINUX_DEB)
-    trailmate_install_tmap_producer(trailmate-cm0)
         if(NOT TRAIL_MATE_LINUX_DEVICE_CONFIG)
             message(FATAL_ERROR "Debian packaging requires TRAIL_MATE_LINUX_DEVICE_CONFIG")
         endif()
         include("${TRAIL_MATE_LINUX_DEVICE_CONFIG}")
+        trailmate_install_tmap_producer(${CPACK_PACKAGE_NAME})
         install(FILES "${TRAIL_MATE_REPO_ROOT}/third_party/bzip2/LICENSE"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/${CPACK_PACKAGE_NAME}" RENAME copyright-bzip2
             PERMISSIONS ${TRAIL_MATE_DATA_PERMISSIONS} COMPONENT Runtime)
@@ -2011,6 +2024,27 @@ if(BUILD_TESTING)
         add_test(NAME linux_${binding} COMMAND trailmate_linux_${binding}_test)
     endforeach()
     add_executable(trailmate_linux_device_options_test tests/device_options_test.cpp)
+    add_executable(trailmate_uconsole_profile_test tests/uconsole_profile_test.cpp
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/src/ui/menu/menu_profile.cpp"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/src/ui/page/page_profile.cpp")
+    target_include_directories(trailmate_uconsole_profile_test BEFORE PRIVATE
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/stubs"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/include")
+    target_compile_definitions(trailmate_uconsole_profile_test PRIVATE
+        TRAIL_MATE_UI_P4_TOUCH=1 TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS=1)
+    target_compile_options(trailmate_uconsole_profile_test PRIVATE -UNDEBUG)
+    target_link_libraries(trailmate_uconsole_profile_test PRIVATE trailmate_linux_device_options)
+    add_test(NAME uconsole_profile COMMAND trailmate_uconsole_profile_test
+        "${TRAIL_MATE_REPO_ROOT}/boards/uconsole/device.conf")
+    add_executable(trailmate_cm0_page_profile_test
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/test_t_display_p4_page_profile.cpp"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/src/ui/page/page_profile.cpp")
+    target_include_directories(trailmate_cm0_page_profile_test BEFORE PRIVATE
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/stubs"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/include")
+    target_compile_definitions(trailmate_cm0_page_profile_test PRIVATE TRAIL_MATE_UI_P4_TOUCH=1)
+    target_compile_options(trailmate_cm0_page_profile_test PRIVATE -UNDEBUG)
+    add_test(NAME cm0_page_profile COMMAND trailmate_cm0_page_profile_test)
     add_executable(trailmate_linux_gamma_control_probe tests/linux_gamma_control_probe.cpp)
     target_link_libraries(trailmate_linux_gamma_control_probe PRIVATE trailmate_desktop_linux_common)
     add_test(NAME linux_gamma_control

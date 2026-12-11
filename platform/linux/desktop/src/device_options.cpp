@@ -4,6 +4,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 #if defined(__linux__)
 #include <fcntl.h>
@@ -121,9 +122,27 @@ DeviceOptions loadDeviceOptions(const std::string& path)
             else throw std::runtime_error("Unknown Linux runtime mode");
         }
         else if (key == "ux_pack") options.ux_pack = value;
+        else if (key == "disabled_apps")
+        {
+            options.disabled_apps.clear();
+            std::istringstream apps(value);
+            std::string app;
+            while (std::getline(apps, app, ','))
+            {
+                app = trim(app);
+                if (app.empty() || app.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
+                    throw std::runtime_error("Invalid disabled application id");
+                options.disabled_apps.push_back(app);
+            }
+        }
         else if (key == "width") options.width = integer(value);
         else if (key == "height") options.height = integer(value);
         else if (key == "rotation") options.rotation = integer(value);
+        else if (key == "resize_to_window")
+        {
+            if (value != "true" && value != "false") throw std::runtime_error("Invalid window resize policy");
+            options.resize_to_window = value == "true";
+        }
         else if (key == "state_root") options.paths.settings_root = value;
         else if (key == "data_root") options.paths.sd_root = value;
         else if (key == "cache_root") options.paths.cache_root = value;

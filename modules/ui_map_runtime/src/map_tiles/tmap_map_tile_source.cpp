@@ -30,6 +30,19 @@ bool before(const Entry* a, const Entry* b)
     if (a->package.id != b->package.id) return a->package.id < b->package.id;
     return std::strcmp(a->path, b->path) < 0;
 }
+bool sameContent(const Entry& a, const Entry& b)
+{
+    const auto& x = a.package;
+    const auto& y = b.package;
+    bool known = false;
+    for (const auto byte : x.content_build) known |= byte != 0;
+    if (!known) return false;
+    return x.id == y.id && x.series == y.series && x.revision == y.revision && x.content_build == y.content_build &&
+           x.bounds.west == y.bounds.west && x.bounds.east == y.bounds.east &&
+           x.bounds.south == y.bounds.south && x.bounds.north == y.bounds.north &&
+           x.zoom_mask == y.zoom_mask && x.capabilities == y.capabilities && x.specificity == y.specificity &&
+           a.layer_zooms == b.layer_zooms && a.has_pois == b.has_pois;
+}
 uint32_t semantic(MapTileLayer layer)
 {
     const auto n = static_cast<unsigned>(layer);
@@ -62,6 +75,14 @@ MapTileReadResult result(tmap::Status status)
     case tmap::Status::Invalid:
         r.status = MapTileReadStatus::Invalid;
         r.error = -22;
+        break;
+    case tmap::Status::Unsupported:
+        r.status = MapTileReadStatus::Error;
+        r.error = -95;
+        break;
+    case tmap::Status::BufferTooSmall:
+        r.status = MapTileReadStatus::Error;
+        r.error = -28;
         break;
     default:
         r.status = MapTileReadStatus::Error;
@@ -161,8 +182,11 @@ struct TmapMapTileSource::State
     std::array<uint32_t, 13> pending_layers{};
     uint32_t session = 0;
     size_t count = 0, bytes = sizeof(State);
+    uint8_t* encoded = nullptr;
+    size_t encoded_capacity = 0;
     uint32_t switches = 0, switch_log_ms = 0;
     bool complete = false, failed = false;
+    bool unsupported = false;
     struct AnnotationSlot
     {
         tmap::AnnotationCursor cursor{};
@@ -187,6 +211,7 @@ void TmapMapTileSource::reset()
     storage_.closePackage();
     storage_.resetEnumeration();
     if (!state_) return;
+    if (state_->encoded) storage_.release(state_->encoded);
     for (auto& slot : state_->annotation_slots)
         if (slot.payload) storage_.release(slot.payload);
     for (auto* block = state_->blocks; block;)
@@ -221,7 +246,7 @@ tmap::Status TmapMapTileSource::catalog() const
     }
     auto& s = *state_;
     if (s.failed) return tmap::Status::Invalid;
-    if (s.complete) return tmap::Status::Ok;
+    if (s.complete) return !s.count && s.unsupported ? tmap::Status::Unsupported : tmap::Status::Ok;
     for (unsigned scanned = 0; scanned < 8; ++scanned)
     {
         if (!s.pending[0])
@@ -231,11 +256,26 @@ tmap::Status TmapMapTileSource::catalog() const
             {
                 s.complete = true;
                 std::sort(s.entries, s.entries + s.count, before);
+                // Collapse only proven equivalent storage variants. Content from
+                // another revision/build never wins merely through compression.
+                size_t retained = 0;
+                for (size_t i = 0; i < s.count; ++i)
+                {
+                    size_t duplicate = retained;
+                    for (size_t j = 0; j < retained; ++j)
+                        if (sameContent(*s.entries[j], *s.entries[i])) { duplicate = j; break; }
+                    if (duplicate == retained) s.entries[retained++] = s.entries[i];
+                    else if (s.entries[i]->package.raster_storage == preferred_ &&
+                             s.entries[duplicate]->package.raster_storage != preferred_)
+                        s.entries[duplicate] = s.entries[i];
+                }
+                s.count = retained;
+                std::sort(s.entries, s.entries + s.count, before);
                 for (size_t i = 0; i < s.count; ++i)
                     for (unsigned z = 0; z < 32; ++z)
                         if (s.entries[i]->package.zoom_mask & (UINT32_C(1) << z))
                             s.zoom_candidates[z][i / 32] |= UINT32_C(1) << (i % 32);
-                return tmap::Status::Ok;
+                return !s.count && s.unsupported ? tmap::Status::Unsupported : tmap::Status::Ok;
             }
             if (status != tmap::Status::Ok) return status;
         }
@@ -244,6 +284,15 @@ tmap::Status TmapMapTileSource::catalog() const
         auto status = storage_.openPackage(s.pending);
         if (status == tmap::Status::Ok) status = s.reader.open(storage_);
         if (status == tmap::Status::Busy) return status;
+        if (status == tmap::Status::Unsupported)
+        {
+            s.unsupported = true;
+            std::printf("[TMAP][PACKAGE] unsupported path=%s\n", s.pending);
+            s.reader.close();
+            storage_.closePackage();
+            s.pending[0] = 0;
+            continue;
+        }
         if (status != tmap::Status::Ok)
         {
             s.failed = true;
@@ -389,7 +438,20 @@ MapTileReadResult TmapMapTileSource::read(const MapTileRef& ref, uint8_t* output
         r.error = -28;
         return r;
     }
-    status = state_->reader.readTile(tile, output, capacity);
+    auto& s = *state_;
+    if (tile.storage == tmap::RasterStorage::Lz4 && s.encoded_capacity < tile.stored_bytes)
+    {
+        if (s.encoded) storage_.release(s.encoded);
+        s.bytes -= s.encoded_capacity;
+        s.encoded = nullptr;
+        s.encoded_capacity = 0;
+        auto* replacement = static_cast<uint8_t*>(storage_.allocate(tile.stored_bytes, 16));
+        if (!replacement) return result(tmap::Status::IoError);
+        s.bytes += tile.stored_bytes;
+        s.encoded = replacement;
+        s.encoded_capacity = tile.stored_bytes;
+    }
+    status = s.reader.readTile(tile, output, capacity, s.encoded, s.encoded_capacity);
     auto r = result(status);
     r.format = tile.codec == 1 ? MapTileFormat::Rgb565 : MapTileFormat::Rgba8888;
     if (status == tmap::Status::Ok) r.size = tile.bytes;

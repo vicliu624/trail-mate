@@ -1,4 +1,5 @@
 #include "ui/screens/energy_sweep/energy_sweep_page_runtime.h"
+#include "ui/components/bottom_bar.h"
 
 #if defined(ARDUINO) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
 
@@ -2204,7 +2205,11 @@ void build_bottom_bar(lv_obj_t* root)
     lv_obj_clear_flag(s_ui.bottom_bar, LV_OBJ_FLAG_SCROLLABLE);
 
     const lv_coord_t gap = s_layout.compact ? 4 : 8;
-    const lv_coord_t available = s_layout.screen_w - (gap * 5);
+    const lv_coord_t available = s_layout.screen_w - (gap * 5)
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+                                 - 88
+#endif
+        ;
     const lv_coord_t first_width = (available * 30) / 100;
     const lv_coord_t action_width = (available - first_width) / 3;
     lv_coord_t x = gap;
@@ -2238,6 +2243,10 @@ void build_bottom_bar(lv_obj_t* root)
                                 short_screen ? "Back" : "ESC  BACK",
                                 on_back_requested,
                                 nullptr);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    auto* help = ::ui::components::bottom_bar::add_help(s_ui.bottom_bar, root);
+    lv_obj_align(help, LV_ALIGN_RIGHT_MID, -gap, 0);
+#endif
 }
 
 void reset_ui_state()

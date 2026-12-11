@@ -2,6 +2,7 @@
 #include "platform/memory/psram_ptr.h"
 #include "platform/ui/psram_ui_lease.h"
 #include "ui/app_runtime.h"
+#include "ui/components/bottom_bar.h"
 #include "ui/components/two_pane_styles.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/gps/gps_page_runtime.h"
@@ -1291,6 +1292,9 @@ void enter(void* user_data, lv_obj_t* parent)
     styles::apply_label_muted(p.range);
     p.previous = button(footer, LV_SYMBOL_LEFT, profile.control_button_height);
     p.next = button(footer, LV_SYMBOL_RIGHT, profile.control_button_height);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    ::ui::components::bottom_bar::add_help(footer, p.root);
+#endif
     lv_obj_set_width(p.previous, profile.control_button_height);
     lv_obj_set_width(p.next, profile.control_button_height);
     lv_obj_add_event_cb(

@@ -14,6 +14,7 @@
 #include "team/usecase/team_service.h"
 #include "ui/app_runtime.h"
 #include "ui/chat_ui_runtime.h"
+#include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
@@ -1838,6 +1839,9 @@ void team_page_create(lv_obj_t* parent)
 
     init_team_input(input_context_from_lvgl());
     team_page_refresh();
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    ::ui::components::bottom_bar::create(team_page_lvgl_context().root);
+#endif
 }
 
 void team_page_destroy()

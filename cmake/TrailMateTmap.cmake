@@ -1,11 +1,11 @@
 include_guard(GLOBAL)
 include(FetchContent)
 
-# Keep this release/commit aligned with PlatformIO's lib_deps pin. No sibling
-# checkout or copied implementation is used by a normal build.
-set(TRAILMATE_TMAP_VERSION "0.2.0")
-set(TRAILMATE_TMAP_COMMIT "d74b084acb61653149dec1ac161df58a92278cff")
-set(TRAILMATE_TMAP_ARCHIVE_SHA256 "50cda6657a184587a1901aba965b885b335d7bc332793fcbd90cbab2bcfce371")
+# Keep this published release aligned with both PlatformIO dependency pins.
+# The upstream archive includes its MIT license and third-party provenance.
+set(TRAILMATE_TMAP_VERSION "0.3.0")
+set(TRAILMATE_TMAP_COMMIT "967a3feb91f19563d35f24251eb9862c6dde779f")
+set(TRAILMATE_TMAP_ARCHIVE_SHA256 "c8b70d0c3b8864d1efc6882842408593e9c014f76f92d3f13e1a18d852a3d4d7")
 
 function(trailmate_add_tmap)
     if(TARGET tmap::tmap)

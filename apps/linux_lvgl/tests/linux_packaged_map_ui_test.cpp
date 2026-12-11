@@ -151,6 +151,27 @@ int main(int argc, char** argv)
         host.saveScreenshot((root / "satellite.bmp").string());
         const auto satellite = pixel(root / "satellite.bmp", 128, 128);
         assert(std::abs(int(satellite.r) - 11) <= 8 && std::abs(int(satellite.g) - 22) <= 4 && std::abs(int(satellite.b) - 33) <= 8);
+
+        // The requested Terrain selection survives an OSM overview fallback.
+        // Verify actual framebuffer colors and the worker's source, then zoom
+        // into Terrain coverage without selecting the layer a second time.
+        set_map_render_options(1, false);
+        calculate_required_tiles(context, -.0006866, .0006866, 17, 0, 0, true);
+        until([&]
+              { for (const auto& tile : tiles) if (tile.x == 65536 && tile.y == 65536 && tile.z == 17 && tile.map_source == 1 && tile.has_png_file && !tile.packaged_pending) return tile.packaged_base->ref.layer == ui::map_tiles::MapTileLayer::Osm; return false; });
+        lv_refr_now(nullptr);
+        host.present();
+        host.saveScreenshot((root / "terrain-overview.bmp").string());
+        const auto overview = pixel(root / "terrain-overview.bmp", 128, 128);
+        assert(overview.r > 250 && overview.g < 4 && overview.b < 4);
+        calculate_required_tiles(context, -.0006866, .0006866, 18, 0, 0, true);
+        until([&]
+              { for (const auto& tile : tiles) if (tile.x == 131072 && tile.y == 131072 && tile.z == 18 && tile.map_source == 1 && tile.has_png_file && !tile.packaged_pending) return tile.packaged_base->ref.layer == ui::map_tiles::MapTileLayer::Terrain; return false; });
+        lv_refr_now(nullptr);
+        host.present();
+        host.saveScreenshot((root / "terrain-detail.bmp").string());
+        const auto detail = pixel(root / "terrain-detail.bmp", 128, 128);
+        assert(detail.g > 250 && detail.r < 4 && detail.b < 4);
         set_map_render_options(0, true);
         calculate_required_tiles(context, -.0006866, .0006866, 18, 0, 0, true);
         until([&]

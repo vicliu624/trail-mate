@@ -42,8 +42,10 @@
 #include "ui/screens/team/team_page_shell.h"
 #include "ui/startup_ui_shell.h"
 #include "ui/voice_runtime_binding.h"
-#if defined(TRAIL_MATE_ONESEG_MEDIA)
+#if defined(TRAIL_MATE_BUNDLED_FONT_ROOT)
 #include "ui/assets/fonts/bundled_font_root.h"
+#endif
+#if defined(TRAIL_MATE_ONESEG_MEDIA)
 #include "ui/oneseg_tv_app.h"
 #endif
 #include "ui/widgets/reticulum_call_overlay.h"
@@ -70,10 +72,16 @@ bool dispatchTeam(sys::Event* event)
 
 lv_obj_t* findHelpEntry(lv_obj_t* root)
 {
+    if (!lv_obj_is_visible(root)) return nullptr;
     if (lv_obj_check_type(root, &lv_label_class))
     {
         const auto* text = lv_label_get_text(root);
-        if (!std::strcmp(text, "H Help") || !std::strcmp(text, "H ?")) return root;
+        if (!std::strcmp(text, "H Help") || !std::strcmp(text, "H ?"))
+        {
+            if (lv_obj_has_flag(root, LV_OBJ_FLAG_CLICKABLE)) return root;
+            auto* button = lv_obj_get_parent(root);
+            return button && lv_obj_has_flag(button, LV_OBJ_FLAG_CLICKABLE) ? button : root;
+        }
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
         if (auto* found = findHelpEntry(lv_obj_get_child(root, i))) return found;
@@ -112,6 +120,25 @@ ui::startup_ui_shell::Hooks compose(const platform::desktop::DeviceOptions& opti
     flags.map_markers = agenda.markers();
     ui::startup_ui_shell::Hooks hooks;
     hooks.apps = ui::app_catalog_builder::build(flags);
+    if (!options.disabled_apps.empty())
+    {
+        // Descriptors stay owned by the shared catalog/services. Only this
+        // device's visible and launchable application set is narrowed.
+        static AppScreen* selected[ui::kAppCatalogCapacity]{};
+        static ui::StaticAppCatalogState selection{selected, 0};
+        selection.count = 0;
+        for (size_t index = 0; index < ui::catalogCount(hooks.apps); ++index)
+        {
+            auto* app = ui::catalogAt(hooks.apps, index);
+            if (!app || !app->stable_id() ||
+                std::find(options.disabled_apps.begin(), options.disabled_apps.end(), app->stable_id()) != options.disabled_apps.end())
+                continue;
+            if (selection.count == ui::kAppCatalogCapacity)
+                throw std::runtime_error("Device application catalog exceeds capacity");
+            selected[selection.count++] = app;
+        }
+        hooks.apps = ui::makeStaticAppCatalog(&selection);
+    }
     hooks.ux_pack_id = options.ux_pack.c_str();
     hooks.status_refresh_interval_ms = 1000;
     return hooks;

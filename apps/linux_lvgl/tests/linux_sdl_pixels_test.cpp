@@ -148,6 +148,48 @@ int main(int argc, char** argv)
         assert(uploaded == 0);
         lv_obj_clean(screen);
     }
+    {
+        platform::desktop::DeviceOptions options;
+        options.ux_pack = "t_display_p4_touch";
+        options.width = width;
+        options.height = height;
+        options.fullscreen = false;
+        options.resize_to_window = true;
+        platform::desktop::SdlLvglHost host(options);
+        assert(host.pump());
+        auto* screen = lv_screen_active();
+        lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_pad_all(screen, 0, 0);
+        lv_obj_set_style_bg_color(screen, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+        auto* marker = rectangle(0, 0, 20, 20, 0xff0000);
+        lv_obj_align(marker, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+        SDL_Window* window = nullptr;
+        for (unsigned id = 1; id < 32 && !window; ++id) window = SDL_GetWindowFromID(id);
+        assert(window);
+        for (const auto dimensions : {std::pair{640, 360}, std::pair{400, 500}, std::pair{800, 300}})
+        {
+            SDL_SetWindowSize(window, dimensions.first, dimensions.second);
+            SDL_Event resize{};
+            resize.type = SDL_WINDOWEVENT;
+            resize.window.windowID = SDL_GetWindowID(window);
+            resize.window.event = SDL_WINDOWEVENT_SIZE_CHANGED;
+            resize.window.data1 = dimensions.first;
+            resize.window.data2 = dimensions.second;
+            assert(SDL_PushEvent(&resize) == 1);
+            assert(host.pump());
+            assert(lv_display_get_horizontal_resolution(nullptr) == dimensions.first);
+            assert(lv_display_get_vertical_resolution(nullptr) == dimensions.second);
+            lv_refr_now(lv_display_get_default());
+            host.present();
+            assert(render_width == dimensions.first && render_height == dimensions.second);
+            for (int y = 0; y < render_height; ++y)
+                for (int x = 0; x < render_width; ++x)
+                    assert(captured[std::size_t(y) * render_width + x] ==
+                           (x >= render_width - 20 && y >= render_height - 20 ? 0xf800 : 0xffff));
+        }
+        lv_obj_clean(screen);
+    }
     lv_deinit();
     std::puts("Dirty-region clipping, merging, fallback and exact SDL pixels at all four rotations passed");
 }

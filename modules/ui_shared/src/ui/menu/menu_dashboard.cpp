@@ -56,7 +56,9 @@ unsigned page_count(const DashboardUi& state)
 
 bool dashboard_enabled()
 {
-#if defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || defined(ARDUINO_T_LORA_PAGER) || defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    return false;
+#elif defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || defined(ARDUINO_T_LORA_PAGER) || defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     return true;
 #else
     return std::strcmp(ui::menu_profile::current().name, "t_display_p4") == 0;

@@ -1,6 +1,8 @@
 #include "ui/screens/extensions/tmap_creator_page.h"
 #include "platform/ui/tmap_creation_runtime.h"
 #include "ui/app_runtime.h"
+#include "ui/assets/fonts/font_utils.h"
+#include "ui/components/bottom_bar.h"
 #include "ui/input/pager_navigation.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
@@ -105,6 +107,7 @@ void show_error(const std::string& message)
 {
     if (!page || !page->error) return;
     lv_label_set_text(page->error, message.c_str());
+    ::ui::fonts::apply_content_font(page->error, message.c_str(), ::ui::page_profile::resolve_body_font());
     lv_obj_remove_flag(page->error, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_layout(page->root);
     lv_obj_scroll_to_view(page->error, LV_ANIM_OFF);
@@ -206,6 +209,7 @@ lv_obj_t* label(lv_obj_t* parent, const std::string& text)
     lv_obj_set_width(object, LV_PCT(100));
     lv_label_set_long_mode(object, LV_LABEL_LONG_WRAP);
     lv_label_set_text(object, text.c_str());
+    ::ui::fonts::apply_content_font(object, text.c_str(), ::ui::page_profile::resolve_body_font());
     lv_obj_set_style_text_color(object, ::ui::theme::text(), 0);
     return object;
 }
@@ -222,11 +226,20 @@ lv_obj_t* row(lv_obj_t* parent)
     lv_obj_remove_flag(object, LV_OBJ_FLAG_SCROLLABLE);
     return object;
 }
+lv_coord_t control_height(lv_coord_t desktop_extra, lv_coord_t fallback)
+{
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    return ::ui::page_profile::resolve_control_button_height() + desktop_extra;
+#else
+    (void)desktop_extra;
+    return fallback;
+#endif
+}
 lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback)
 {
     auto* object = lv_btn_create(parent);
     const bool dense = ::ui::page_profile::current().dense;
-    lv_obj_set_height(object, dense ? 20 : 36);
+    lv_obj_set_height(object, dense ? 20 : control_height(0, 36));
     lv_obj_set_style_pad_hor(object, dense ? 7 : 12, 0);
     lv_obj_set_style_pad_ver(object, 0, 0);
     lv_obj_set_style_radius(object, dense ? 4 : 6, 0);
@@ -250,7 +263,7 @@ lv_obj_t* field(const char* title, const std::string& value, unsigned index, siz
     lv_obj_set_width(caption, ::ui::page_profile::current().dense ? 62 : 160);
     auto* object = page->fields[index] = lv_textarea_create(line);
     lv_obj_set_flex_grow(object, 1);
-    lv_obj_set_height(object, ::ui::page_profile::current().dense ? 22 : 40);
+    lv_obj_set_height(object, ::ui::page_profile::current().dense ? 22 : control_height(4, 40));
     lv_obj_set_style_pad_all(object, ::ui::page_profile::current().dense ? 2 : 6, 0);
     lv_obj_set_style_radius(object, 3, 0);
     lv_obj_set_style_border_color(object, ::ui::theme::border(), 0);
@@ -259,6 +272,7 @@ lv_obj_t* field(const char* title, const std::string& value, unsigned index, siz
     lv_textarea_set_one_line(object, true);
     lv_textarea_set_max_length(object, maximum);
     lv_textarea_set_text(object, value.c_str());
+    ::ui::fonts::apply_content_font(object, value.c_str(), ::ui::page_profile::resolve_body_font());
     ::ui::widgets::attach_touch_text_editor(object);
     focus(object);
     lv_obj_add_event_cb(
@@ -268,6 +282,7 @@ lv_obj_t* field(const char* title, const std::string& value, unsigned index, siz
         const auto index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event));
         if (page->error) lv_obj_add_flag(page->error, LV_OBJ_FLAG_HIDDEN);
         const std::string text = lv_textarea_get_text(lv_event_get_target_obj(event));
+        ::ui::fonts::apply_content_font(lv_event_get_target_obj(event), text.c_str(), ::ui::page_profile::resolve_body_font());
         if (page->step == 0)
         {
             if (page->coordinates_mode && index < 4) coordinates[index] = text;
@@ -287,8 +302,9 @@ lv_obj_t* dropdown(lv_obj_t* parent, const char* options, unsigned selected)
 {
     auto* object = lv_dropdown_create(parent);
     lv_dropdown_set_options(object, options);
+    ::ui::fonts::apply_content_font(object, options, ::ui::page_profile::resolve_body_font());
     lv_dropdown_set_selected(object, selected);
-    lv_obj_set_height(object, ::ui::page_profile::current().dense ? 22 : 40);
+    lv_obj_set_height(object, ::ui::page_profile::current().dense ? 22 : control_height(4, 40));
     lv_obj_set_style_pad_all(object, ::ui::page_profile::current().dense ? 2 : 6, 0);
     lv_obj_set_style_radius(object, 3, 0);
     lv_obj_set_style_border_color(object, ::ui::theme::border(), 0);
@@ -300,7 +316,7 @@ lv_obj_t* dropdown(lv_obj_t* parent, const char* options, unsigned selected)
         auto* list = lv_dropdown_get_list(lv_event_get_target_obj(event));
         if (!list) return;
         const auto& profile = ::ui::page_profile::current();
-        lv_obj_set_style_text_font(list, profile.dense ? profile.tiny_font : profile.body_font, 0);
+        ::ui::fonts::apply_content_font(list, lv_dropdown_get_options(lv_event_get_target_obj(event)), profile.dense ? profile.tiny_font : profile.body_font);
         lv_obj_set_style_bg_color(list, ::ui::theme::surface(), 0);
         lv_obj_set_style_text_color(list, ::ui::theme::text(), 0);
         lv_obj_set_style_border_color(list, ::ui::theme::border(), 0);
@@ -323,6 +339,7 @@ void update_area_summary()
                   (area.east - area.west) * 111.32 * std::cos((area.north + area.south) * .5 * 3.14159265358979323846 / 180),
                   (area.north - area.south) * 111.32);
     lv_label_set_text(page->area_summary, (area.description + dimensions).c_str());
+    ::ui::fonts::apply_content_font(page->area_summary, area.description.c_str(), ::ui::page_profile::resolve_tiny_font());
 }
 void render_after_search(void*)
 {
@@ -481,6 +498,7 @@ void progress()
     if (text != page->last_status)
     {
         lv_label_set_text(page->status, text.c_str());
+        ::ui::fonts::apply_content_font(page->status, text.c_str(), ::ui::page_profile::resolve_body_font());
         page->last_status = text;
     }
     const int percent = state.phase == tc::Phase::Succeeded ? 100 : std::clamp(state.percent, 0, 100);
@@ -551,8 +569,10 @@ void render()
     auto* title = label(header, heading);
     lv_obj_set_width(title, 0);
     lv_obj_set_flex_grow(title, 1);
+#if !defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
     auto* help = label(header, "H Help");
     lv_obj_set_width(help, LV_SIZE_CONTENT);
+#endif
     ::ui::input::pager::install_help(page->root, title);
     auto* body = page->body = lv_obj_create(page->root);
     lv_obj_set_width(body, LV_PCT(100));
@@ -657,6 +677,11 @@ void render()
                 { quality = 4; lv_dropdown_set_selected(page->fields[0], quality); },
                 LV_EVENT_VALUE_CHANGED, nullptr);
         }
+        page->fields[3] = dropdown(body, "Raw pixels\nLossless compression (LZ4)", draft.compress_raster ? 1 : 0);
+        lv_obj_set_width(page->fields[3], LV_PCT(100));
+        lv_obj_add_event_cb(page->fields[3], [](lv_event_t* event)
+            { draft.compress_raster = lv_dropdown_get_selected(lv_event_get_target_obj(event)) == 1; },
+            LV_EVENT_VALUE_CHANGED, nullptr);
         auto* hint = label(body, "Map data downloads automatically. POI, search and labels are included.");
         lv_obj_set_style_text_font(hint, profile.tiny_font, 0);
     }
@@ -743,6 +768,9 @@ void render()
         if (!page->step) button(navigation, page->coordinates_mode ? "Region search" : "Coordinates", [](lv_event_t*)
                                 { page->coordinates_mode = !page->coordinates_mode; render(); });
     }
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    ::ui::components::bottom_bar::add_help(navigation, page->root);
+#endif
     auto* hint = label(navigation, "Tab / Enter");
     lv_obj_set_width(hint, 0);
     lv_obj_set_flex_grow(hint, 1);

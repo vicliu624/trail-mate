@@ -26,7 +26,8 @@ class TmapMapTileSource final : public IMapTileSource
 {
   public:
     static constexpr size_t kMaxPackages = 256;
-    explicit TmapMapTileSource(TmapStorage& storage) : storage_(storage) {}
+    explicit TmapMapTileSource(TmapStorage& storage, tmap::RasterStorage preferred = tmap::RasterStorage::Raw)
+        : storage_(storage), preferred_(preferred) {}
     ~TmapMapTileSource() override;
     TmapMapTileSource(const TmapMapTileSource&) = delete;
     TmapMapTileSource& operator=(const TmapMapTileSource&) = delete;
@@ -44,6 +45,7 @@ class TmapMapTileSource final : public IMapTileSource
   private:
     struct State;
     TmapStorage& storage_;
+    tmap::RasterStorage preferred_;
     mutable State* state_ = nullptr;
     tmap::Status catalog() const;
     tmap::Status select(const MapTileRef& ref, tmap::Tile& tile) const;

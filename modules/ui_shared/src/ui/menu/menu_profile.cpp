@@ -169,6 +169,14 @@ MenuLayoutProfile make_t_display_p4_profile()
     profile.badge_offset_x = 2;
     profile.badge_offset_y = -3;
     profile.max_columns = 4;
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    // The same launcher fills the space normally reserved for the widget dock.
+    profile.max_columns = 0;
+    profile.input_mode = InputMode::Hybrid;
+    profile.directional_key_nav = true;
+    profile.show_top_bar = false;
+    profile.grid_top_offset = 10;
+#endif
     return profile;
 }
 

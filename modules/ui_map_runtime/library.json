@@ -12,6 +12,6 @@
     ]
   },
   "dependencies": {
-    "tmap": "https://github.com/vicliu624/tmap.git#d74b084acb61653149dec1ac161df58a92278cff"
+    "tmap": "https://github.com/vicliu624/tmap.git#967a3feb91f19563d35f24251eb9862c6dde779f"
   }
 }

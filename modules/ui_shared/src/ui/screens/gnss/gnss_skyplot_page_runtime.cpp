@@ -4,6 +4,7 @@
 #include "platform/ui/gps_runtime.h"
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
+#include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/ui_common.h"
@@ -521,7 +522,10 @@ SkyPlotLayout resolve_layout(lv_coord_t parent_w, lv_coord_t parent_h, lv_coord_
         return make_wide_720_layout(parent_w, parent_h, top_bar_h);
     }
 
-    if (::ui::page_profile::current().large_touch_hitbox &&
+    if (
+#if !defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+        ::ui::page_profile::current().large_touch_hitbox &&
+#endif
         is_large_touch_canvas(parent_w, parent_h))
     {
         return make_large_touch_layout(parent_w, parent_h, top_bar_h);
@@ -1321,7 +1325,13 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
     lv_coord_t parent_h = lv_obj_get_height(parent);
     const auto& profile = ::ui::page_profile::current();
     const lv_coord_t top_bar_h = profile.top_bar_height;
-    s_layout = resolve_layout(parent_w, parent_h, top_bar_h);
+    s_layout = resolve_layout(parent_w,
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+                              parent_h - ::ui::components::bottom_bar::kHeight,
+#else
+                              parent_h,
+#endif
+                              top_bar_h);
     s_ui.compact_layout = s_layout.compact_layout;
 
     const lv_coord_t screen_w = s_layout.screen_w;
@@ -1329,6 +1339,9 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
 
     s_ui.root = lv_obj_create(parent);
     lv_obj_set_size(s_ui.root, screen_w, screen_h);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    lv_obj_set_height(s_ui.root, parent_h);
+#endif
     lv_obj_set_style_bg_color(s_ui.root, lv_color_hex(kColorWarmBg), 0);
     lv_obj_set_style_bg_opa(s_ui.root, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_ui.root, 0, 0);
@@ -1662,6 +1675,10 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
         set_status_overlay_visible(false);
     }
 
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    auto* footer = ::ui::components::bottom_bar::create(s_ui.root);
+    lv_obj_align(footer, LV_ALIGN_BOTTOM_MID, 0, 0);
+#endif
     return s_ui.root;
 }
 

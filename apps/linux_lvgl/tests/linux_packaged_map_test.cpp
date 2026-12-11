@@ -64,7 +64,7 @@ int main(int argc, char** argv)
         native::PackagedMapSession session(root);
         const auto snapshot = prepared(session);
         assert(snapshot.mode == native::PackagedMapMode::Tmap);
-        assert(snapshot.coverage[0] == (1U << 18) && snapshot.coverage[2] == (1U << 18));
+        assert(snapshot.coverage[0] == ((1U << 17) | (1U << 18)) && snapshot.coverage[2] == (1U << 18));
         auto base = read(session, ref);
         assert(base->result.status == mt::MapTileReadStatus::Ready && base->result.format == mt::MapTileFormat::Rgb565);
         assert(base->result.size == 131072 && base->data()[0] == 0 && base->data()[1] == 248);

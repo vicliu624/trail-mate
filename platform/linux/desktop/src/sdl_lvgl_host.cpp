@@ -44,6 +44,36 @@ struct SdlLvglHost::Impl
     bool running = true;
     DirtyRegions dirty;
 
+    void resize(int window_width, int window_height)
+    {
+        if (!options.resize_to_window || window_width <= 0 || window_height <= 0 ||
+            window_width > 8192 || window_height > 8192) return;
+        const bool quarter_turn = options.rotation == 90 || options.rotation == 270;
+        const int width = quarter_turn ? window_height : window_width;
+        const int height = quarter_turn ? window_width : window_height;
+        if (width == options.width && height == options.height) return;
+        std::vector<std::uint16_t> resized(static_cast<std::size_t>(width) * height);
+        auto* replacement = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565,
+                                              SDL_TEXTUREACCESS_STREAMING, width, height);
+        if (!replacement) throw std::runtime_error(std::string("SDL_CreateTexture resize: ") + SDL_GetError());
+        cancelInput();
+        lv_display_set_resolution(display, width, height);
+        lv_display_set_buffers(display, resized.data(), nullptr,
+                               static_cast<uint32_t>(resized.size() * sizeof(std::uint16_t)),
+                               LV_DISPLAY_RENDER_MODE_DIRECT);
+        pixels.swap(resized);
+        SDL_DestroyTexture(texture);
+        texture = replacement;
+        options.width = width;
+        options.height = height;
+        if (SDL_RenderSetLogicalSize(renderer, window_width, window_height) != 0)
+            throw std::runtime_error(std::string("SDL_RenderSetLogicalSize resize: ") + SDL_GetError());
+        point.x = std::clamp<int32_t>(point.x, 0, width - 1);
+        point.y = std::clamp<int32_t>(point.y, 0, height - 1);
+        lv_obj_invalidate(lv_display_get_screen_active(display));
+        dirty.invalidate();
+    }
+
     ~Impl()
     {
         cancelInput();
@@ -196,7 +226,7 @@ SdlLvglHost::SdlLvglHost(const DeviceOptions& options) : impl_(std::make_unique<
     const int physical_height = quarter_turn ? options.width : options.height;
     state.window = SDL_CreateWindow(options.title.c_str(), SDL_WINDOWPOS_CENTERED,
                                     SDL_WINDOWPOS_CENTERED, physical_width, physical_height,
-                                    options.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                                    options.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE);
     require(state.window != nullptr, "SDL_CreateWindow");
     state.renderer = SDL_CreateRenderer(state.window, -1, SDL_RENDERER_ACCELERATED);
     if (!state.renderer) state.renderer = SDL_CreateRenderer(state.window, -1, SDL_RENDERER_SOFTWARE);
@@ -285,6 +315,8 @@ bool SdlLvglHost::pump()
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
+        if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+            state.resize(event.window.data1, event.window.data2);
         if (event.type == SDL_QUIT ||
             (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE) ||
             (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_F4 &&

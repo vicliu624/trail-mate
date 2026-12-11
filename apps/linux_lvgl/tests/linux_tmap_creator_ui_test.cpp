@@ -2,7 +2,9 @@
 #include "platform/linux/resource_pack_tasks.h"
 #include "platform/ui/tmap_creation_runtime.h"
 #include "ui/app_runtime.h"
+#include "ui/assets/fonts/bundled_font_root.h"
 #include "ui/input/pager_navigation.h"
+#include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/extensions/extensions_page_runtime.h"
 #include "ui/screens/extensions/tmap_creator_page.h"
@@ -58,7 +60,7 @@ struct Service final : tc::Service
     {
         area_state.query = query;
         ++area_state.revision;
-        area_state.results = {{"R10", "Test area", "Test area, Yunnan, China", "CN", 102.70, 25, 102.71, 25.01}};
+        area_state.results = {{"R10", "贡山独龙族怒族自治县", "贡山独龙族怒族自治县，云南，中国", "CN", 102.70, 25, 102.71, 25.01}};
         return true;
     }
     tc::AreaSearchSnapshot areaSearch() override { return area_state; }
@@ -91,6 +93,7 @@ int main(int argc, char** argv)
     setenv("TRAIL_MATE_SETTINGS_ROOT", data_root, 1);
     setenv("TRAIL_MATE_SD_ROOT", data_root, 1);
     setenv("TRAIL_MATE_PACK_CATALOG_URL", "http://127.0.0.1:1/catalog.json", 1);
+    if (argc > 3) assert(ui::i18n::configure_bundled_font_root(argv[3]));
     lv_init();
     lv_tick_set_cb([]
                    { return now_ms; });
@@ -145,9 +148,56 @@ int main(int argc, char** argv)
                 lv_obj_send_event(found[i], LV_EVENT_VALUE_CHANGED, nullptr);
             }
         };
+        if (argc > 3)
+        {
+            const auto check_chinese = [](lv_obj_t* object)
+            {
+                lv_font_glyph_dsc_t glyph{};
+                assert(lv_font_get_glyph_dsc(lv_obj_get_style_text_font(object, LV_PART_MAIN), &glyph, 0x8D21, 0));
+                assert(!glyph.is_placeholder);
+            };
+            fill({"贡山独龙族怒族自治县"});
+            std::vector<lv_obj_t*> editors;
+            fields(root, editors);
+            check_chinese(editors.front());
+            click("Search");
+            lv_obj_t* dropdown = nullptr;
+            for (auto* object : {root})
+            {
+                const auto find = [&](const auto& self, lv_obj_t* candidate) -> lv_obj_t*
+                {
+                    if (lv_obj_check_type(candidate, &lv_dropdown_class)) return candidate;
+                    for (uint32_t i = 0; i < lv_obj_get_child_count(candidate); ++i)
+                        if (auto* found = self(self, lv_obj_get_child(candidate, i))) return found;
+                    return nullptr;
+                };
+                dropdown = find(find, object);
+            }
+            assert(dropdown && std::strstr(lv_dropdown_get_options(dropdown), "贡山"));
+            check_chinese(dropdown);
+            lv_dropdown_open(dropdown);
+            step();
+            check_chinese(lv_dropdown_get_list(dropdown));
+            host.saveScreenshot((std::string(argv[2]) + ".chinese.bmp").c_str());
+            lv_dropdown_close(dropdown);
+        }
         click("Coordinates");
         fill({"102.70", "25", "102.71", "25.01"});
         click("Next");
+        const auto select_storage = [&](const auto& self, lv_obj_t* candidate) -> bool
+        {
+            if (lv_obj_check_type(candidate, &lv_dropdown_class) &&
+                std::strstr(lv_dropdown_get_options(candidate), "Lossless compression (LZ4)"))
+            {
+                lv_dropdown_set_selected(candidate, 1);
+                lv_obj_send_event(candidate, LV_EVENT_VALUE_CHANGED, nullptr);
+                return true;
+            }
+            for (uint32_t i = 0; i < lv_obj_get_child_count(candidate); ++i)
+                if (self(self, lv_obj_get_child(candidate, i))) return true;
+            return false;
+        };
+        assert(select_storage(select_storage, root));
         click("Next");
         fill({"Created on device", "device-area.tmap"});
         click("Next");
@@ -160,6 +210,7 @@ int main(int argc, char** argv)
         }
         click("Create");
         assert(service.received.download_source && service.received.name == "Created on device" && service.received.west == 102.70 && service.received.max_zoom == 14);
+        assert(service.received.compress_raster);
         click("Close");
         assert(closed == 1 && service.state.busy);
         extensions::ui::tmap_creator::open(
