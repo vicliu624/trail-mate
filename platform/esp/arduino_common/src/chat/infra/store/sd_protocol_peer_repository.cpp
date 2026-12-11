@@ -62,37 +62,6 @@ storage_contracts::StorageOperationResultKind operationFailureKind(
     }
 }
 
-MeshPeerDirectoryStatus maintenanceStatus(
-    const storage_contracts::StorageOperationResult& result)
-{
-    switch (result.kind)
-    {
-    case storage_contracts::StorageOperationResultKind::StateBusy:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::Busy);
-    case storage_contracts::StorageOperationResultKind::DeviceUnavailable:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::DeviceUnavailable);
-    case storage_contracts::StorageOperationResultKind::IoError:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::IoError);
-    case storage_contracts::StorageOperationResultKind::RetryLater:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::Busy);
-    case storage_contracts::StorageOperationResultKind::StaleGeneration:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::Busy);
-    case storage_contracts::StorageOperationResultKind::Cancelled:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::StorageUnavailable);
-    case storage_contracts::StorageOperationResultKind::Completed:
-    case storage_contracts::StorageOperationResultKind::InProgress:
-    default:
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::IoError);
-    }
-}
-
 constexpr const char* kRoot = "/data/v2";
 constexpr MeshProtocol kProtocols[] = {
     MeshProtocol::Meshtastic,

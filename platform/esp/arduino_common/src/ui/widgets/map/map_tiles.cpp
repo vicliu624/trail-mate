@@ -1868,11 +1868,6 @@ static void release_tile_decode_cache_usage()
 /**
  * Find cached decoded tile image
  */
-static DecodedTileCache* find_cached_tile(int x, int y, int z, uint8_t map_source)
-{
-    return decoded_tile_cache().find(base_tile_ref(z, x, y, map_source));
-}
-
 static DecodedTileCache* find_cached_tile_ref(const ui::map_tiles::MapTileRef& ref)
 {
     return decoded_tile_cache().find(ref);

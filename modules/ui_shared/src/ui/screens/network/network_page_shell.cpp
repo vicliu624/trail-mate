@@ -2072,13 +2072,6 @@ void add_terminal_spacer(lv_coord_t height = 3)
     ::ui::components::two_pane_layout::make_non_scrollable(spacer);
 }
 
-void add_terminal_pair(const char* key, const char* value)
-{
-    char line[192] = {};
-    std::snprintf(line, sizeof(line), "%s %s", key ? key : "", value ? value : "");
-    add_terminal_label(line, kTerminalDim, tiny_font(), LV_LABEL_LONG_DOT);
-}
-
 void add_terminal_link_text(const char* target, const char* label)
 {
     char text[192] = {};

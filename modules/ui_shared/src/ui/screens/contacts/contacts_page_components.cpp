@@ -45,8 +45,6 @@
 #include "ui/screens/contacts/contacts_state.h"
 #include "ui/screens/contacts/contacts_team_snapshot_source.h"
 #include "ui/screens/node_info/node_info_page_components.h"
-#include "ui/team_actions/team_action_runtime_sink.h"
-#include "ui/team_actions/team_runtime_adapters.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/busy_overlay.h"
 #include "ui/widgets/reticulum_ping_overlay.h"
@@ -94,11 +92,7 @@ static lv_coord_t page_button_height()
 
 static lv_group_t* s_conv_group = nullptr;
 static lv_group_t* s_conv_prev_group = nullptr;
-static std::unique_ptr<::ui::presentation_sources::ITeamChatCommandPort> s_team_chat_command_port;
-static std::unique_ptr<::ui::team_actions::ITeamLocationSource> s_team_location_source;
-static std::unique_ptr<::ui::team_actions::TeamActionRuntimeSink> s_team_action_sink;
 static std::unique_ptr<::ui::presentation_sources::TeamChatPresentationSource> s_team_chat_source;
-static team::TeamController* s_team_action_controller = nullptr;
 static std::unique_ptr<contacts::ui::ContactsTeamSnapshotSource> s_team_snapshot_source;
 static ::ui::components::shortcut_help_modal::State s_help_modal{};
 static ::ui::widgets::TopBar s_reticulum_node_info_top_bar{};
@@ -214,7 +208,6 @@ lv_style_selector_t selector_for_state(lv_state_t state)
 
 // --- Forward declarations (same behavior as original) ---
 static std::string format_time_status(uint32_t last_seen);
-[[maybe_unused]] static std::string format_snr(float snr);
 
 static void on_filter_focused(lv_event_t* e);
 static void on_list_item_clicked(lv_event_t* e);
@@ -677,18 +670,9 @@ static std::string contacts_team_title()
     return contacts::ui::contactsTeamDisplayName(snapshot, "Team");
 }
 
-static void reset_contacts_team_action_seam()
-{
-    s_team_action_sink.reset();
-    s_team_location_source.reset();
-    s_team_chat_command_port.reset();
-    s_team_action_controller = nullptr;
-    s_team_snapshot_source.reset();
-}
-
 static void reset_contacts_team_chat_runtime()
 {
-    reset_contacts_team_action_seam();
+    s_team_snapshot_source.reset();
     s_team_chat_source.reset();
 }
 
@@ -713,46 +697,6 @@ static void reset_conversation_runtime_state()
     s_conv_prev_group = nullptr;
 }
 
-static ::ui::team_actions::ITeamActionSink* contacts_team_action_sink()
-{
-    team::TeamController* controller = app::teamFacade().getTeamController();
-    if (controller == nullptr)
-    {
-        reset_contacts_team_action_seam();
-        return nullptr;
-    }
-    if (controller != s_team_action_controller)
-    {
-        reset_contacts_team_action_seam();
-        s_team_action_controller = controller;
-    }
-
-    if (!s_team_chat_command_port)
-    {
-        s_team_chat_command_port =
-            std::unique_ptr<::ui::presentation_sources::ITeamChatCommandPort>(
-                new ::ui::team_actions::TeamControllerChatCommandPort(
-                    *controller));
-    }
-    if (!s_team_location_source)
-    {
-        s_team_location_source =
-            std::unique_ptr<::ui::team_actions::ITeamLocationSource>(
-                new ::ui::team_actions::GpsTeamLocationSource());
-    }
-    if (!s_team_action_sink)
-    {
-        s_team_action_sink =
-            std::unique_ptr<::ui::team_actions::TeamActionRuntimeSink>(
-                new ::ui::team_actions::TeamActionRuntimeSink(
-                    team::ui::team_ui_snapshot_store(),
-                    team::ui::team_ui_chat_log_store(),
-                    s_team_chat_command_port.get(),
-                    s_team_location_source.get()));
-    }
-    return s_team_action_sink.get();
-}
-
 static ::ui::presentation_sources::TeamChatPresentationSource& contacts_team_chat_source()
 {
     if (!s_team_chat_source)
@@ -764,26 +708,6 @@ static ::ui::presentation_sources::TeamChatPresentationSource& contacts_team_cha
                     team::ui::team_ui_chat_log_store()));
     }
     return *s_team_chat_source;
-}
-
-static const char* team_action_failure_message(
-    ::ui::UiActionResult result,
-    const char* default_message,
-    bool location_action = false)
-{
-    if (result.failure == ::ui::UiActionFailure::NotReady)
-    {
-        return location_action ? "Team location not ready" : "Team keys not ready";
-    }
-    if (result.failure == ::ui::UiActionFailure::Unsupported)
-    {
-        return "Team chat unsupported";
-    }
-    if (result.failure == ::ui::UiActionFailure::InvalidInput)
-    {
-        return "Message unavailable";
-    }
-    return default_message;
 }
 
 static uint32_t current_timestamp_seconds()

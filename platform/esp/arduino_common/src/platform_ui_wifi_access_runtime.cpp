@@ -24,7 +24,6 @@ namespace
 constexpr std::uint32_t kWakeProtectionMs = 6000;
 constexpr std::uint32_t kConnectBackoffMs = 10000;
 constexpr std::uint32_t kForegroundDownloadSettleMs = 1500;
-constexpr std::size_t kClientCount = 6;
 
 struct RuntimeState
 {
@@ -69,12 +68,6 @@ bool is_http_kind(AccessKind kind)
     return kind == AccessKind::HttpMetadata ||
            kind == AccessKind::HttpDownload ||
            kind == AccessKind::OtaDownload;
-}
-
-std::size_t client_index(Client client)
-{
-    const std::size_t index = static_cast<std::size_t>(client);
-    return index < kClientCount ? index : 0;
 }
 
 bool link_is_empty(const std::uint8_t* link_id)

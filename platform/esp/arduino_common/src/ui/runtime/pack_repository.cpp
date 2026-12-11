@@ -735,12 +735,6 @@ bool posix_dir_exists(const std::string& path)
     return posix_stat_path(path, st) && S_ISDIR(st.st_mode);
 }
 
-std::string host_path_for_logical_path(const std::string& logical_path, bool allow_format_on_fail)
-{
-    return host_path_from_normalized_lvgl_path(
-        normalize_pack_path(logical_path, allow_format_on_fail));
-}
-
 bool remove_file_if_exists(const std::string& logical_path);
 void log_lvgl_path_probe(const char* scope, const std::string& logical_path);
 
@@ -2366,20 +2360,6 @@ std::size_t json_size_t(cJSON* object, const char* key)
         return 0;
     }
     return static_cast<std::size_t>(item->valuedouble);
-}
-
-std::uint64_t json_u64(cJSON* object, const char* key)
-{
-    if (!object || !key)
-    {
-        return 0;
-    }
-    cJSON* item = cJSON_GetObjectItemCaseSensitive(object, key);
-    if (!cJSON_IsNumber(item))
-    {
-        return 0;
-    }
-    return static_cast<std::uint64_t>(item->valuedouble);
 }
 
 std::vector<std::string> json_string_array(cJSON* object, const char* key)

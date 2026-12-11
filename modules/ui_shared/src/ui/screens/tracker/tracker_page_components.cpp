@@ -674,78 +674,6 @@ bool extract_tag_text(const std::string& line, const char* tag, std::string& out
     return true;
 }
 
-bool parse_comma_coordinate_token(const std::string& token,
-                                  double& lat,
-                                  double& lon,
-                                  double& altitude_m,
-                                  bool& has_altitude)
-{
-    const char* ptr = token.c_str();
-    char* end = nullptr;
-    const double parsed_lon = std::strtod(ptr, &end);
-    if (end == ptr || *end != ',')
-    {
-        return false;
-    }
-    ptr = end + 1;
-    const double parsed_lat = std::strtod(ptr, &end);
-    if (end == ptr)
-    {
-        return false;
-    }
-    double parsed_alt = 0.0;
-    bool parsed_has_alt = false;
-    if (*end == ',')
-    {
-        ptr = end + 1;
-        char* alt_end = nullptr;
-        parsed_alt = std::strtod(ptr, &alt_end);
-        parsed_has_alt = alt_end != ptr;
-    }
-    if (!std::isfinite(parsed_lat) || !std::isfinite(parsed_lon))
-    {
-        return false;
-    }
-    lat = parsed_lat;
-    lon = parsed_lon;
-    altitude_m = parsed_alt;
-    has_altitude = parsed_has_alt && std::isfinite(parsed_alt);
-    return true;
-}
-
-bool parse_space_coordinate_text(const std::string& text,
-                                 double& lat,
-                                 double& lon,
-                                 double& altitude_m,
-                                 bool& has_altitude)
-{
-    const char* ptr = text.c_str();
-    char* end = nullptr;
-    const double parsed_lon = std::strtod(ptr, &end);
-    if (end == ptr)
-    {
-        return false;
-    }
-    ptr = end;
-    const double parsed_lat = std::strtod(ptr, &end);
-    if (end == ptr)
-    {
-        return false;
-    }
-    ptr = end;
-    const double parsed_alt = std::strtod(ptr, &end);
-    const bool parsed_has_alt = end != ptr;
-    if (!std::isfinite(parsed_lat) || !std::isfinite(parsed_lon))
-    {
-        return false;
-    }
-    lat = parsed_lat;
-    lon = parsed_lon;
-    altitude_m = parsed_alt;
-    has_altitude = parsed_has_alt && std::isfinite(parsed_alt);
-    return true;
-}
-
 void append_preview_route_point(double lat, double lon, double altitude_m, bool has_altitude, bool break_before)
 {
     if (!std::isfinite(lat) || !std::isfinite(lon))
@@ -3022,16 +2950,6 @@ lv_obj_t* create_list_item_button(const std::string& text, intptr_t user_data, b
     return btn;
 }
 
-void create_empty_state(const std::string& text)
-{
-    lv_obj_t* label = lv_label_create(g_tracker_state.list_container);
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-    lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
-    ::ui::i18n::set_content_label_text_raw(label, text.c_str());
-    lv_obj_set_style_text_color(label, lv_color_hex(kPanelTextMuted), 0);
-}
-
 void sync_list_item_checked_states()
 {
     auto& state = g_tracker_state;
@@ -3062,37 +2980,6 @@ void sync_list_item_checked_states()
             lv_obj_clear_state(btn, LV_STATE_CHECKED);
         }
     }
-}
-
-lv_obj_t* first_visible_list_item()
-{
-    auto& state = g_tracker_state;
-    if (!state.list_container)
-    {
-        return state.start_stop_btn;
-    }
-
-    const uint32_t child_count = lv_obj_get_child_count(state.list_container);
-    for (uint32_t index = 0; index < child_count; ++index)
-    {
-        lv_obj_t* btn = lv_obj_get_child(state.list_container, index);
-        if (btn && lv_obj_has_state(btn, LV_STATE_CHECKED) &&
-            !lv_obj_has_flag(btn, LV_OBJ_FLAG_HIDDEN) &&
-            !lv_obj_has_state(btn, LV_STATE_DISABLED))
-        {
-            return btn;
-        }
-    }
-    for (uint32_t index = 0; index < child_count; ++index)
-    {
-        lv_obj_t* btn = lv_obj_get_child(state.list_container, index);
-        if (btn && !lv_obj_has_flag(btn, LV_OBJ_FLAG_HIDDEN) &&
-            !lv_obj_has_state(btn, LV_STATE_DISABLED))
-        {
-            return btn;
-        }
-    }
-    return state.start_stop_btn;
 }
 
 void focus_mode_panel()

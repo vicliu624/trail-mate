@@ -126,24 +126,6 @@ const char* text_unavailable_message_for_conversation(
                : chat_support::local_text_chat_unavailable_message();
 }
 
-std::string reticulum_destination_label(const chat::ReticulumPeerIdentity& identity)
-{
-    if (!chat::hasReticulumDestinationIdentity(identity))
-    {
-        return std::string();
-    }
-
-    char buf[9] = {};
-    std::snprintf(buf,
-                  sizeof(buf),
-                  "%02X%02X%02X%02X",
-                  static_cast<unsigned>(identity.destination_hash[0]),
-                  static_cast<unsigned>(identity.destination_hash[1]),
-                  static_cast<unsigned>(identity.destination_hash[2]),
-                  static_cast<unsigned>(identity.destination_hash[3]));
-    return buf;
-}
-
 std::string reticulum_contact_display_name(const chat::ConversationId& conv)
 {
     if (!has_reticulum_destination(conv))

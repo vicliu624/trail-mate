@@ -1178,21 +1178,6 @@ static chat::MeshProtocol selected_protocol()
         static_cast<chat::MeshProtocol>(g_settings.chat_protocol));
 }
 
-static bool is_meshcore_protocol_selected()
-{
-    return selected_protocol() == chat::MeshProtocol::MeshCore;
-}
-
-static bool is_meshtastic_protocol_selected()
-{
-    return selected_protocol() == chat::MeshProtocol::Meshtastic;
-}
-
-static bool is_reticulum_protocol_selected()
-{
-    return chat::infra::isReticulumMeshProtocol(selected_protocol());
-}
-
 static chat::ReticulumInterfacePolicy reticulum_bearer_policy_from_value(int value)
 {
     switch (value)

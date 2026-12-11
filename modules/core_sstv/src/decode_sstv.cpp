@@ -278,14 +278,6 @@ uint8_t c_sstv_decoder ::frequency_to_brightness(uint16_t x)
     return std::min(std::max(brightness, (int16_t)0), (int16_t)255);
 }
 
-bool parity_check(uint8_t x)
-{
-    x ^= x >> 4;
-    x ^= x >> 2;
-    x ^= x >> 1;
-    return (~x) & 1;
-}
-
 c_sstv_decoder ::c_sstv_decoder(float Fs)
 {
 

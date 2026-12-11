@@ -128,16 +128,6 @@ bool parse_route_image_name(const std::string& name,
     return true;
 }
 
-std::filesystem::path resolve_route_path(const std::string& path_or_name)
-{
-    std::filesystem::path candidate(path_or_name);
-    if (candidate.is_absolute())
-    {
-        return candidate;
-    }
-    return route_dir_path() / candidate;
-}
-
 void set_batch_status_locked(RouteImageDownloadPhase phase,
                              bool busy,
                              const std::string& asset_id,

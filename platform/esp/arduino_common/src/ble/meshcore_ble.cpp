@@ -254,22 +254,6 @@ bool parseBoolValue(const char* value, bool* out)
     return false;
 }
 
-const char* meshCoreCompatManufacturerName()
-{
-#if defined(ARDUINO_T_DECK_PRO)
-    return "LilyGo T-Deck Pro";
-#elif defined(ARDUINO_T_DECK)
-    return "LilyGo T-Deck";
-#elif defined(ARDUINO_LILYGO_TWATCH_S3)
-    return "LilyGo T-Watch S3";
-#elif defined(ARDUINO_LILYGO_LORA_SX1262) || defined(ARDUINO_LILYGO_LORA_SX1280) || \
-    defined(ARDUINO_LILYGO_LORA_LR1121)
-    return "LilyGo T-LoRa-Pager";
-#else
-    return "TrailMate";
-#endif
-}
-
 int estimateBatteryMv(int percent)
 {
     if (percent < 0)
@@ -281,13 +265,6 @@ int estimateBatteryMv(int percent)
         percent = 100;
     }
     return 3300 + (percent * 9);
-}
-
-uint32_t readUint32LE(const uint8_t* src)
-{
-    uint32_t out = 0;
-    memcpy(&out, src, sizeof(out));
-    return out;
 }
 
 uint32_t nowSeconds()

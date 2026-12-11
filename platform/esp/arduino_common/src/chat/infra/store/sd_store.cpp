@@ -148,20 +148,6 @@ bool copyTextPreview(char* out,
     return true;
 }
 
-bool hasSuffix(const char* value, const char* suffix)
-{
-    if (!value || !suffix)
-    {
-        return false;
-    }
-    const std::size_t value_len = std::strlen(value);
-    const std::size_t suffix_len = std::strlen(suffix);
-    return value_len >= suffix_len &&
-           std::memcmp(value + value_len - suffix_len,
-                       suffix,
-                       suffix_len) == 0;
-}
-
 void hashToHex(const uint8_t* hash, char* out, std::size_t out_len)
 {
     static constexpr char kHex[] = "0123456789abcdef";

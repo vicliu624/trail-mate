@@ -138,11 +138,6 @@ std::size_t psram_free_bytes()
     return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
 }
 
-std::size_t psram_largest_block_bytes()
-{
-    return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-}
-
 void log_heap_snapshot(const char* stage)
 {
     const auto snapshot = ::platform::esp::common::memory::capture();
@@ -505,22 +500,6 @@ void profile_key(char* out, std::size_t out_len, const char* field, std::size_t 
 bool same_ssid(const Config& lhs, const Config& rhs)
 {
     return std::strncmp(lhs.ssid, rhs.ssid, sizeof(lhs.ssid)) == 0;
-}
-
-int profile_index_for_ssid(const char* ssid)
-{
-    if (!ssid || ssid[0] == '\0')
-    {
-        return -1;
-    }
-    for (std::size_t i = 0; i < s_runtime.profile_count; ++i)
-    {
-        if (std::strncmp(s_runtime.profiles[i].ssid, ssid, sizeof(s_runtime.profiles[i].ssid)) == 0)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
 }
 
 void clear_profiles()

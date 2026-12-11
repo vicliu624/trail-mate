@@ -94,11 +94,6 @@ bool bounded_text(const char* value, std::size_t capacity, bool allow_empty)
     return allow_empty || value[0] != '\0';
 }
 
-bool valid_port(uint16_t value)
-{
-    return value != 0U;
-}
-
 bool zero_hash(const uint8_t* hash, std::size_t length)
 {
     if (!hash)

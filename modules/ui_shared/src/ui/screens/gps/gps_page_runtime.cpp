@@ -93,11 +93,6 @@ void show_toast(const char* message, uint32_t duration_ms)
     ::ui::feedback::show_notice(message ? message : "", duration_ms);
 }
 
-void hide_toast()
-{
-    ::ui::feedback::hide_notice();
-}
-
 namespace
 {
 
@@ -108,7 +103,6 @@ constexpr lv_coord_t kMapControlButtonSmallWidth = 26;
 constexpr lv_coord_t kMapControlButtonMediumWidth = 36;
 constexpr lv_coord_t kMapControlButtonWideWidth = 44;
 constexpr lv_coord_t kMapControlButtonContourWidth = 36;
-constexpr lv_coord_t kMapControlButtonTrackerWidth = 42;
 constexpr lv_coord_t kMapSideRailWidth = 72;
 constexpr lv_coord_t kMapAltitudePanelHeight = 18;
 constexpr lv_coord_t kMapAltitudePanelWidth = 82;
@@ -122,8 +116,6 @@ constexpr std::uint32_t kInvalidMemberId = 0xFFFFFFFFU;
 constexpr std::size_t kMaxTrackOverlayPoints = 96;
 constexpr std::size_t kTrackFileReadBufferBytes = 256;
 constexpr std::size_t kMaxTrackFileLineBytes = 2048;
-constexpr std::size_t kMaxKmlTagBytes = 80;
-constexpr std::size_t kMaxKmlCoordinateTokenBytes = 96;
 constexpr std::size_t kMaxRouteImagePoints = 64;
 constexpr int kDefaultTrackerZoom = 16;
 
@@ -906,21 +898,6 @@ bool help_uses_f1()
 #else
     return false;
 #endif
-}
-
-const char* help_key_label()
-{
-    return help_uses_f1() ? "F1" : "H";
-}
-
-const char* tracker_button_label()
-{
-    return "Track";
-}
-
-lv_coord_t tracker_button_width()
-{
-    return kMapControlButtonTrackerWidth;
 }
 
 bool is_help_key(uint32_t key)
@@ -1789,41 +1766,6 @@ std::string member_label(const ::team::ui::TeamMemberUi& member)
         member_id_for_button(member));
 }
 
-uint32_t hash_member_list(const ::team::ui::TeamUiSnapshot& snapshot)
-{
-    uint32_t hash = 2166136261U;
-    auto mix = [&](uint32_t value)
-    {
-        hash ^= value;
-        hash *= 16777619U;
-    };
-
-    mix(static_cast<uint32_t>(snapshot.members.size()));
-    for (const auto& member : snapshot.members)
-    {
-        const uint32_t member_id = member_id_for_button(member);
-        mix(member_id);
-        mix(member.color_index);
-        for (char ch : member.name)
-        {
-            mix(static_cast<uint8_t>(ch));
-        }
-    }
-    return hash;
-}
-
-bool member_exists(const ::team::ui::TeamUiSnapshot& snapshot, uint32_t member_id)
-{
-    for (const auto& member : snapshot.members)
-    {
-        if (member_id_for_button(member) == member_id)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 void style_member_button_selected(lv_obj_t* btn, bool selected)
 {
     if (!btn || !lv_obj_is_valid(btn))
@@ -2362,167 +2304,6 @@ bool parse_double_token(const std::string& token, double& out)
 bool parse_attr_double(const std::string& line, const char* key, double& out)
 {
     return key && ::gps::gpx::readDoubleAttribute(line, key, out);
-}
-
-bool ascii_equal_ignore_case(const std::string& value, const char* expected)
-{
-    if (!expected)
-    {
-        return false;
-    }
-    const std::size_t expected_len = std::strlen(expected);
-    if (value.size() != expected_len)
-    {
-        return false;
-    }
-    for (std::size_t index = 0; index < expected_len; ++index)
-    {
-        const unsigned char lhs = static_cast<unsigned char>(value[index]);
-        const unsigned char rhs = static_cast<unsigned char>(expected[index]);
-        if (std::tolower(lhs) != std::tolower(rhs))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool kml_tag_name_matches(const std::string& tag, const char* expected, bool& closing)
-{
-    closing = false;
-    std::size_t index = 0;
-    while (index < tag.size() &&
-           std::isspace(static_cast<unsigned char>(tag[index])))
-    {
-        ++index;
-    }
-    if (index < tag.size() && tag[index] == '/')
-    {
-        closing = true;
-        ++index;
-    }
-    while (index < tag.size() &&
-           std::isspace(static_cast<unsigned char>(tag[index])))
-    {
-        ++index;
-    }
-
-    const std::size_t name_start = index;
-    while (index < tag.size())
-    {
-        const char ch = tag[index];
-        if (std::isspace(static_cast<unsigned char>(ch)) || ch == '/' || ch == '>')
-        {
-            break;
-        }
-        ++index;
-    }
-    if (index <= name_start)
-    {
-        return false;
-    }
-
-    std::string name = tag.substr(name_start, index - name_start);
-    const std::size_t colon = name.find(':');
-    if (colon != std::string::npos && colon + 1 < name.size())
-    {
-        name.erase(0, colon + 1);
-    }
-    return ascii_equal_ignore_case(name, expected);
-}
-
-bool parse_kml_coordinate_token(const std::string& token,
-                                double& lat,
-                                double& lon,
-                                double& altitude_m,
-                                bool& has_altitude)
-{
-    has_altitude = false;
-    const std::size_t comma1 = token.find(',');
-    if (comma1 == std::string::npos || comma1 == 0)
-    {
-        return false;
-    }
-
-    const std::size_t comma2 = token.find(',', comma1 + 1);
-    const std::string lon_token = token.substr(0, comma1);
-    const std::string lat_token = comma2 == std::string::npos
-                                      ? token.substr(comma1 + 1)
-                                      : token.substr(comma1 + 1, comma2 - comma1 - 1);
-    if (lat_token.empty())
-    {
-        return false;
-    }
-    if (!parse_double_token(lon_token, lon) ||
-        !parse_double_token(lat_token, lat))
-    {
-        return false;
-    }
-
-    if (comma2 != std::string::npos && comma2 + 1 < token.size())
-    {
-        double parsed_altitude = 0.0;
-        if (parse_double_token(token.substr(comma2 + 1), parsed_altitude))
-        {
-            altitude_m = parsed_altitude;
-            has_altitude = true;
-        }
-    }
-    return true;
-}
-
-bool parse_kml_gx_coord_token(const std::string& token,
-                              double& lat,
-                              double& lon,
-                              double& altitude_m,
-                              bool& has_altitude)
-{
-    has_altitude = false;
-    const std::string value = trim_copy(token);
-    std::size_t cursor = 0;
-    auto next_token = [&](std::string& out)
-    {
-        while (cursor < value.size() &&
-               std::isspace(static_cast<unsigned char>(value[cursor])))
-        {
-            ++cursor;
-        }
-        const std::size_t start = cursor;
-        while (cursor < value.size() &&
-               !std::isspace(static_cast<unsigned char>(value[cursor])))
-        {
-            ++cursor;
-        }
-        if (cursor <= start)
-        {
-            return false;
-        }
-        out = value.substr(start, cursor - start);
-        return true;
-    };
-
-    std::string lon_token;
-    std::string lat_token;
-    std::string altitude_token;
-    if (!next_token(lon_token) || !next_token(lat_token))
-    {
-        return false;
-    }
-    if (!parse_double_token(lon_token, lon) ||
-        !parse_double_token(lat_token, lat))
-    {
-        return false;
-    }
-    if (next_token(altitude_token))
-    {
-        double parsed_altitude = 0.0;
-        if (parse_double_token(altitude_token, parsed_altitude))
-        {
-            altitude_m = parsed_altitude;
-            has_altitude = true;
-        }
-    }
-    return true;
 }
 
 std::size_t find_case_insensitive(const std::string& text,

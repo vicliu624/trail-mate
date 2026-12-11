@@ -180,21 +180,6 @@ void copyBounded(char* dst, size_t dst_len, const char* src)
     dst[dst_len - 1] = '\0';
 }
 
-void fillUserId(char* dst, size_t dst_len, uint32_t node_id)
-{
-    if (!dst || dst_len == 0)
-    {
-        return;
-    }
-    snprintf(dst, dst_len, "!%08lX", static_cast<unsigned long>(node_id));
-}
-
-template <typename T>
-void zeroInit(T& value)
-{
-    memset(&value, 0, sizeof(value));
-}
-
 uint32_t nowSeconds()
 {
     time_t now = time(nullptr);
@@ -208,28 +193,6 @@ uint32_t nowSeconds()
 uint8_t channelIndexFromId(chat::ChannelId ch)
 {
     return (ch == chat::ChannelId::SECONDARY) ? 1 : 0;
-}
-
-chat::ChannelId channelIdFromIndex(uint8_t idx)
-{
-    return (idx == 1) ? chat::ChannelId::SECONDARY : chat::ChannelId::PRIMARY;
-}
-
-meshtastic_Config_DeviceConfig_Role roleFromConfig(uint8_t role)
-{
-    switch (role)
-    {
-    case static_cast<uint8_t>(chat::contacts::NodeRoleType::Router):
-        return meshtastic_Config_DeviceConfig_Role_ROUTER;
-    case static_cast<uint8_t>(chat::contacts::NodeRoleType::Repeater):
-        return meshtastic_Config_DeviceConfig_Role_REPEATER;
-    case static_cast<uint8_t>(chat::contacts::NodeRoleType::Sensor):
-        return meshtastic_Config_DeviceConfig_Role_SENSOR;
-    case static_cast<uint8_t>(chat::contacts::NodeRoleType::Tracker):
-        return meshtastic_Config_DeviceConfig_Role_TRACKER;
-    default:
-        return meshtastic_Config_DeviceConfig_Role_CLIENT;
-    }
 }
 
 } // namespace
