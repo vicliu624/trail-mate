@@ -2,7 +2,7 @@
 
 由 scripts/audit_nvs_access.mjs 扫描 Git 跟踪的 ESP、共享 UI 和仓库 third_party C/C++ 文件；不递归已初始化子模块，也不混入本地生成文件。只记录 NVS 函数、namespace/key/handle 实参和位置，不读取设备、不记录值/默认值/缓冲/分区名。不把最近的 nvs_open 自动推断为后续调用的 namespace；跨作用域句柄、宏和条件编译仍需人工核对。
 
-扫描 1578 个源文件，找到 114 个候选调用，分布于 9 个文件。显式打开 16，键访问 49，其余为提交/关闭/清域。调用数不是独立配置数。
+扫描 1586 个源文件，找到 122 个候选调用，分布于 10 个文件。显式打开 18，键访问 51，其余为提交/关闭/清域。调用数不是独立配置数。
 
 这是源码入口清单，不是全部配置或硬件生效证明。系统 SDK、构建环境依赖、其他平台、函数指针/包装器实参以及复杂原始字符串不由此表自动覆盖。依赖库可单独调用 collectNvsAccesses 指定根目录审计；输出应单独记录其版本，不能写进与机器无关的仓库清单。
 
@@ -10,9 +10,17 @@
 
 | 方法 | 类别 | 句柄表达式 | namespace/key 表达式 | 字面量 | 来源 |
 |---|---|---|---|---|---|
-| nvs_open | namespace | &record_handle | kPrefsNs | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp:165](../../../../platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp#L165) |
-| nvs_get_blob | key | record_handle | "native_v1" | native_v1 | [platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp:168](../../../../platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp#L168) |
-| nvs_close | close | record_handle |  | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp:169](../../../../platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp#L169) |
+| nvs_open | namespace | &record_handle | kPrefsNs | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp:177](../../../../platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp#L177) |
+| nvs_get_blob | key | record_handle | "native_v1" | native_v1 | [platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp:180](../../../../platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp#L180) |
+| nvs_close | close | record_handle |  | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp:181](../../../../platform/esp/arduino_common/src/chat/infra/lxmf/lxmf_identity.cpp#L181) |
+| nvs_close | close | handle |  | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:205](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L205) |
+| nvs_open | namespace | &handle | kNamespace | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:213](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L213) |
+| nvs_close | close | handle |  | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:245](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L245) |
+| nvs_open | namespace | &handle | kNamespace | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:288](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L288) |
+| nvs_get_blob | key | handle | key | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:312](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L312) |
+| nvs_set_blob | key | handle | key | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:340](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L340) |
+| nvs_commit | commit | handle |  | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:347](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L347) |
+| nvs_close | close | self.handle |  | 动态/不适用 | [platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp:469](../../../../platform/esp/arduino_common/src/chat/infra/store/esp_nvs_lxmf_tickets.cpp#L469) |
 | nvs_open | namespace | &nvs | "hl_chat" | hl_chat | [platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp:35](../../../../platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp#L35) |
 | nvs_get_blob | key | nvs | "store" | store | [platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp:37](../../../../platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp#L37) |
 | nvs_set_blob | key | nvs | "store" | store | [platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp:41](../../../../platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp#L41) |
@@ -122,8 +130,8 @@
 | nvs_get_blob | key | handle | storage_key | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:945](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L945) |
 | nvs_close | close | handle |  | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:946](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L946) |
 | nvs_close | close | handle |  | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:1010](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L1010) |
-| nvs_erase_all | clear | handle |  | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:1024](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L1024) |
-| nvs_close | close | handle |  | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:1031](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L1031) |
+| nvs_erase_all | clear | handle |  | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:1029](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L1029) |
+| nvs_close | close | handle |  | 动态/不适用 | [platform/esp/common/include/platform/esp/common/settings_store_impl.h:1036](../../../../platform/esp/common/include/platform/esp/common/settings_store_impl.h#L1036) |
 
 ## 通用存储键映射
 

@@ -100,7 +100,7 @@ separate release contents from hardware-support claims. The earlier
 - **Validation:** multi-target CI builds, native regression tests, LVGL integration tests, architecture boundary checks, stack and runtime-budget checks, and OTA-size validation
 - **Releases:** automated firmware packaging, ARM64/ARMHF Linux device packages, web-flasher images for selected targets, nRF52 UF2 images, and tagged-release debug symbols
 - **Core capabilities:** GNSS · offline maps · LoRa messaging · local storage · on-device team awareness
-- **Licenses:** [MIT for eligible originals; third-party terms retained](LICENSE)
+- **Licenses:** [MIT for eligible original material; third-party terms retained](LICENSE) — [component inventory and distribution scope](LICENSING.md)
 
 Capabilities vary with memory, peripherals, input hardware, and port maturity. The simplified nRF52 targets currently provide Meshtastic / MeshCore messaging rather than the full feature set. See the device table below for current status.
 
@@ -1112,7 +1112,11 @@ If you are evaluating, integrating, porting, modifying, or using this codebase i
 
 **Vic Liu**
 
-The system architecture, communication protocols, embedded firmware, Linux edge implementation, and reference implementations are primarily maintained by the original author.
+Vic Liu maintains Trail Mate's application architecture, firmware and Linux edge
+integration. Third-party protocols and reference implementations remain the work
+of their respective authors. In particular, Trail Mate's RNS and LXMF implementations
+are derived from Mark Qvist's reference implementations; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and license scope.
 
 ---
 
