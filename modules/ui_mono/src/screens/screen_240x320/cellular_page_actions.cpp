@@ -9,24 +9,21 @@ namespace
 
 bool saveSettings()
 {
-    State& current = state();
-    storeFieldValues();
-    if (current.port == nullptr || !current.port->saveSettings(current.settings))
+    auto& current = state();
+    if (!current.port || !current.port->saveSettings(current.settings))
     {
-        setNotice("SETTINGS SAVE FAILED");
+        if (current.port) current.port->readSettings(current.settings);
+        setNotice("Could not save settings");
         return false;
     }
-    setNotice("SETTINGS SAVED");
+    setNotice("Saved");
     return true;
 }
 
 bool hasPort()
 {
-    if (state().port != nullptr)
-    {
-        return true;
-    }
-    setNotice("CELLULAR UNAVAILABLE");
+    if (state().port) return true;
+    setNotice("Mobile service unavailable");
     return false;
 }
 
@@ -34,37 +31,69 @@ bool hasPort()
 
 void runAction(ButtonAction action)
 {
-    State& current = state();
+    auto& current = state();
+    if (pageTransitionPending()) return;
     storeFieldValues();
     switch (action)
     {
+    case ButtonAction::GoRecents:
+        navigateTo(Page::Recents);
+        return;
+    case ButtonAction::GoCallSettings:
+        if (current.page == Page::Recording && current.port) current.port->stopPlayback();
+        navigateTo(Page::CallSettings);
+        return;
+    case ButtonAction::GoSmsSettings:
+        navigateTo(Page::SmsSettings);
+        return;
+    case ButtonAction::ClearNumber:
+        editNumber(0);
+        return;
+    case ButtonAction::GoBlockNumber:
+    case ButtonAction::ConfirmBlock:
+    case ButtonAction::GoBlocked:
+    case ButtonAction::Unblock:
+    case ButtonAction::GoRecordings:
+    case ButtonAction::OpenRecording:
+    case ButtonAction::CallSender:
+    case ButtonAction::TogglePlayback:
+    case ButtonAction::AskDelete:
+    case ButtonAction::ConfirmDelete:
+    case ButtonAction::PreviousPage:
+    case ButtonAction::NextPage:
+        if (hasPort()) runLibraryAction(action);
+        return;
     case ButtonAction::Dial:
         if (hasPort())
         {
-            setNotice(current.port->dial(current.phone_number) ? "DIAL REQUESTED" : "DIAL REJECTED");
+            if (!current.phone_number[0]) setNotice("Enter a phone number");
+            else setNotice(current.port->dial(current.phone_number) ? "" : "Call unavailable");
         }
         break;
-    case ButtonAction::Answer:
-        if (hasPort())
-        {
-            setNotice(current.port->answer() ? "ANSWER REQUESTED" : "NO INCOMING CALL");
-        }
+    case ButtonAction::Recall:
+        recall();
         break;
-    case ButtonAction::HangUp:
-        if (hasPort())
-        {
-            setNotice(current.port->hangUp() ? "HANGUP REQUESTED" : "NO ACTIVE CALL");
-        }
-        break;
-    case ButtonAction::GoPhone:
-        navigateTo(Page::Phone);
-        return;
     case ButtonAction::GoSms:
         navigateTo(Page::Sms);
         return;
-    case ButtonAction::GoEmail:
-        navigateTo(Page::Email);
+    case ButtonAction::GoInbox:
+        current.selected_sequence = current.status.received_sms_count - current.selected_offset;
+        navigateTo(Page::Inbox);
         return;
+    case ButtonAction::MoreSms:
+    case ButtonAction::ReplySms:
+        runInboxAction(action);
+        return;
+    case ButtonAction::GoWireless:
+        navigateTo(Page::Wireless);
+        return;
+    case ButtonAction::GoAirplane:
+        navigateTo(Page::Airplane);
+        return;
+    case ButtonAction::ConfirmAirplane:
+        if (hasPort())
+            setNotice(current.port->setAirplaneMode(!current.status.airplane_mode) ? "Restarting..." : "Could not change mode");
+        break;
     case ButtonAction::GoRadioSettings:
         navigateTo(Page::RadioSettings);
         return;
@@ -72,65 +101,78 @@ void runAction(ButtonAction action)
         navigateTo(Page::MailSettings);
         return;
     case ButtonAction::SaveSettings:
-        (void)saveSettings();
+        saveSettings();
         break;
     case ButtonAction::ToggleCellular:
+        if (current.status.airplane_mode)
+        {
+            setNotice("Turn off airplane mode first");
+            break;
+        }
         current.settings.enabled = !current.settings.enabled;
-        (void)saveSettings();
-        scheduleRebuild(current.page);
+        saveSettings();
+        break;
+    case ButtonAction::ToggleData:
+        if (!current.status.enabled || current.status.airplane_mode) setNotice("Enable 4G first");
+        else if (hasPort())
+            setNotice(current.port->setMobileData(!current.status.data_enabled) ? "Saved" : "Could not save setting");
+        break;
+    case ButtonAction::SyncTime:
+        if (hasPort()) setNotice(current.port->syncTime() ? "" : "Connect to 4G first");
+        break;
+    case ButtonAction::GoVoicemail:
+        navigateTo(Page::Voicemail);
         return;
-    case ButtonAction::ToggleAutoAnswer:
-        current.settings.auto_answer = !current.settings.auto_answer;
-        (void)saveSettings();
-        scheduleRebuild(current.page);
-        return;
+    case ButtonAction::ToggleVoicemail:
+        if (hasPort()) setNotice(current.port->setVoicemailEnabled(!current.status.voicemail_enabled) ? "Saved" : "Could not change voicemail");
+        break;
+    case ButtonAction::SetAnswerDelay:
+    {
+        constexpr uint8_t choices[] = {5, 10, 15, 20, 25, 30, 45, 60};
+        uint8_t next = choices[0];
+        for (const uint8_t seconds : choices)
+        {
+            if (seconds <= current.status.voicemail_delay_seconds) continue;
+            next = seconds;
+            break;
+        }
+        if (hasPort()) setNotice(current.port->setVoicemailDelay(next) ? "Saved" : "Could not save delay");
+        break;
+    }
     case ButtonAction::CycleAudioGain:
-        current.settings.speaker_gain = static_cast<uint8_t>((current.settings.speaker_gain + 1U) % 16U);
-        current.settings.microphone_gain =
-            static_cast<uint8_t>((current.settings.microphone_gain + 1U) % 16U);
-        (void)saveSettings();
-        scheduleRebuild(current.page);
-        return;
+        current.settings.speaker_gain = (current.settings.speaker_gain + 1U) % 8U;
+        current.settings.microphone_gain = (current.settings.microphone_gain + 1U) % 8U;
+        saveSettings();
+        break;
     case ButtonAction::CycleSmtpPort:
-        if (current.settings.smtp_port == 465)
-        {
-            current.settings.smtp_port = 587;
-        }
-        else if (current.settings.smtp_port == 587)
-        {
-            current.settings.smtp_port = 25;
-        }
-        else
-        {
-            current.settings.smtp_port = 465;
-        }
-        (void)saveSettings();
-        scheduleRebuild(current.page);
-        return;
+        current.settings.smtp_port = current.settings.smtp_port == 465 ? 587 : current.settings.smtp_port == 587 ? 25
+                                                                                                                 : 465;
+        saveSettings();
+        break;
     case ButtonAction::CycleSmtpSecurity:
-        current.settings.smtp_security = static_cast<uint8_t>((current.settings.smtp_security + 1U) % 3U);
-        (void)saveSettings();
-        scheduleRebuild(current.page);
-        return;
+        current.settings.smtp_security = (current.settings.smtp_security + 1U) % 3U;
+        saveSettings();
+        break;
     case ButtonAction::SendSms:
         if (hasPort())
         {
-            setNotice(current.port->sendSms(current.sms_recipient, current.sms_body) ? "SMS QUEUED" : "SMS REJECTED");
+            const bool sent = current.port->sendSms(current.sms_recipient, current.sms_body);
+            current.port->readStatus(current.status);
+            setNotice("%s", sent || current.status.sms_event[0] ? "" : "Message not sent");
         }
         break;
     case ButtonAction::SendEmail:
         if (hasPort())
         {
             setNotice(current.port->sendEmail(current.email_recipient, current.email_subject, current.email_body)
-                          ? "EMAIL QUEUED"
-                          : "EMAIL REJECTED");
+                          ? ""
+                          : "Mail unavailable");
         }
         break;
     case ButtonAction::Back:
-        if (!navigateBack())
-        {
-            ui_request_exit_to_menu();
-        }
+        // A play request can still be awaiting the modem's acknowledgement.
+        if (current.page == Page::Recording && current.port) current.port->stopPlayback();
+        if (!navigateBack()) ui_request_exit_to_menu();
         return;
     }
     renderStatus();

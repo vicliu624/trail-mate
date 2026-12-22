@@ -2,6 +2,7 @@
 
 #include "boards/tdeck_pro/tdeck_pro_board.h"
 #include "platform/esp/boards/board_runtime.h"
+#include "platform/ui/airplane_mode.h"
 #include "ui/LV_Helper.h"
 
 namespace platform::esp::boards::detail
@@ -47,7 +48,10 @@ inline bool tryResolveAppContextInitHandles(AppContextInitHandles* out_handles)
 
 inline AppContextInitHandles resolveAppContextInitHandles()
 {
-    return {&::boards::tdeck_pro::board, &::boards::tdeck_pro::instance, &::boards::tdeck_pro::instance, &::boards::tdeck_pro::instance};
+    // A null LoRa handle keeps local chat storage and the UI available while
+    // skipping the mesh backend, background radio tasks and first broadcast.
+    auto* hardware = &::boards::tdeck_pro::instance;
+    return {&::boards::tdeck_pro::board, ::platform::ui::airplane_mode::active() ? nullptr : hardware, hardware, hardware};
 }
 
 } // namespace platform::esp::boards::detail

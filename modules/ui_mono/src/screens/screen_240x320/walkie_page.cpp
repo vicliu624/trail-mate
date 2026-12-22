@@ -1,6 +1,10 @@
 #include "screen_app_internal.h"
 
 #include "ui/mono/screens/screen_240x320/runtime_feature_port.h"
+#if TRAIL_MATE_PHONE_UI
+
+#include <cstdio>
+#endif
 
 namespace ui::mono::screens::screen_240x320::detail
 {
@@ -21,6 +25,36 @@ void render_walkie()
         port->readWalkie(s_walkie_view);
     }
 
+#if TRAIL_MATE_PHONE_UI
+    const auto& radio = s_walkie_view;
+    set_text(s_state.subtitle, !radio.supported ? "Offline" : radio.active ? "On air"
+                                                                           : "Idle");
+    set_action(0, radio.active ? "STOP" : "START", Action::ToggleWalkie);
+    set_action(1, radio.monitor_enabled ? "MUTE" : "MONITOR", Action::ToggleWalkieMonitor);
+    set_action_visible(0, radio.supported);
+    set_action_visible(1, radio.supported);
+    clear_lines_from(0);
+    if (!radio.supported)
+    {
+        set_line(0, "Voice radio unavailable");
+        return;
+    }
+    set_section(0, "Channel");
+    std::snprintf(s_state.scratch, sizeof(s_state.scratch), "%.3f MHz", static_cast<double>(radio.frequency_mhz));
+    set_field(1, "Frequency", radio.frequency_mhz > 0 ? s_state.scratch : "Not set");
+    set_field(2, "Monitor", radio.monitor_enabled ? "On" : "Off");
+    set_section(4, "Signal");
+    set_field(5, "Transmit", radio.tx ? "On" : "Off");
+    std::snprintf(s_state.scratch, sizeof(s_state.scratch), "%u", static_cast<unsigned>(radio.rx_level));
+    set_field(6, "RX level", s_state.scratch);
+}
+
+void add_walkie_actions()
+{
+    add_action("START", Action::ToggleWalkie, kMargin, kActionTop, 112);
+    add_action("MONITOR", Action::ToggleWalkieMonitor, 126, kActionTop, 106);
+    add_action("REFRESH", Action::Refresh, kMargin, kButtonTop, 72);
+#else
     set_linef(0, "WALKIE %s",
               s_walkie_view.supported
                   ? (s_walkie_view.active ? "ACTIVE" : "READY")
@@ -37,6 +71,7 @@ void add_walkie_actions()
 {
     add_action("START/STOP", Action::ToggleWalkie, kMargin, kActionTop, 112);
     add_action("MONITOR", Action::ToggleWalkieMonitor, 126, kActionTop, 106);
+#endif
 }
 
 bool handle_walkie_action(Action action)

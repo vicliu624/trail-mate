@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/mono/phone_profile.h"
 #include "ui/mono/screens/screen_240x320/screen_app.h"
 
 #include "app/app_facade_access.h"
@@ -40,6 +41,15 @@ constexpr lv_coord_t kScreenWidth = 240;
 constexpr lv_coord_t kScreenHeight = 320;
 constexpr lv_coord_t kMargin = 8;
 constexpr lv_coord_t kContentWidth = kScreenWidth - (kMargin * 2);
+#if TRAIL_MATE_PHONE_UI
+constexpr lv_coord_t kHeaderRuleY = 28;
+constexpr lv_coord_t kBodyTop = 36;
+constexpr lv_coord_t kLineHeight = 20;
+constexpr lv_coord_t kFooterTop = kBodyTop + 10 * kLineHeight;
+constexpr lv_coord_t kActionTop = kFooterTop;
+constexpr lv_coord_t kSoftkeyTop = 258;
+constexpr lv_coord_t kButtonTop = 282;
+#else
 constexpr lv_coord_t kHeaderRuleY = 32;
 constexpr lv_coord_t kBodyTop = 42;
 constexpr lv_coord_t kLineHeight = 17;
@@ -47,6 +57,7 @@ constexpr lv_coord_t kActionTop = 232;
 constexpr lv_coord_t kFooterRuleY = 278;
 constexpr lv_coord_t kFooterTop = 280;
 constexpr lv_coord_t kButtonTop = 298;
+#endif
 constexpr size_t kMaxLines = 10;
 constexpr size_t kMaxActions = 6;
 
@@ -132,6 +143,10 @@ struct ActionButton
     lv_obj_t* button = nullptr;
     lv_obj_t* label = nullptr;
     Action action = Action::Refresh;
+#if TRAIL_MATE_PHONE_UI
+    bool available = true;
+    bool menu_only = false;
+#endif
 };
 
 struct ScreenState
@@ -158,6 +173,15 @@ lv_obj_t* create_text(lv_obj_t* parent,
 void set_text(lv_obj_t* label, const char* text);
 void set_line(size_t index, const char* text);
 void set_linef(size_t index, const char* format, ...);
+#if TRAIL_MATE_PHONE_UI
+void set_section(size_t index, const char* text);
+void set_field(size_t index, const char* caption, const char* value);
+void set_multiline(size_t index, size_t rows, const char* text);
+void set_list_item(size_t index, bool selected, const char* format, ...);
+size_t list_start(size_t selected, size_t visible);
+void set_list_position(size_t selected, size_t count);
+void layout_softkeys();
+#endif
 void clear_lines_from(size_t index);
 void set_notice(const char* text);
 void set_action(size_t index, const char* label, Action action);
@@ -182,6 +206,10 @@ void destroy_sky_plot_page();
 void render_network();
 void add_network_actions();
 void render_settings();
+#if TRAIL_MATE_PHONE_UI
+PageKind settings_owner();
+const char* settings_title(PageKind owner);
+#endif
 void add_settings_actions();
 bool handle_settings_action(Action action);
 void reset_settings_page_state();

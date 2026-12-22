@@ -20,6 +20,10 @@
 #include "ui/input/pager_navigation.h"
 #include "ui/menu/menu_dashboard.h"
 #include "ui/menu/menu_runtime.h"
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "boards/tdeck_pro/tdeck_pro_keyboard.h"
+#include "ui/mono/screens/screen_240x320/cellular_page.h"
+#endif
 #include "ui/support/lvgl_fs_utils.h"
 #include "walkie/walkie_service.h"
 #include <Arduino.h>
@@ -1245,7 +1249,16 @@ static void keypad_read(lv_indev_t* drv, lv_indev_data_t* data)
     }
     else
     {
-        state = plane->getKeyChar(&c);
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+        if (::ui::mono::screens::screen_240x320::cellular_page::wantsNumberKeys())
+        {
+            state = ::boards::tdeck_pro::keyboard::readNumberKey(&c);
+        }
+        else
+#endif
+        {
+            state = plane->getKeyChar(&c);
+        }
         if (state >= 0)
         {
             key = c == '\n' || c == '\r' ? LV_KEY_ENTER : static_cast<uint8_t>(c);

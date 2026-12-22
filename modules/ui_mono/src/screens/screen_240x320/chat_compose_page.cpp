@@ -135,9 +135,14 @@ void render_chat_compose_page(ChatFlowState& flow, const char* title_prefix)
     }
 
     set_text(s_state.title, title_prefix ? title_prefix : "CHAT");
+#if TRAIL_MATE_PHONE_UI
+    set_text(s_state.subtitle, "Compose");
+    clear_lines_from(0);
+#else
     set_text(s_state.subtitle, "COMPOSE");
     clear_lines_from(0);
     set_line(9, "CANCEL SAVES DRAFT  SEND QUEUES");
+#endif
 
     if (!valid(s_compose_page.body))
     {
@@ -152,6 +157,18 @@ void render_chat_compose_page(ChatFlowState& flow, const char* title_prefix)
 
         s_compose_page.textarea = lv_textarea_create(s_compose_page.body);
         lv_obj_set_pos(s_compose_page.textarea, kMargin, 30);
+#if TRAIL_MATE_PHONE_UI
+        lv_obj_set_size(s_compose_page.textarea, kContentWidth, 128);
+        style_compose_textarea(s_compose_page.textarea);
+        lv_textarea_set_max_length(s_compose_page.textarea, 120);
+        lv_textarea_set_placeholder_text(s_compose_page.textarea, "Write a message");
+        lv_textarea_set_text(s_compose_page.textarea, flow.draft);
+        lv_obj_add_event_cb(s_compose_page.textarea, on_compose_key, LV_EVENT_KEY, nullptr);
+
+        s_compose_page.help = create_text(s_compose_page.body, kContentWidth);
+        lv_obj_set_pos(s_compose_page.help, kMargin, 170);
+        set_text(s_compose_page.help, "Cancel keeps your draft.");
+#else
         lv_obj_set_size(s_compose_page.textarea, kContentWidth, 112);
         style_compose_textarea(s_compose_page.textarea);
         lv_textarea_set_max_length(s_compose_page.textarea, 120);
@@ -162,6 +179,7 @@ void render_chat_compose_page(ChatFlowState& flow, const char* title_prefix)
         s_compose_page.help = create_text(s_compose_page.body, kContentWidth);
         lv_obj_set_pos(s_compose_page.help, kMargin, 150);
         set_text(s_compose_page.help, "TAP CANCEL TO SAVE DRAFT");
+#endif
 
         if (app_g != nullptr)
         {

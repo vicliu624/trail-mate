@@ -16,7 +16,7 @@ struct InitOptions
 };
 
 // This shell is a display adapter for the existing AppCatalog.  It owns the
-// text list and focus widgets only; application state remains in AppScreen
+// launcher pages and focus widgets only; application state remains in AppScreen
 // implementations and their existing shared services.
 void init(const InitOptions& options);
 lv_obj_t* menu_panel();
@@ -25,6 +25,8 @@ void refresh_localized_text();
 void set_visible(bool visible);
 void bring_content_to_front();
 void toggle_help();
+bool handle_key(char key);
+void refresh_mobile_status();
 
 // Header values are supplied by the existing menu runtime.  The text shell
 // owns their widgets and decides their 240x320 placement.

@@ -26,6 +26,7 @@
 #include "ui/ui_theme.h"
 
 #if defined(ARDUINO_T_DECK_PRO)
+#include "ui/components/screen_saver_overlay.h"
 #include "ui/tdeck_pro/text_shell.h"
 #endif
 
@@ -817,9 +818,22 @@ void initWatchFace()
 void createTimers()
 {
 #if defined(ARDUINO_T_DECK_PRO)
-    // The text shell refreshes status at explicit lifecycle boundaries and
-    // user actions. A clock/battery timer would otherwise issue a periodic
-    // EPD update while the menu is idle.
+    // The Pro shell invalidates the label only on a changed HH:MM. Check
+    // periodically so a late time fix also replaces the unset clock.
+    s_runtime.time_timer = lv_timer_create(
+        [](lv_timer_t*)
+        {
+            if (s_runtime.menu_active) refreshTimeLabel();
+            static std::time_t displayed_minute = 0;
+            const auto minute = std::time(nullptr) / 60;
+            if (minute != displayed_minute)
+            {
+                displayed_minute = minute;
+                if (::ui::components::screen_saver_overlay::is_visible())
+                    ::ui::components::screen_saver_overlay::refresh();
+            }
+        },
+        1000, nullptr);
     return;
 #else
     constexpr uint32_t time_update_interval_ms = 60000;
@@ -970,6 +984,9 @@ bool handleShortcutKey(char key, int state)
     {
         return false;
     }
+#if defined(ARDUINO_T_DECK_PRO)
+    if (ui::tdeck_pro::text_shell::handle_key(key)) return true;
+#endif
 
 #if defined(ARDUINO_T_LORA_PAGER)
     // V is advertised by launcher Help itself. Restore the launcher's group

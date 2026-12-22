@@ -1,34 +1,31 @@
 #include "cellular_page_internal.h"
 
+#include <cstdio>
+
 namespace ui::mono::screens::screen_240x320::cellular_page::detail
 {
 
 void buildMailSettingsPage()
 {
-    State& current = state();
-    addField("HOST", current.settings.smtp_host, sizeof(current.settings.smtp_host), 132, 95);
-    addField("USER", current.settings.smtp_user, sizeof(current.settings.smtp_user), 154, 95);
-    addField("PASS", current.settings.smtp_password, sizeof(current.settings.smtp_password), 176, 95, true);
-    addField("FROM", current.settings.smtp_from, sizeof(current.settings.smtp_from), 198, 95);
-    addField("DEFAULT TO", current.settings.smtp_default_recipient, sizeof(current.settings.smtp_default_recipient), 220, 95);
-    addButton("SAVE", ButtonAction::SaveSettings, 8, 248, 58);
-    addButton("PORT", ButtonAction::CycleSmtpPort, 72, 248, 52);
-    addButton("TLS", ButtonAction::CycleSmtpSecurity, 130, 248, 48);
-    addButton("RADIO", ButtonAction::GoRadioSettings, 184, 248, 48);
-    addButton("EMAIL", ButtonAction::GoEmail, 72, 270, 80);
-    addButton("BACK", ButtonAction::Back, 8, 298, 58);
+    auto& mail = state().settings;
+    addField("Server", mail.smtp_host, sizeof(mail.smtp_host), 38, 95);
+    addField("Username", mail.smtp_user, sizeof(mail.smtp_user), 70, 95);
+    addField("Password", mail.smtp_password, sizeof(mail.smtp_password), 102, 95, true);
+    addField("From", mail.smtp_from, sizeof(mail.smtp_from), 134, 95);
+    addField("Default", mail.smtp_default_recipient, sizeof(mail.smtp_default_recipient), 166, 95);
+    addButton("Port", ButtonAction::CycleSmtpPort, 8, 202, 108);
+    addButton("TLS", ButtonAction::CycleSmtpSecurity, 124, 202, 108);
+    addSoftkey("Save", ButtonAction::SaveSettings);
+    addSoftkey("Back", ButtonAction::Back);
 }
 
 void renderMailSettingsStatus()
 {
-    State& current = state();
-    setLine(0,
-            "SMTP TLS:%u PORT:%u",
-            static_cast<unsigned>(current.settings.smtp_security),
-            static_cast<unsigned>(current.settings.smtp_port));
-    setLine(1, "FROM:%s", current.settings.smtp_from);
-    setLine(2, "TO:%s", current.settings.smtp_default_recipient);
-    setLine(3, "Use an app password, not account password");
+    auto& current = state();
+    std::snprintf(current.scratch, sizeof(current.scratch), "Port %u", static_cast<unsigned>(current.settings.smtp_port));
+    setText(current.buttons[0].label, current.scratch);
+    std::snprintf(current.scratch, sizeof(current.scratch), "TLS %u", static_cast<unsigned>(current.settings.smtp_security));
+    setText(current.buttons[1].label, current.scratch);
 }
 
 } // namespace ui::mono::screens::screen_240x320::cellular_page::detail

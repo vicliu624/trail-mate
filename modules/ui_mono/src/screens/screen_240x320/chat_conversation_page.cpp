@@ -130,14 +130,22 @@ void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix
     const ::ui::chat::ChatWorkspaceSnapshot& snapshot = flow.snapshot;
     reset_chat_conversation_page();
     set_text(s_state.title, title_prefix ? title_prefix : "CHAT");
+#if TRAIL_MATE_PHONE_UI
+    set_text(s_state.subtitle, "");
+#else
     set_text(s_state.subtitle, "THREAD");
+#endif
     clear_lines_from(0);
     create_conversation_body();
 
     lv_obj_t* caption = create_text(s_conversation_body, kContentWidth - (kConversationInset * 2), LV_TEXT_ALIGN_CENTER);
     lv_label_set_long_mode(caption, LV_LABEL_LONG_CLIP);
     set_text(caption, snapshot.workspace_title.empty() ? "CONVERSATION" : snapshot.workspace_title.c_str());
+#if TRAIL_MATE_PHONE_UI
+    lv_obj_set_style_text_opa(caption, LV_OPA_COVER, LV_PART_MAIN);
+#else
     lv_obj_set_style_text_opa(caption, LV_OPA_70, LV_PART_MAIN);
+#endif
 
     for (size_t index = 0; index < snapshot.message_count; ++index)
     {
@@ -148,7 +156,11 @@ void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix
         lv_obj_t* empty = create_text(s_conversation_body,
                                       kContentWidth - (kConversationInset * 2),
                                       LV_TEXT_ALIGN_CENTER);
+#if TRAIL_MATE_PHONE_UI
+        set_text(empty, "No messages yet");
+#else
         set_text(empty, "NO MESSAGES IN THIS CONVERSATION");
+#endif
     }
 }
 

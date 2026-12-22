@@ -18,8 +18,13 @@ namespace
 
 constexpr lv_coord_t kMapViewportSize = 240;
 constexpr lv_coord_t kMapActionTop = 242;
+#if TRAIL_MATE_PHONE_UI
+constexpr lv_coord_t kMapStatusTop = 242;
+constexpr lv_coord_t kMapStatusHeight = 18;
+#else
 constexpr lv_coord_t kMapStatusTop = 263;
 constexpr lv_coord_t kMapStatusHeight = 15;
+#endif
 
 struct MapPageState
 {
@@ -292,11 +297,19 @@ void update_map_status()
     {
         if (!s_map_page.model.focus_point.valid)
         {
+#if TRAIL_MATE_PHONE_UI
+            status = "Waiting for a GPS fix";
+        }
+        else if (!viewport.has_visible_map_data)
+        {
+            status = "Waiting for map tiles";
+#else
             status = "NO GPS FIX: CENTER UNAVAILABLE";
         }
         else if (!viewport.has_visible_map_data)
         {
             status = "TILES LOADING / NOT CACHED";
+#endif
         }
         else
         {
@@ -311,7 +324,9 @@ void update_map_status()
         }
     }
     set_text(s_map_page.status, status);
+#if !TRAIL_MATE_PHONE_UI
     set_text(s_state.footer, "W/S FOCUS ENTER ACT BKSP BACK");
+#endif
 }
 
 void cycle_map_base_layer()

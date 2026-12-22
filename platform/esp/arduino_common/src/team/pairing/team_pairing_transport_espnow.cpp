@@ -1,5 +1,8 @@
 #include "platform/esp/arduino_common/team/pairing/team_pairing_transport_espnow.h"
 
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "platform/ui/airplane_mode.h"
+#endif
 #include "platform/ui/wifi_access_runtime.h"
 #include "platform/ui/wifi_runtime.h"
 
@@ -101,6 +104,9 @@ bool disable_configured_wifi_for_pairing()
 
 bool init_wifi_stack()
 {
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (::platform::ui::airplane_mode::active()) return false;
+#endif
     if (!disable_configured_wifi_for_pairing())
     {
         return false;

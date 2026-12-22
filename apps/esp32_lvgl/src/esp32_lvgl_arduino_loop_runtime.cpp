@@ -14,6 +14,15 @@
 #include "ui/app_runtime.h"
 #include "ui/loop_shell.h"
 #include "ui/widgets/reticulum_call_overlay.h"
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "platform/ui/a7682e_cellular_runtime.h"
+#include "platform/ui/airplane_mode.h"
+#include "platform/ui/device_runtime.h"
+#include "platform/ui/screen_runtime.h"
+#include "ui/mono/screens/screen_240x320/cellular_page.h"
+#include "ui/tdeck_pro/text_shell.h"
+#include <cstring>
+#endif
 
 #ifndef MAIN_TIMING_DEBUG
 #define MAIN_TIMING_DEBUG 0
@@ -51,6 +60,44 @@ void log_loop_interval(uint32_t now_ms)
 namespace trailmate::apps::esp32_lvgl::arduino_loop_runtime
 {
 
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+namespace
+{
+void service_cellular()
+{
+    if (!arduino_app_runtime_access::status().app_context_bound) return;
+    namespace modem = ::platform::ui::a7682e;
+    namespace page = ::ui::mono::screens::screen_240x320::cellular_page;
+    static modem::Status previous;
+    static auto service = modem::ServiceState::Off;
+    modem::tick();
+    if (platform::ui::airplane_mode::pending())
+    {
+        // Give the UI a frame and finish the modem shutdown before the
+        // board re-evaluates all radio power rails and service bindings.
+        static const uint32_t requested_at = millis();
+        if (millis() - requested_at >= 1500U && modem::service_state() == modem::ServiceState::Off)
+            platform::ui::device::restart();
+    }
+    const auto& status = modem::status();
+    if (service != modem::service_state() || std::memcmp(&previous, &status, sizeof(status)) != 0)
+    {
+        const bool incoming = status.call_state == modem::CallState::Incoming && previous.call_state != status.call_state;
+        if (incoming || status.received_sms_count != previous.received_sms_count)
+        {
+            platform::ui::screen::wake_for_modal();
+            platform::ui::device::play_message_tone();
+        }
+        service = modem::service_state();
+        previous = status;
+        page::refresh();
+        ::ui::tdeck_pro::text_shell::refresh_mobile_status();
+    }
+    page::serviceAlerts();
+}
+} // namespace
+#endif
+
 void tick()
 {
     ui::loop_shell::Hooks hooks{};
@@ -83,6 +130,10 @@ void tick()
     hooks.idle_sleep_ms = 2;
     ui::widgets::reticulum_call_overlay::tick();
     ui::loop_shell::tick(hooks);
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    // The shell skips update_runtime while a call dialog owns input.
+    service_cellular();
+#endif
     // Accepted configuration/identity commits must finish their ACK window and
     // restart even when a saver, wake gate or overlay skips normal app work.
     // This is the sole Arduino service pump; no second task or config copy.

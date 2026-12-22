@@ -33,6 +33,48 @@ void render_protocol_probe()
 {
     ::ui::mono::screens::screen_240x320::ProtocolProbePort* const port =
         ::ui::mono::screens::screen_240x320::protocolProbePort();
+#if TRAIL_MATE_PHONE_UI
+    clear_lines_from(0);
+    set_text(s_state.title, "Radio scan");
+    if (port == nullptr || !port->read(s_protocol_probe_page_state.snapshot))
+    {
+        set_text(s_state.subtitle, "Offline");
+        set_line(0, "Radio scan unavailable");
+        return;
+    }
+
+    const auto& probe = s_protocol_probe_page_state.snapshot;
+    const auto route = s_protocol_probe_page_state.route;
+    const char* profile = probe.selected_profile[0] ? probe.selected_profile : "No selection";
+    if (route == ProtocolProbePageState::Route::ApplyConfirm)
+    {
+        set_text(s_state.subtitle, "Confirm");
+        set_section(0, "Use this radio profile?");
+        set_multiline(2, 2, profile);
+        set_multiline(5, 2, "This replaces the current radio settings.");
+        return;
+    }
+
+    const bool detail = route == ProtocolProbePageState::Route::CandidateDetail;
+    set_text(s_state.subtitle, !probe.available ? "Offline" : probe.scanning ? "Scanning"
+                                                                             : "Stopped");
+    set_section(0, detail ? "Selected profile" : "Current profile");
+    set_line(1, detail ? profile : (probe.current_profile[0] ? probe.current_profile : "None"));
+    if (!detail)
+    {
+        set_field(2, "Selected", profile);
+        set_line(3, probe.status);
+    }
+    set_section(4, "Scan results");
+    set_linef(5, "Profile %lu/%lu   Pass %lu",
+              static_cast<unsigned long>(probe.candidate_count ? probe.candidate_index + 1U : 0U),
+              static_cast<unsigned long>(probe.candidate_count),
+              static_cast<unsigned long>(probe.completed_passes));
+    set_linef(6, "Observed %lu    Matched %lu", static_cast<unsigned long>(probe.observation_count),
+              static_cast<unsigned long>(probe.evidence_count));
+    set_linef(7, "CRC frames %lu", static_cast<unsigned long>(probe.crc_frame_count));
+    if (!detail && probe.scanning) set_line(9, "Sync for the latest results.");
+#else
     if (port == nullptr || !port->read(s_protocol_probe_page_state.snapshot))
     {
         set_line(0, "PROBE RUNTIME UNAVAILABLE");
@@ -98,6 +140,7 @@ void render_protocol_probe()
                  ? s_state.notice
                  : (probe.has_selection ? "DETAIL OPENS SELECTED PROFILE"
                                         : "WAIT FOR EVIDENCE"));
+#endif
 }
 
 void configure_protocol_probe_actions()
@@ -199,7 +242,11 @@ bool handle_protocol_probe_action(Action action)
         action == Action::Back)
     {
         s_protocol_probe_page_state.route = ProtocolProbePageState::Route::Overview;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice("PROBE OVERVIEW");
+#endif
         return true;
     }
 
@@ -235,7 +282,11 @@ bool handle_protocol_probe_action(Action action)
         else
         {
             s_protocol_probe_page_state.route = ProtocolProbePageState::Route::ApplyConfirm;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("CONFIRM PROFILE APPLY");
+#endif
         }
         return true;
     case Action::ProbeDetails:
@@ -245,10 +296,17 @@ bool handle_protocol_probe_action(Action action)
             return true;
         }
         s_protocol_probe_page_state.route = ProtocolProbePageState::Route::CandidateDetail;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+        return true;
+    case Action::ProbeSync:
+        set_notice("Scan results updated");
+#else
         set_notice("PROFILE DETAIL");
         return true;
     case Action::ProbeSync:
         set_notice("SNAPSHOT UPDATED");
+#endif
         return true;
     default:
         return false;

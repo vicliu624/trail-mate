@@ -5,6 +5,9 @@
 #include "ble/meshtastic_ble.h"
 #include "chat/infra/mesh_protocol_utils.h"
 #include "chat/runtime/self_identity_policy.h"
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "platform/ui/airplane_mode.h"
+#endif
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <cstring>
@@ -122,6 +125,13 @@ void BleManager::setEnabled(bool enabled)
 
 void BleManager::restartService(chat::MeshProtocol protocol)
 {
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (::platform::ui::airplane_mode::active())
+    {
+        active_protocol_ = protocol;
+        return;
+    }
+#endif
     if (service_)
     {
         service_->stop();

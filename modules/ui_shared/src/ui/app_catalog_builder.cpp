@@ -184,10 +184,19 @@ ui::mono::screens::screen_240x320::ScreenApp s_pro_extensions_app(
     "extensions", "Extensions", ui::mono::screens::screen_240x320::PageKind::Extensions);
 ui::mono::screens::screen_240x320::ScreenApp s_pro_protocol_probe_app(
     "energy_sweep", "Protocol Probe", ui::mono::screens::screen_240x320::PageKind::ProtocolProbe);
-#if defined(TRAIL_MATE_TDECK_PRO_A7682E) || +defined(TRAIL_MATE_MONO_SCREEN_240X320_CELLULAR)
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+namespace phone_pages = ui::mono::screens::screen_240x320::cellular_page;
+ui::CallbackAppScreen s_phone_app("phone", "Phone", nullptr, phone_pages::enter, phone_pages::exit);
+ui::CallbackAppScreen s_messages_app("sms", "Messages", nullptr, phone_pages::enterMessages, phone_pages::exit);
+ui::CallbackAppScreen s_mail_app("email", "Mail", nullptr, phone_pages::enterMail, phone_pages::exit);
+// Preserve the existing Settings deep link to the radio preferences.
 ui::CallbackAppScreen s_pro_cellular_app("cellular",
-                                         "Cellular",
+                                         "Wireless",
                                          nullptr,
+                                         phone_pages::enterWireless,
+                                         phone_pages::exit);
+#elif defined(TRAIL_MATE_MONO_SCREEN_240X320_CELLULAR)
+ui::CallbackAppScreen s_pro_cellular_app("cellular", "Cellular", nullptr,
                                          ui::mono::screens::screen_240x320::cellular_page::enter,
                                          ui::mono::screens::screen_240x320::cellular_page::exit);
 #endif
@@ -507,6 +516,11 @@ AppCatalog build(const FeatureFlags& flags)
         }
     };
 
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    add(&s_phone_app);
+    add(&s_messages_app);
+    add(&s_mail_app);
+#endif
     // Calendar, TV and FM plus 15 existing optional entries fit the capacity.
     // A null descriptor leaves every other target's catalog unchanged.
     add(flags.calendar_app);

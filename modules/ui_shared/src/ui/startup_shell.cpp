@@ -50,6 +50,10 @@ bool resolve_display_time(struct tm* out_tm)
     {
         return true;
     }
+#if defined(ARDUINO_T_DECK_PRO)
+    // Uptime since 1970 is not a valid wall clock.
+    return false;
+#else
 
     const std::time_t now = std::time(nullptr);
     if (now <= 0)
@@ -66,6 +70,7 @@ bool resolve_display_time(struct tm* out_tm)
 
     *out_tm = *tmp;
     return true;
+#endif
 }
 
 void present_boot_overlay_now()

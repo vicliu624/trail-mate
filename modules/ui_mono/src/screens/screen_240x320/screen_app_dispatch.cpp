@@ -137,6 +137,9 @@ void refresh_page()
         configure_protocol_probe_actions();
         break;
     }
+#if TRAIL_MATE_PHONE_UI
+    layout_softkeys();
+#endif
 }
 
 bool run_page_action(Action action)
