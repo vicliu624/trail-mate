@@ -113,12 +113,20 @@ void release_chat_flow(ChatFlowState*& flow)
 
 void render_chat_unavailable()
 {
+#if TRAIL_MATE_PHONE_UI
+    set_text(s_state.title, "Messages");
+    set_text(s_state.subtitle, "Offline");
+    set_line(0, "Messages unavailable");
+    set_line(1, "Try syncing again.");
+    clear_lines_from(2);
+#else
     set_text(s_state.title, "CHAT");
     set_text(s_state.subtitle, "OFFLINE");
     set_line(0, "CHAT SERVICE UNAVAILABLE");
     set_line(1, "WAIT FOR MESSAGING RUNTIME");
     set_line(2, s_state.notice[0] != '\0' ? s_state.notice : "BACK TO RETURN");
     clear_lines_from(3);
+#endif
 }
 
 bool build_chat_snapshot(ChatFlowState& flow, ::ui::chat::ChatWorkspaceModel* model)
@@ -129,6 +137,15 @@ bool build_chat_snapshot(ChatFlowState& flow, ::ui::chat::ChatWorkspaceModel* mo
 void render_chat_message_list_page(ChatFlowState& flow)
 {
     const ::ui::chat::ChatWorkspaceSnapshot& snapshot = flow.snapshot;
+#if TRAIL_MATE_PHONE_UI
+    set_text(s_state.title, "Messages");
+    if (snapshot.conversation_count == 0)
+    {
+        set_text(s_state.subtitle, "");
+        clear_lines_from(0);
+        set_section(0, "No conversations");
+        set_line(2, "Choose a contact to chat.");
+#else
     set_text(s_state.title, "CHAT");
     set_text(s_state.subtitle, "LIST");
     if (snapshot.conversation_count == 0)
@@ -137,6 +154,7 @@ void render_chat_message_list_page(ChatFlowState& flow)
         set_line(1, "RADIO MESSAGES APPEAR HERE");
         set_line(2, s_state.notice[0] != '\0' ? s_state.notice : "OPEN AFTER A MESSAGE ARRIVES");
         clear_lines_from(3);
+#endif
         return;
     }
 
@@ -144,6 +162,20 @@ void render_chat_message_list_page(ChatFlowState& flow)
     {
         flow.selected_index = snapshot.conversation_count - 1U;
     }
+#if TRAIL_MATE_PHONE_UI
+    set_list_position(flow.selected_index, snapshot.conversation_count);
+    size_t line = 0;
+    // Keep each thread's name and latest preview visible as a pair.
+    for (size_t index = list_start(flow.selected_index, kMaxLines / 2);
+         index < snapshot.conversation_count && line + 1 < kMaxLines; ++index)
+    {
+        const auto& conversation = snapshot.conversations[index];
+        const bool selected = index == flow.selected_index;
+        set_list_item(line++, selected, " %s%s", conversation.unread_count > 0 ? "* " : "", conversation.title.c_str());
+        set_list_item(line++, selected, "   %s", conversation.subtitle.c_str());
+    }
+    clear_lines_from(line);
+#else
     set_linef(0,
               "CONVERSATIONS %u  SELECT %u",
               static_cast<unsigned>(snapshot.conversation_count),
@@ -166,6 +198,7 @@ void render_chat_message_list_page(ChatFlowState& flow)
         set_line(line++, "");
     }
     set_line(9, s_state.notice[0] != '\0' ? s_state.notice : "PREV/NEXT SELECT  OPEN READ");
+#endif
 }
 
 bool open_selected_chat_conversation(ChatFlowState& flow, ::ui::chat::ChatWorkspaceModel* model)
@@ -185,7 +218,11 @@ bool open_selected_chat_conversation(ChatFlowState& flow, ::ui::chat::ChatWorksp
     }
     (void)model->markRead(conversation);
     flow.route = ChatRoute::Conversation;
+#if TRAIL_MATE_PHONE_UI
+    set_notice("");
+#else
     set_notice("CONVERSATION OPEN");
+#endif
     return true;
 }
 
@@ -224,10 +261,17 @@ void render_chat()
     reset_chat_conversation_page();
     if (!ensure_chat_flow(s_direct_chat_flow, "direct"))
     {
+#if TRAIL_MATE_PHONE_UI
+        set_text(s_state.title, "Messages");
+        set_text(s_state.subtitle, "");
+        set_line(0, "Not enough memory");
+        set_line(1, "Try reopening Messages.");
+#else
         set_text(s_state.title, "CHAT");
         set_text(s_state.subtitle, "MEMORY");
         set_line(0, "PSRAM REQUIRED FOR CHAT");
         set_line(1, "RETURN AFTER MEMORY RECOVERS");
+#endif
         clear_lines_from(2);
         return;
     }
@@ -241,7 +285,11 @@ void render_chat()
         {
             (void)model->markRead(route);
             flow.route = ChatRoute::Conversation;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("CONTACT CONVERSATION OPEN");
+#endif
         }
         else
         {
@@ -261,10 +309,17 @@ void render_chat()
         render_chat_message_list_page(flow);
         break;
     case ChatRoute::Conversation:
+#if TRAIL_MATE_PHONE_UI
+        render_chat_conversation_page(flow, "Messages");
+        break;
+    case ChatRoute::Compose:
+        render_chat_compose_page(flow, "Messages");
+#else
         render_chat_conversation_page(flow, "CHAT");
         break;
     case ChatRoute::Compose:
         render_chat_compose_page(flow, "CHAT");
+#endif
         break;
     }
 }
@@ -350,7 +405,11 @@ bool handle_chat_action(Action action)
         if (flow.route == ChatRoute::Conversation)
         {
             flow.route = ChatRoute::ConversationList;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("CONVERSATION LIST");
+#endif
             return true;
         }
         return false;
@@ -392,11 +451,19 @@ bool handle_chat_action(Action action)
             return true;
         }
         enter_chat_compose_page(flow);
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+        return true;
+    case Action::ChatList:
+        flow.route = ChatRoute::ConversationList;
+        set_notice("");
+#else
         set_notice("TYPE MESSAGE");
         return true;
     case Action::ChatList:
         flow.route = ChatRoute::ConversationList;
         set_notice("CONVERSATION LIST");
+#endif
         return true;
     default:
         return false;

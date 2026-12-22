@@ -227,12 +227,22 @@ const char* pairing_state_text(::team::TeamPairingState state)
 void render_team()
 {
     reset_chat_conversation_page();
+#if TRAIL_MATE_PHONE_UI
+    clear_lines_from(0);
+    set_text(s_state.title, "Team");
+    set_text(s_state.subtitle, "");
+    if (!::team::ui::team_ui_snapshot_store().load(s_team_page_state.snapshot))
+    {
+        set_line(0, "Team unavailable");
+        set_line(1, "Try syncing again.");
+#else
     if (!::team::ui::team_ui_snapshot_store().load(s_team_page_state.snapshot))
     {
         set_line(0, "TEAM DATA UNAVAILABLE");
         set_line(1, "WAIT FOR TEAM RUNTIME");
         set_line(2, s_state.notice[0] != '\0' ? s_state.notice : "REFRESH TO RETRY");
         clear_lines_from(3);
+#endif
         return;
     }
 
@@ -240,6 +250,12 @@ void render_team()
 
     if (s_team_page_state.route == TeamPageState::Route::Chat)
     {
+#if TRAIL_MATE_PHONE_UI
+        set_text(s_state.subtitle, "Chat");
+        if (!ensure_team_chat_flow())
+        {
+            set_line(0, "Not enough memory for chat");
+#else
         if (!ensure_team_chat_flow())
         {
             set_text(s_state.title, "TEAM");
@@ -247,12 +263,22 @@ void render_team()
             set_line(0, "PSRAM REQUIRED FOR TEAM CHAT");
             set_line(1, "RETURN TO TEAM STATUS");
             clear_lines_from(2);
+#endif
             return;
         }
         ChatFlowState& flow = team_chat_flow();
         ::ui::chat::ChatWorkspaceModel* const model = s_team_chat_runtime.ensure();
         if (model == nullptr || !model->buildSnapshot(flow.snapshot))
         {
+#if TRAIL_MATE_PHONE_UI
+            set_line(0, "Team chat unavailable");
+            return;
+        }
+        if (flow.snapshot.conversation_count == 0)
+        {
+            set_line(0, "No team chat yet");
+            set_line(1, "Create or join a team.");
+#else
             set_text(s_state.title, "TEAM");
             set_text(s_state.subtitle, "CHAT");
             set_line(0, "TEAM CHAT UNAVAILABLE");
@@ -269,6 +295,7 @@ void render_team()
             set_line(1, "CREATE OR JOIN A TEAM FIRST");
             set_line(2, s_state.notice[0] != '\0' ? s_state.notice : "BACK TO TEAM");
             clear_lines_from(3);
+#endif
             return;
         }
         const ::ui::chat::ConversationId id = flow.snapshot.conversations[0].id;
@@ -299,16 +326,40 @@ void render_team()
 
     if (!snapshot.in_team && !snapshot.pending_join)
     {
+#if TRAIL_MATE_PHONE_UI
+        set_section(0, snapshot.kicked_out ? "Membership ended" : "No team yet");
+        set_multiline(2, 3, "Create a team or join someone nearby.");
+#else
         set_line(0, snapshot.kicked_out ? "TEAM MEMBERSHIP ENDED" : "NOT IN A TEAM");
         set_line(1, "CREATE A LOCAL TEAM OR JOIN");
         set_line(2, "PAIRING USES THE EXISTING RADIO FLOW");
         set_line(3, s_state.notice[0] != '\0' ? s_state.notice : "CREATE / JOIN");
         clear_lines_from(4);
+#endif
         return;
     }
 
     if (s_team_page_state.route == TeamPageState::Route::Members)
     {
+#if TRAIL_MATE_PHONE_UI
+        set_text(s_state.title, "Team members");
+        if (snapshot.members.empty())
+        {
+            set_line(0, "No members yet");
+            return;
+        }
+        if (s_team_page_state.selected_member_index >= snapshot.members.size())
+            s_team_page_state.selected_member_index = snapshot.members.size() - 1U;
+        const auto selected = s_team_page_state.selected_member_index;
+        set_list_position(selected, snapshot.members.size());
+        size_t line = 0;
+        for (size_t index = list_start(selected, kMaxLines); index < snapshot.members.size() && line < kMaxLines; ++index)
+        {
+            const auto& member = snapshot.members[index];
+            set_list_item(line++, index == selected, " %s%s  %s", member.leader ? "* " : "",
+                          member.name.empty() ? "Unknown" : member.name.c_str(), member.online ? "Online" : "Offline");
+        }
+#else
         set_text(s_state.title, "TEAM");
         set_text(s_state.subtitle, "MEMBERS");
         if (snapshot.members.empty())
@@ -340,11 +391,24 @@ void render_team()
         }
         clear_lines_from(line);
         set_line(9, s_state.notice[0] != '\0' ? s_state.notice : "PREV/NEXT SELECT  OPEN DETAIL");
+#endif
         return;
     }
 
     if (s_team_page_state.route == TeamPageState::Route::MemberDetail)
     {
+#if TRAIL_MATE_PHONE_UI
+        set_text(s_state.subtitle, "Member");
+        if (s_team_page_state.selected_member_index >= snapshot.members.size())
+        {
+            set_line(0, "Member unavailable");
+            return;
+        }
+        const auto& member = snapshot.members[s_team_page_state.selected_member_index];
+        set_section(0, member.name.empty() ? "Unknown" : member.name.c_str());
+        set_field(1, "Role", member.leader ? "Leader" : "Member");
+        set_field(2, "Status", member.online ? "Online" : "Offline");
+#else
         set_text(s_state.title, "TEAM");
         set_text(s_state.subtitle, "MEMBER");
         if (snapshot.members.empty() ||
@@ -362,11 +426,27 @@ void render_team()
         set_line(3, "MEMBER DETAIL IS READ-ONLY");
         set_line(4, s_state.notice[0] != '\0' ? s_state.notice : "BACK TO MEMBERS");
         clear_lines_from(5);
+#endif
         return;
     }
 
     if (s_team_page_state.route == TeamPageState::Route::LeaveConfirm)
     {
+#if TRAIL_MATE_PHONE_UI
+        set_text(s_state.subtitle, "Confirm");
+        set_section(0, "Leave this team?");
+        set_line(2, snapshot.team_name.empty() ? "Current team" : snapshot.team_name.c_str());
+        set_multiline(4, 3, "Leaving clears your team keys and membership.");
+        return;
+    }
+
+    set_text(s_state.subtitle, snapshot.pending_join ? "Joining" : "Joined");
+    set_section(0, snapshot.team_name.empty() ? "My team" : snapshot.team_name.c_str());
+    set_field(1, "Role", snapshot.self_is_leader ? "Leader" : "Member");
+    set_linef(2, "Keys %s    Round %lu", snapshot.has_team_psk ? "ready" : "pending",
+              static_cast<unsigned long>(snapshot.security_round));
+    set_linef(3, "Unread messages  %lu", static_cast<unsigned long>(snapshot.team_chat_unread));
+#else
         set_text(s_state.title, "TEAM");
         set_text(s_state.subtitle, "CONFIRM");
         set_line(0, "LEAVE THIS TEAM?");
@@ -391,11 +471,24 @@ void render_team()
               snapshot.has_team_psk ? "READY" : "WAITING",
               static_cast<unsigned long>(snapshot.security_round));
     set_linef(3, "UNREAD %lu", static_cast<unsigned long>(snapshot.team_chat_unread));
+#endif
     if (snapshot.pending_join)
     {
         const ::team::TeamPairingStatus pairing = ::app::teamFacade().getTeamPairing() != nullptr
                                                       ? ::app::teamFacade().getTeamPairing()->getStatus()
                                                       : ::team::TeamPairingStatus{};
+#if TRAIL_MATE_PHONE_UI
+        set_field(4, "Pairing", pairing_state_text(pairing.state));
+    }
+    set_linef(5, "Members  %u", static_cast<unsigned>(snapshot.members.size()));
+    size_t line = 6;
+    for (const auto& member : snapshot.members)
+    {
+        if (line >= kMaxLines) break;
+        set_linef(line++, "%s%s  %s", member.leader ? "* " : "",
+                  member.name.empty() ? "Unknown" : member.name.c_str(), member.online ? "Online" : "Offline");
+    }
+#else
         set_linef(4, "PAIRING %s", pairing_state_text(pairing.state));
     }
     else
@@ -422,6 +515,7 @@ void render_team()
         set_line(line++, "");
     }
     set_line(9, s_state.notice[0] != '\0' ? s_state.notice : "CHAT / LEAVE");
+#endif
 }
 
 void configure_team_actions()
@@ -546,7 +640,11 @@ bool handle_team_action(Action action)
         case Action::Back:
             s_team_page_state.route = TeamPageState::Route::Status;
             flow.route = ChatRoute::Conversation;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("TEAM STATUS");
+#endif
             return true;
         case Action::ChatPrevious:
         case Action::ChatNext:
@@ -571,7 +669,11 @@ bool handle_team_action(Action action)
                 return true;
             }
             enter_chat_compose_page(flow);
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("TYPE TEAM MESSAGE");
+#endif
             return true;
         default:
             return false;
@@ -585,7 +687,11 @@ bool handle_team_action(Action action)
         {
         case Action::Back:
             s_team_page_state.route = TeamPageState::Route::Status;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("TEAM STATUS");
+#endif
             return true;
         case Action::TeamMemberPrevious:
         case Action::TeamMemberNext:
@@ -608,7 +714,11 @@ bool handle_team_action(Action action)
                 return true;
             }
             s_team_page_state.route = TeamPageState::Route::MemberDetail;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("MEMBER DETAIL");
+#endif
             return true;
         default:
             return false;
@@ -620,7 +730,11 @@ bool handle_team_action(Action action)
         if (action == Action::Back)
         {
             s_team_page_state.route = TeamPageState::Route::Members;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("TEAM MEMBERS");
+#endif
             return true;
         }
         return false;
@@ -644,7 +758,11 @@ bool handle_team_action(Action action)
     if (s_team_page_state.route == TeamPageState::Route::Status && action == Action::TeamLeave)
     {
         s_team_page_state.route = TeamPageState::Route::LeaveConfirm;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice("CONFIRM LEAVE");
+#endif
         return true;
     }
 
@@ -756,7 +874,11 @@ bool handle_team_action(Action action)
     case Action::TeamMembers:
         s_team_page_state.route = TeamPageState::Route::Members;
         s_team_page_state.selected_member_index = 0;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice("TEAM MEMBERS");
+#endif
         return true;
     case Action::TeamChat:
         if (!ensure_team_chat_flow())
@@ -766,7 +888,11 @@ bool handle_team_action(Action action)
         }
         s_team_page_state.route = TeamPageState::Route::Chat;
         team_chat_flow().route = ChatRoute::Conversation;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice("TEAM CHAT OPEN");
+#endif
         return true;
 
     default:

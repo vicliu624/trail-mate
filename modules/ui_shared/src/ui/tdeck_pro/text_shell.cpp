@@ -2,38 +2,44 @@
 
 #include "ui/tdeck_pro/text_shell.h"
 
+#include "launcher_icons.h"
 #include "ui/LV_Helper.h"
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
-#include "ui/presentation_sources/runtime_device_status_source.h"
+#include "ui/mono/screens/screen_240x320/action_menu.h"
+#include "ui/mono/screens/screen_240x320/bottom_controls.h"
+#if defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "platform/ui/a7682e_cellular_runtime.h"
+#endif
 #include "ui/tdeck_pro/text_font.h"
 
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace ui::tdeck_pro::text_shell
 {
 namespace
 {
 
-constexpr size_t kMaxApps = 16;
+constexpr size_t kMaxApps = ui::kAppCatalogCapacity;
+constexpr size_t kPageSize = 9;
 constexpr lv_coord_t kScreenWidth = 240;
 constexpr lv_coord_t kScreenHeight = 320;
-constexpr lv_coord_t kMargin = 8;
-constexpr lv_coord_t kContentWidth = kScreenWidth - (kMargin * 2);
-constexpr lv_coord_t kHeaderHeight = 40;
-constexpr lv_coord_t kListTop = 56;
-constexpr lv_coord_t kListHeight = 208;
-constexpr lv_coord_t kRowHeight = 18;
-constexpr lv_coord_t kDetailTop = 272;
-constexpr lv_coord_t kCommandTop = 296;
+constexpr lv_coord_t kMargin = 6;
+constexpr lv_coord_t kHeaderHeight = 28;
+constexpr lv_coord_t kListTop = 59;
+constexpr lv_coord_t kRowHeight = 72;
+constexpr lv_coord_t kCommandTop = 294;
 
 struct AppRow
 {
     AppScreen* app = nullptr;
     lv_obj_t* button = nullptr;
     lv_obj_t* label = nullptr;
+    lv_obj_t* icon = nullptr;
+    lv_image_dsc_t images[2]{};
 };
 
 struct State
@@ -45,18 +51,23 @@ struct State
     lv_obj_t* title_label = nullptr;
     lv_obj_t* time_label = nullptr;
     lv_obj_t* battery_label = nullptr;
-    lv_obj_t* node_label = nullptr;
     lv_obj_t* detail_label = nullptr;
+    lv_obj_t* page_label = nullptr;
+    lv_obj_t* category_label = nullptr;
     lv_obj_t* command_label = nullptr;
     lv_obj_t* help_panel = nullptr;
-    lv_obj_t* help_label = nullptr;
+    lv_obj_t* signal[4]{};
     AppRow rows[kMaxApps]{};
     size_t row_count = 0;
-    char node_text[32] = "NODE --";
+    AppRow* shown[kMaxApps]{};
+    size_t shown_count = 0;
+    size_t page = 0;
     bool walkie_recording = false;
 };
 
 State s_state;
+::ui::mono::screens::screen_240x320::ActionMenu home_menu;
+::ui::mono::screens::screen_240x320::ActionMenu category_menu;
 
 bool valid(const lv_obj_t* object)
 {
@@ -107,9 +118,9 @@ void style_paper_panel(lv_obj_t* object)
 
 int row_index_for(const lv_obj_t* button)
 {
-    for (size_t index = 0; index < s_state.row_count; ++index)
+    for (size_t index = 0; index < s_state.shown_count; ++index)
     {
-        if (s_state.rows[index].button == button)
+        if (s_state.shown[index]->button == button)
         {
             return static_cast<int>(index);
         }
@@ -119,70 +130,79 @@ int row_index_for(const lv_obj_t* button)
 
 void refresh_radio_summary()
 {
-    if (!valid(s_state.detail_label))
+    if (!valid(s_state.title_label)) return;
+#if defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    const auto& network = ::platform::ui::a7682e::status();
+    const char* title = network.operator_name;
+    if (network.airplane_mode) title = "Airplane";
+    else if (!network.enabled) title = "4G off";
+    else if (!network.modem_ready) title = "Starting";
+    else if (!network.sim_ready) title = "SIM...";
+    else if (!network.network_registered) title = "Searching";
+    else if (!std::strcmp(title, "46001") || !std::strcmp(title, "CHN-UNICOM")) title = "Unicom";
+    else if (!*title || std::strlen(title) > 9) title = "4G";
+    set_label_text_if_changed(s_state.title_label, title);
+    const unsigned bars = !network.network_registered || network.rssi < 0 ? 0U : network.rssi < 8 ? 1U
+                                                                             : network.rssi < 14  ? 2U
+                                                                             : network.rssi < 21  ? 3U
+                                                                                                  : 4U;
+    for (unsigned i = 0; i < 4; ++i)
     {
-        return;
+        auto* bar = s_state.signal[i];
+        if (lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN) == (i < bars))
+        {
+            if (i < bars) lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+        }
     }
-
-    ::ui::device::DeviceStatusSnapshot device{};
-    (void)::ui::presentation_sources::runtime_device_status_source().buildDeviceStatusSnapshot(device);
-    set_label_text_if_changed(s_state.title_label, device.active_protocol.c_str());
-
-    char text[64] = {};
-    std::snprintf(text,
-                  sizeof(text),
-                  "%s %s",
-                  device.region.c_str(),
-                  device.modem_preset.c_str());
-    set_label_text_if_changed(s_state.detail_label, text);
+#else
+    set_label_text_if_changed(s_state.title_label, "Trail Mate");
+#endif
 }
 
 void set_row_selected(AppRow& row, bool selected)
 {
-    if (!valid(row.button) || !valid(row.label))
-    {
-        return;
-    }
-
+    if (!valid(row.button)) return;
     lv_obj_set_style_bg_color(row.button, selected ? lv_color_black() : lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(row.button, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(row.label, selected ? lv_color_white() : lv_color_black(), 0);
+    lv_image_set_src(row.icon, &row.images[selected]);
+}
+
+void select_sheet(size_t page)
+{
+    s_state.page = page;
+    // Focus a visible destination before hiding the old page. Otherwise
+    // LVGL may automatically refocus an adjacent button on the old page.
+    const size_t first = page * kPageSize;
+    if (first < s_state.shown_count)
+    {
+        lv_obj_remove_flag(s_state.shown[first]->button, LV_OBJ_FLAG_HIDDEN);
+        lv_group_focus_obj(s_state.shown[first]->button);
+    }
+    for (size_t i = 0; i < s_state.shown_count; ++i)
+    {
+        if (i / kPageSize == page) lv_obj_remove_flag(s_state.shown[i]->button, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(s_state.shown[i]->button, LV_OBJ_FLAG_HIDDEN);
+    }
+    set_label_text_if_changed(s_state.detail_label, page ? "Apps" : "Home");
+    char counter[16];
+    std::snprintf(counter, sizeof(counter), "%u / %u", static_cast<unsigned>(page + 1),
+                  static_cast<unsigned>((s_state.shown_count + kPageSize - 1) / kPageSize));
+    set_label_text_if_changed(s_state.page_label, counter);
 }
 
 void on_row_focus(lv_event_t* event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_FOCUSED)
-    {
-        return;
-    }
-
-    lv_obj_t* button = lv_event_get_target_obj(event);
-    const int index = row_index_for(button);
-    if (index < 0)
-    {
-        return;
-    }
-
-    for (size_t row = 0; row < s_state.row_count; ++row)
-    {
-        set_row_selected(s_state.rows[row], static_cast<int>(row) == index);
-    }
-    refresh_radio_summary();
-    lv_obj_scroll_to_view(button, LV_ANIM_OFF);
+    const int index = row_index_for(lv_event_get_target_obj(event));
+    if (index < 0) return;
+    if (static_cast<size_t>(index) / kPageSize != s_state.page) select_sheet(index / kPageSize);
+    set_row_selected(*s_state.shown[index], true);
 }
 
 void on_row_defocus(lv_event_t* event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_DEFOCUSED)
-    {
-        return;
-    }
-
     const int index = row_index_for(lv_event_get_target_obj(event));
-    if (index >= 0)
-    {
-        set_row_selected(s_state.rows[static_cast<size_t>(index)], false);
-    }
+    if (index >= 0) set_row_selected(*s_state.shown[index], false);
 }
 
 void show_app(AppScreen* app)
@@ -244,128 +264,241 @@ void create_panels()
     style_paper_panel(s_state.app_panel);
 }
 
+lv_obj_t* label_at(lv_obj_t* parent, int x, int y, int width, lv_text_align_t align, const char* text)
+{
+    auto* label = make_label(parent, width, align);
+    lv_obj_set_pos(label, x, y);
+    set_label_text_if_changed(label, text);
+    return label;
+}
+
+lv_obj_t* ink(lv_obj_t* parent, int x, int y, int width, int height)
+{
+    auto* rect = lv_obj_create(parent);
+    style_paper_panel(rect);
+    lv_obj_set_pos(rect, x, y);
+    lv_obj_set_size(rect, width, height);
+    lv_obj_set_style_bg_color(rect, lv_color_black(), 0);
+    lv_obj_remove_flag(rect, LV_OBJ_FLAG_CLICKABLE);
+    return rect;
+}
+
+enum class Category : uint8_t
+{
+    All,
+    Phone,
+    Outdoor,
+    System
+};
+
+Category category_for(const char* id)
+{
+    if (!id) return Category::System;
+    for (const char* key : {"phone", "sms", "email", "contacts", "chat", "team", "walkie_talkie"})
+        if (!std::strcmp(id, key)) return Category::Phone;
+    for (const char* key : {"map", "tracker", "sky_plot", "geocaching"})
+        if (!std::strcmp(id, key)) return Category::Outdoor;
+    return Category::System;
+}
+
+void filter_apps(Category category)
+{
+    static constexpr const char* names[] = {"All", "Phone", "Outdoor", "System"};
+    s_state.shown_count = 0;
+    for (size_t i = 0; i < s_state.row_count; ++i)
+    {
+        auto& row = s_state.rows[i];
+        if (category != Category::All && category != category_for(row.app->stable_id())) continue;
+        const size_t slot = s_state.shown_count % kPageSize;
+        s_state.shown[s_state.shown_count++] = &row;
+        lv_obj_set_pos(row.button, static_cast<int>(slot % 3) * 76 + 1, static_cast<int>(slot / 3) * kRowHeight + 2);
+    }
+    set_label_text_if_changed(s_state.category_label, names[static_cast<unsigned>(category)]);
+    select_sheet(0);
+    for (size_t i = 0; i < s_state.row_count; ++i)
+    {
+        auto& row = s_state.rows[i];
+        if (category != Category::All && category != category_for(row.app->stable_id()))
+        {
+            set_row_selected(row, false);
+            lv_obj_add_flag(row.button, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
 void create_header()
 {
-    lv_obj_t* header = lv_obj_create(s_state.menu_panel);
-    lv_obj_set_pos(header, kMargin, kMargin);
-    lv_obj_set_size(header, kContentWidth, kHeaderHeight);
-    style_paper_panel(header);
-    lv_obj_set_style_border_side(header, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(header, 1, 0);
-    lv_obj_set_style_border_color(header, lv_color_black(), 0);
+    auto* header = ink(s_state.menu_panel, 0, 0, kScreenWidth, kHeaderHeight);
+    for (int i = 0; i < 4; ++i)
+    {
+        auto* bar = ink(header, 7 + 5 * i, 18 - i * 3, 3, 3 + i * 3);
+        lv_obj_set_style_bg_color(bar, lv_color_white(), 0);
+        lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+        s_state.signal[i] = bar;
+    }
+#if defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    s_state.title_label = label_at(header, 30, 6, 72, LV_TEXT_ALIGN_LEFT, "");
+#else
+    s_state.title_label = label_at(header, 8, 6, 88, LV_TEXT_ALIGN_LEFT, "Trail Mate");
+#endif
+    s_state.time_label = label_at(header, 104, 6, 48, LV_TEXT_ALIGN_CENTER, "--:--");
+    s_state.battery_label = label_at(header, 156, 6, 76, LV_TEXT_ALIGN_RIGHT, "--");
+    lv_obj_set_style_text_color(s_state.title_label, lv_color_white(), 0);
+    lv_obj_set_style_text_color(s_state.time_label, lv_color_white(), 0);
+    lv_obj_set_style_text_color(s_state.battery_label, lv_color_white(), 0);
+    auto* tab = ink(s_state.menu_panel, 0, 28, 68, 27);
+    lv_obj_add_flag(tab, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(
+        tab, [](lv_event_t*)
+        { home_menu.open(); },
+        LV_EVENT_CLICKED, nullptr);
+    s_state.detail_label = label_at(tab, 5, 4, 58, LV_TEXT_ALIGN_CENTER, "Home");
+    lv_obj_set_style_text_color(s_state.detail_label, lv_color_white(), 0);
+    s_state.page_label = label_at(s_state.menu_panel, 71, 32, 54, LV_TEXT_ALIGN_CENTER, "");
+    auto* category = lv_obj_create(s_state.menu_panel);
+    style_paper_panel(category);
+    lv_obj_set_pos(category, 130, 28);
+    lv_obj_set_size(category, 109, 26);
+    s_state.category_label = label_at(category, 3, 5, 78, LV_TEXT_ALIGN_RIGHT, "All");
+    for (int row = 0; row < 5; ++row) ink(category, 89 + row, 11 + row, 9 - row * 2, 1);
+    category_menu.init(s_state.menu_panel, category);
+    category_menu.add(
+        "All", 'A', [](void*)
+        { filter_apps(Category::All); },
+        nullptr);
+    category_menu.add(
+        "Phone", 'P', [](void*)
+        { filter_apps(Category::Phone); },
+        nullptr);
+    category_menu.add(
+        "Outdoor", 'O', [](void*)
+        { filter_apps(Category::Outdoor); },
+        nullptr);
+    category_menu.add(
+        "System", 'Y', [](void*)
+        { filter_apps(Category::System); },
+        nullptr);
+    ink(s_state.menu_panel, 0, 54, 240, 1);
+}
 
-    s_state.title_label = make_label(header, 112, LV_TEXT_ALIGN_LEFT);
-    lv_obj_set_pos(s_state.title_label, 0, 0);
-    set_label_text_if_changed(s_state.title_label, "PROTOCOL");
-
-    s_state.time_label = make_label(header, 96, LV_TEXT_ALIGN_RIGHT);
-    lv_obj_set_pos(s_state.time_label, 128, 0);
-    set_label_text_if_changed(s_state.time_label, "--:--");
-
-    s_state.node_label = make_label(header, 144, LV_TEXT_ALIGN_LEFT);
-    lv_obj_set_pos(s_state.node_label, 0, 18);
-    set_label_text_if_changed(s_state.node_label, s_state.node_text);
-
-    s_state.battery_label = make_label(header, 80, LV_TEXT_ALIGN_RIGHT);
-    lv_obj_set_pos(s_state.battery_label, 144, 18);
-    set_label_text_if_changed(s_state.battery_label, "BAT --");
+void jump_page(int direction)
+{
+    const auto pages = static_cast<int>((s_state.shown_count + kPageSize - 1) / kPageSize);
+    if (pages < 2) return;
+    select_sheet((static_cast<int>(s_state.page) + pages + direction) % pages);
 }
 
 void create_footer()
 {
-    s_state.detail_label = make_label(s_state.menu_panel, kContentWidth, LV_TEXT_ALIGN_LEFT);
-    lv_obj_set_pos(s_state.detail_label, kMargin, kDetailTop);
-    set_label_text_if_changed(s_state.detail_label, "RADIO --");
-
-    lv_obj_t* command_rule = lv_obj_create(s_state.menu_panel);
-    lv_obj_set_pos(command_rule, kMargin, kCommandTop - 1);
-    lv_obj_set_size(command_rule, kContentWidth, 1);
-    lv_obj_set_style_bg_color(command_rule, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(command_rule, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(command_rule, 0, 0);
-    lv_obj_clear_flag(command_rule, LV_OBJ_FLAG_SCROLLABLE);
-
-    s_state.command_label = make_label(s_state.menu_panel, kContentWidth, LV_TEXT_ALIGN_LEFT);
-    lv_obj_set_pos(s_state.command_label, kMargin, kCommandTop);
-    lv_obj_set_height(s_state.command_label, kRowHeight);
-    lv_obj_set_style_bg_color(s_state.command_label, lv_color_black(), 0);
+    namespace controls = ::ui::mono::screens::screen_240x320::bottom_controls;
+    using controls::Slot;
+    auto* bar = controls::create(s_state.menu_panel, 42);
+    controls::add(bar, Slot::Back, "Prev", [](lv_event_t*)
+                  { jump_page(-1); });
+    controls::add(bar, Slot::Next, "Next", [](lv_event_t*)
+                  { jump_page(1); });
+    auto* anchor = controls::add(bar, Slot::Menu, "Menu");
+    home_menu.init(s_state.menu_panel, anchor);
+#if defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    home_menu.add(
+        "Phone", 'P', [](void*)
+        { launch_app_by_stable_id("phone"); },
+        nullptr);
+    home_menu.add(
+        "Messages", 'T', [](void*)
+        { launch_app_by_stable_id("sms"); },
+        nullptr);
+    home_menu.add(
+        "Wireless", 'L', [](void*)
+        { launch_app_by_stable_id("cellular"); },
+        nullptr);
+#endif
+    home_menu.add(
+        "Settings", 'G', [](void*)
+        { launch_app_by_stable_id("settings"); },
+        nullptr);
+    home_menu.add(
+        "Categories", 'C', [](void*)
+        { category_menu.open(); },
+        nullptr);
+    home_menu.add(
+        "Key shortcuts", 'H', [](void*)
+        { toggle_help(); },
+        nullptr);
+    s_state.command_label = label_at(s_state.menu_panel, 0, kCommandTop, 240, LV_TEXT_ALIGN_CENTER, "Talking   Release to stop");
     lv_obj_set_style_bg_opa(s_state.command_label, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_state.command_label, lv_color_black(), 0);
     lv_obj_set_style_text_color(s_state.command_label, lv_color_white(), 0);
-    lv_obj_set_style_pad_left(s_state.command_label, 2, 0);
-    set_label_text_if_changed(s_state.command_label, "W/S MOVE ENT OPEN H HELP");
+    lv_obj_add_flag(s_state.command_label, LV_OBJ_FLAG_HIDDEN);
+    s_state.help_panel = ink(s_state.menu_panel, 4, 56, 232, 222);
+    auto* panel = s_state.help_panel;
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_border_width(panel, 2, 0);
+    lv_obj_set_style_border_color(panel, lv_color_white(), 0);
+    auto* title = label_at(panel, 14, 12, 200, LV_TEXT_ALIGN_CENTER, "Keyboard");
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    auto* help = label_at(panel, 14, 42, 200, LV_TEXT_ALIGN_LEFT,
+                          "W S        Up / down\nA D        Left / right\nEnter      Open\nBackspace  Home\n"
+#if defined(TRAIL_MATE_TDECK_PRO_A7682E)
+                          "P          Phone\nM          Messages\n"
+#endif
+                          "$          Menu\nSpace      Wake screen\nK          Key light\nH          Close help");
+    lv_label_set_long_mode(help, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_line_space(help, 1, 0);
+    lv_obj_set_style_text_color(help, lv_color_white(), 0);
+    lv_obj_add_event_cb(
+        panel, [](lv_event_t*)
+        { toggle_help(); },
+        LV_EVENT_CLICKED, nullptr);
+}
 
-    s_state.help_panel = lv_obj_create(s_state.menu_panel);
-    lv_obj_set_pos(s_state.help_panel, 16, 100);
-    lv_obj_set_size(s_state.help_panel, 208, 120);
-    lv_obj_set_style_bg_color(s_state.help_panel, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_state.help_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_state.help_panel, 1, 0);
-    lv_obj_set_style_border_color(s_state.help_panel, lv_color_white(), 0);
-    lv_obj_set_style_radius(s_state.help_panel, 0, 0);
-    lv_obj_set_style_shadow_width(s_state.help_panel, 0, 0);
-    lv_obj_set_style_pad_all(s_state.help_panel, 8, 0);
-    lv_obj_clear_flag(s_state.help_panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_state.help_panel, LV_OBJ_FLAG_HIDDEN);
-
-    s_state.help_label = make_label(s_state.help_panel, 190, LV_TEXT_ALIGN_LEFT);
-    lv_obj_set_style_text_color(s_state.help_label, lv_color_white(), 0);
-    set_label_text_if_changed(s_state.help_label,
-                              "KEYBOARD HELP\n\nW/S  MOVE\nENTER  OPEN\nH  CLOSE HELP");
+void update_caption(AppRow& row)
+{
+    const auto& item = item_for(row.app->stable_id());
+    const char* text = item.caption ? ::ui::i18n::tr(item.caption) : row.app->name();
+    set_label_text_if_changed(row.label, text);
 }
 
 void create_rows()
 {
     s_state.list = lv_obj_create(s_state.menu_panel);
-    lv_obj_set_pos(s_state.list, kMargin, kListTop);
-    lv_obj_set_size(s_state.list, kContentWidth, kListHeight);
     style_paper_panel(s_state.list);
-    lv_obj_set_scroll_dir(s_state.list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(s_state.list, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_style_pad_all(s_state.list, 0, 0);
-    lv_obj_set_style_pad_row(s_state.list, 0, 0);
-    lv_obj_set_flex_flow(s_state.list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_state.list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-    const size_t app_count = ui::catalogCount(s_state.options.apps);
-    for (size_t index = 0; index < app_count && s_state.row_count < kMaxApps; ++index)
+    lv_obj_set_pos(s_state.list, kMargin, kListTop);
+    lv_obj_set_size(s_state.list, kScreenWidth - 2 * kMargin, kRowHeight * 3);
+    const auto& catalog = s_state.options.apps;
+    // Sort the actual capability descriptors, including any optional apps
+    // without a dedicated icon. No app is duplicated or lost on a partial page.
+    for (const auto& item : launcher_items)
     {
-        AppScreen* app = ui::catalogAt(s_state.options.apps, index);
-        if (app == nullptr)
+        for (size_t i = 0; i < ui::catalogCount(catalog) && s_state.row_count < kMaxApps; ++i)
         {
-            continue;
+            AppScreen* app = ui::catalogAt(catalog, i);
+            if (app == nullptr || &item_for(app->stable_id()) != &item) continue;
+            const auto slot = s_state.row_count % kPageSize;
+            AppRow& row = s_state.rows[s_state.row_count++];
+            row.app = app;
+            row.button = lv_button_create(s_state.list);
+            style_paper_panel(row.button);
+            lv_obj_set_pos(row.button, static_cast<int>(slot % 3) * 76 + 1, static_cast<int>(slot / 3) * kRowHeight + 2);
+            lv_obj_set_size(row.button, 74, kRowHeight - 4);
+            lv_obj_set_style_anim_duration(row.button, 0, 0);
+            lv_obj_remove_flag(row.button, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+            row.icon = lv_image_create(row.button);
+            row.images[0] = item.glyph.image(false);
+            row.images[1] = item.glyph.image(true);
+            lv_obj_align(row.icon, LV_ALIGN_TOP_MID, 0, 8);
+            row.label = label_at(row.button, 1, 45, 72, LV_TEXT_ALIGN_CENTER, "");
+            lv_label_set_long_mode(row.label, LV_LABEL_LONG_DOT);
+            update_caption(row);
+            set_row_selected(row, false);
+            lv_obj_add_event_cb(row.button, on_row_focus, LV_EVENT_FOCUSED, nullptr);
+            lv_obj_add_event_cb(row.button, on_row_defocus, LV_EVENT_DEFOCUSED, nullptr);
+            lv_obj_add_event_cb(row.button, on_row_click, LV_EVENT_CLICKED, app);
+            lv_group_add_obj(menu_g, row.button);
         }
-
-        AppRow& row = s_state.rows[s_state.row_count];
-        row.app = app;
-        row.button = lv_btn_create(s_state.list);
-        lv_obj_set_size(row.button, kContentWidth, kRowHeight);
-        lv_obj_set_style_bg_color(row.button, lv_color_white(), 0);
-        lv_obj_set_style_bg_opa(row.button, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(row.button, 0, 0);
-        lv_obj_set_style_radius(row.button, 0, 0);
-        lv_obj_set_style_shadow_width(row.button, 0, 0);
-        lv_obj_set_style_pad_left(row.button, 4, 0);
-        lv_obj_set_style_pad_right(row.button, 4, 0);
-        lv_obj_set_style_pad_top(row.button, 0, 0);
-        lv_obj_set_style_pad_bottom(row.button, 0, 0);
-        lv_obj_clear_flag(row.button, LV_OBJ_FLAG_SCROLLABLE);
-
-        row.label = make_label(row.button, kContentWidth - 8, LV_TEXT_ALIGN_LEFT);
-        lv_obj_align(row.label, LV_ALIGN_LEFT_MID, 0, 0);
-        ::ui::i18n::set_label_text(row.label, app->name());
-        ::ui::fonts::apply_localized_font(row.label, app->name(), text_font());
-
-        lv_obj_add_event_cb(row.button, on_row_focus, LV_EVENT_FOCUSED, nullptr);
-        lv_obj_add_event_cb(row.button, on_row_defocus, LV_EVENT_DEFOCUSED, nullptr);
-        lv_obj_add_event_cb(row.button, on_row_click, LV_EVENT_CLICKED, app);
-        lv_group_add_obj(menu_g, row.button);
-        ++s_state.row_count;
     }
-
-    if (s_state.row_count > 0)
-    {
-        lv_group_focus_obj(s_state.rows[0].button);
-    }
+    filter_apps(Category::All);
 }
 
 AppScreen* find_app(const char* stable_id)
@@ -391,7 +524,11 @@ AppScreen* find_app(const char* stable_id)
 
 void init(const InitOptions& options)
 {
-    s_state = State();
+    home_menu.reset();
+    category_menu.reset();
+    // The retained descriptors are larger than an ESP task's stack budget.
+    s_state.~State();
+    new (&s_state) State{};
     s_state.options = options;
 
     menu_g = lv_group_create();
@@ -430,8 +567,7 @@ void refresh_localized_text()
         {
             continue;
         }
-        ::ui::i18n::set_label_text(row.label, row.app->name());
-        ::ui::fonts::apply_localized_font(row.label, row.app->name(), text_font());
+        update_caption(row);
     }
 
     if (menu_g != nullptr)
@@ -458,14 +594,16 @@ void set_visible(bool visible)
                 requestLvglFullRefresh();
             }
             lv_obj_clear_flag(s_state.menu_panel, LV_OBJ_FLAG_HIDDEN);
-            if (menu_g != nullptr && lv_group_get_focused(menu_g) == nullptr && s_state.row_count > 0)
+            if (menu_g != nullptr && lv_group_get_focused(menu_g) == nullptr && s_state.shown_count > 0)
             {
-                lv_group_focus_obj(s_state.rows[0].button);
+                lv_group_focus_obj(s_state.shown[0]->button);
             }
             refresh_radio_summary();
         }
         else
         {
+            home_menu.close();
+            category_menu.close();
             lv_obj_add_flag(s_state.menu_panel, LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -507,30 +645,82 @@ void toggle_help()
 
 void set_time_text(const char* text)
 {
-    set_label_text_if_changed(s_state.time_label, text);
+    char clock[6] = {};
+    std::snprintf(clock, sizeof(clock), "%.5s", text ? text : "--:--");
+    set_label_text_if_changed(s_state.time_label, clock);
 }
 
 void set_battery_text(const char* text)
 {
-    set_label_text_if_changed(s_state.battery_label, text);
+    // The shared formatter prefixes the percentage with a private-use
+    // battery glyph. Only the percentage is part of the built-in font.
+    const char* space = text ? std::strrchr(text, ' ') : nullptr;
+    set_label_text_if_changed(s_state.battery_label, space ? space + 1 : text);
 }
 
 void set_walkie_recording(bool recording)
 {
-    if (s_state.walkie_recording == recording)
-    {
-        return;
-    }
+    if (s_state.walkie_recording == recording) return;
     s_state.walkie_recording = recording;
-    set_label_text_if_changed(
-        s_state.command_label,
-        recording ? "PTT TRANSMIT  RELEASE STOP" : "W/S MOVE ENT OPEN H HELP");
+    if (recording) lv_obj_remove_flag(s_state.command_label, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_state.command_label, LV_OBJ_FLAG_HIDDEN);
 }
 
-void set_node_text(const char* text)
+void set_node_text(const char*)
 {
-    std::snprintf(s_state.node_text, sizeof(s_state.node_text), "NODE %s", text ? text : "--");
-    set_label_text_if_changed(s_state.node_label, s_state.node_text);
+    // Node identity belongs to the mesh application.
+}
+
+void refresh_mobile_status()
+{
+    if (valid(s_state.menu_panel) && !lv_obj_has_flag(s_state.menu_panel, LV_OBJ_FLAG_HIDDEN))
+        refresh_radio_summary();
+}
+
+bool handle_key(char key)
+{
+    if (!menu_g || lv_group_get_default() != menu_g || !s_state.row_count || ui_is_overlay_active()) return false;
+    if (key >= 'A' && key <= 'Z') key = static_cast<char>(key - 'A' + 'a');
+    if (key == 'h' || (valid(s_state.help_panel) && !lv_obj_has_flag(s_state.help_panel, LV_OBJ_FLAG_HIDDEN)))
+    {
+        toggle_help();
+        return true;
+    }
+    if (key == 'p' || key == 'm')
+        return launch_app_by_stable_id(key == 'p' ? "phone" : "sms");
+    if (home_menu.handleKey(static_cast<unsigned char>(key))) return true;
+
+    const int count = static_cast<int>(s_state.shown_count);
+    if (!count) return false;
+    int next = row_index_for(lv_group_get_focused(menu_g));
+    if (next < 0) next = 0;
+    switch (key)
+    {
+    case 'a':
+        next = (next + count - 1) % count;
+        break;
+    case 'd':
+        next = (next + 1) % count;
+        break;
+    case 'w':
+        next -= 3;
+        if (next < 0) next += ((count + 2) / 3) * 3;
+        if (next >= count) next -= 3;
+        break;
+    case 's':
+        next += 3;
+        if (next >= count) next %= 3;
+        break;
+    case '\b':
+        next = 0;
+        break;
+    default:
+        return false;
+    }
+    if (next < 0 || next >= count) return true;
+    if (s_state.page != static_cast<size_t>(next) / kPageSize) select_sheet(next / kPageSize);
+    lv_group_focus_obj(s_state.shown[next]->button);
+    return true;
 }
 
 void set_help_text(const char* text)

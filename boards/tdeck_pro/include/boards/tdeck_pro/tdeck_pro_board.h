@@ -93,6 +93,7 @@ class TDeckProBoard : public BoardBase,
     bool hasTouch() override { return touch_ready_; }
     uint8_t getPoint(int16_t* x, int16_t* y, uint8_t get_point) override;
     int getKeyChar(char* c) override;
+    int getKeyChar(char* c, bool number_entry);
 
     bool isRadioOnline() const override { return radio_ready_; }
     int transmitRadio(const uint8_t* data, size_t len) override;
@@ -143,7 +144,7 @@ class TDeckProBoard : public BoardBase,
     // monochrome framebuffer. LVGL may flush unchanged regions repeatedly;
     // those must not turn into physical E-paper updates.
     bool setBit(int16_t x, int16_t y, bool black);
-    bool keyEventToChar(uint8_t event, char* c, bool* pressed);
+    bool keyEventToChar(uint8_t event, char* c, bool* pressed, bool number_entry);
 
     using EpdPanel = GxEPD2_BW<GxEPD2_310_GDEQ031T10, GxEPD2_310_GDEQ031T10::HEIGHT>;
 

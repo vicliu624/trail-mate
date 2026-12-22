@@ -9,6 +9,10 @@
 #include "platform/ui/wifi_access_runtime.h"
 #include "platform/ui/wifi_runtime.h"
 
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "platform/ui/airplane_mode.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -1363,6 +1367,13 @@ bool ensure_wifi_initialized()
 
 bool ensure_wifi_started()
 {
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (::platform::ui::airplane_mode::active())
+    {
+        set_status_message("Airplane mode");
+        return false;
+    }
+#endif
     if (s_runtime.externally_suspended)
     {
         set_status_message("Wi-Fi suspended for USB Disk");
@@ -1652,6 +1663,9 @@ bool apply_enabled(bool enabled)
 
 bool set_user_enabled(bool enabled)
 {
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (::platform::ui::airplane_mode::active()) return false;
+#endif
     const auto access = ::platform::ui::wifi_access::status();
     if (!is_supported() || s_runtime.externally_suspended || access.non_preemptible_active ||
         access.ota_active || access.exclusive_owner != ::platform::ui::wifi_access::ExclusiveOwner::None)
@@ -1968,6 +1982,14 @@ Status status()
 {
     Status out{};
     out.supported = is_supported();
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (::platform::ui::airplane_mode::active())
+    {
+        out.state = ConnectionState::Disabled;
+        copy_bounded(out.message, sizeof(out.message), "Airplane mode");
+        return out;
+    }
+#endif
     if (!out.supported)
     {
         copy_bounded(out.message, sizeof(out.message), "Wi-Fi unsupported");

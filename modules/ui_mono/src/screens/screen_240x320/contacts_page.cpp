@@ -51,9 +51,14 @@ void render_contacts()
 {
     if (!::app::hasAppFacade())
     {
+#if TRAIL_MATE_PHONE_UI
+        set_line(0, "Contacts unavailable");
+        clear_lines_from(1);
+#else
         set_line(0, "CONTACT SERVICE UNAVAILABLE");
         set_line(1, "WAIT FOR MESSAGING RUNTIME");
         clear_lines_from(2);
+#endif
         return;
     }
 
@@ -61,7 +66,12 @@ void render_contacts()
         ::app::messagingFacade().getContactService();
     const std::vector<::chat::contacts::PeerDirectoryItem>& peers =
         s_contacts_page_state.nearby_view ? service.getNearby() : service.getContacts();
+#if TRAIL_MATE_PHONE_UI
+    const char* const view = s_contacts_page_state.nearby_view ? "Nearby" : "Contacts";
+    set_text(s_state.title, view);
+#else
     const char* const view = s_contacts_page_state.nearby_view ? "NEARBY" : "CONTACTS";
+#endif
 
     if (s_contacts_page_state.route == ContactsPageState::Route::Detail)
     {
@@ -73,6 +83,23 @@ void render_contacts()
             return;
         }
         const ::chat::contacts::PeerDirectoryItem& peer = s_contacts_page_state.selected_peer;
+#if TRAIL_MATE_PHONE_UI
+        set_text(s_state.subtitle, peer.is_contact ? "Saved" : "Discovered");
+        set_section(0, contact_display_name(peer));
+        set_linef(1, "Node ID   %08lX", static_cast<unsigned long>(peer.node_id));
+        set_field(2, "Status", peer.is_ignored ? "Ignored" : "Active");
+        set_field(3, "Protocol", peer.protocol == ::chat::contacts::NodeProtocolType::Reticulum ? "Reticulum" : "Mesh");
+        clear_lines_from(4);
+        return;
+    }
+
+    if (peers.empty())
+    {
+        set_text(s_state.subtitle, "");
+        clear_lines_from(0);
+        set_section(0, s_contacts_page_state.nearby_view ? "No nearby nodes" : "No saved contacts");
+        set_line(2, s_contacts_page_state.nearby_view ? "View your saved contacts." : "Use View for nearby nodes.");
+#else
         set_text(s_state.title, "CONTACTS");
         set_text(s_state.subtitle, "DETAIL");
         set_linef(0, "%s", contact_display_name(peer));
@@ -100,6 +127,7 @@ void render_contacts()
         set_line(2, "VIEW TO SWITCH LIST");
         set_line(3, s_state.notice[0] != '\0' ? s_state.notice : "REFRESH TO RETRY");
         clear_lines_from(4);
+#endif
         return;
     }
 
@@ -107,6 +135,19 @@ void render_contacts()
     {
         s_contacts_page_state.selected_index = peers.size() - 1U;
     }
+#if TRAIL_MATE_PHONE_UI
+    const size_t selected = s_contacts_page_state.selected_index;
+    set_list_position(selected, peers.size());
+    size_t line = 0;
+    for (size_t index = list_start(selected, kMaxLines); index < peers.size() && line < kMaxLines; ++index)
+    {
+        const auto& peer = peers[index];
+        set_list_item(line++, index == selected, " %s%s%s", contact_display_name(peer),
+                      peer.is_contact && s_contacts_page_state.nearby_view ? "  Saved" : "",
+                      peer.is_ignored ? "  Ignored" : "");
+    }
+    clear_lines_from(line);
+#else
     set_linef(1,
               "SELECT %u / %u",
               static_cast<unsigned>(s_contacts_page_state.selected_index + 1U),
@@ -131,6 +172,7 @@ void render_contacts()
              s_state.notice[0] != '\0'
                  ? s_state.notice
                  : "PREV/NEXT SELECT  DETAIL OPENS CONTACT");
+#endif
 }
 
 bool select_contact()
@@ -170,7 +212,11 @@ bool handle_contacts_action(Action action)
         case Action::Back:
         case Action::ContactsBackToList:
             s_contacts_page_state.route = ContactsPageState::Route::List;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("CONTACT LIST");
+#endif
             return true;
         case Action::ContactsOpenChat:
             break;
@@ -219,7 +265,11 @@ bool handle_contacts_action(Action action)
         }
         s_contacts_page_state.nearby_view = !s_contacts_page_state.nearby_view;
         s_contacts_page_state.selected_index = 0;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice(s_contacts_page_state.nearby_view ? "NEARBY NODES" : "SAVED CONTACTS");
+#endif
         return true;
     case Action::ContactsOpenChat:
     {
@@ -267,7 +317,11 @@ bool handle_contacts_action(Action action)
             return true;
         }
         s_contacts_page_state.route = ContactsPageState::Route::Detail;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice("CONTACT DETAIL");
+#endif
         return true;
 
     default:

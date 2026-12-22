@@ -191,6 +191,79 @@ void render_extensions()
     // scheduling a background EPD refresh.
     seed_installed_extensions();
 
+#if TRAIL_MATE_PHONE_UI
+    clear_lines_from(0);
+    set_text(s_state.title, "Extensions");
+    if (!::ui::runtime::packs::is_supported())
+    {
+        set_text(s_state.subtitle, "Offline");
+        set_line(0, "Pack storage unavailable");
+        return;
+    }
+
+    const auto& state = s_extensions_page_state;
+    const auto* package = selected_extension();
+    if (state.route == ExtensionsPageState::Route::List)
+    {
+        set_list_position(state.selected_index, state.packages.size());
+        if (!package)
+        {
+            set_section(0, "No extension packs");
+            set_multiline(2, 2, "Connect to Wi-Fi and choose Reload to get the catalog.");
+            return;
+        }
+        set_section(0, state.catalog_loaded ? "Catalog" : "Installed on this device");
+        size_t line = 1;
+        for (size_t index = list_start(state.selected_index, kMaxLines - 1);
+             index < state.packages.size() && line < kMaxLines; ++index)
+        {
+            const auto& item = state.packages[index];
+            set_list_item(line++, index == state.selected_index, " %s%s",
+                          item.display_name.empty() ? item.id.c_str() : item.display_name.c_str(),
+                          item.update_available ? "  Update" : item.installed && state.catalog_loaded ? "  Installed"
+                                                                                                      : "");
+        }
+        return;
+    }
+
+    if (!package)
+    {
+        set_text(s_state.subtitle, "");
+        set_line(0, "No package selected");
+        set_multiline(2, 4, state.error.empty() ? "Reload the catalog over Wi-Fi." : state.error.c_str());
+        return;
+    }
+
+    const char* name = package->display_name.empty() ? package->id.c_str() : package->display_name.c_str();
+    const char* version = package->version.empty() ? "--" : package->version.c_str();
+    if (state.route == ExtensionsPageState::Route::ConfirmInstall ||
+        state.route == ExtensionsPageState::Route::ConfirmRemove)
+    {
+        const bool remove = state.route == ExtensionsPageState::Route::ConfirmRemove;
+        set_text(s_state.subtitle, "Confirm");
+        set_section(0, remove ? "Remove this package?" : "Install this package?");
+        set_multiline(2, 2, name);
+        set_field(4, "Version", version);
+        set_multiline(6, 2, remove ? "The default font will be restored." : "Installation runs in the background.");
+        return;
+    }
+
+    set_text(s_state.subtitle, package->installed ? "Installed" : "Available");
+    set_section(0, name);
+    set_line(1, package->id.c_str());
+    set_field(2, "Version", version);
+    if (!package->compatible_firmware || !package->compatible_memory_profile)
+        set_line(3, "Incompatible with device");
+    else if (package->update_available) set_line(3, "Update available");
+    set_section(4, "Contents");
+    set_linef(5, "Locales %u  Fonts %u  IME %u",
+              static_cast<unsigned>(package->provided_locale_ids.size()),
+              static_cast<unsigned>(package->provided_font_ids.size()),
+              static_cast<unsigned>(package->provided_ime_ids.size()));
+    if (state.install_status.busy)
+        set_linef(7, "Installing %d%%", state.install_status.progress_percent);
+    set_multiline(8, 2, state.error.empty() ? state.install_status.message.c_str() : state.error.c_str());
+#else
     if (!::ui::runtime::packs::is_supported())
     {
 
@@ -311,6 +384,7 @@ void render_extensions()
              s_state.notice[0] != '\0'
                  ? s_state.notice
                  : "PREV/NEXT SELECT  RELOAD / INSTALL");
+#endif
 }
 
 void add_extensions_actions()
@@ -347,19 +421,31 @@ bool handle_extensions_action(Action action)
         if (action == Action::Back)
         {
             s_extensions_page_state.route = ExtensionsPageState::Route::List;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("PACKAGE LIST");
+#endif
             return true;
         }
         if (action == Action::ExtensionsApply)
         {
             s_extensions_page_state.route = ExtensionsPageState::Route::ConfirmInstall;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("CONFIRM INSTALL");
+#endif
             return true;
         }
         if (action == Action::ExtensionsRemove)
         {
             s_extensions_page_state.route = ExtensionsPageState::Route::ConfirmRemove;
+#if TRAIL_MATE_PHONE_UI
+            set_notice("");
+#else
             set_notice("CONFIRM REMOVE");
+#endif
             return true;
         }
     }
@@ -396,7 +482,11 @@ bool handle_extensions_action(Action action)
             return true;
         }
         s_extensions_page_state.route = ExtensionsPageState::Route::Detail;
+#if TRAIL_MATE_PHONE_UI
+        set_notice("");
+#else
         set_notice("PACKAGE DETAIL");
+#endif
         return true;
     case Action::ExtensionsApply:
     {

@@ -5,28 +5,21 @@ namespace ui::mono::screens::screen_240x320::cellular_page::detail
 
 void buildEmailPage()
 {
-    State& current = state();
-    addField("TO", current.email_recipient, sizeof(current.email_recipient), 132, 95);
-    addField("SUBJ", current.email_subject, sizeof(current.email_subject), 154, 95);
-    addField("BODY", current.email_body, sizeof(current.email_body), 176, 255);
-    addButton("SEND", ButtonAction::SendEmail, 8, 208, 62);
-    addButton("PHONE", ButtonAction::GoPhone, 76, 208, 64);
-    addButton("MAIL SET", ButtonAction::GoMailSettings, 146, 208, 86);
-    addButton("BACK", ButtonAction::Back, 8, 298, 58);
+    auto& current = state();
+    addField("To", current.email_recipient, sizeof(current.email_recipient), 40, 95);
+    addField("Subject", current.email_subject, sizeof(current.email_subject), 76, 95);
+    lineAt(0, 114, "Message");
+    addField("", current.email_body, sizeof(current.email_body), 135, 255, false, nullptr, 90);
+    lineAt(1, 238);
+    addSoftkey("Send", ButtonAction::SendEmail);
+    addSoftkey("Back", ButtonAction::Back);
 }
 
 void renderEmailStatus()
 {
-    State& current = state();
-    if (current.port != nullptr)
-    {
-        current.port->readStatus(current.status);
-    }
-    const CellularStatus& status = current.status;
-    setLine(0, "EMAIL %s", status.smtps_available ? "SMTP READY" : "CONFIGURE SMTP");
-    setLine(1, "APN:%s", current.settings.apn[0] != '\0' ? current.settings.apn : "AUTO");
-    setLine(2, "SERVER:%s", current.settings.smtp_host);
-    setLine(3, "%s", status.last_event);
+    auto& current = state();
+    const char* status = current.settings.smtp_host[0] ? current.status.last_event : "Set up your mail account";
+    setLine(1, "%s", current.notice_text[0] ? "" : status);
 }
 
 } // namespace ui::mono::screens::screen_240x320::cellular_page::detail

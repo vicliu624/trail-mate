@@ -11,10 +11,17 @@ namespace
 {
 
 constexpr lv_coord_t kSkyTop = kHeaderRuleY + 2;
+#if TRAIL_MATE_PHONE_UI
+constexpr lv_coord_t kSkyHeight = kFooterTop - kSkyTop - 2;
+constexpr lv_coord_t kSkyCenterX = kScreenWidth / 2;
+constexpr lv_coord_t kSkyCenterY = 92;
+constexpr lv_coord_t kSkyOuterRadius = 74;
+#else
 constexpr lv_coord_t kSkyHeight = kActionTop - kSkyTop - 2;
 constexpr lv_coord_t kSkyCenterX = kScreenWidth / 2;
 constexpr lv_coord_t kSkyCenterY = 91;
 constexpr lv_coord_t kSkyOuterRadius = 82;
+#endif
 constexpr size_t kSkyMaxSats = ::gps::kMaxGnssSats;
 
 struct SkyPlotPageState
@@ -89,12 +96,21 @@ const char* fix_label(::gps::GnssFix fix)
     switch (fix)
     {
     case ::gps::GnssFix::FIX3D:
+#if TRAIL_MATE_PHONE_UI
+        return "3D fix";
+    case ::gps::GnssFix::FIX2D:
+        return "2D fix";
+    case ::gps::GnssFix::NOFIX:
+    default:
+        return "No fix";
+#else
         return "3D FIX";
     case ::gps::GnssFix::FIX2D:
         return "2D FIX";
     case ::gps::GnssFix::NOFIX:
     default:
         return "NO FIX";
+#endif
     }
 }
 
@@ -166,14 +182,26 @@ void render_satellites()
                       constellation_prefix(satellite.sys),
                       static_cast<unsigned>(satellite.id));
         set_text(label, text);
+#if TRAIL_MATE_PHONE_UI
+        const lv_coord_t left = x > kSkyCenterX ? x - (dot_size / 2) - 27 : x + (dot_size / 2) + 1;
+        lv_obj_set_pos(label, left, y - 7);
+#else
         lv_obj_set_pos(label, x + (dot_size / 2) + 1, y - 7);
+#endif
         set_satellite_visible(index, true);
     }
 
     if (valid(s_sky_plot.empty))
     {
         if (s_sky_plot.satellite_count == 0)
+#if TRAIL_MATE_PHONE_UI
+        {
+            set_text(s_sky_plot.empty, ::platform::ui::gps::is_enabled() ? "Finding satellites" : "GPS is off");
             lv_obj_clear_flag(s_sky_plot.empty, LV_OBJ_FLAG_HIDDEN);
+        }
+#else
+            lv_obj_clear_flag(s_sky_plot.empty, LV_OBJ_FLAG_HIDDEN);
+#endif
         else
             lv_obj_add_flag(s_sky_plot.empty, LV_OBJ_FLAG_HIDDEN);
     }
@@ -182,12 +210,22 @@ void render_satellites()
         char status[72] = {};
         std::snprintf(status,
                       sizeof(status),
+#if TRAIL_MATE_PHONE_UI
+                      "Used %u/%u   HDOP %.1f",
+                      static_cast<unsigned>(s_sky_plot.gnss_status.sats_in_use),
+                      static_cast<unsigned>(s_sky_plot.gnss_status.sats_in_view),
+                      static_cast<double>(s_sky_plot.gnss_status.hdop));
+        const bool enabled = ::platform::ui::gps::is_enabled();
+        set_text(s_state.subtitle, enabled ? fix_label(s_sky_plot.gnss_status.fix) : "GPS off");
+        set_text(s_sky_plot.status, enabled ? status : "Turn on GPS to locate");
+#else
                       "%s  %u/%u SAT  HDOP %.1f",
                       fix_label(s_sky_plot.gnss_status.fix),
                       static_cast<unsigned>(s_sky_plot.gnss_status.sats_in_use),
                       static_cast<unsigned>(s_sky_plot.gnss_status.sats_in_view),
                       static_cast<double>(s_sky_plot.gnss_status.hdop));
         set_text(s_sky_plot.status, status);
+#endif
     }
 }
 
@@ -265,9 +303,15 @@ void create_sky_stage()
         lv_coord_t x;
         lv_coord_t y;
     } directions[] = {
+#if TRAIL_MATE_PHONE_UI
+        {"N", kSkyCenterX - 6, 0},
+        {"E", kSkyCenterX + kSkyOuterRadius + 4, kSkyCenterY - 7},
+        {"S", kSkyCenterX - 6, kSkyCenterY + kSkyOuterRadius + 2},
+#else
         {"N", kSkyCenterX - 3, kSkyCenterY - kSkyOuterRadius - 12},
         {"E", kSkyCenterX + kSkyOuterRadius + 4, kSkyCenterY - 7},
         {"S", kSkyCenterX - 3, kSkyCenterY + kSkyOuterRadius + 2},
+#endif
         {"W", kSkyCenterX - kSkyOuterRadius - 11, kSkyCenterY - 7},
     };
     for (const auto& direction : directions)
@@ -291,7 +335,12 @@ void create_sky_stage()
 
     s_sky_plot.empty = create_text(s_sky_plot.stage, kContentWidth, LV_TEXT_ALIGN_CENTER);
     lv_obj_set_pos(s_sky_plot.empty, kMargin, kSkyCenterY - 7);
+#if TRAIL_MATE_PHONE_UI
+    lv_obj_set_style_bg_opa(s_sky_plot.empty, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_sky_plot.empty, lv_color_white(), LV_PART_MAIN);
+#else
     set_text(s_sky_plot.empty, "WAITING FOR SATELLITES");
+#endif
 
     s_sky_plot.status = create_text(s_sky_plot.stage, kContentWidth, LV_TEXT_ALIGN_CENTER);
     lv_obj_set_pos(s_sky_plot.status, kMargin, kSkyHeight - 17);
@@ -332,8 +381,12 @@ void destroy_sky_plot_page()
 
 void render_sky_plot()
 {
+#if TRAIL_MATE_PHONE_UI
+    set_action(0, app::configFacade().readConfig().gps_enabled ? "GPS OFF" : "GPS ON", Action::ToggleGps);
+#else
     set_text(s_state.title, "SKY PLOT");
     set_text(s_state.subtitle, "GNSS");
+#endif
     clear_lines_from(0);
     create_sky_stage();
     refresh_sky_data();
@@ -341,7 +394,11 @@ void render_sky_plot()
 
 void add_sky_plot_actions()
 {
+#if TRAIL_MATE_PHONE_UI
+    add_action("GPS ON", Action::ToggleGps, kMargin, kActionTop, 118);
+#else
     add_action("GPS ON/OFF", Action::ToggleGps, kMargin, kActionTop, 118);
+#endif
 }
 
 bool handle_sky_plot_action(Action action)
@@ -355,8 +412,13 @@ bool handle_sky_plot_action(Action action)
         ::ui::copyText(patch.key, "gps_enabled");
         ::ui::copyText(patch.value, enabled ? "OFF" : "ON");
         set_notice(::ui::presentation_sources::runtime_settings_action_sink().applySetting(patch).ok
+#if TRAIL_MATE_PHONE_UI
+                       ? (enabled ? "GPS turned off" : "GPS turned on")
+                       : "Could not change GPS");
+#else
                        ? (enabled ? "GPS DISABLED" : "GPS ENABLED")
                        : "GPS CHANGE REJECTED");
+#endif
         return true;
     }
 

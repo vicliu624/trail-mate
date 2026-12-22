@@ -21,6 +21,7 @@
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 #include "platform/esp/boards/board_runtime.h"
 #include "platform/esp/common/shared_spi_coordinator.h"
+#include "platform/ui/airplane_mode.h"
 #include "platform/ui/audio/pager_notification_tone.h"
 #include "sys/bus_access_scope.h"
 #include "sys/clock.h"
@@ -333,24 +334,28 @@ TDeckProBoard* TDeckProBoard::getInstance()
 
 void TDeckProBoard::initSharedPins()
 {
+    // Board startup precedes both the GNSS service and the mesh adapter.
+    // Keep the dedicated rails off throughout an airplane-mode boot.
+    const bool airplane = ::platform::ui::airplane_mode::active();
     pinMode(profile().lora.enable, OUTPUT);
-    digitalWrite(profile().lora.enable, HIGH);
+    digitalWrite(profile().lora.enable, airplane ? LOW : HIGH);
 
     pinMode(profile().gps.enable, OUTPUT);
-    digitalWrite(profile().gps.enable, HIGH);
+    digitalWrite(profile().gps.enable, airplane ? LOW : HIGH);
 
     pinMode(profile().motion.enable_1v8, OUTPUT);
     digitalWrite(profile().motion.enable_1v8, HIGH);
 
+    // Only the cellular service may start the modem and pulse PWRKEY.
     if (profile().optional.has_a7682e && profile().optional.a7682e_enable >= 0)
     {
         pinMode(profile().optional.a7682e_enable, OUTPUT);
-        digitalWrite(profile().optional.a7682e_enable, HIGH);
+        digitalWrite(profile().optional.a7682e_enable, LOW);
     }
     if (profile().optional.has_a7682e && profile().optional.a7682e_pwrkey >= 0)
     {
         pinMode(profile().optional.a7682e_pwrkey, OUTPUT);
-        digitalWrite(profile().optional.a7682e_pwrkey, HIGH);
+        digitalWrite(profile().optional.a7682e_pwrkey, LOW);
     }
     if (profile().motor_pin >= 0)
     {
@@ -594,11 +599,14 @@ uint32_t TDeckProBoard::begin(uint32_t disable_hw_init)
     {
         (void)initStorage();
     }
-    if ((disable_hw_init & NO_HW_GPS) == 0)
+    if (!::platform::ui::airplane_mode::active())
     {
-        (void)initGPS();
+        if ((disable_hw_init & NO_HW_GPS) == 0)
+        {
+            (void)initGPS();
+        }
+        (void)initRadio();
     }
-    (void)initRadio();
 
     rtc_ready_ = time(nullptr) >= kMinValidEpochSeconds;
 
@@ -1187,19 +1195,29 @@ uint8_t TDeckProBoard::getPoint(int16_t* x, int16_t* y, uint8_t get_point)
     return 1;
 }
 
-bool TDeckProBoard::keyEventToChar(uint8_t event, char* c, bool* pressed)
+int keyboard::readNumberKey(char* key)
 {
-    return keyboard_decoder_.decode(event, c, pressed);
+    return instance.getKeyChar(key, true);
+}
+
+bool TDeckProBoard::keyEventToChar(uint8_t event, char* c, bool* pressed, bool number_entry)
+{
+    return keyboard_decoder_.decode(event, c, pressed, number_entry);
 }
 
 int TDeckProBoard::getKeyChar(char* c)
+{
+    return getKeyChar(c, false);
+}
+
+int TDeckProBoard::getKeyChar(char* c, bool number_entry)
 {
     if (!keyboard_ready_ || !c || keyboard_.available() == 0)
     {
         return -1;
     }
     bool pressed = false;
-    if (!keyEventToChar(keyboard_.getEvent(), c, &pressed))
+    if (!keyEventToChar(keyboard_.getEvent(), c, &pressed, number_entry))
     {
         return -1;
     }
@@ -1208,6 +1226,7 @@ int TDeckProBoard::getKeyChar(char* c)
 
 int TDeckProBoard::transmitRadio(const uint8_t* data, size_t len)
 {
+    if (::platform::ui::airplane_mode::active()) return RADIOLIB_ERR_SPI_WRITE_FAILED;
     const uint32_t timeout_ms = radioTxTimeoutMs(radio_, len);
     if (!sharedSpiLock(sys::runtime::BusAccessPolicy::InteractiveWorkerBounded,
                        "tdeck_pro_radio_tx",
@@ -1256,6 +1275,7 @@ int TDeckProBoard::transmitRadio(const uint8_t* data, size_t len)
 
 int TDeckProBoard::startRadioReceive()
 {
+    if (::platform::ui::airplane_mode::active()) return RADIOLIB_ERR_SPI_WRITE_FAILED;
     if (!sharedSpiLock(sys::runtime::BusAccessPolicy::InteractiveWorkerBounded,
                        "tdeck_pro_radio_rx_start",
                        200U))
@@ -1388,6 +1408,7 @@ int TDeckProBoard::configureLoraRadio(float freq_mhz, float bw_khz, uint8_t sf, 
                                       int8_t tx_power, uint16_t preamble_len, uint8_t sync_word,
                                       uint8_t crc_len)
 {
+    if (::platform::ui::airplane_mode::active()) return RADIOLIB_ERR_SPI_WRITE_FAILED;
     if (!sharedSpiLock(sys::runtime::BusAccessPolicy::InteractiveWorkerBounded,
                        "tdeck_pro_radio_config",
                        200U))
@@ -1417,6 +1438,7 @@ int TDeckProBoard::configureLoraRadio(float freq_mhz, float bw_khz, uint8_t sf, 
 
 bool TDeckProBoard::initGPS()
 {
+    if (::platform::ui::airplane_mode::active()) return false;
     Serial2.end();
     Serial2.begin(profile().gps.uart.baud, SERIAL_8N1, profile().gps.uart.rx, profile().gps.uart.tx);
     delay(100);
@@ -1438,6 +1460,10 @@ void TDeckProBoard::deinitGPS()
 
 void TDeckProBoard::powerControl(PowerCtrlChannel_t ch, bool enable)
 {
+    if ((ch == POWER_GPS || ch == POWER_RADIO) && ::platform::ui::airplane_mode::active())
+    {
+        enable = false;
+    }
     switch (ch)
     {
     case POWER_GPS:

@@ -13,6 +13,7 @@
 #include "platform/ui/timezone_profile.h"
 #if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
 #include "platform/ui/a7682e_cellular_runtime.h"
+#include "platform/ui/airplane_mode.h"
 #endif
 #include "sys/clock.h"
 
@@ -619,11 +620,11 @@ void buildDeviceSection(ui::settings::SettingsSnapshot& out)
               ui::settings::SettingControlKind::Choice);
 
 #if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
-    const auto& cellular = ::platform::ui::a7682e::status();
-    addBoolOption(section, "cellular_enabled", "4G Enabled", cellular.enabled);
+    addBoolOption(section, "airplane_mode", "Airplane (restart)", ::platform::ui::airplane_mode::active());
+    addBoolOption(section, "cellular_enabled", "Mobile network", ::platform::ui::a7682e::config().enabled);
     addOption(section,
               "cellular_config",
-              "4G Configuration",
+              "Wireless",
               "OPEN",
               ui::settings::SettingControlKind::Action);
 #endif
@@ -1366,10 +1367,19 @@ ui::UiActionResult RuntimeSettingsActionSink::applySetting(
     }
 
 #if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (keyEquals(patch, "airplane_mode"))
+    {
+        bool enabled = false;
+        if (!adjustedBool(patch, ::platform::ui::airplane_mode::active(), enabled))
+            return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
+        return ::platform::ui::airplane_mode::request(enabled)
+                   ? ui::UiActionResult::success()
+                   : ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
+    }
     if (keyEquals(patch, "cellular_enabled") || keyEquals(patch, "cellular.enabled"))
     {
         bool enabled = false;
-        if (!adjustedBool(patch, ::platform::ui::a7682e::status().enabled, enabled))
+        if (!adjustedBool(patch, ::platform::ui::a7682e::config().enabled, enabled))
         {
             return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
         }

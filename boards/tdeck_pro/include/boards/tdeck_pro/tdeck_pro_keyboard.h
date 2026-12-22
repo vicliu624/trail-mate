@@ -6,6 +6,10 @@
 namespace boards::tdeck_pro::keyboard
 {
 
+// The LVGL adapter can select the printed dialing keys without including
+// display, power and radio drivers from the board implementation.
+int readNumberKey(char* key);
+
 // Converts the T-Deck Pro's TCA8418 FIFO events into the character contract
 // shared by the Arduino/LVGL input adapter.  The controller's raw key order
 // follows the electrical matrix, not the printing order on the keycaps.
@@ -14,7 +18,7 @@ class Decoder
   public:
     static constexpr std::uint8_t kKeyCount = 35;
 
-    bool decode(std::uint8_t event, char* key, bool* pressed)
+    bool decode(std::uint8_t event, char* key, bool* pressed, bool number_entry = false)
     {
         if (key == nullptr || pressed == nullptr)
         {
@@ -42,7 +46,7 @@ class Decoder
 
         if (*pressed)
         {
-            const char translated = translate_press(index);
+            const char translated = translate_press(index, number_entry);
             pressed_keys_[index] = translated;
             if (translated == '\0')
             {
@@ -171,10 +175,12 @@ class Decoder
         }
     }
 
-    char translate_press(std::uint8_t index)
+    char translate_press(std::uint8_t index, bool number_entry)
     {
-        const bool symbol_layer = symbol_pending_ || alt_pending_;
-        char translated = symbol_layer ? kSymbolMap[index] : kBaseMap[index];
+        const char symbol = kSymbolMap[index];
+        const bool dial_key = (symbol >= '0' && symbol <= '9') || symbol == '*' || symbol == '#' || symbol == '+';
+        const bool symbol_layer = symbol_pending_ || alt_pending_ || (number_entry && dial_key);
+        char translated = symbol_layer ? symbol : kBaseMap[index];
 
         if (shift_pending_ && translated >= 'a' && translated <= 'z')
         {

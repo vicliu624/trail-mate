@@ -26,9 +26,16 @@ namespace ui::components::screen_saver_overlay
 namespace
 {
 
+#if defined(ARDUINO_T_DECK_PRO)
+// The warm theme's dim label quantizes to white on the one-bit EPD.
+constexpr uint32_t kColorWarmBg = 0xFFFFFF;
+constexpr uint32_t kColorText = 0x000000;
+constexpr uint32_t kColorTextDim = kColorText;
+#else
 constexpr uint32_t kColorWarmBg = 0xF6E6C6;
 constexpr uint32_t kColorText = 0x6B4A1E;
 constexpr uint32_t kColorTextDim = 0x8A6A3A;
+#endif
 
 Hooks s_hooks{};
 lv_obj_t* s_root = nullptr;
@@ -99,7 +106,11 @@ void create_if_needed()
 
     s_hint_label = lv_label_create(s_root);
     lv_obj_set_style_text_color(s_hint_label, lv_color_hex(kColorTextDim), 0);
+#if defined(ARDUINO_T_DECK_PRO)
+    lv_obj_set_style_text_font(s_hint_label, LV_FONT_DEFAULT, 0);
+#else
     lv_obj_set_style_text_font(s_hint_label, &lv_font_montserrat_14, 0);
+#endif
     lv_obj_align(s_hint_label, LV_ALIGN_CENTER, 0, 40);
 
     set_label_texts(0);

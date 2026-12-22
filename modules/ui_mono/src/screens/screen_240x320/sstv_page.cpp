@@ -1,6 +1,10 @@
 #include "screen_app_internal.h"
 
 #include "ui/mono/screens/screen_240x320/runtime_feature_port.h"
+#if TRAIL_MATE_PHONE_UI
+
+#include <cstdio>
+#endif
 
 namespace ui::mono::screens::screen_240x320::detail
 {
@@ -15,6 +19,18 @@ const char* sstv_state_text(::ui::mono::screens::screen_240x320::SstvViewState s
     switch (state)
     {
     case SstvViewState::Waiting:
+#if TRAIL_MATE_PHONE_UI
+        return "Waiting";
+    case SstvViewState::Receiving:
+        return "Receiving";
+    case SstvViewState::Complete:
+        return "Complete";
+    case SstvViewState::Error:
+        return "Error";
+    case SstvViewState::Idle:
+    default:
+        return "Idle";
+#else
         return "WAITING";
     case SstvViewState::Receiving:
         return "RECEIVING";
@@ -25,6 +41,7 @@ const char* sstv_state_text(::ui::mono::screens::screen_240x320::SstvViewState s
     case SstvViewState::Idle:
     default:
         return "IDLE";
+#endif
     }
 }
 
@@ -40,6 +57,31 @@ void render_sstv()
         port->readSstv(s_sstv_view);
     }
 
+#if TRAIL_MATE_PHONE_UI
+    const auto& receiver = s_sstv_view;
+    set_text(s_state.subtitle, receiver.supported ? sstv_state_text(receiver.state) : "Offline");
+    set_action(0, receiver.state == SstvViewState::Idle ? "START" : "STOP", Action::ToggleSstv);
+    set_action_visible(0, receiver.supported);
+    clear_lines_from(0);
+    if (!receiver.supported)
+    {
+        set_line(0, "SSTV receiver unavailable");
+        return;
+    }
+    set_section(0, "Receiver");
+    set_field(1, "Mode", receiver.mode[0] ? receiver.mode : "--");
+    std::snprintf(s_state.scratch, sizeof(s_state.scratch), "%.0f%%  Line %u",
+                  static_cast<double>(receiver.progress * 100.0F), static_cast<unsigned>(receiver.line));
+    set_field(2, "Progress", s_state.scratch);
+    set_section(4, receiver.has_image ? "Image ready" : "Last image");
+    set_multiline(5, 5, receiver.last_saved_path[0] ? receiver.last_saved_path : "No saved image");
+}
+
+void add_sstv_actions()
+{
+    add_action("START", Action::ToggleSstv, kMargin, kActionTop, 112);
+    add_action("REFRESH", Action::Refresh, 126, kActionTop, 106);
+#else
     set_linef(0, "SSTV %s",
               s_sstv_view.supported
                   ? (s_sstv_view.state ==
@@ -62,6 +104,7 @@ void render_sstv()
 void add_sstv_actions()
 {
     add_action("START/STOP", Action::ToggleSstv, kMargin, kActionTop, 112);
+#endif
 }
 
 bool handle_sstv_action(Action action)

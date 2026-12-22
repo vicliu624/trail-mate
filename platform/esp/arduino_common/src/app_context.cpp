@@ -23,6 +23,9 @@
 #include "platform/esp/arduino_common/memory_diag.h"
 #include "platform/esp/arduino_common/storage/storage_runtime.h"
 #include "platform/esp/arduino_common/voice/vmp_pager_session.h"
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+#include "platform/ui/airplane_mode.h"
+#endif
 #include "platform/ui/quick_controls_runtime.h"
 #include "platform/ui/reticulum_call_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
@@ -784,6 +787,9 @@ void AppContext::applyPrivacyConfig()
 
 bool AppContext::isBleEnabled() const
 {
+#if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
+    if (::platform::ui::airplane_mode::active()) return false;
+#endif
 #if defined(TRAIL_MATE_ENABLE_BLE) && TRAIL_MATE_ENABLE_BLE
     return config_.ble_enabled;
 #else
