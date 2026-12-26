@@ -951,3 +951,391 @@ Track	Track
 History unavailable	歷史訊息無法使用
 Team message history was not saved	隊伍訊息歷史未儲存
 Sent, but history was not saved	已傳送，但歷史訊息未儲存
+
+# APRS radio integration and shared contact UI. Taiwan native review remains pending.
+%u selected	已選取 %u 項
+%ud ago	%u 天前
+%uh ago	%u 小時前
+%um ago	%u 分鐘前
+%us ago	%u 秒前
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u（%u 則新訊息）
+APRS / Beacon	APRS / 信標
+APRS / Display & map	APRS / 顯示與地圖
+APRS / General	APRS / 一般
+APRS / Messages	APRS / 訊息
+APRS / Notifications	APRS / 通知
+APRS / Position	APRS / 位置
+APRS / Radio	APRS / 電台
+APRS / Saved positions	APRS / 已儲存位置
+APRS / Smart beacon	APRS / 智慧信標
+APRS / Status texts	APRS / 狀態文字
+APRS / Symbols	APRS / 符號
+APRS Internet	APRS 網際網路
+APRS Local	APRS 本機
+APRS RF	APRS 射頻
+APRS map layer	APRS 地圖圖層
+APRS message / maximum 67 bytes	APRS 訊息 / 最多 67 位元組
+APRS settings	APRS 設定
+APRS source unknown	APRS 來源不明
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS（保留）
+APRS-IS / Reserved	APRS-IS / 保留
+Accepted UTC required	需要可信的 UTC 時間
+Active entries	生效項目數
+Active profile	目前設定檔
+Active status	目前狀態文字
+Active symbol	目前符號
+Adapter	配接外掛
+Alert duration (s)	提示時間（秒）
+Altitude (m)	海拔（公尺）
+Auto reconnect	自動重新連線
+Automatic beacon	自動信標
+Backend unavailable	服務無法使用
+Beacon	信標
+Beacon path	信標路徑
+Bicycle	自行車
+Bluetooth scan failed	藍牙掃描失敗
+Bluetooth unavailable	藍牙無法使用
+Bulletin subscriptions	公告訂閱
+Bulletins	公告
+Callsign	呼號
+Car	汽車
+Clock sync on connect	連線時同步時鐘
+Compose message	撰寫訊息
+Connect / disconnect	連線 / 中斷連線
+Connecting	正在連線
+Connection error	連線錯誤
+Default route	預設路徑
+Destination filter	目的位址篩選
+Diagnostics	診斷
+Disconnected	已中斷連線
+Discovering	正在探索服務
+Dismiss	關閉
+Dismiss (keeps unread)	關閉（保留未讀）
+Display & map	顯示與地圖
+Entry 1	項目 1
+Entry 2	項目 2
+Entry 3	項目 3
+Entry 4	項目 4
+Entry 5	項目 5
+Entry 6	項目 6
+Entry 7	項目 7
+Entry 8	項目 8
+Fast interval (ms)	高速間隔（毫秒）
+Fast speed (kn)	高速門檻（節）
+Firmware: %s	韌體：%s
+Forwarding requested	已要求開啟回傳
+General & identity	一般與身分
+Group addressees	群組收件位址
+Groups	群組
+Handshaking	正在交握
+Hop 1 call-SSID	第 1 跳呼號-SSID
+Hop 2 call-SSID	第 2 跳呼號-SSID
+Hop 3 call-SSID	第 3 跳呼號-SSID
+Hop 4 call-SSID	第 4 跳呼號-SSID
+Hop 5 call-SSID	第 5 跳呼號-SSID
+Hop 6 call-SSID	第 6 跳呼號-SSID
+Hop 7 call-SSID	第 7 跳呼號-SSID
+Hop 8 call-SSID	第 8 跳呼號-SSID
+Include altitude	包含海拔
+Include motion	包含移動資訊
+Internet	網際網路
+Internet to RF	網際網路轉射頻
+Invalid %s	%s 無效
+Item	項目
+Latest messages	最新訊息
+Latitude (deg)	緯度（度）
+Local GNSS	本機 GNSS
+Longitude (deg)	經度（度）
+Manual	手動
+Manual position	手動位置
+Max fix age (ms)	定位最長有效時間（毫秒）
+Maximum attempts	最多嘗試次數
+Message path	訊息路徑
+Messaging capable	支援訊息
+Mic-E	Mic-E
+Min turn gap (ms)	轉向最短間隔（毫秒）
+Min turn speed (kn)	轉向最低速度（節）
+Minimum gap (ms)	最短間隔（毫秒）
+Mode	模式
+Newer messages	較新的訊息
+No radios found	找不到電台
+Not configured	尚未設定
+Notifications	通知
+Object	物件
+Older messages	較早的訊息
+Other	其他
+Overlay (empty / 0-9 / A-Z)	疊加字元（留白 / 0-9 / A-Z）
+Passcode	驗證碼
+Path entries	路徑項目數
+Path: %s	路徑：%s
+Path: direct	路徑：直接傳送
+Person	人員
+Port	連接埠
+Position ambiguity	位置模糊程度
+Position configured	已設定位置
+Position source	位置來源
+Private messages	私人訊息
+Profile 1 / Vehicle	設定檔 1 / 開車
+Profile 2 / Cycling	設定檔 2 / 騎車
+Profile 3 / Walking	設定檔 3 / 步行
+RF path	射頻路徑
+RF to Internet	射頻轉網際網路
+RF transmit	射頻發射
+RX %u / ingress loss %u / capture loss %u	接收 %u / 輸入遺失 %u / 記錄遺失 %u
+Radio	電台
+Radio adapter	電台配接外掛
+Radio busy; try again	電台忙碌，請重試
+Radio connection	電台連線
+Received %s / %s	接收於%s / %s
+Receiving	正在接收
+Report popups	報告彈出視窗
+Report sounds	報告提示音
+Request ACK	要求回覆確認
+Save & use	儲存並使用
+Saved	已儲存
+Saved position 1	已儲存位置 1
+Saved position 10	已儲存位置 10
+Saved position 2	已儲存位置 2
+Saved position 3	已儲存位置 3
+Saved position 4	已儲存位置 4
+Saved position 5	已儲存位置 5
+Saved position 6	已儲存位置 6
+Saved position 7	已儲存位置 7
+Saved position 8	已儲存位置 8
+Saved position 9	已儲存位置 9
+Saved positions	已儲存位置
+Saved slot	儲存位置編號
+Scan again	重新掃描
+Scan request rejected; try again	掃描要求遭拒，請重試
+Scanning	正在掃描
+Scanning... select your K10 Pro	正在掃描…請選擇 K10 Pro
+Selected device	所選裝置
+Send beacon now	立即傳送信標
+Server	伺服器
+Server filter	伺服器篩選條件
+Settings / APRS	設定 / APRS
+Show age	顯示接收時間
+Show distance	顯示距離
+Show path	顯示路徑
+Slot 1	位置 1
+Slot 10	位置 10
+Slot 2	位置 2
+Slot 3	位置 3
+Slot 4	位置 4
+Slot 5	位置 5
+Slot 6	位置 6
+Slot 7	位置 7
+Slot 8	位置 8
+Slot 9	位置 9
+Slow interval (ms)	低速間隔（毫秒）
+Slow speed (kn)	低速門檻（節）
+Smart	智慧
+Smart beacon	智慧信標
+Smart profile 1	智慧設定檔 1
+Smart profile 2	智慧設定檔 2
+Smart profile 3	智慧設定檔 3
+Sound events	音效事件
+Starting scan...	正在啟動掃描…
+Station categories	電台類別
+Status 1 (60 B)	狀態 1（60 位元組）
+Status 2 (60 B)	狀態 2（60 位元組）
+Status 3 (60 B)	狀態 3（60 位元組）
+Status 4 (60 B)	狀態 4（60 位元組）
+Status 5 (60 B)	狀態 5（60 位元組）
+Status every N	每 N 次附帶狀態
+Status texts	狀態文字
+Stopping	正在停止
+Symbol presets	預設符號
+Timed	定時
+Timed interval (ms)	定時間隔（毫秒）
+Turn angle (deg)	轉向角度（度）
+Turn slope	轉向門檻係數
+Wake screen	喚醒螢幕
+Weather	天氣
+Yaesu radio	八重洲電台
+just now	剛剛
+time unknown	時間不明
+
+# Runtime-selected APRS symbols, delivery states and notices; Taiwan review pending.
+APRS / RF	APRS / 射頻
+APRS / Symbol	APRS / 符號
+APRS ACK received	已收到 APRS ACK
+ATV	業餘電視（ATV）
+Advisory	提醒警報
+Aid station	救援站
+Aircraft	航空器
+Ambiguous	意義不明
+Ambulance	救護車
+Area	區域
+BBS	電子佈告欄（BBS）
+Balloon	氣球
+Balloon / rocket	氣球 / 火箭
+Bank / ATM	銀行 / 自動櫃員機
+Beacon queued; waiting for a fresh position	信標已排入佇列，等待新的有效位置
+Beacon unavailable: check APRS and RF TX	信標無法使用：請檢查 APRS 與射頻發射設定
+Box	方框
+Boy Scouts	男童軍
+Bus	公車
+Callsign: 1-6 uppercase letters or digits	呼號：1 至 6 個大寫英文字母或數字
+Campground	露營地
+Canceled	已取消
+Canoe	獨木舟
+Church	教堂
+Circle	圓形
+Civil defense	民防
+Cloud	雲
+Coast Guard	海岸防衛隊
+Contact save failed	聯絡人儲存失敗
+DX cluster	DX 資訊叢集
+DX spot	DX 台站通報
+Depot	補給站
+Digipeater	數位中繼台
+Direction finding	測向
+Dish antenna	碟形天線
+Dog	狗
+Earthquake	地震
+Emergency	緊急狀況
+Emergency operations	緊急應變中心
+Enable the radio adapter first	請先啟用電台配接外掛
+Event / eyeball	活動 / 現場聚會
+Failed / rejected	失敗 / 遭拒
+File server	檔案伺服器
+Fire	火災
+Fire department	消防單位
+Fire truck	消防車
+Flooding	洪水
+Fuel station	加油站
+Funnel cloud	漏斗雲
+Future prediction	風暴預測位置
+GPS symbol	GPS 符號
+Gale	強風
+Gateway	閘道器
+Girl Scouts	女童軍
+Glider	滑翔機
+Grid square	網格定位區域
+HF gateway	短波閘道器
+Haze / hazard	霾 / 危險
+Helicopter	直升機
+Horse	馬
+Hospital	醫院
+Hotel	旅館
+House	房屋
+Hurricane	颶風
+IOTA	IOTA 海島通聯
+Incident	事故現場
+Incident command	事故指揮所
+Information kiosk	資訊查詢亭
+Invalid value	數值無效
+Jeep	吉普車
+Kenwood radio	Kenwood 電台
+Laptop	筆記型電腦
+Large aircraft	大型飛機
+Lighthouse	燈塔
+Logged-on user	已登入使用者
+MODIS station	MODIS 觀測站
+MacAPRS	MacAPRS 電台
+Mail	郵政
+Message queued	訊息已排入佇列
+Message request rejected	訊息要求遭拒
+Mic-E repeater	Mic-E 中繼台
+Military service	軍事輔助通訊
+Mobile satellite	行動衛星台
+Motorcycle	機車
+NTS station	NTS 業務電台
+Navigation buoy	導航浮標
+Network node	網路節點
+Node	節點
+Node info / APRS	節點資訊 / APRS
+Numbered circle	數字圓圈
+Obstruction	障礙物
+Outcome unknown	傳送結果不明
+Overlay digipeater	帶疊加字元的數位中繼台
+Park	公園
+Parking	停車場
+Person with overlay	帶疊加字元的人員
+Pharmacy	藥局
+Phone	電話
+Pickup truck	皮卡車
+Point of interest	興趣點
+Police	警察
+Power plant	發電廠
+Powerboat	動力船
+Radio / device	電台 / 裝置
+Radio accepted	電台已接受
+Radio diagnostics	電台診斷
+Radio settings rejected	電台設定遭拒
+Rain	雨
+Rain shower	陣雨
+Recreational vehicle	露營車
+Red Cross	紅十字
+Red dot	紅點
+Repeater	中繼台
+Restaurant	餐廳
+Restroom	洗手間
+SSID must be 0-15	SSID 必須介於 0 至 15
+Sailboat	帆船
+Save failed / settings unchanged	儲存失敗 / 設定未變更
+Saving radio settings...	正在儲存電台設定…
+School	學校
+Select radio	選擇電台
+Semi-trailer	半聯結車
+Sending	正在傳送
+Service organization	服務組織
+Settings request rejected	設定要求遭拒
+Shelter	避難所
+Ship	船舶
+Skywarn	Skywarn 氣象觀測
+Sleet	雨夾雪
+Small aircraft	小型飛機
+Smoke	煙霧
+Snowmobile	雪地摩托車
+Space shuttle	太空梭
+Special vehicle	特殊車輛
+Store	商店
+Stream switch	TNC 串流切換
+Sunny	晴
+Symbols / Alternate	符號 / 次表
+Symbols / Primary	符號 / 主表
+TCP/IP station	TCP/IP 電台
+Thunderstorm	雷雨
+Tornado	龍捲風
+Tractor	曳引機
+Train	火車
+Triangle	三角形
+Truck	卡車
+Truck stop	卡車休息站
+Unassigned symbol	未指派符號
+Unavailable in radio-only delivery	純電台模式下無法使用
+Unix APRS	Unix APRS 電台
+Updating contact...	正在更新聯絡人…
+VORTAC	VORTAC 導航台
+Value sign	數值標牌
+Van	廂型車
+Vehicle	車輛
+Voice node	語音節點
+Wait for the settings commit	請等待設定儲存完成
+Waiting APRS ACK	等待 APRS ACK
+Water station	供水站
+Weather service	氣象服務
+Weather site	氣象站點
+Weather station	氣象站
+Wheelchair	輪椅
+WinAPRS	WinAPRS 電台
+Work zone	施工區域
+X	叉形
+Yagi antenna	八木天線
+Unknown symbol	未知符號
+Bidirectional iGate	雙向 iGate 閘道器
+Receive-only iGate	僅接收 iGate 閘道器
+One-hop TX iGate	單跳發射 iGate 閘道器
+Two-hop TX iGate	雙跳發射 iGate 閘道器
+Mic-E report	Mic-E 報告
+Position report	位置報告
+Weather report	天氣報告
+Object report	物件報告
+Item report	項目報告
+Status report	狀態報告
+Other report	其他報告
+Unknown report	未知報告

@@ -1,0 +1,51 @@
+{
+  "build": "1.3.0-rc.2",
+  "base": "98111f0f956f2edcd79fed0fa041a98dea8fbf1f",
+  "published": false,
+  "outbound": {
+    "source": "BI8TCX",
+    "destination": "APTM01",
+    "path": [],
+    "information": ":BI8TCX-13:zero ui 5{00002",
+    "frame_with_fcs": "82a0a89a6062e0849270a886b06103f03a4249385443582d31333a7a65726f20756920357b3030303032524f",
+    "fcs_valid": true
+  },
+  "inbound": [
+    {
+      "info": ":BI8TCX   :ZERO RX 143006",
+      "ax25": "82a0a4a6404060849270a886b07b03f03a4249385443582020203a5a45524f20525820313433303036",
+      "generated_fcs": "77a8",
+      "k8_crc_verified": true
+    },
+    {
+      "info": ":BI8TCX   :ack00002",
+      "ax25": "82a0a4a6404060849270a886b07b03f03a4249385443582020203a61636b3030303032",
+      "generated_fcs": "167b",
+      "k8_crc_verified": true
+    },
+    {
+      "info": ":BI8TCX   :ZERO MSG 06{R0006",
+      "ax25": "82a0a4a6404060849270a886b07b03f03a4249385443582020203a5a45524f204d53472030367b5230303036",
+      "generated_fcs": "58ae",
+      "k8_crc_verified": true
+    },
+    {
+      "info": ":BI8TCX   :ZERO MSG 06{R0006",
+      "ax25": "82a0a4a6404060849270a886b07b03f03a4249385443582020203a5a45524f204d53472030367b5230303036",
+      "generated_fcs": "58ae",
+      "k8_crc_verified": true
+    }
+  ],
+  "images": {
+    "rc2-sms.png": "1638d4b170410f66c4fc8dd1eb03ab4741286bb03a97c03831ee41d21ac65a46",
+    "rc2-sent05.png": "f8fa0a64748434a693a0378402f914ab47b05c098af020afe47bfb7a6c40e892",
+    "rc2-ack05.png": "5ce5dfa1a36a77a9dd49632d6de711264ca0c870c5379f9bd84344aced5ef056",
+    "rc2-dupfirst.png": "0401d7b8c5d3177ad3ea63cb8bed54eb671ea0f3079625d1bda9cdc992a4655a",
+    "rc2-dupsecond.png": "cda582dde61ad6a9fe6c4ae2684fc5b609a0072f974232bb19ccd3b5a1f5eded",
+    "rc2-desktop-connected.png": "411a084a68ef30ad4c39627d80ea5323c349bb279e9f3da079c9c4738e1a8338"
+  },
+  "numbered_replay": {
+    "notifications": 2,
+    "journal_text_occurrences": 1
+  }
+}

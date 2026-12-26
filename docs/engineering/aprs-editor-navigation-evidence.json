@@ -1,0 +1,239 @@
+{
+  "status": 0,
+  "cases": [
+    {
+      "case": "mask-save",
+      "action": "aprs-editor-mask-navigation",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "6944201e0cc77cfac3b076ad86786ed192b673f70653f3f92dfddbd61b5d516e",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "fc7bf4bb0618c685050ae5070adbeefee906f8d5bbbc8eec3d5d4a8a152aff24",
+        "state/logs/lora.log": "03d2ad0b92817f0ede4a45672311e7b4faf852c1ee230603d233e7c49f6e62c9",
+        "state/logs/gps.log": "0cf701816bf5a8cfd534d7743c32ab17eb9d404da981e753af7a5712bcef6b93"
+      }
+    },
+    {
+      "case": "mask-cancel",
+      "action": "aprs-editor-mask-cancel",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "8ab40870a104b32736f22177e0d8e6146f88d40eea54c21959f0f6aa7e1367e9",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "35adb64db98c7387ba4c670f9f5eef94af980cce9cf835dd0a6972c526c814c3",
+        "state/logs/lora.log": "71583ed6f316ae1e8f1dc36235248b1af9bc1f80e7463329bf96ac5be6d2b998",
+        "state/logs/gps.log": "5a3b4c8f84531e8678d2222a8a9091bfda5f4ff8aa2b61f848a75dfafc52947f"
+      }
+    },
+    {
+      "case": "choice-save",
+      "action": "aprs-editor-choice-save",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "388870346fa3fd88c4a069546227003e188e1630e69776419f8c31b4a7857c7c",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "84072fe43536e913f1da665d3ccdb656b573b901ab13e33205944dbdd4a1c4f4",
+        "state/logs/lora.log": "d75becb5c0ad54c8b3adae52aef73d46386a0f82d5819c9f77fcdd601f886bdc",
+        "state/logs/gps.log": "0f16092dd3262d829898aafa5c1527d763f5dbaa1d317fe44eeb19ab35c23ac0"
+      }
+    },
+    {
+      "case": "choice-cancel",
+      "action": "aprs-editor-choice-cancel",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "8c5f30b630e4203a91814312006205aa08bbf3307a99795a24bc0f9a325e2a5a",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "a5a07fe75d50dfe0008fda0a1a42bed5c6783034cbc1b0f854895e5d7f6d3203",
+        "state/logs/lora.log": "23903525c984b933aa07a9b953b251e85d1e00085eca86acdea352d6c840f367",
+        "state/logs/gps.log": "67d605f43fa82f75ef0d3640e1e8b740bbbba2e3f7d2553a105d598e55c572be"
+      }
+    },
+    {
+      "case": "number-save",
+      "action": "aprs-editor-number-save",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "395fd04f3ce85f769ce409342ade0110945c03cc3f4bd55267622bcd76827b3c",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "7e75d4cd97d7c24a56e3181ea1eb64f4e2324dcec7fd424e841af958a2907ebb",
+        "state/logs/lora.log": "46341b63d8cb83385ca51a68b35b6ef1c3d64bd37bc16ba8e4424b65e27cb184",
+        "state/logs/gps.log": "701a2a4578109d5a55c641188616aecacdbe75442d65f8bf1b15122390921cb9"
+      }
+    },
+    {
+      "case": "number-cancel",
+      "action": "aprs-editor-number-cancel",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "6f4c04a90b2889070d1a70fdc16221b9ca391053ecfe3363f9f6441886407022",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "bcb0cae8add75ea3801979853962df2d64dff8710d4399f4f8f23924fd8d7c38",
+        "state/logs/lora.log": "22cc86c914bc5e0ef2759accaad0133b505769057d4f958300c16c9af88c00f8",
+        "state/logs/gps.log": "b979bbf20ecc63f2b7cac7d895ad556a108b50ed55099204e8ebcb4067ad740c"
+      }
+    },
+    {
+      "case": "number-invalid",
+      "action": "aprs-editor-number-invalid",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "f39001c55d6929bc98386ac2f466fd6ba4af77c06d4c6af58e632d022b4b471e",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "d6bfa81d36a9ec9f104dde9cc02a0d0b535adda2a2303602acb583f9a2b02556",
+        "state/logs/lora.log": "908c327b9b105371c9a1c5dca42fb3ea4d34b0bbc5764eb4c8099d40506c0e91",
+        "state/logs/gps.log": "f0a69b33354cc2d0c5e0513bf21bffc50041dd1ef5ce695fdb1801523f8e0f73"
+      }
+    },
+    {
+      "case": "node-on",
+      "action": "aprs-node-display-on",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "9e0a2d7e90c60304d3e9080d7701e7fd6f10a582c4c119d56fd2253cf148dd31",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "db4ccd4e250e4bd9bed05b8b857e1e6fa76dd22adbf6d6759d16864be7c4ffb4",
+        "state/logs/lora.log": "26a692681591df35368bef589b0607a5d54926b00d2bc35a57904babe226a455",
+        "state/logs/gps.log": "b2b16faeaa112c52f6652826593f9258088d5281775855a53da8c52a3b767c67"
+      }
+    },
+    {
+      "case": "node-off",
+      "action": "aprs-node-display-off",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "2a0a158ab6c38d06c4551ea7ca29ac3ad714799c66ccc3d23cb96b1fc045a32d",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "f33792ecc3373d0e4a5cf4f9f3af8463e3f92b25b23c1497ba93a4ccc2f208e2",
+        "state/logs/lora.log": "b2fa63ee6b3b0f2bdddf3b9cd355a40cc82cc1388f9929a198b95b40ae3bc852",
+        "state/logs/gps.log": "399931cd7bc4ccfb62cd01414d514a3e269a16d4ef74cf09a17e336d98960e9b"
+      }
+    },
+    {
+      "case": "node-age-only",
+      "action": "aprs-node-display-age-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "f8feb5371c5a3f56dd5d8ac6a942416a86ee520ba67678a4330b09fbe4248aa3",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "20b3447a493dd4ca68ce328123655f39ecc73d3559f816ad1a9ae67199b60d6e",
+        "state/logs/lora.log": "572f6905f1e69ce3abcb6af6fbcd16c6ad6840c67be4203859b64670b7f24f0b",
+        "state/logs/gps.log": "906f83ee1ba3e3154b19203d1ebb1d091251208c98e0cb397885b2be5af80485"
+      }
+    },
+    {
+      "case": "node-path-only",
+      "action": "aprs-node-display-path-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "732be5b190c7f7c591d27b20df1a06751b0e92a8f637dcd6534856a7c4d4d1c9",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/dashboard.png": "2d47f7d1e2c015487570c8257531b09df2d45bcd74b342ba5ffd1b4ac32cb125",
+        "state/logs/lora.log": "931028bde8b0ac7331293e24982a5a8f15e68025c92ae5088ff6469bc35eb219",
+        "state/logs/gps.log": "2b5556a80511c34068ed73f7cc400f315c1f27491c2b97d613b21f0eec5640d8"
+      }
+    },
+    {
+      "case": "contact-on",
+      "action": "aprs-contact-display-on",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "400412b2defefaa93cc160cdc5b2d17ff7cdba838786907400d920cd7b846b02",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/contacts.png": "c206fd3d0a189bfa22cfb848838f457b907b9a88657b90aea861158c9e8bf221",
+        "state/logs/lora.log": "eedc65cf2ea5b8249614e4b9330b1da1b105a6dbfd4e0167d790aade53ff51c6",
+        "state/logs/gps.log": "4ed584e56fcd36d0305926f8c905580417adc2c351bb8bb72a72b68f3ac04667"
+      }
+    },
+    {
+      "case": "contact-off",
+      "action": "aprs-contact-display-off",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "3e536a7fd8ab9e3291cead41cd87421b6a96f08cfcc8db40367ced6e0030fba4",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/contacts.png": "ea0362e7a3fae839f543397b405cdc9ae68033206e5fdc531a16862a0b994977",
+        "state/logs/lora.log": "52c745a3c43b6412c40f728130c5f7be83217c4a58ee94d84cd9c36a447fa836",
+        "state/logs/gps.log": "a3a66ab540de7627837ff3df95dfa0d617a024fc23a571fa449ee11ca1621bb0"
+      }
+    },
+    {
+      "case": "contact-age-only",
+      "action": "aprs-contact-display-age-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "0a0458f4c9a4190e13be4776a0e2e61d01b4c02eb3caff13c6d447572f7f2315",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/contacts.png": "4c614ec22face7b2780d0794d0a47e95ee2e0063605d04469041223418763697",
+        "state/logs/lora.log": "500c8e0493e358b057ce0d89bdaccfda914f6d112785982ee2c8706bdc969797",
+        "state/logs/gps.log": "35fb0927745f0b557c47d7bbbc7a0358c47756a74985c2df6286a40369183d44"
+      }
+    },
+    {
+      "case": "contact-distance-only",
+      "action": "aprs-contact-display-distance-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "7022ffc050c93ec6843cfa3e2cebca92eff58f5e0a9adf639fbf9eeff774ac41",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "images/contacts.png": "0adc139f48952fc8ae81b71119a924ca3f8cf52680ef29977ac3d3801e97560b",
+        "state/logs/lora.log": "f2dd0457280c43b6fbceff36be90695ae737d9ab00c816e3eb5aa3d0360f68c6",
+        "state/logs/gps.log": "1d1a9316ce83c15acd27797faf947250b3c642964a86dbe88711466c74049423"
+      }
+    },
+    {
+      "case": "symbol-menu",
+      "action": "aprs-symbol-menu-keys",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "030b2abdf9abb19e89702a4d80982031f8442651ddc59e7e54c39bc612a46127",
+        "images/dashboard.png": "03975fb2ab5ff18b5a2906c9c284a37470fbb7977d1e294e5af6e742930adf0b",
+        "state/logs/lora.log": "0aa3b8d137d584d5400d5821689d733a3d868c915bddb4075725214c03072bed",
+        "state/logs/gps.log": "11a370bdb679200f242584df7345fef5dfdd192373b3f3ece96d45282bd14cf8"
+      }
+    },
+    {
+      "case": "symbol-overlay-cancel",
+      "action": "aprs-symbol-overlay-cancel",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "393159a643be274f40b7de2af2b6e8c6d263f8784d7feae099d69ede7b2ea541",
+        "images/dashboard.png": "03975fb2ab5ff18b5a2906c9c284a37470fbb7977d1e294e5af6e742930adf0b",
+        "state/logs/lora.log": "27a87676144ffc5360e568bf08a1301935b02714c7689ab4b2ddc3840fb7e581",
+        "state/logs/gps.log": "ad9816e60b871a546a9b47f5d267cbf33fc3f0904af69cb08210ec3bf97ee2b7"
+      }
+    },
+    {
+      "case": "symbol-overlay-save",
+      "action": "aprs-symbol-overlay-save",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "21b8fadf1f70791632e560d9d5ee56298dfa273b8630bfbeb019bb488cfd9123",
+        "images/dashboard.png": "e2f20b4262a8380c960b0972049ab16c912f5252194fba8d89f6f20cdcb5ff19",
+        "state/logs/lora.log": "67e0e468e1988689e58a82fcc793908e6a1a2f663f620aaeadb10d79f71e4e88",
+        "state/logs/gps.log": "21c16e54e103c8f6729612ac35a95f2145ca1532ed9cfab2ea3a99985528d1c6"
+      }
+    }
+  ],
+  "capture_sha256": "db1717023f99af5609f566fd0ae51cdb179ea0dd47a5ba568a5ef19ac97f867b",
+  "private_stores_only": true,
+  "synthetic_ui_fixtures": true,
+  "physical_keyboard_qualified": false,
+  "radio_interoperability_qualified": false,
+  "navigation_reproduction": {
+    "before": {
+      "exit_code": 1,
+      "private_store_only": true,
+      "capture_sha256": "e37e91715500103784fab99f431939888f6aecccdeb621a8c802dc02322a07fc",
+      "log_sha256": "803474db1818b03f453a8882a4805f7b4ea3e7deee7528f4fbf0c75a42f25006"
+    },
+    "after": {
+      "exit_code": 0,
+      "private_store_only": true,
+      "capture_sha256": "ea6ade44133622efde6edf391bdaaf23af0822d82ac4e7e879689fde22cf9948",
+      "log_sha256": "b3ce44100a8d30d0cda25499362548bdb5d70459b7c258682acced5cd15b488e"
+    },
+    "failure": "Moving category focus unexpectedly cleared Mic-E"
+  },
+  "scope": "Private synthetic ARM64 UI fixtures; no physical keyboard or real Bluetooth qualification"
+}

@@ -951,3 +951,391 @@ Track	Track
 History unavailable	Verlauf nicht verfügbar
 Team message history was not saved	Team-Nachrichtenverlauf wurde nicht gespeichert
 Sent, but history was not saved	Gesendet, aber der Verlauf wurde nicht gespeichert
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	%u ausgewählt
+%ud ago	vor %u Tagen
+%uh ago	vor %u Std.
+%um ago	vor %u Min.
+%us ago	vor %u Sek.
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u  (%u neu)
+APRS / Beacon	APRS / Bake
+APRS / Display & map	APRS / Anzeige und Karte
+APRS / General	APRS / Allgemein
+APRS / Messages	APRS / Nachrichten
+APRS / Notifications	APRS / Benachrichtigungen
+APRS / Position	APRS / Position
+APRS / Radio	APRS / Funkgerät
+APRS / Saved positions	APRS / Gespeicherte Positionen
+APRS / Smart beacon	APRS / Intelligente Bake
+APRS / Status texts	APRS / Statustexte
+APRS / Symbols	APRS / Symbole
+APRS Internet	APRS über Internet
+APRS Local	APRS lokal
+APRS RF	APRS über Funk
+APRS map layer	APRS-Kartenebene
+APRS message / maximum 67 bytes	APRS-Nachricht / höchstens 67 Byte
+APRS settings	APRS-Einstellungen
+APRS source unknown	APRS-Quelle unbekannt
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS (reserviert)
+APRS-IS / Reserved	APRS-IS / Reserviert
+Accepted UTC required	Verlässliche UTC-Zeit erforderlich
+Active entries	Aktive Einträge
+Active profile	Aktives Profil
+Active status	Aktiver Statustext
+Active symbol	Aktives Symbol
+Adapter	Adapter
+Alert duration (s)	Alarmdauer (s)
+Altitude (m)	Höhe (m)
+Auto reconnect	Automatisch neu verbinden
+Automatic beacon	Automatische Bake
+Backend unavailable	Dienst nicht verfügbar
+Beacon	Bake
+Beacon path	Bakenpfad
+Bicycle	Fahrrad
+Bluetooth scan failed	Bluetooth-Suche fehlgeschlagen
+Bluetooth unavailable	Bluetooth nicht verfügbar
+Bulletin subscriptions	Bulletin-Abonnements
+Bulletins	Bulletins
+Callsign	Rufzeichen
+Car	Auto
+Clock sync on connect	Uhr beim Verbinden abgleichen
+Compose message	Nachricht verfassen
+Connect / disconnect	Verbinden / trennen
+Connecting	Verbindung wird hergestellt
+Connection error	Verbindungsfehler
+Default route	Standardpfad
+Destination filter	Zielfilter
+Diagnostics	Diagnose
+Disconnected	Getrennt
+Discovering	Dienste werden gesucht
+Dismiss	Schließen
+Dismiss (keeps unread)	Schließen (ungelesen lassen)
+Display & map	Anzeige und Karte
+Entry 1	Eintrag 1
+Entry 2	Eintrag 2
+Entry 3	Eintrag 3
+Entry 4	Eintrag 4
+Entry 5	Eintrag 5
+Entry 6	Eintrag 6
+Entry 7	Eintrag 7
+Entry 8	Eintrag 8
+Fast interval (ms)	Intervall bei hoher Geschwindigkeit (ms)
+Fast speed (kn)	Schwelle für hohe Geschwindigkeit (kn)
+Firmware: %s	Firmware: %s
+Forwarding requested	Paketrückgabe angefordert
+General & identity	Allgemein und Identität
+Group addressees	Gruppenempfänger
+Groups	Gruppen
+Handshaking	Verbindung wird ausgehandelt
+Hop 1 call-SSID	Hop 1 Rufzeichen-SSID
+Hop 2 call-SSID	Hop 2 Rufzeichen-SSID
+Hop 3 call-SSID	Hop 3 Rufzeichen-SSID
+Hop 4 call-SSID	Hop 4 Rufzeichen-SSID
+Hop 5 call-SSID	Hop 5 Rufzeichen-SSID
+Hop 6 call-SSID	Hop 6 Rufzeichen-SSID
+Hop 7 call-SSID	Hop 7 Rufzeichen-SSID
+Hop 8 call-SSID	Hop 8 Rufzeichen-SSID
+Include altitude	Höhe einschließen
+Include motion	Bewegung einschließen
+Internet	Internet
+Internet to RF	Internet zu Funk
+Invalid %s	%s ungültig
+Item	Item
+Latest messages	Neueste Nachrichten
+Latitude (deg)	Breitengrad (Grad)
+Local GNSS	Lokales GNSS
+Longitude (deg)	Längengrad (Grad)
+Manual	Manuell
+Manual position	Manuelle Position
+Max fix age (ms)	Maximales Positionsalter (ms)
+Maximum attempts	Maximale Versuche
+Message path	Nachrichtenpfad
+Messaging capable	Nachrichtenfähig
+Mic-E	Mic-E
+Min turn gap (ms)	Mindestabstand bei Richtungswechsel (ms)
+Min turn speed (kn)	Mindestgeschwindigkeit für Richtungswechsel (kn)
+Minimum gap (ms)	Mindestabstand (ms)
+Mode	Modus
+Newer messages	Neuere Nachrichten
+No radios found	Keine Funkgeräte gefunden
+Not configured	Nicht konfiguriert
+Notifications	Benachrichtigungen
+Object	Objekt
+Older messages	Ältere Nachrichten
+Other	Sonstige
+Overlay (empty / 0-9 / A-Z)	Überlagerung (leer / 0-9 / A-Z)
+Passcode	Zugangscode
+Path entries	Pfadstationen
+Path: %s	Pfad: %s
+Path: direct	Pfad: direkt
+Person	Person
+Port	Port
+Position ambiguity	Positionsunschärfe
+Position configured	Position konfiguriert
+Position source	Positionsquelle
+Private messages	Private Nachrichten
+Profile 1 / Vehicle	Profil 1 / Fahrzeug
+Profile 2 / Cycling	Profil 2 / Fahrrad
+Profile 3 / Walking	Profil 3 / Zu Fuß
+RF path	Funkpfad
+RF to Internet	Funk zu Internet
+RF transmit	Funkübertragung
+RX %u / ingress loss %u / capture loss %u	RX %u / Eingangsverluste %u / Aufzeichnungsverluste %u
+Radio	Funkgerät
+Radio adapter	Funkgeräteadapter
+Radio busy; try again	Funkgerät belegt; erneut versuchen
+Radio connection	Funkgeräteverbindung
+Received %s / %s	Empfangen %s / %s
+Receiving	Empfang läuft
+Report popups	Meldungsfenster
+Report sounds	Meldungstöne
+Request ACK	Bestätigung anfordern
+Save & use	Speichern und verwenden
+Saved	Gespeichert
+Saved position 1	Gespeicherte Position 1
+Saved position 10	Gespeicherte Position 10
+Saved position 2	Gespeicherte Position 2
+Saved position 3	Gespeicherte Position 3
+Saved position 4	Gespeicherte Position 4
+Saved position 5	Gespeicherte Position 5
+Saved position 6	Gespeicherte Position 6
+Saved position 7	Gespeicherte Position 7
+Saved position 8	Gespeicherte Position 8
+Saved position 9	Gespeicherte Position 9
+Saved positions	Gespeicherte Positionen
+Saved slot	Gespeicherter Platz
+Scan again	Erneut suchen
+Scan request rejected; try again	Suchanfrage abgelehnt; erneut versuchen
+Scanning	Suche läuft
+Scanning... select your K10 Pro	Suche läuft… K10 Pro auswählen
+Selected device	Ausgewähltes Gerät
+Send beacon now	Bake jetzt senden
+Server	Server
+Server filter	Serverfilter
+Settings / APRS	Einstellungen / APRS
+Show age	Alter anzeigen
+Show distance	Entfernung anzeigen
+Show path	Pfad anzeigen
+Slot 1	Platz 1
+Slot 10	Platz 10
+Slot 2	Platz 2
+Slot 3	Platz 3
+Slot 4	Platz 4
+Slot 5	Platz 5
+Slot 6	Platz 6
+Slot 7	Platz 7
+Slot 8	Platz 8
+Slot 9	Platz 9
+Slow interval (ms)	Intervall bei niedriger Geschwindigkeit (ms)
+Slow speed (kn)	Schwelle für niedrige Geschwindigkeit (kn)
+Smart	Intelligent
+Smart beacon	Intelligente Bake
+Smart profile 1	Intelligentes Profil 1
+Smart profile 2	Intelligentes Profil 2
+Smart profile 3	Intelligentes Profil 3
+Sound events	Tonereignisse
+Starting scan...	Suche wird gestartet…
+Station categories	Stationskategorien
+Status 1 (60 B)	Status 1 (60 Byte)
+Status 2 (60 B)	Status 2 (60 Byte)
+Status 3 (60 B)	Status 3 (60 Byte)
+Status 4 (60 B)	Status 4 (60 Byte)
+Status 5 (60 B)	Status 5 (60 Byte)
+Status every N	Status alle N Baken
+Status texts	Statustexte
+Stopping	Wird beendet
+Symbol presets	Symbolvorlagen
+Timed	Zeitgesteuert
+Timed interval (ms)	Zeitintervall (ms)
+Turn angle (deg)	Richtungsänderung (Grad)
+Turn slope	Richtungswechselkoeffizient
+Wake screen	Bildschirm aktivieren
+Weather	Wetter
+Yaesu radio	Yaesu-Funkgerät
+just now	gerade eben
+time unknown	Zeit unbekannt
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / Funk
+APRS / Symbol	APRS / Symbol
+APRS ACK received	APRS-Bestätigung empfangen
+ATV	Amateurfernsehen (ATV)
+Advisory	Hinweiswarnung
+Aid station	Hilfsstation
+Aircraft	Luftfahrzeug
+Ambiguous	Mehrdeutig
+Ambulance	Rettungswagen
+Area	Gebiet
+BBS	Elektronisches Schwarzes Brett (BBS)
+Balloon	Ballon
+Balloon / rocket	Ballon / Rakete
+Bank / ATM	Bank / Geldautomat
+Beacon queued; waiting for a fresh position	Bake vorgemerkt; warte auf eine aktuelle Position
+Beacon unavailable: check APRS and RF TX	Bake nicht verfügbar: APRS und Funksenden prüfen
+Box	Kasten
+Boy Scouts	Pfadfinder
+Bus	Bus
+Callsign: 1-6 uppercase letters or digits	Rufzeichen: 1–6 Großbuchstaben oder Ziffern
+Campground	Campingplatz
+Canceled	Abgebrochen
+Canoe	Kanu
+Church	Kirche
+Circle	Kreis
+Civil defense	Zivilschutz
+Cloud	Wolke
+Coast Guard	Küstenwache
+Contact save failed	Kontakt konnte nicht gespeichert werden
+DX cluster	DX-Cluster
+DX spot	DX-Meldung
+Depot	Versorgungsdepot
+Digipeater	Digitaler Umsetzer
+Direction finding	Funkpeilung
+Dish antenna	Parabolantenne
+Dog	Hund
+Earthquake	Erdbeben
+Emergency	Notfall
+Emergency operations	Notfallzentrale
+Enable the radio adapter first	Zuerst den Funkgeräteadapter aktivieren
+Event / eyeball	Veranstaltung / persönliches Treffen
+Failed / rejected	Fehlgeschlagen / abgelehnt
+File server	Dateiserver
+Fire	Feuer
+Fire department	Feuerwehr
+Fire truck	Feuerwehrfahrzeug
+Flooding	Überschwemmung
+Fuel station	Tankstelle
+Funnel cloud	Trichterwolke
+Future prediction	Vorhergesagte Sturmposition
+GPS symbol	GPS-Symbol
+Gale	Starkwind
+Gateway	Netzübergang
+Girl Scouts	Pfadfinderinnen
+Glider	Segelflugzeug
+Grid square	Locatorfeld
+HF gateway	Kurzwellen-Gateway
+Haze / hazard	Dunst / Gefahr
+Helicopter	Hubschrauber
+Horse	Pferd
+Hospital	Krankenhaus
+Hotel	Hotel
+House	Haus
+Hurricane	Hurrikan
+IOTA	IOTA-Inselfunk
+Incident	Ereignisort
+Incident command	Einsatzleitung
+Information kiosk	Informationsstand
+Invalid value	Ungültiger Wert
+Jeep	Geländewagen
+Kenwood radio	Kenwood-Funkgerät
+Laptop	Notebook
+Large aircraft	Großflugzeug
+Lighthouse	Leuchtturm
+Logged-on user	Angemeldeter Benutzer
+MODIS station	MODIS-Beobachtungsstation
+MacAPRS	MacAPRS-Station
+Mail	Post
+Message queued	Nachricht vorgemerkt
+Message request rejected	Nachrichtenanfrage abgelehnt
+Mic-E repeater	Mic-E-Umsetzer
+Military service	Militärischer Hilfsfunk
+Mobile satellite	Mobile Satellitenstation
+Motorcycle	Motorrad
+NTS station	NTS-Station
+Navigation buoy	Navigationsboje
+Network node	Netzwerkknoten
+Node	Knoten
+Node info / APRS	Knoteninfo / APRS
+Numbered circle	Nummerierter Kreis
+Obstruction	Hindernis
+Outcome unknown	Sendeergebnis unbekannt
+Overlay digipeater	Digitaler Umsetzer mit Überlagerung
+Park	Park
+Parking	Parkplatz
+Person with overlay	Person mit Überlagerung
+Pharmacy	Apotheke
+Phone	Telefon
+Pickup truck	Pritschenwagen
+Point of interest	Interessanter Ort
+Police	Polizei
+Power plant	Kraftwerk
+Powerboat	Motorboot
+Radio / device	Funkgerät / Gerät
+Radio accepted	Vom Funkgerät angenommen
+Radio diagnostics	Funkgerätediagnose
+Radio settings rejected	Funkgeräteeinstellungen abgelehnt
+Rain	Regen
+Rain shower	Regenschauer
+Recreational vehicle	Wohnmobil
+Red Cross	Rotes Kreuz
+Red dot	Roter Punkt
+Repeater	Umsetzer
+Restaurant	Restaurant
+Restroom	Toilette
+SSID must be 0-15	SSID muss zwischen 0 und 15 liegen
+Sailboat	Segelboot
+Save failed / settings unchanged	Speichern fehlgeschlagen / Einstellungen unverändert
+Saving radio settings...	Funkgeräteeinstellungen werden gespeichert…
+School	Schule
+Select radio	Funkgerät auswählen
+Semi-trailer	Sattelauflieger
+Sending	Wird gesendet
+Service organization	Hilfsorganisation
+Settings request rejected	Einstellungsanfrage abgelehnt
+Shelter	Notunterkunft
+Ship	Schiff
+Skywarn	Skywarn-Wetterbeobachtung
+Sleet	Schneeregen
+Small aircraft	Kleinflugzeug
+Smoke	Rauch
+Snowmobile	Motorschlitten
+Space shuttle	Raumfähre
+Special vehicle	Spezialfahrzeug
+Store	Geschäft
+Stream switch	TNC-Datenstromumschaltung
+Sunny	Sonnig
+Symbols / Alternate	Symbole / Alternativtabelle
+Symbols / Primary	Symbole / Haupttabelle
+TCP/IP station	TCP/IP-Station
+Thunderstorm	Gewitter
+Tornado	Tornado
+Tractor	Traktor
+Train	Zug
+Triangle	Dreieck
+Truck	Lastwagen
+Truck stop	Autohof
+Unassigned symbol	Nicht zugewiesenes Symbol
+Unavailable in radio-only delivery	Im reinen Funkbetrieb nicht verfügbar
+Unix APRS	Unix-APRS-Station
+Updating contact...	Kontakt wird aktualisiert…
+VORTAC	VORTAC-Navigationshilfe
+Value sign	Zahlenanzeige
+Van	Kleintransporter
+Vehicle	Fahrzeug
+Voice node	Sprachknoten
+Wait for the settings commit	Auf das Speichern der Einstellungen warten
+Waiting APRS ACK	Warte auf APRS-Bestätigung
+Water station	Wasserstation
+Weather service	Wetterdienst
+Weather site	Wetterstandort
+Weather station	Wetterstation
+Wheelchair	Rollstuhl
+WinAPRS	WinAPRS-Station
+Work zone	Baustelle
+X	Kreuzzeichen
+Yagi antenna	Yagi-Antenne
+Unknown symbol	Unbekanntes Symbol
+Bidirectional iGate	Bidirektionales iGate
+Receive-only iGate	Nur empfangendes iGate
+One-hop TX iGate	iGate mit einem TX-Hop
+Two-hop TX iGate	iGate mit zwei TX-Hops
+Mic-E report	Mic-E-Meldung
+Position report	Positionsmeldung
+Weather report	Wettermeldung
+Object report	Objektmeldung
+Item report	Elementmeldung
+Status report	Statusmeldung
+Other report	Sonstige Meldung
+Unknown report	Unbekannte Meldung

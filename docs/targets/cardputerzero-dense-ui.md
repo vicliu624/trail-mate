@@ -68,9 +68,17 @@ Shared components should consume the profile before individual pages are tuned:
   status overlay, and status toggle must all stay inside the visible viewport,
   and the status toggle must not cover the lower constellation legend.
 
-## Contacts Row Rule
+## Contacts Card and Auxiliary Row Rules
 
-Contacts rows on dense targets use three columns:
+The current Contacts, Nearby and Ignored modes use the single-node card selected
+by `contacts::ui::uses_node_card()`, not the older dense peer list. The shared
+`contacts_node_card_view.h` component owns the identity, position/region, status
+and counter sections. Prev/Next/Info live in the footer. Arrow keys step between
+cards without wrapping; Escape leaves Contacts after any open menu is dismissed.
+Adding APRS provenance must preserve this card and its navigation.
+
+The following older row guidance applies only to remaining list-mode views; it
+must not be used to redesign the primary Contacts card as a peer list:
 
 ```text
 [MT] | Alice Sean... | 25m

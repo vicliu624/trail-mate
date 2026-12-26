@@ -951,3 +951,391 @@ Track	Track
 History unavailable	Histórico indisponível
 Team message history was not saved	O histórico de mensagens da equipa não foi guardado
 Sent, but history was not saved	Enviado, mas o histórico não foi guardado
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	%u selecionados
+%ud ago	há %u dias
+%uh ago	há %u h
+%um ago	há %u min
+%us ago	há %u s
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u  (%u novos)
+APRS / Beacon	APRS / Baliza
+APRS / Display & map	APRS / Ecrã e mapa
+APRS / General	APRS / Geral
+APRS / Messages	APRS / Mensagens
+APRS / Notifications	APRS / Notificações
+APRS / Position	APRS / Posição
+APRS / Radio	APRS / Rádio
+APRS / Saved positions	APRS / Posições guardadas
+APRS / Smart beacon	APRS / Baliza inteligente
+APRS / Status texts	APRS / Textos de estado
+APRS / Symbols	APRS / Símbolos
+APRS Internet	APRS pela Internet
+APRS Local	APRS local
+APRS RF	APRS por rádio
+APRS map layer	Camada APRS do mapa
+APRS message / maximum 67 bytes	Mensagem APRS / máximo de 67 bytes
+APRS settings	Definições APRS
+APRS source unknown	Origem APRS desconhecida
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS (reservado)
+APRS-IS / Reserved	APRS-IS / Reservado
+Accepted UTC required	É necessária uma hora UTC fiável
+Active entries	Entradas ativas
+Active profile	Perfil ativo
+Active status	Estado ativo
+Active symbol	Símbolo ativo
+Adapter	Adaptador
+Alert duration (s)	Duração do aviso (s)
+Altitude (m)	Altitude (m)
+Auto reconnect	Voltar a ligar automaticamente
+Automatic beacon	Baliza automática
+Backend unavailable	Serviço indisponível
+Beacon	Baliza
+Beacon path	Percurso da baliza
+Bicycle	Bicicleta
+Bluetooth scan failed	Falha na pesquisa Bluetooth
+Bluetooth unavailable	Bluetooth indisponível
+Bulletin subscriptions	Subscrições de boletins
+Bulletins	Boletins
+Callsign	Indicativo
+Car	Automóvel
+Clock sync on connect	Acertar relógio ao ligar
+Compose message	Escrever mensagem
+Connect / disconnect	Ligar / desligar
+Connecting	A ligar
+Connection error	Erro de ligação
+Default route	Percurso predefinido
+Destination filter	Filtro de destino
+Diagnostics	Diagnóstico
+Disconnected	Desligado
+Discovering	A procurar serviços
+Dismiss	Fechar
+Dismiss (keeps unread)	Fechar (manter por ler)
+Display & map	Ecrã e mapa
+Entry 1	Entrada 1
+Entry 2	Entrada 2
+Entry 3	Entrada 3
+Entry 4	Entrada 4
+Entry 5	Entrada 5
+Entry 6	Entrada 6
+Entry 7	Entrada 7
+Entry 8	Entrada 8
+Fast interval (ms)	Intervalo a alta velocidade (ms)
+Fast speed (kn)	Limiar de alta velocidade (kn)
+Firmware: %s	Firmware: %s
+Forwarding requested	Retorno de pacotes solicitado
+General & identity	Geral e identidade
+Group addressees	Destinatários de grupo
+Groups	Grupos
+Handshaking	A negociar ligação
+Hop 1 call-SSID	Salto 1 indicativo-SSID
+Hop 2 call-SSID	Salto 2 indicativo-SSID
+Hop 3 call-SSID	Salto 3 indicativo-SSID
+Hop 4 call-SSID	Salto 4 indicativo-SSID
+Hop 5 call-SSID	Salto 5 indicativo-SSID
+Hop 6 call-SSID	Salto 6 indicativo-SSID
+Hop 7 call-SSID	Salto 7 indicativo-SSID
+Hop 8 call-SSID	Salto 8 indicativo-SSID
+Include altitude	Incluir altitude
+Include motion	Incluir movimento
+Internet	Internet
+Internet to RF	Internet para rádio
+Invalid %s	%s inválido
+Item	Elemento
+Latest messages	Mensagens mais recentes
+Latitude (deg)	Latitude (graus)
+Local GNSS	GNSS local
+Longitude (deg)	Longitude (graus)
+Manual	Manual
+Manual position	Posição manual
+Max fix age (ms)	Idade máxima da posição (ms)
+Maximum attempts	Máximo de tentativas
+Message path	Percurso das mensagens
+Messaging capable	Suporta mensagens
+Mic-E	Mic-E
+Min turn gap (ms)	Intervalo mínimo entre curvas (ms)
+Min turn speed (kn)	Velocidade mínima de curva (kn)
+Minimum gap (ms)	Intervalo mínimo (ms)
+Mode	Modo
+Newer messages	Mensagens seguintes
+No radios found	Nenhum rádio encontrado
+Not configured	Não configurado
+Notifications	Notificações
+Object	Objeto
+Older messages	Mensagens anteriores
+Other	Outros
+Overlay (empty / 0-9 / A-Z)	Sobreposição (vazia / 0-9 / A-Z)
+Passcode	Código de acesso
+Path entries	Entradas do percurso
+Path: %s	Percurso: %s
+Path: direct	Percurso: direto
+Person	Pessoa
+Port	Porta
+Position ambiguity	Ambiguidade da posição
+Position configured	Posição configurada
+Position source	Origem da posição
+Private messages	Mensagens privadas
+Profile 1 / Vehicle	Perfil 1 / Veículo
+Profile 2 / Cycling	Perfil 2 / Ciclismo
+Profile 3 / Walking	Perfil 3 / A pé
+RF path	Percurso de rádio
+RF to Internet	Rádio para Internet
+RF transmit	Transmissão de rádio
+RX %u / ingress loss %u / capture loss %u	RX %u / perdas de entrada %u / perdas de registo %u
+Radio	Rádio
+Radio adapter	Adaptador de rádio
+Radio busy; try again	Rádio ocupado; tente novamente
+Radio connection	Ligação ao rádio
+Received %s / %s	Recebido %s / %s
+Receiving	A receber
+Report popups	Avisos de relatórios
+Report sounds	Sons de relatórios
+Request ACK	Pedir confirmação
+Save & use	Guardar e usar
+Saved	Guardado
+Saved position 1	Posição guardada 1
+Saved position 10	Posição guardada 10
+Saved position 2	Posição guardada 2
+Saved position 3	Posição guardada 3
+Saved position 4	Posição guardada 4
+Saved position 5	Posição guardada 5
+Saved position 6	Posição guardada 6
+Saved position 7	Posição guardada 7
+Saved position 8	Posição guardada 8
+Saved position 9	Posição guardada 9
+Saved positions	Posições guardadas
+Saved slot	Posição guardada selecionada
+Scan again	Pesquisar novamente
+Scan request rejected; try again	Pesquisa recusada; tente novamente
+Scanning	A pesquisar
+Scanning... select your K10 Pro	A pesquisar… selecione o K10 Pro
+Selected device	Dispositivo selecionado
+Send beacon now	Enviar baliza agora
+Server	Servidor
+Server filter	Filtro do servidor
+Settings / APRS	Definições / APRS
+Show age	Mostrar idade
+Show distance	Mostrar distância
+Show path	Mostrar percurso
+Slot 1	Posição 1
+Slot 10	Posição 10
+Slot 2	Posição 2
+Slot 3	Posição 3
+Slot 4	Posição 4
+Slot 5	Posição 5
+Slot 6	Posição 6
+Slot 7	Posição 7
+Slot 8	Posição 8
+Slot 9	Posição 9
+Slow interval (ms)	Intervalo a baixa velocidade (ms)
+Slow speed (kn)	Limiar de baixa velocidade (kn)
+Smart	Inteligente
+Smart beacon	Baliza inteligente
+Smart profile 1	Perfil inteligente 1
+Smart profile 2	Perfil inteligente 2
+Smart profile 3	Perfil inteligente 3
+Sound events	Eventos sonoros
+Starting scan...	A iniciar pesquisa…
+Station categories	Categorias de estações
+Status 1 (60 B)	Estado 1 (60 B)
+Status 2 (60 B)	Estado 2 (60 B)
+Status 3 (60 B)	Estado 3 (60 B)
+Status 4 (60 B)	Estado 4 (60 B)
+Status 5 (60 B)	Estado 5 (60 B)
+Status every N	Estado a cada N balizas
+Status texts	Textos de estado
+Stopping	A parar
+Symbol presets	Símbolos predefinidos
+Timed	Periódico
+Timed interval (ms)	Intervalo periódico (ms)
+Turn angle (deg)	Ângulo de curva (graus)
+Turn slope	Coeficiente de curva
+Wake screen	Ativar ecrã
+Weather	Meteorologia
+Yaesu radio	Rádio Yaesu
+just now	agora mesmo
+time unknown	hora desconhecida
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / Radiofrequência
+APRS / Symbol	APRS / Símbolo
+APRS ACK received	Confirmação APRS recebida
+ATV	Televisão amadora (ATV)
+Advisory	Aviso de precaução
+Aid station	Posto de socorro
+Aircraft	Aeronave
+Ambiguous	Ambíguo
+Ambulance	Ambulância
+Area	Zona
+BBS	Quadro de mensagens BBS
+Balloon	Balão
+Balloon / rocket	Balão / foguetão
+Bank / ATM	Banco / caixa automático
+Beacon queued; waiting for a fresh position	Baliza em fila; à espera de uma posição recente
+Beacon unavailable: check APRS and RF TX	Baliza indisponível: verifique APRS e a transmissão de rádio
+Box	Caixa
+Boy Scouts	Escuteiros
+Bus	Autocarro
+Callsign: 1-6 uppercase letters or digits	Indicativo: de 1 a 6 maiúsculas ou algarismos
+Campground	Parque de campismo
+Canceled	Cancelado
+Canoe	Canoa
+Church	Igreja
+Circle	Círculo
+Civil defense	Proteção civil
+Cloud	Nuvem
+Coast Guard	Guarda costeira
+Contact save failed	Não foi possível guardar o contacto
+DX cluster	Rede de anúncios DX
+DX spot	Anúncio DX
+Depot	Depósito de abastecimento
+Digipeater	Repetidor digital
+Direction finding	Radiogoniometria
+Dish antenna	Antena parabólica
+Dog	Cão
+Earthquake	Sismo
+Emergency	Emergência
+Emergency operations	Centro de operações de emergência
+Enable the radio adapter first	Ative primeiro o adaptador de rádio
+Event / eyeball	Evento / encontro presencial
+Failed / rejected	Falhou / rejeitado
+File server	Servidor de ficheiros
+Fire	Incêndio
+Fire department	Corpo de bombeiros
+Fire truck	Carro de bombeiros
+Flooding	Inundação
+Fuel station	Posto de combustível
+Funnel cloud	Nuvem em funil
+Future prediction	Posição prevista da tempestade
+GPS symbol	Símbolo GPS
+Gale	Vento forte
+Gateway	Porta de ligação
+Girl Scouts	Guias escutistas
+Glider	Planador
+Grid square	Quadrícula de localização
+HF gateway	Porta de ligação HF
+Haze / hazard	Neblina / perigo
+Helicopter	Helicóptero
+Horse	Cavalo
+Hospital	Hospital
+Hotel	Hotel
+House	Casa
+Hurricane	Furacão
+IOTA	Atividade insular IOTA
+Incident	Local de incidente
+Incident command	Posto de comando
+Information kiosk	Ponto de informação
+Invalid value	Valor inválido
+Jeep	Veículo todo-o-terreno
+Kenwood radio	Rádio Kenwood
+Laptop	Computador portátil
+Large aircraft	Avião de grande porte
+Lighthouse	Farol
+Logged-on user	Utilizador ligado
+MODIS station	Estação de observação MODIS
+MacAPRS	Estação MacAPRS
+Mail	Correios
+Message queued	Mensagem em fila
+Message request rejected	Pedido de mensagem rejeitado
+Mic-E repeater	Repetidor Mic-E
+Military service	Serviço auxiliar de rádio militar
+Mobile satellite	Estação móvel por satélite
+Motorcycle	Motociclo
+NTS station	Estação NTS
+Navigation buoy	Boia de navegação
+Network node	Nó de rede
+Node	Nó
+Node info / APRS	Informação do nó / APRS
+Numbered circle	Círculo numerado
+Obstruction	Obstáculo
+Outcome unknown	Resultado do envio desconhecido
+Overlay digipeater	Repetidor digital com sobreposição
+Park	Parque
+Parking	Estacionamento
+Person with overlay	Pessoa com sobreposição
+Pharmacy	Farmácia
+Phone	Telefone
+Pickup truck	Carrinha de caixa aberta
+Point of interest	Ponto de interesse
+Police	Polícia
+Power plant	Central elétrica
+Powerboat	Barco a motor
+Radio / device	Rádio / dispositivo
+Radio accepted	Aceite pelo rádio
+Radio diagnostics	Diagnóstico do rádio
+Radio settings rejected	Definições do rádio rejeitadas
+Rain	Chuva
+Rain shower	Aguaceiro
+Recreational vehicle	Autocaravana
+Red Cross	Cruz Vermelha
+Red dot	Ponto vermelho
+Repeater	Repetidor
+Restaurant	Restaurante
+Restroom	Instalações sanitárias
+SSID must be 0-15	O SSID tem de estar entre 0 e 15
+Sailboat	Veleiro
+Save failed / settings unchanged	Falha ao guardar / definições inalteradas
+Saving radio settings...	A guardar definições do rádio…
+School	Escola
+Select radio	Selecionar rádio
+Semi-trailer	Semirreboque
+Sending	A enviar
+Service organization	Organização de serviço
+Settings request rejected	Pedido de definições rejeitado
+Shelter	Abrigo
+Ship	Navio
+Skywarn	Observação meteorológica Skywarn
+Sleet	Chuva com neve
+Small aircraft	Avião ligeiro
+Smoke	Fumo
+Snowmobile	Mota de neve
+Space shuttle	Vaivém espacial
+Special vehicle	Veículo especial
+Store	Loja
+Stream switch	Comutação de fluxo TNC
+Sunny	Céu limpo
+Symbols / Alternate	Símbolos / Tabela alternativa
+Symbols / Primary	Símbolos / Tabela principal
+TCP/IP station	Estação TCP/IP
+Thunderstorm	Trovoada
+Tornado	Tornado
+Tractor	Trator
+Train	Comboio
+Triangle	Triângulo
+Truck	Camião
+Truck stop	Área de serviço para camiões
+Unassigned symbol	Símbolo não atribuído
+Unavailable in radio-only delivery	Indisponível no modo apenas rádio
+Unix APRS	Estação APRS Unix
+Updating contact...	A atualizar contacto…
+VORTAC	Auxílio de navegação VORTAC
+Value sign	Painel numérico
+Van	Carrinha
+Vehicle	Veículo
+Voice node	Nó de voz
+Wait for the settings commit	Aguarde que as definições sejam guardadas
+Waiting APRS ACK	À espera de confirmação APRS
+Water station	Ponto de água
+Weather service	Serviço meteorológico
+Weather site	Local meteorológico
+Weather station	Estação meteorológica
+Wheelchair	Cadeira de rodas
+WinAPRS	Estação WinAPRS
+Work zone	Zona de obras
+X	Cruz
+Yagi antenna	Antena Yagi
+Unknown symbol	Símbolo desconhecido
+Bidirectional iGate	iGate bidirecional
+Receive-only iGate	iGate apenas de receção
+One-hop TX iGate	iGate de transmissão de um salto
+Two-hop TX iGate	iGate de transmissão de dois saltos
+Mic-E report	Relatório Mic-E
+Position report	Relatório de posição
+Weather report	Relatório meteorológico
+Object report	Relatório de objeto
+Item report	Relatório de elemento
+Status report	Relatório de estado
+Other report	Outro relatório
+Unknown report	Relatório desconhecido

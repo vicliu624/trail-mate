@@ -236,8 +236,23 @@ struct NativeCallAudioBinding::Impl
             }
         }
         if (!accepted) ::platform::audio::release_focus(token);
+        if (accepted) publishResourceFocus();
         wake.notify_one();
         return accepted;
+    }
+    void publishResourceFocus()
+    {
+        // Serialize callbacks and read the current fact after taking this lock:
+        // a concurrent release must not be followed by a stale acquire notice.
+        std::lock_guard<std::mutex> notification(resource_notification_mutex);
+        bool held;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            held = bool(focus);
+            if (held == resource_focus_published) return;
+            resource_focus_published = held;
+        }
+        if (options.resource_focus_changed) options.resource_focus_changed(held);
     }
     bool start()
     {
@@ -356,6 +371,7 @@ struct NativeCallAudioBinding::Impl
                     }
                 }
                 ::platform::audio::release_focus(token);
+                publishResourceFocus();
             }
             if (stopping) break;
             if (start_now)
@@ -463,10 +479,13 @@ struct NativeCallAudioBinding::Impl
             published.running = false;
         }
         ::platform::audio::release_focus(token);
+        publishResourceFocus();
     }
     CallAudioOptions options;
     mutable std::mutex mutex;
     std::mutex shutdown_mutex;
+    std::mutex resource_notification_mutex;
+    bool resource_focus_published = false;
     std::condition_variable wake;
     std::thread worker;
     std::atomic_bool stopping{false};

@@ -1,0 +1,51 @@
+{
+  "binary_sha256": "6e34df3e15472b07d2015d48062db63bd23cadc3c4621838c9844c1f7fa9553f",
+  "status": 0,
+  "cases": [
+    {
+      "case": "preview",
+      "action": "aprs-symbol-overlay-preview",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "5c73739f3ae5d0e6e374de979075c1e101cbbc55c2b27eb0d60ce680e436fcbd",
+        "dashboard.png": "2c59989a55b19ab948160c1a74e54f70d2cc69595b7ac78942e22026667dbf05"
+      }
+    },
+    {
+      "case": "cancel",
+      "action": "aprs-symbol-overlay-cancel",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "3ae0e94ddf4a5f9274f3b27e95a6b9333d63afa8e2a39dcfa440f3579bfb9d6a",
+        "dashboard.png": "b9a29fe43c7405f536765000164662c10582d725742e797416d6f8badad9345b"
+      }
+    },
+    {
+      "case": "save",
+      "action": "aprs-symbol-overlay-save",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "9d8f4d97e91ce6302a12c0c6af333eb56ccb46ff6db8de724fcbfce5c58099b0",
+        "dashboard.png": "73ab01cb7ceba9b6036539f3955696e0c234d2a39219892846692d0a2044142d"
+      }
+    },
+    {
+      "case": "reload",
+      "action": "aprs-symbol-overlay-verify",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "e3cf0359e5e9e52cda4c664202f64b75da5d3a50a8911d6d8b64ee09ad3f47ee",
+        "dashboard.png": "2c858583e1047a848abf41f492783f7f9c6227bb02561a477070dac82621d54f"
+      }
+    }
+  ],
+  "private_stores_only": true,
+  "physical_keyboard_qualified": false,
+  "scope": "Native ARM64 production LVGL pages in private stores; no physical keyboard or radio qualification",
+  "image_review": {
+    "preview": "docs/images/cardputerzero/aprs-production/aprs-symbol-overlay-edit.png",
+    "input_and_save_control_do_not_overlap": true,
+    "footer": "Back and Menu",
+    "save_capture_is_transient_saving_state": true
+  }
+}

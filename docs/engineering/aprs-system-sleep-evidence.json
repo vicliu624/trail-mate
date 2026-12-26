@@ -1,0 +1,61 @@
+{
+  "cases": [
+    {
+      "mode": "monitor",
+      "exit_code": 0,
+      "inhibit_calls": [
+        {
+          "method": "Inhibit",
+          "what": "sleep",
+          "mode": "delay"
+        },
+        {
+          "method": "Inhibit",
+          "what": "sleep",
+          "mode": "delay"
+        },
+        {
+          "method": "Inhibit",
+          "what": "sleep",
+          "mode": "delay"
+        }
+      ],
+      "all_inhibitor_fds_closed": true,
+      "non_owner_signal_ignored": true,
+      "log_sha256": "321fda95bb3459bd9fa89f61b34c15c4094f143172ea612faabc520c9aa78483"
+    },
+    {
+      "mode": "runtime",
+      "exit_code": 0,
+      "inhibit_calls": [
+        {
+          "method": "Inhibit",
+          "what": "sleep",
+          "mode": "delay"
+        },
+        {
+          "method": "Inhibit",
+          "what": "sleep",
+          "mode": "delay"
+        }
+      ],
+      "all_inhibitor_fds_closed": true,
+      "non_owner_signal_ignored": true,
+      "log_sha256": "52bf692354ac92569b1b87cdf4b0e43657d3d648176b85aca1784425b60432fd"
+    }
+  ],
+  "binary_sha256": "463dc6f176e2eb280307a87363b45d59c7b3de9155e23e65f6702e8ac726e06d",
+  "private_bus_only": true,
+  "actual_system_suspend": false,
+  "physical_ble_qualified": false,
+  "source_sha256": "ab565c22bd15a99fff62e34b1fa3e140262a84d5f6485f278d0afb7f86633d14",
+  "platform_sleep_capability": "Cardputer Zero CanSuspend returned na; actual OS suspend not attempted",
+  "qualification": "Private GIO/FD lifecycle and admission integration; physical BLE shutdown timing remains unqualified",
+  "bluez_regression_probe_sha256": "f2edf2aa093390ce62486f2f94923f8376fd91baf488558d459b36d9ba569a70",
+  "bluez_regression_cases": [
+    { "case": "baseline", "exit_code": 0 },
+    { "case": "pending-tx", "exit_code": 0 },
+    { "case": "recovery", "exit_code": 0 },
+    { "case": "suspension", "exit_code": 0 }
+  ]
+}

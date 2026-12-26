@@ -951,3 +951,391 @@ Track	Track
 History unavailable	기록을 불러올 수 없습니다
 Team message history was not saved	팀 메시지 기록을 저장하지 못했습니다
 Sent, but history was not saved	전송했지만 기록을 저장하지 못했습니다
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	%u개 선택됨
+%ud ago	%u일 전
+%uh ago	%u시간 전
+%um ago	%u분 전
+%us ago	%u초 전
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u (새 메시지 %u개)
+APRS / Beacon	APRS / 비콘
+APRS / Display & map	APRS / 화면 및 지도
+APRS / General	APRS / 일반
+APRS / Messages	APRS / 메시지
+APRS / Notifications	APRS / 알림
+APRS / Position	APRS / 위치
+APRS / Radio	APRS / 무전기
+APRS / Saved positions	APRS / 저장된 위치
+APRS / Smart beacon	APRS / 스마트 비콘
+APRS / Status texts	APRS / 상태 문구
+APRS / Symbols	APRS / 심벌
+APRS Internet	APRS 인터넷
+APRS Local	APRS 로컬
+APRS RF	APRS 무선
+APRS map layer	APRS 지도 레이어
+APRS message / maximum 67 bytes	APRS 메시지 / 최대 67바이트
+APRS settings	APRS 설정
+APRS source unknown	APRS 출처 알 수 없음
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS (예약됨)
+APRS-IS / Reserved	APRS-IS / 예약됨
+Accepted UTC required	신뢰할 수 있는 UTC 시간 필요
+Active entries	활성 항목 수
+Active profile	현재 프로필
+Active status	현재 상태 문구
+Active symbol	현재 심벌
+Adapter	어댑터
+Alert duration (s)	알림 지속 시간(초)
+Altitude (m)	고도(m)
+Auto reconnect	자동 재연결
+Automatic beacon	자동 비콘
+Backend unavailable	서비스를 사용할 수 없음
+Beacon	비콘
+Beacon path	비콘 경로
+Bicycle	자전거
+Bluetooth scan failed	블루투스 검색 실패
+Bluetooth unavailable	블루투스를 사용할 수 없음
+Bulletin subscriptions	게시판 구독
+Bulletins	게시 공지
+Callsign	호출부호
+Car	자동차
+Clock sync on connect	연결 시 시계 동기화
+Compose message	메시지 작성
+Connect / disconnect	연결 / 연결 해제
+Connecting	연결 중
+Connection error	연결 오류
+Default route	기본 경로
+Destination filter	목적지 필터
+Diagnostics	진단
+Disconnected	연결 해제됨
+Discovering	서비스 검색 중
+Dismiss	닫기
+Dismiss (keeps unread)	닫기(읽지 않음 유지)
+Display & map	화면 및 지도
+Entry 1	항목 1
+Entry 2	항목 2
+Entry 3	항목 3
+Entry 4	항목 4
+Entry 5	항목 5
+Entry 6	항목 6
+Entry 7	항목 7
+Entry 8	항목 8
+Fast interval (ms)	고속 간격(ms)
+Fast speed (kn)	고속 기준(kn)
+Firmware: %s	펌웨어: %s
+Forwarding requested	수신 패킷 전달 요청됨
+General & identity	일반 및 식별 정보
+Group addressees	그룹 수신 주소
+Groups	그룹
+Handshaking	연결 협상 중
+Hop 1 call-SSID	홉 1 호출부호-SSID
+Hop 2 call-SSID	홉 2 호출부호-SSID
+Hop 3 call-SSID	홉 3 호출부호-SSID
+Hop 4 call-SSID	홉 4 호출부호-SSID
+Hop 5 call-SSID	홉 5 호출부호-SSID
+Hop 6 call-SSID	홉 6 호출부호-SSID
+Hop 7 call-SSID	홉 7 호출부호-SSID
+Hop 8 call-SSID	홉 8 호출부호-SSID
+Include altitude	고도 포함
+Include motion	이동 정보 포함
+Internet	인터넷
+Internet to RF	인터넷에서 무선으로
+Invalid %s	%s 항목이 잘못됨
+Item	항목
+Latest messages	최신 메시지
+Latitude (deg)	위도(도)
+Local GNSS	기기 GNSS
+Longitude (deg)	경도(도)
+Manual	수동
+Manual position	수동 위치
+Max fix age (ms)	위치 최대 유효 시간(ms)
+Maximum attempts	최대 시도 횟수
+Message path	메시지 경로
+Messaging capable	메시지 지원
+Mic-E	Mic-E
+Min turn gap (ms)	최소 회전 간격(ms)
+Min turn speed (kn)	최소 회전 속도(kn)
+Minimum gap (ms)	최소 간격(ms)
+Mode	모드
+Newer messages	더 새로운 메시지
+No radios found	무전기를 찾을 수 없음
+Not configured	설정되지 않음
+Notifications	알림
+Object	객체
+Older messages	이전 메시지
+Other	기타
+Overlay (empty / 0-9 / A-Z)	오버레이(비움 / 0-9 / A-Z)
+Passcode	접속 코드
+Path entries	경로 항목 수
+Path: %s	경로: %s
+Path: direct	경로: 직접
+Person	사람
+Port	포트
+Position ambiguity	위치 모호도
+Position configured	위치 설정됨
+Position source	위치 출처
+Private messages	개인 메시지
+Profile 1 / Vehicle	프로필 1 / 차량
+Profile 2 / Cycling	프로필 2 / 자전거
+Profile 3 / Walking	프로필 3 / 도보
+RF path	무선 경로
+RF to Internet	무선에서 인터넷으로
+RF transmit	무선 송신
+RX %u / ingress loss %u / capture loss %u	수신 %u / 입력 손실 %u / 기록 손실 %u
+Radio	무전기
+Radio adapter	무전기 어댑터
+Radio busy; try again	무전기 사용 중; 다시 시도하세요
+Radio connection	무전기 연결
+Received %s / %s	수신: %s / %s
+Receiving	수신 중
+Report popups	보고 팝업
+Report sounds	보고 알림음
+Request ACK	수신 확인 요청
+Save & use	저장 후 사용
+Saved	저장됨
+Saved position 1	저장된 위치 1
+Saved position 10	저장된 위치 10
+Saved position 2	저장된 위치 2
+Saved position 3	저장된 위치 3
+Saved position 4	저장된 위치 4
+Saved position 5	저장된 위치 5
+Saved position 6	저장된 위치 6
+Saved position 7	저장된 위치 7
+Saved position 8	저장된 위치 8
+Saved position 9	저장된 위치 9
+Saved positions	저장된 위치
+Saved slot	저장 슬롯
+Scan again	다시 검색
+Scan request rejected; try again	검색 요청 거부됨; 다시 시도하세요
+Scanning	검색 중
+Scanning... select your K10 Pro	검색 중… K10 Pro를 선택하세요
+Selected device	선택한 기기
+Send beacon now	지금 비콘 전송
+Server	서버
+Server filter	서버 필터
+Settings / APRS	설정 / APRS
+Show age	경과 시간 표시
+Show distance	거리 표시
+Show path	경로 표시
+Slot 1	슬롯 1
+Slot 10	슬롯 10
+Slot 2	슬롯 2
+Slot 3	슬롯 3
+Slot 4	슬롯 4
+Slot 5	슬롯 5
+Slot 6	슬롯 6
+Slot 7	슬롯 7
+Slot 8	슬롯 8
+Slot 9	슬롯 9
+Slow interval (ms)	저속 간격(ms)
+Slow speed (kn)	저속 기준(kn)
+Smart	스마트
+Smart beacon	스마트 비콘
+Smart profile 1	스마트 프로필 1
+Smart profile 2	스마트 프로필 2
+Smart profile 3	스마트 프로필 3
+Sound events	소리 알림 항목
+Starting scan...	검색 시작 중…
+Station categories	무선국 분류
+Status 1 (60 B)	상태 1(60바이트)
+Status 2 (60 B)	상태 2(60바이트)
+Status 3 (60 B)	상태 3(60바이트)
+Status 4 (60 B)	상태 4(60바이트)
+Status 5 (60 B)	상태 5(60바이트)
+Status every N	비콘 N회마다 상태 포함
+Status texts	상태 문구
+Stopping	중지 중
+Symbol presets	심벌 사전 설정
+Timed	정기
+Timed interval (ms)	정기 간격(ms)
+Turn angle (deg)	회전 각도(도)
+Turn slope	회전 계수
+Wake screen	화면 켜기
+Weather	날씨
+Yaesu radio	야에스 무전기
+just now	방금
+time unknown	시간 알 수 없음
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / 무선
+APRS / Symbol	APRS / 심벌
+APRS ACK received	APRS 확인 응답 수신
+ATV	아마추어 텔레비전(ATV)
+Advisory	주의보
+Aid station	구호소
+Aircraft	항공기
+Ambiguous	불명확
+Ambulance	구급차
+Area	영역
+BBS	전자 게시판(BBS)
+Balloon	기구
+Balloon / rocket	기구 / 로켓
+Bank / ATM	은행 / 현금 인출기
+Beacon queued; waiting for a fresh position	비콘이 대기열에 추가됨; 새 위치를 기다리는 중
+Beacon unavailable: check APRS and RF TX	비콘을 사용할 수 없음: APRS와 무선 송신 설정을 확인하세요
+Box	사각 상자
+Boy Scouts	보이 스카우트
+Bus	버스
+Callsign: 1-6 uppercase letters or digits	호출부호: 영문 대문자 또는 숫자 1~6자
+Campground	야영장
+Canceled	취소됨
+Canoe	카누
+Church	교회
+Circle	원
+Civil defense	민방위
+Cloud	구름
+Coast Guard	해안 경비대
+Contact save failed	연락처 저장 실패
+DX cluster	DX 정보망
+DX spot	DX 제보
+Depot	보급소
+Digipeater	디지털 중계기
+Direction finding	방향 탐지
+Dish antenna	접시형 안테나
+Dog	개
+Earthquake	지진
+Emergency	비상 상황
+Emergency operations	비상 운영 센터
+Enable the radio adapter first	먼저 무전기 어댑터를 켜세요
+Event / eyeball	행사 / 대면 모임
+Failed / rejected	실패 / 거부됨
+File server	파일 서버
+Fire	화재
+Fire department	소방서
+Fire truck	소방차
+Flooding	홍수
+Fuel station	주유소
+Funnel cloud	깔때기 구름
+Future prediction	예측 폭풍 위치
+GPS symbol	GPS 심벌
+Gale	강풍
+Gateway	게이트웨이
+Girl Scouts	걸 스카우트
+Glider	글라이더
+Grid square	격자 위치 구역
+HF gateway	단파 게이트웨이
+Haze / hazard	연무 / 위험
+Helicopter	헬리콥터
+Horse	말
+Hospital	병원
+Hotel	호텔
+House	주택
+Hurricane	허리케인
+IOTA	IOTA 섬 교신
+Incident	사고 현장
+Incident command	현장 지휘소
+Information kiosk	안내소
+Invalid value	잘못된 값
+Jeep	지프
+Kenwood radio	켄우드 무전기
+Laptop	노트북
+Large aircraft	대형 항공기
+Lighthouse	등대
+Logged-on user	로그인한 사용자
+MODIS station	MODIS 관측소
+MacAPRS	MacAPRS 무선국
+Mail	우편
+Message queued	메시지가 대기열에 추가됨
+Message request rejected	메시지 요청 거부됨
+Mic-E repeater	Mic-E 중계기
+Military service	군 보조 무선 통신
+Mobile satellite	이동 위성국
+Motorcycle	오토바이
+NTS station	NTS 무선국
+Navigation buoy	항로 부표
+Network node	네트워크 노드
+Node	노드
+Node info / APRS	노드 정보 / APRS
+Numbered circle	번호가 있는 원
+Obstruction	장애물
+Outcome unknown	전송 결과 알 수 없음
+Overlay digipeater	오버레이 디지털 중계기
+Park	공원
+Parking	주차장
+Person with overlay	오버레이가 있는 사람
+Pharmacy	약국
+Phone	전화
+Pickup truck	픽업트럭
+Point of interest	관심 지점
+Police	경찰
+Power plant	발전소
+Powerboat	동력 보트
+Radio / device	무전기 / 기기
+Radio accepted	무전기에서 접수됨
+Radio diagnostics	무전기 진단
+Radio settings rejected	무전기 설정 거부됨
+Rain	비
+Rain shower	소나기
+Recreational vehicle	캠핑카
+Red Cross	적십자
+Red dot	빨간 점
+Repeater	중계기
+Restaurant	음식점
+Restroom	화장실
+SSID must be 0-15	SSID는 0~15여야 합니다
+Sailboat	범선
+Save failed / settings unchanged	저장 실패 / 설정 변경 없음
+Saving radio settings...	무전기 설정 저장 중…
+School	학교
+Select radio	무전기 선택
+Semi-trailer	세미트레일러
+Sending	전송 중
+Service organization	지원 단체
+Settings request rejected	설정 요청 거부됨
+Shelter	대피소
+Ship	선박
+Skywarn	Skywarn 기상 관측
+Sleet	진눈깨비
+Small aircraft	소형 항공기
+Smoke	연기
+Snowmobile	설상차
+Space shuttle	우주 왕복선
+Special vehicle	특수 차량
+Store	상점
+Stream switch	TNC 스트림 전환
+Sunny	맑음
+Symbols / Alternate	심벌 / 대체 표
+Symbols / Primary	심벌 / 기본 표
+TCP/IP station	TCP/IP 무선국
+Thunderstorm	뇌우
+Tornado	토네이도
+Tractor	트랙터
+Train	기차
+Triangle	삼각형
+Truck	트럭
+Truck stop	화물차 휴게소
+Unassigned symbol	할당되지 않은 심벌
+Unavailable in radio-only delivery	무선 전용 모드에서는 사용할 수 없음
+Unix APRS	Unix APRS 무선국
+Updating contact...	연락처 업데이트 중…
+VORTAC	VORTAC 항법 시설
+Value sign	숫자 표지판
+Van	승합차
+Vehicle	차량
+Voice node	음성 노드
+Wait for the settings commit	설정 저장이 끝날 때까지 기다리세요
+Waiting APRS ACK	APRS 확인 응답 대기
+Water station	급수소
+Weather service	기상 서비스
+Weather site	기상 관측 지점
+Weather station	기상 관측소
+Wheelchair	휠체어
+WinAPRS	WinAPRS 무선국
+Work zone	공사 구역
+X	교차 표시
+Yagi antenna	야기 안테나
+Unknown symbol	알 수 없는 심벌
+Bidirectional iGate	양방향 iGate
+Receive-only iGate	수신 전용 iGate
+One-hop TX iGate	1홉 송신 iGate
+Two-hop TX iGate	2홉 송신 iGate
+Mic-E report	Mic-E 보고
+Position report	위치 보고
+Weather report	기상 보고
+Object report	객체 보고
+Item report	항목 보고
+Status report	상태 보고
+Other report	기타 보고
+Unknown report	알 수 없는 보고

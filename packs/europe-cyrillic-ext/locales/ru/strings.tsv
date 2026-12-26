@@ -951,3 +951,391 @@ Track	Track
 History unavailable	История недоступна
 Team message history was not saved	История сообщений команды не сохранена
 Sent, but history was not saved	Отправлено, но история не сохранена
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	Выбрано: %u
+%ud ago	%u дн. назад
+%uh ago	%u ч. назад
+%um ago	%u мин. назад
+%us ago	%u с назад
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u  (новых: %u)
+APRS / Beacon	APRS / Маяк
+APRS / Display & map	APRS / Экран и карта
+APRS / General	APRS / Общие
+APRS / Messages	APRS / Сообщения
+APRS / Notifications	APRS / Уведомления
+APRS / Position	APRS / Положение
+APRS / Radio	APRS / Радиостанция
+APRS / Saved positions	APRS / Сохранённые позиции
+APRS / Smart beacon	APRS / Умный маяк
+APRS / Status texts	APRS / Тексты состояния
+APRS / Symbols	APRS / Символы
+APRS Internet	APRS через Интернет
+APRS Local	APRS локально
+APRS RF	APRS по радио
+APRS map layer	Слой APRS на карте
+APRS message / maximum 67 bytes	Сообщение APRS / не более 67 байт
+APRS settings	Настройки APRS
+APRS source unknown	Источник APRS неизвестен
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS (зарезервировано)
+APRS-IS / Reserved	APRS-IS / Зарезервировано
+Accepted UTC required	Требуется достоверное время UTC
+Active entries	Активные записи
+Active profile	Текущий профиль
+Active status	Текущий текст состояния
+Active symbol	Текущий символ
+Adapter	Адаптер
+Alert duration (s)	Длительность оповещения (с)
+Altitude (m)	Высота (м)
+Auto reconnect	Автоподключение
+Automatic beacon	Автоматический маяк
+Backend unavailable	Служба недоступна
+Beacon	Маяк
+Beacon path	Путь маяка
+Bicycle	Велосипед
+Bluetooth scan failed	Ошибка поиска Bluetooth
+Bluetooth unavailable	Bluetooth недоступен
+Bulletin subscriptions	Подписки на бюллетени
+Bulletins	Бюллетени
+Callsign	Позывной
+Car	Автомобиль
+Clock sync on connect	Синхронизировать часы при подключении
+Compose message	Написать сообщение
+Connect / disconnect	Подключить / отключить
+Connecting	Подключение
+Connection error	Ошибка подключения
+Default route	Путь по умолчанию
+Destination filter	Фильтр адресата
+Diagnostics	Диагностика
+Disconnected	Отключено
+Discovering	Поиск служб
+Dismiss	Закрыть
+Dismiss (keeps unread)	Закрыть (оставить непрочитанным)
+Display & map	Экран и карта
+Entry 1	Запись 1
+Entry 2	Запись 2
+Entry 3	Запись 3
+Entry 4	Запись 4
+Entry 5	Запись 5
+Entry 6	Запись 6
+Entry 7	Запись 7
+Entry 8	Запись 8
+Fast interval (ms)	Интервал на высокой скорости (мс)
+Fast speed (kn)	Порог высокой скорости (уз)
+Firmware: %s	Прошивка: %s
+Forwarding requested	Запрошена передача принятых пакетов
+General & identity	Общие и идентификация
+Group addressees	Групповые адресаты
+Groups	Группы
+Handshaking	Согласование подключения
+Hop 1 call-SSID	Переход 1 позывной-SSID
+Hop 2 call-SSID	Переход 2 позывной-SSID
+Hop 3 call-SSID	Переход 3 позывной-SSID
+Hop 4 call-SSID	Переход 4 позывной-SSID
+Hop 5 call-SSID	Переход 5 позывной-SSID
+Hop 6 call-SSID	Переход 6 позывной-SSID
+Hop 7 call-SSID	Переход 7 позывной-SSID
+Hop 8 call-SSID	Переход 8 позывной-SSID
+Include altitude	Включать высоту
+Include motion	Включать движение
+Internet	Интернет
+Internet to RF	Интернет в радиоканал
+Invalid %s	Недопустимое значение: %s
+Item	Элемент
+Latest messages	Последние сообщения
+Latitude (deg)	Широта (град.)
+Local GNSS	Встроенный GNSS
+Longitude (deg)	Долгота (град.)
+Manual	Вручную
+Manual position	Ручное положение
+Max fix age (ms)	Максимальный возраст позиции (мс)
+Maximum attempts	Максимум попыток
+Message path	Путь сообщений
+Messaging capable	Поддержка сообщений
+Mic-E	Mic-E
+Min turn gap (ms)	Мин. интервал при повороте (мс)
+Min turn speed (kn)	Мин. скорость для поворота (уз)
+Minimum gap (ms)	Минимальный интервал (мс)
+Mode	Режим
+Newer messages	Более новые сообщения
+No radios found	Радиостанции не найдены
+Not configured	Не настроено
+Notifications	Уведомления
+Object	Объект
+Older messages	Более ранние сообщения
+Other	Прочее
+Overlay (empty / 0-9 / A-Z)	Наложение (пусто / 0-9 / A-Z)
+Passcode	Код доступа
+Path entries	Число переходов
+Path: %s	Путь: %s
+Path: direct	Путь: напрямую
+Person	Человек
+Port	Порт
+Position ambiguity	Неопределённость положения
+Position configured	Положение задано
+Position source	Источник положения
+Private messages	Личные сообщения
+Profile 1 / Vehicle	Профиль 1 / Автомобиль
+Profile 2 / Cycling	Профиль 2 / Велосипед
+Profile 3 / Walking	Профиль 3 / Пешком
+RF path	Радиопуть
+RF to Internet	Радиоканал в Интернет
+RF transmit	Радиопередача
+RX %u / ingress loss %u / capture loss %u	Приём %u / потери на входе %u / потери записи %u
+Radio	Радиостанция
+Radio adapter	Адаптер радиостанции
+Radio busy; try again	Радиостанция занята; повторите попытку
+Radio connection	Подключение радиостанции
+Received %s / %s	Принято %s / %s
+Receiving	Приём
+Report popups	Всплывающие отчёты
+Report sounds	Звуки отчётов
+Request ACK	Запрашивать подтверждение
+Save & use	Сохранить и использовать
+Saved	Сохранено
+Saved position 1	Сохранённая позиция 1
+Saved position 10	Сохранённая позиция 10
+Saved position 2	Сохранённая позиция 2
+Saved position 3	Сохранённая позиция 3
+Saved position 4	Сохранённая позиция 4
+Saved position 5	Сохранённая позиция 5
+Saved position 6	Сохранённая позиция 6
+Saved position 7	Сохранённая позиция 7
+Saved position 8	Сохранённая позиция 8
+Saved position 9	Сохранённая позиция 9
+Saved positions	Сохранённые позиции
+Saved slot	Сохранённая ячейка
+Scan again	Повторить поиск
+Scan request rejected; try again	Поиск отклонён; повторите попытку
+Scanning	Поиск
+Scanning... select your K10 Pro	Поиск… выберите K10 Pro
+Selected device	Выбранное устройство
+Send beacon now	Отправить маяк сейчас
+Server	Сервер
+Server filter	Фильтр сервера
+Settings / APRS	Настройки / APRS
+Show age	Показывать давность
+Show distance	Показывать расстояние
+Show path	Показывать путь
+Slot 1	Ячейка 1
+Slot 10	Ячейка 10
+Slot 2	Ячейка 2
+Slot 3	Ячейка 3
+Slot 4	Ячейка 4
+Slot 5	Ячейка 5
+Slot 6	Ячейка 6
+Slot 7	Ячейка 7
+Slot 8	Ячейка 8
+Slot 9	Ячейка 9
+Slow interval (ms)	Интервал на низкой скорости (мс)
+Slow speed (kn)	Порог низкой скорости (уз)
+Smart	Умный
+Smart beacon	Умный маяк
+Smart profile 1	Умный профиль 1
+Smart profile 2	Умный профиль 2
+Smart profile 3	Умный профиль 3
+Sound events	Звуковые события
+Starting scan...	Запуск поиска…
+Station categories	Категории станций
+Status 1 (60 B)	Состояние 1 (60 байт)
+Status 2 (60 B)	Состояние 2 (60 байт)
+Status 3 (60 B)	Состояние 3 (60 байт)
+Status 4 (60 B)	Состояние 4 (60 байт)
+Status 5 (60 B)	Состояние 5 (60 байт)
+Status every N	Состояние через каждые N маяков
+Status texts	Тексты состояния
+Stopping	Остановка
+Symbol presets	Предустановки символов
+Timed	Периодический
+Timed interval (ms)	Периодический интервал (мс)
+Turn angle (deg)	Угол поворота (град.)
+Turn slope	Коэффициент поворота
+Wake screen	Включать экран
+Weather	Погода
+Yaesu radio	Радиостанция Yaesu
+just now	только что
+time unknown	время неизвестно
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / Радиоканал
+APRS / Symbol	APRS / Символ
+APRS ACK received	Получено подтверждение APRS
+ATV	Любительское телевидение (ATV)
+Advisory	Предупреждение
+Aid station	Пункт помощи
+Aircraft	Воздушное судно
+Ambiguous	Неоднозначно
+Ambulance	Скорая помощь
+Area	Область
+BBS	Электронная доска BBS
+Balloon	Воздушный шар
+Balloon / rocket	Воздушный шар / ракета
+Bank / ATM	Банк / банкомат
+Beacon queued; waiting for a fresh position	Маяк в очереди; ожидание свежей позиции
+Beacon unavailable: check APRS and RF TX	Маяк недоступен: проверьте APRS и радиопередачу
+Box	Рамка
+Boy Scouts	Бойскауты
+Bus	Автобус
+Callsign: 1-6 uppercase letters or digits	Позывной: 1–6 заглавных латинских букв или цифр
+Campground	Кемпинг
+Canceled	Отменено
+Canoe	Каноэ
+Church	Церковь
+Circle	Круг
+Civil defense	Гражданская оборона
+Cloud	Облако
+Coast Guard	Береговая охрана
+Contact save failed	Не удалось сохранить контакт
+DX cluster	DX-кластер
+DX spot	Сообщение о DX
+Depot	Склад снабжения
+Digipeater	Цифровой ретранслятор
+Direction finding	Радиопеленгация
+Dish antenna	Параболическая антенна
+Dog	Собака
+Earthquake	Землетрясение
+Emergency	Чрезвычайная ситуация
+Emergency operations	Центр чрезвычайных операций
+Enable the radio adapter first	Сначала включите адаптер радиостанции
+Event / eyeball	Мероприятие / личная встреча
+Failed / rejected	Ошибка / отклонено
+File server	Файловый сервер
+Fire	Пожар
+Fire department	Пожарная служба
+Fire truck	Пожарная машина
+Flooding	Наводнение
+Fuel station	Заправочная станция
+Funnel cloud	Воронкообразное облако
+Future prediction	Прогноз положения шторма
+GPS symbol	Символ GPS
+Gale	Сильный ветер
+Gateway	Шлюз
+Girl Scouts	Девочки-скауты
+Glider	Планер
+Grid square	Квадрат локатора
+HF gateway	Коротковолновый шлюз
+Haze / hazard	Дымка / опасность
+Helicopter	Вертолёт
+Horse	Лошадь
+Hospital	Больница
+Hotel	Гостиница
+House	Дом
+Hurricane	Ураган
+IOTA	Островные связи IOTA
+Incident	Место происшествия
+Incident command	Оперативный штаб
+Information kiosk	Информационный пункт
+Invalid value	Недопустимое значение
+Jeep	Внедорожник
+Kenwood radio	Радиостанция Kenwood
+Laptop	Ноутбук
+Large aircraft	Крупный самолёт
+Lighthouse	Маяк навигации
+Logged-on user	Вошедший пользователь
+MODIS station	Станция наблюдения MODIS
+MacAPRS	Станция MacAPRS
+Mail	Почта
+Message queued	Сообщение в очереди
+Message request rejected	Запрос сообщения отклонён
+Mic-E repeater	Ретранслятор Mic-E
+Military service	Военная вспомогательная связь
+Mobile satellite	Мобильная спутниковая станция
+Motorcycle	Мотоцикл
+NTS station	Станция NTS
+Navigation buoy	Навигационный буй
+Network node	Сетевой узел
+Node	Узел
+Node info / APRS	Информация об узле / APRS
+Numbered circle	Круг с номером
+Obstruction	Препятствие
+Outcome unknown	Результат отправки неизвестен
+Overlay digipeater	Цифровой ретранслятор с наложением
+Park	Парк
+Parking	Парковка
+Person with overlay	Человек с наложением
+Pharmacy	Аптека
+Phone	Телефон
+Pickup truck	Пикап
+Point of interest	Интересующая точка
+Police	Полиция
+Power plant	Электростанция
+Powerboat	Моторная лодка
+Radio / device	Радиостанция / устройство
+Radio accepted	Принято радиостанцией
+Radio diagnostics	Диагностика радиостанции
+Radio settings rejected	Настройки радиостанции отклонены
+Rain	Дождь
+Rain shower	Ливень
+Recreational vehicle	Автодом
+Red Cross	Красный Крест
+Red dot	Красная точка
+Repeater	Ретранслятор
+Restaurant	Ресторан
+Restroom	Туалет
+SSID must be 0-15	SSID должен быть от 0 до 15
+Sailboat	Парусная лодка
+Save failed / settings unchanged	Ошибка сохранения / настройки не изменены
+Saving radio settings...	Сохранение настроек радиостанции…
+School	Школа
+Select radio	Выбрать радиостанцию
+Semi-trailer	Полуприцеп
+Sending	Отправка
+Service organization	Вспомогательная организация
+Settings request rejected	Запрос настроек отклонён
+Shelter	Укрытие
+Ship	Судно
+Skywarn	Метеонаблюдения Skywarn
+Sleet	Мокрый снег
+Small aircraft	Малый самолёт
+Smoke	Дым
+Snowmobile	Снегоход
+Space shuttle	Космический челнок
+Special vehicle	Специальный транспорт
+Store	Магазин
+Stream switch	Переключение потока TNC
+Sunny	Солнечно
+Symbols / Alternate	Символы / Дополнительная таблица
+Symbols / Primary	Символы / Основная таблица
+TCP/IP station	Станция TCP/IP
+Thunderstorm	Гроза
+Tornado	Смерч
+Tractor	Трактор
+Train	Поезд
+Triangle	Треугольник
+Truck	Грузовик
+Truck stop	Стоянка грузовиков
+Unassigned symbol	Неназначенный символ
+Unavailable in radio-only delivery	Недоступно в режиме только радио
+Unix APRS	Станция APRS Unix
+Updating contact...	Обновление контакта…
+VORTAC	Навигационная станция VORTAC
+Value sign	Числовой указатель
+Van	Фургон
+Vehicle	Транспортное средство
+Voice node	Голосовой узел
+Wait for the settings commit	Дождитесь сохранения настроек
+Waiting APRS ACK	Ожидание подтверждения APRS
+Water station	Пункт водоснабжения
+Weather service	Метеослужба
+Weather site	Метеоплощадка
+Weather station	Метеостанция
+Wheelchair	Инвалидная коляска
+WinAPRS	Станция WinAPRS
+Work zone	Зона работ
+X	Крестик
+Yagi antenna	Антенна Яги
+Unknown symbol	Неизвестный символ
+Bidirectional iGate	Двунаправленный iGate
+Receive-only iGate	iGate только для приёма
+One-hop TX iGate	iGate с передачей на один переход
+Two-hop TX iGate	iGate с передачей на два перехода
+Mic-E report	Отчёт Mic-E
+Position report	Отчёт о положении
+Weather report	Метеоотчёт
+Object report	Отчёт об объекте
+Item report	Отчёт об элементе
+Status report	Отчёт о состоянии
+Other report	Другой отчёт
+Unknown report	Неизвестный отчёт

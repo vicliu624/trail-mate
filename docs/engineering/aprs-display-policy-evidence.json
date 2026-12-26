@@ -1,0 +1,55 @@
+{
+  "status": 0,
+  "cases": [
+    {
+      "case": "node-on",
+      "action": "aprs-node-display-on",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "d7d074fb662d84faef50b6e23a5f33a1c104a2e0f4d693be2805916ad1c65fa3",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "dashboard.png": "71f8317ab6686e4e597537908814ffda285777a123ecea9fe74c12270b0e259d"
+      }
+    },
+    {
+      "case": "node-off",
+      "action": "aprs-node-display-off",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "1467e62b1c5687b232e727feffbe57799458df2e3e2a820de777102e5bea969b",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "dashboard.png": "2541972f1ec9c0ac795ca4e84eb2aa1619e4899a4c20973a2293708ff55a366e"
+      }
+    },
+    {
+      "case": "contact-on",
+      "action": "aprs-contact-display-on",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "cf3c53984b321d5d9aa969a8b10996a24e5c8532d2f2668bd62df8f78875f7e4",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "contacts.png": "6b281072d059bb2d9b949b9538506e65a0574d5fe28c0d4fbbfac85a7b00c87b"
+      }
+    },
+    {
+      "case": "contact-off",
+      "action": "aprs-contact-display-off",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "0c6f241a5ca23cf4208e6aa8b506d0da40687edb9d0e043e607a7b65b78bc7f6",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "contacts.png": "bc2d31106d92b951f72b236ec398929273b168e6fe4f986d48d25d26ce083e9c"
+      }
+    }
+  ],
+  "synthetic_ui_fixture": true,
+  "radio_and_rf_tx_disabled": true,
+  "private_stores_only": true,
+  "capture_sha256": "dc9614cc20f4b9b2292905ac00a56367d85e769401ac034ae50688165c1953c0",
+  "fixture_sha256": "879dac0eb126d5709e6a8dade4d7adce9c80eb32d41c0b908f6bc04e0d566f5d",
+  "scope": "Synthetic private-store native Cardputer Zero 320x170 UI; no real RF reception claimed",
+  "keyboard_message_fully_visible_and_returns_to_callsign": true,
+  "windows_received_summary_ctest": "passed",
+  "esp32_pager_build": "SUCCESS 81.847 seconds; APRS remains excluded",
+  "installed_version_at_capture": "dev10; capture executable is nonshipping candidate"
+}

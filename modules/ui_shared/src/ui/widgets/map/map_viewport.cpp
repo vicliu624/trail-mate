@@ -29,6 +29,10 @@
 #include <new>
 #include <string>
 #include <vector>
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "ui_aprs_runtime/map_layer.h"
+#include <memory>
+#endif
 
 #if defined(ESP_PLATFORM)
 #include "esp_heap_caps.h"
@@ -104,6 +108,9 @@ struct RuntimeImpl
 
     Widgets widgets{};
     Model model{};
+#if defined(TRAIL_MATE_LINUX_APRS)
+    std::unique_ptr<::ui::aprs_runtime::MapLayer> aprs_layer;
+#endif
     ui::map::MapOverlaySnapshot overlay{};
     const ui::map::MapMarkerBinding* marker_binding = nullptr;
     MarkerSession* markers = nullptr;
@@ -1094,6 +1101,11 @@ Widgets create(Runtime& runtime, lv_obj_t* parent, uint32_t loader_interval_ms)
 #endif
     impl->loader_interval_ms = loader_interval_ms;
     impl->alive = true;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    impl->aprs_layer = std::make_unique<::ui::aprs_runtime::MapLayer>(impl->widgets.root, impl,
+                                                                      [](void* context, double latitude, double longitude, lv_point_t& point)
+                                                                      { return project_geo_point(*static_cast<RuntimeImpl*>(context), {true, latitude, longitude}, point); });
+#endif
     std::printf("[UI][Lifecycle] map runtime create root=%p tile=%p loader=%p interval_ms=%lu\n",
                 impl->widgets.root,
                 impl->widgets.tile_layer,
@@ -1128,6 +1140,9 @@ void destroy(Runtime& runtime)
                 impl->has_visible_map_data ? 1 : 0,
                 impl->has_map_data ? 1 : 0);
     impl->alive = false;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    impl->aprs_layer.reset();
+#endif
 
 #if defined(ARDUINO_ARCH_ESP32)
     if (impl->completion_timer)

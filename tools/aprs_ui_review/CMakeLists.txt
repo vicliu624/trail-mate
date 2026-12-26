@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(aprs_ui_review LANGUAGES C CXX)
+# Standalone visual review only; never included by a product build.
+get_filename_component(REPO "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(LV_BUILD_CONF_DIR "${REPO}/platform/linux/common/include" CACHE PATH "" FORCE)
+set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+add_subdirectory("${REPO}/managed_components/lvgl__lvgl" lvgl EXCLUDE_FROM_ALL)
+add_executable(aprs_ui_review render.cpp)
+target_compile_features(aprs_ui_review PRIVATE cxx_std_17)
+target_include_directories(aprs_ui_review PRIVATE "${REPO}/modules/ui_shared/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(aprs_ui_review PRIVATE lvgl)

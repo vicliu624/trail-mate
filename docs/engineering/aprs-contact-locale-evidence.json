@@ -1,0 +1,177 @@
+{
+  "eight_display_combinations": {
+    "exit_code": 0,
+    "cases": [
+      {
+        "case": "en-on",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-on revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/en-on/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "ae657b71ed4257f6ff65fa53b51af50bd1fc2006e9b59b4d5a966d3b995d8528"
+        }
+      },
+      {
+        "case": "en-off",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-off revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/en-off/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "c62b2f8b28b6a4e2ad6fb70681f5508b82bc85454c9abbac38dcbda28887f578"
+        }
+      },
+      {
+        "case": "en-age-only",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-age-only revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/en-age-only/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "1f4527a73eda6119753b8c96101a6d6a1da40d31a801327219bac94f58b91b87"
+        }
+      },
+      {
+        "case": "en-distance-only",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-distance-only revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/en-distance-only/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "d02085f7ffa2907db58138045cf1da2aba471010fe0b91b54ee38740c32b30d4"
+        }
+      },
+      {
+        "case": "zh-Hans-on",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-on revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/zh-Hans-on/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "4ffef4651d6a5c874ec794163be258f2515b0bd659f768c4f54a560b27fc4ca9"
+        }
+      },
+      {
+        "case": "zh-Hans-off",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-off revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/zh-Hans-off/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "25a8e868b9fb9d3e4bba722beba7395264337394ed419ee4d6e558b026851046"
+        }
+      },
+      {
+        "case": "zh-Hans-age-only",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-age-only revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/zh-Hans-age-only/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "9db31522a6a9007a0a6766a33a34c8ec2c55a7b7f238920b84ccebe37216053f"
+        }
+      },
+      {
+        "case": "zh-Hans-distance-only",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-distance-only revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-1/zh-Hans-distance-only/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "777f992ae0c9a6567b22f74d93ed72bf7a486f29f0bd8ddd02c632c07aeca4a8"
+        }
+      }
+    ],
+    "capture_sha256": "e2c7c74d2d7d3ca1acbac573fa586b98840e9551a2c627704072f87257596409",
+    "private_stores_only": true,
+    "radio_and_rf_tx_disabled": true,
+    "real_rf_or_controller_validation": false
+  },
+  "full_refresh_period_age_recheck": {
+    "exit_code": 0,
+    "cases": [
+      {
+        "case": "en-on",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-on revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-2/en-on/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "b253d05e6975ff5eb59c8e316bde6c2fd5ecfe91a88823d43b26eb28341528b3"
+        }
+      },
+      {
+        "case": "en-age-only",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-age-only revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-2/en-age-only/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "8cb231bed6df50d4fc919f322587927b50d0983108fc46197e2aea798f12e097"
+        }
+      },
+      {
+        "case": "zh-Hans-on",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-on revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-2/zh-Hans-on/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "e4212f6e997fab44ddb0541b07d43c8c704b0d00e5f96915b6328006a52ab6c2"
+        }
+      },
+      {
+        "case": "zh-Hans-age-only",
+        "exit_code": 0,
+        "log_tail": [
+          "[Contacts] refresh timer started interval_ms=2000",
+          "Native display policy verified aprs-contact-display-age-only revision=2",
+          "captured /home/pi/trailmate-aprs-integration/contact-locale-native-2/zh-Hans-age-only/images/contacts.png"
+        ],
+        "pngs": {
+          "contacts.png": "c0e9677be38e262390def575941e48d91c3e5b8e67c05364a785b0ad66d70aee"
+        }
+      }
+    ],
+    "capture_sha256": "1769f25f3460d04ffe1e4e12f8d98c07b0935913f3786a59e5945ecde2f014c9",
+    "private_stores_only": true,
+    "radio_and_rf_tx_disabled": true,
+    "real_rf_or_controller_validation": false
+  },
+  "contact_refresh_interval_ms": 2000,
+  "age_recheck_wait_ms": 2200,
+  "card_layout_and_symbol_size_preserved": true,
+  "unknown_distance_and_age_display_policy_checked": true,
+  "live_age_focus_and_label_ownership_checked": true,
+  "raw_fixture_name_preserved": true,
+  "position_record_bytes_xtensa": 200,
+  "removed_256_position_array_bytes": 51200,
+  "settings_scratch_owned_by_contacts_page": true,
+  "map_marker_native_unit_test_passed": true,
+  "esp_pager_build_passed_aprs_disabled": true,
+  "known_remote_position_and_local_gps_distance_path_qualified": false,
+  "physical_keyboard_lcd_or_rf_qualified": false
+}

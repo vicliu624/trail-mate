@@ -1,0 +1,14 @@
+{
+  "source": "aprs-weave/src/protocol/symbol_art.cpp",
+  "sha256": "4cbd5802720ee1ec9d2d05b99e43238d7415e47308d1498b2c97d1abf5d32174",
+  "metadata_sha256": "a824b511b0cb9633ea67c5f2e69a9747b88bdae439196580021bc859afd99847",
+  "explicit_mappings": 151,
+  "unique_masks": 149,
+  "pixel_dimensions": [
+    24,
+    24
+  ],
+  "format": "A8",
+  "resampled": false,
+  "scope": "Review only. Pixels copied unchanged; native LVGL recolor and overlay badge match Trail Mate palette."
+}

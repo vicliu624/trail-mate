@@ -56,6 +56,10 @@
 #include "ui/screens/settings/settings_page_styles.h"
 #include "ui/screens/settings/settings_spec.h"
 #include "ui/screens/settings/settings_state.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/ui/aprs_runtime.h"
+#include "ui_aprs_runtime/pages.h"
+#endif
 #include "ui/ui_common.h"
 #include "ui/widgets/foreground_operation_overlay.h"
 #include "ui/widgets/ime/ime_widget.h"
@@ -4808,6 +4812,11 @@ static const settings::ui::SettingItem kMaintenanceItems[] = {
     {"Factory Reset", settings::ui::SettingType::Action, nullptr, 0, nullptr, nullptr, nullptr, 0, false, "system_factory_reset"},
 };
 
+#if defined(TRAIL_MATE_LINUX_APRS)
+static const settings::ui::SettingItem kAprsItems[] = {
+    {"APRS settings", settings::ui::SettingType::Action, nullptr, 0, nullptr, nullptr, nullptr, 0, false, "aprs_settings"},
+};
+#endif
 static CategoryDef kCategories[] = {
     {"Profile", kProfileItems, sizeof(kProfileItems) / sizeof(kProfileItems[0])},
     {"Mesh", kMeshItems, sizeof(kMeshItems) / sizeof(kMeshItems[0])},
@@ -4817,6 +4826,9 @@ static CategoryDef kCategories[] = {
     {"Location", kLocationItems, sizeof(kLocationItems) / sizeof(kLocationItems[0])},
     {"Device", kDeviceItems, sizeof(kDeviceItems) / sizeof(kDeviceItems[0])},
     {"Maintenance", kMaintenanceItems, sizeof(kMaintenanceItems) / sizeof(kMaintenanceItems[0])},
+#if defined(TRAIL_MATE_LINUX_APRS)
+    {"APRS", kAprsItems, std::size(kAprsItems)},
+#endif
 };
 
 // Templates stay in mapped Flash. Only their small category handles are
@@ -4825,7 +4837,11 @@ static CategoryDef kCategories[] = {
 constexpr size_t kSettingCatalogCount =
     std::size(kProfileItems) + std::size(kMeshItems) + std::size(kReticulumItems) +
     std::size(kRadioItems) + std::size(kLocationItems) + std::size(kDeviceItems) +
-    std::size(kWifiItems) + std::size(kMaintenanceItems);
+    std::size(kWifiItems) + std::size(kMaintenanceItems)
+#if defined(TRAIL_MATE_LINUX_APRS)
+    + std::size(kAprsItems)
+#endif
+    ;
 
 static bool prepare_setting_catalog()
 {
@@ -4988,6 +5004,10 @@ static void apply_locale_preview_font(lv_obj_t* label, const settings::ui::Setti
 
 static bool should_show_item(const settings::ui::SettingItem& item)
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (item.pref_key && std::strcmp(item.pref_key, "aprs_settings") == 0)
+        return ::platform::ui::aprs::available();
+#endif
     ::settings::ui::spec::VisibilityContext context{};
     context.protocol = selected_protocol();
     context.wifi_supported = wifi_runtime::is_supported();
@@ -5331,6 +5351,15 @@ static void clear_meshcore_channel()
 
 static bool activate_item_widget(settings::ui::ItemWidget& widget)
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (widget.def && widget.def->pref_key && std::strcmp(widget.def->pref_key, "aprs_settings") == 0)
+    {
+        lv_async_call([](void*)
+                      { ::ui::aprs_runtime::openSettings(g_state.root); },
+                      nullptr);
+        return true;
+    }
+#endif
     if (!widget.def)
     {
         return false;
@@ -5726,6 +5755,16 @@ static void on_item_clicked(lv_event_t* e)
 static void on_filter_clicked(lv_event_t* e)
 {
     intptr_t idx = reinterpret_cast<intptr_t>(lv_event_get_user_data(e));
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (idx >= 0 && static_cast<std::size_t>(idx) < std::size(kCategories) &&
+        std::strcmp(kCategories[idx].label, "APRS") == 0)
+    {
+        lv_async_call([](void*)
+                      { ::ui::aprs_runtime::openSettings(g_state.root); },
+                      nullptr);
+        return;
+    }
+#endif
     if (idx < 0)
     {
         return;

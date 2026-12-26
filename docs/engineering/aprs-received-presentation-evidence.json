@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "test": "aprs_notifications_test",
+      "exit_code": 0,
+      "binary_sha256": "bcaafe20e2498ede72a19da6b78ba496cd70d365f5cfce06f48f2f22a99a43c8",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "test": "aprs_received_notifications_test",
+      "exit_code": 0,
+      "binary_sha256": "f961b491fb9f90383c4663f0ded64d6dd35c9f513085c98c5f70e383b93e50f1",
+      "log_sha256": "d4bdf67d6abd02a3a556e76aac4a6ba69faff93c0b161ecffcd6a3ebc661781d"
+    }
+  ],
+  "all_passed": true,
+  "private_store_only": true,
+  "real_bluetooth": false,
+  "rf_transmitted": false,
+  "scope": "AX.25 packet port through production parser/service/file store and notification queue",
+  "windows_ctest": {
+    "map_native": "passed",
+    "notification_policy": "passed",
+    "received_notification_chain": "passed",
+    "actual_lvgl_used": true,
+    "physical_keyboard_qualified": false
+  },
+  "source_sha256": {
+    "tests/aprs_map_native/test_map.cpp": "cfb36eda30db8d11b700d1c8463c4d34331b931f44c09eebd459c67b8ba23749",
+    "tests/aprs_notifications/test_notifications.cpp": "a1733651f2e24d209b272eaad961d7104631bbb798ed28d5e9855257dc14739f",
+    "tests/aprs_notifications/test_receive.cpp": "9aa25ce4c6a5d76f95e81f24d160b8f0f70024d07aa73f38df682c66d2506774"
+  }
+}

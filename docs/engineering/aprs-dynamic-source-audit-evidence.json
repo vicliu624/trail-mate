@@ -1,0 +1,11 @@
+{
+  "scope": "direct translation calls, APRS factories, assigned notices/titles/statuses, settings catalog, symbol tables/overlays and report categories",
+  "missing_key_occurrences": 0,
+  "missing_unique_keys": [],
+  "missing_unique_key_count": 0,
+  "source_audit_unit_tests": 13,
+  "locale_table_missing_key_occurrences": 0,
+  "locale_table_other_errors": [],
+  "validator_sha256": "2d3e2f502245a1224f968a88a34c9db4bc9f77ef0cc667527af6e03c72908045",
+  "localization_complete": false
+}

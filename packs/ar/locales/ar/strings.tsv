@@ -951,3 +951,391 @@ Track	Track
 History unavailable	السجل غير متاح
 Team message history was not saved	لم يتم حفظ سجل رسائل الفريق
 Sent, but history was not saved	تم الإرسال، لكن لم يتم حفظ السجل
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	تم تحديد %u
+%ud ago	منذ %u يوم
+%uh ago	منذ %u ساعة
+%um ago	منذ %u دقيقة
+%us ago	منذ %u ثانية
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u  (%u جديدة)
+APRS / Beacon	APRS / المنارة
+APRS / Display & map	APRS / العرض والخريطة
+APRS / General	APRS / عام
+APRS / Messages	APRS / الرسائل
+APRS / Notifications	APRS / الإشعارات
+APRS / Position	APRS / الموقع
+APRS / Radio	APRS / الجهاز اللاسلكي
+APRS / Saved positions	APRS / المواقع المحفوظة
+APRS / Smart beacon	APRS / المنارة الذكية
+APRS / Status texts	APRS / نصوص الحالة
+APRS / Symbols	APRS / الرموز
+APRS Internet	APRS عبر الإنترنت
+APRS Local	APRS محلي
+APRS RF	APRS عبر اللاسلكي
+APRS map layer	طبقة APRS على الخريطة
+APRS message / maximum 67 bytes	رسالة APRS / بحد أقصى 67 بايت
+APRS settings	إعدادات APRS
+APRS source unknown	مصدر APRS غير معروف
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS (محجوز)
+APRS-IS / Reserved	APRS-IS / محجوز
+Accepted UTC required	يلزم وقت UTC موثوق
+Active entries	العناصر النشطة
+Active profile	الملف النشط
+Active status	نص الحالة النشط
+Active symbol	الرمز النشط
+Adapter	المهايئ
+Alert duration (s)	مدة التنبيه (ثانية)
+Altitude (m)	الارتفاع (م)
+Auto reconnect	إعادة الاتصال تلقائيا
+Automatic beacon	المنارة التلقائية
+Backend unavailable	الخدمة غير متاحة
+Beacon	المنارة
+Beacon path	مسار المنارة
+Bicycle	دراجة
+Bluetooth scan failed	فشل البحث عن البلوتوث
+Bluetooth unavailable	البلوتوث غير متاح
+Bulletin subscriptions	اشتراكات النشرات
+Bulletins	النشرات
+Callsign	إشارة النداء
+Car	سيارة
+Clock sync on connect	مزامنة الساعة عند الاتصال
+Compose message	كتابة رسالة
+Connect / disconnect	اتصال / قطع الاتصال
+Connecting	جار الاتصال
+Connection error	خطأ في الاتصال
+Default route	المسار الافتراضي
+Destination filter	مرشح الوجهة
+Diagnostics	التشخيص
+Disconnected	تم قطع الاتصال
+Discovering	جار البحث عن الخدمات
+Dismiss	إغلاق
+Dismiss (keeps unread)	إغلاق (إبقاء الرسالة غير مقروءة)
+Display & map	العرض والخريطة
+Entry 1	العنصر 1
+Entry 2	العنصر 2
+Entry 3	العنصر 3
+Entry 4	العنصر 4
+Entry 5	العنصر 5
+Entry 6	العنصر 6
+Entry 7	العنصر 7
+Entry 8	العنصر 8
+Fast interval (ms)	الفاصل عند السرعة العالية (مللي ثانية)
+Fast speed (kn)	حد السرعة العالية (عقدة)
+Firmware: %s	البرنامج الثابت: %s
+Forwarding requested	تم طلب إرجاع الحزم المستلمة
+General & identity	عام والهوية
+Group addressees	عناوين المجموعات
+Groups	المجموعات
+Handshaking	جار التفاوض على الاتصال
+Hop 1 call-SSID	القفزة 1 إشارة النداء-SSID
+Hop 2 call-SSID	القفزة 2 إشارة النداء-SSID
+Hop 3 call-SSID	القفزة 3 إشارة النداء-SSID
+Hop 4 call-SSID	القفزة 4 إشارة النداء-SSID
+Hop 5 call-SSID	القفزة 5 إشارة النداء-SSID
+Hop 6 call-SSID	القفزة 6 إشارة النداء-SSID
+Hop 7 call-SSID	القفزة 7 إشارة النداء-SSID
+Hop 8 call-SSID	القفزة 8 إشارة النداء-SSID
+Include altitude	تضمين الارتفاع
+Include motion	تضمين الحركة
+Internet	الإنترنت
+Internet to RF	من الإنترنت إلى اللاسلكي
+Invalid %s	قيمة غير صالحة: %s
+Item	عنصر
+Latest messages	أحدث الرسائل
+Latitude (deg)	خط العرض (درجة)
+Local GNSS	GNSS المحلي
+Longitude (deg)	خط الطول (درجة)
+Manual	يدوي
+Manual position	الموقع اليدوي
+Max fix age (ms)	أقصى عمر للموقع (مللي ثانية)
+Maximum attempts	أقصى عدد للمحاولات
+Message path	مسار الرسائل
+Messaging capable	يدعم الرسائل
+Mic-E	Mic-E
+Min turn gap (ms)	أقل فاصل للانعطاف (مللي ثانية)
+Min turn speed (kn)	أقل سرعة للانعطاف (عقدة)
+Minimum gap (ms)	أقل فاصل (مللي ثانية)
+Mode	الوضع
+Newer messages	رسائل أحدث
+No radios found	لم يتم العثور على أجهزة لاسلكية
+Not configured	غير مهيأ
+Notifications	الإشعارات
+Object	كائن
+Older messages	رسائل أقدم
+Other	أخرى
+Overlay (empty / 0-9 / A-Z)	التراكب (فارغ / 0-9 / A-Z)
+Passcode	رمز الدخول
+Path entries	عدد عناصر المسار
+Path: %s	المسار: %s
+Path: direct	المسار: مباشر
+Person	شخص
+Port	المنفذ
+Position ambiguity	غموض الموقع
+Position configured	الموقع مهيأ
+Position source	مصدر الموقع
+Private messages	رسائل خاصة
+Profile 1 / Vehicle	الملف 1 / مركبة
+Profile 2 / Cycling	الملف 2 / دراجة
+Profile 3 / Walking	الملف 3 / مشي
+RF path	المسار اللاسلكي
+RF to Internet	من اللاسلكي إلى الإنترنت
+RF transmit	الإرسال اللاسلكي
+RX %u / ingress loss %u / capture loss %u	استقبال %u / فقد الإدخال %u / فقد التسجيل %u
+Radio	الجهاز اللاسلكي
+Radio adapter	مهايئ الجهاز اللاسلكي
+Radio busy; try again	الجهاز مشغول؛ حاول مجددا
+Radio connection	اتصال الجهاز اللاسلكي
+Received %s / %s	تم الاستلام %s / %s
+Receiving	جار الاستقبال
+Report popups	نوافذ التقارير
+Report sounds	أصوات التقارير
+Request ACK	طلب تأكيد الاستلام
+Save & use	حفظ واستخدام
+Saved	تم الحفظ
+Saved position 1	الموقع المحفوظ 1
+Saved position 10	الموقع المحفوظ 10
+Saved position 2	الموقع المحفوظ 2
+Saved position 3	الموقع المحفوظ 3
+Saved position 4	الموقع المحفوظ 4
+Saved position 5	الموقع المحفوظ 5
+Saved position 6	الموقع المحفوظ 6
+Saved position 7	الموقع المحفوظ 7
+Saved position 8	الموقع المحفوظ 8
+Saved position 9	الموقع المحفوظ 9
+Saved positions	المواقع المحفوظة
+Saved slot	الخانة المحفوظة
+Scan again	إعادة البحث
+Scan request rejected; try again	تم رفض البحث؛ حاول مجددا
+Scanning	جار البحث
+Scanning... select your K10 Pro	جار البحث… اختر K10 Pro
+Selected device	الجهاز المحدد
+Send beacon now	إرسال المنارة الآن
+Server	الخادم
+Server filter	مرشح الخادم
+Settings / APRS	الإعدادات / APRS
+Show age	إظهار العمر
+Show distance	إظهار المسافة
+Show path	إظهار المسار
+Slot 1	الخانة 1
+Slot 10	الخانة 10
+Slot 2	الخانة 2
+Slot 3	الخانة 3
+Slot 4	الخانة 4
+Slot 5	الخانة 5
+Slot 6	الخانة 6
+Slot 7	الخانة 7
+Slot 8	الخانة 8
+Slot 9	الخانة 9
+Slow interval (ms)	الفاصل عند السرعة المنخفضة (مللي ثانية)
+Slow speed (kn)	حد السرعة المنخفضة (عقدة)
+Smart	ذكية
+Smart beacon	المنارة الذكية
+Smart profile 1	الملف الذكي 1
+Smart profile 2	الملف الذكي 2
+Smart profile 3	الملف الذكي 3
+Sound events	أحداث الصوت
+Starting scan...	جار بدء البحث…
+Station categories	فئات المحطات
+Status 1 (60 B)	الحالة 1 (60 بايت)
+Status 2 (60 B)	الحالة 2 (60 بايت)
+Status 3 (60 B)	الحالة 3 (60 بايت)
+Status 4 (60 B)	الحالة 4 (60 بايت)
+Status 5 (60 B)	الحالة 5 (60 بايت)
+Status every N	الحالة كل N منارات
+Status texts	نصوص الحالة
+Stopping	جار الإيقاف
+Symbol presets	الرموز المسبقة
+Timed	دورية
+Timed interval (ms)	الفاصل الدوري (مللي ثانية)
+Turn angle (deg)	زاوية الانعطاف (درجة)
+Turn slope	معامل الانعطاف
+Wake screen	إيقاظ الشاشة
+Weather	الطقس
+Yaesu radio	جهاز Yaesu اللاسلكي
+just now	الآن
+time unknown	الوقت غير معروف
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / لاسلكي
+APRS / Symbol	APRS / الرمز
+APRS ACK received	وصل تأكيد APRS
+ATV	تلفزيون الهواة (ATV)
+Advisory	تنبيه احترازي
+Aid station	محطة مساعدة
+Aircraft	طائرة
+Ambiguous	غير واضح
+Ambulance	سيارة إسعاف
+Area	منطقة
+BBS	لوحة رسائل BBS
+Balloon	منطاد
+Balloon / rocket	منطاد / صاروخ
+Bank / ATM	بنك / صراف آلي
+Beacon queued; waiting for a fresh position	المنارة في قائمة الانتظار؛ بانتظار موقع حديث
+Beacon unavailable: check APRS and RF TX	المنارة غير متاحة: تحقق من APRS والإرسال اللاسلكي
+Box	إطار مربع
+Boy Scouts	الكشافة
+Bus	حافلة
+Callsign: 1-6 uppercase letters or digits	إشارة النداء: من 1 إلى 6 أحرف لاتينية كبيرة أو أرقام
+Campground	مخيم
+Canceled	تم الإلغاء
+Canoe	زورق تجديف
+Church	كنيسة
+Circle	دائرة
+Civil defense	الدفاع المدني
+Cloud	سحابة
+Coast Guard	خفر السواحل
+Contact save failed	تعذر حفظ جهة الاتصال
+DX cluster	شبكة إعلانات DX
+DX spot	إعلان DX
+Depot	مستودع إمداد
+Digipeater	مكرر رقمي
+Direction finding	تحديد الاتجاه
+Dish antenna	هوائي طبق
+Dog	كلب
+Earthquake	زلزال
+Emergency	حالة طوارئ
+Emergency operations	مركز عمليات الطوارئ
+Enable the radio adapter first	قم بتمكين مهايئ الجهاز اللاسلكي أولا
+Event / eyeball	فعالية / لقاء مباشر
+Failed / rejected	فشل / مرفوض
+File server	خادم ملفات
+Fire	حريق
+Fire department	إدارة الإطفاء
+Fire truck	سيارة إطفاء
+Flooding	فيضان
+Fuel station	محطة وقود
+Funnel cloud	سحابة قمعية
+Future prediction	الموقع المتوقع للعاصفة
+GPS symbol	رمز GPS
+Gale	رياح شديدة
+Gateway	بوابة
+Girl Scouts	المرشدات
+Glider	طائرة شراعية
+Grid square	مربع تحديد الموقع
+HF gateway	بوابة الموجات القصيرة
+Haze / hazard	غشاوة / خطر
+Helicopter	مروحية
+Horse	حصان
+Hospital	مستشفى
+Hotel	فندق
+House	منزل
+Hurricane	إعصار مداري
+IOTA	اتصالات الجزر IOTA
+Incident	موقع حادث
+Incident command	مركز قيادة الحادث
+Information kiosk	كشك معلومات
+Invalid value	قيمة غير صالحة
+Jeep	مركبة طرق وعرة
+Kenwood radio	جهاز Kenwood اللاسلكي
+Laptop	حاسوب محمول
+Large aircraft	طائرة كبيرة
+Lighthouse	منارة ملاحية
+Logged-on user	مستخدم مسجل الدخول
+MODIS station	محطة رصد MODIS
+MacAPRS	محطة MacAPRS
+Mail	البريد
+Message queued	الرسالة في قائمة الانتظار
+Message request rejected	تم رفض طلب الرسالة
+Mic-E repeater	مكرر Mic-E
+Military service	خدمة لاسلكية عسكرية مساعدة
+Mobile satellite	محطة أقمار صناعية متنقلة
+Motorcycle	دراجة نارية
+NTS station	محطة NTS
+Navigation buoy	عوامة ملاحية
+Network node	عقدة شبكة
+Node	عقدة
+Node info / APRS	معلومات العقدة / APRS
+Numbered circle	دائرة مرقمة
+Obstruction	عائق
+Outcome unknown	نتيجة الإرسال غير معروفة
+Overlay digipeater	مكرر رقمي مع تراكب
+Park	حديقة
+Parking	موقف سيارات
+Person with overlay	شخص مع تراكب
+Pharmacy	صيدلية
+Phone	هاتف
+Pickup truck	شاحنة صغيرة
+Point of interest	نقطة اهتمام
+Police	الشرطة
+Power plant	محطة توليد كهرباء
+Powerboat	قارب بمحرك
+Radio / device	لاسلكي / جهاز
+Radio accepted	تم القبول لدى الجهاز اللاسلكي
+Radio diagnostics	تشخيص الجهاز اللاسلكي
+Radio settings rejected	تم رفض إعدادات الجهاز اللاسلكي
+Rain	مطر
+Rain shower	زخة مطر
+Recreational vehicle	مركبة تخييم
+Red Cross	الصليب الأحمر
+Red dot	نقطة حمراء
+Repeater	مكرر
+Restaurant	مطعم
+Restroom	دورة مياه
+SSID must be 0-15	يجب أن يكون SSID بين 0 و15
+Sailboat	قارب شراعي
+Save failed / settings unchanged	فشل الحفظ / لم تتغير الإعدادات
+Saving radio settings...	جار حفظ إعدادات الجهاز اللاسلكي…
+School	مدرسة
+Select radio	اختيار الجهاز اللاسلكي
+Semi-trailer	نصف مقطورة
+Sending	جار الإرسال
+Service organization	منظمة خدمة
+Settings request rejected	تم رفض طلب الإعدادات
+Shelter	مأوى
+Ship	سفينة
+Skywarn	رصد الطقس Skywarn
+Sleet	مطر ممزوج بالثلج
+Small aircraft	طائرة صغيرة
+Smoke	دخان
+Snowmobile	مركبة ثلجية
+Space shuttle	مكوك فضائي
+Special vehicle	مركبة خاصة
+Store	متجر
+Stream switch	تبديل تدفق TNC
+Sunny	مشمس
+Symbols / Alternate	الرموز / الجدول البديل
+Symbols / Primary	الرموز / الجدول الأساسي
+TCP/IP station	محطة TCP/IP
+Thunderstorm	عاصفة رعدية
+Tornado	إعصار قمعي
+Tractor	جرار
+Train	قطار
+Triangle	مثلث
+Truck	شاحنة
+Truck stop	استراحة شاحنات
+Unassigned symbol	رمز غير مخصص
+Unavailable in radio-only delivery	غير متاح في الوضع اللاسلكي فقط
+Unix APRS	محطة APRS على Unix
+Updating contact...	جار تحديث جهة الاتصال…
+VORTAC	مرفق ملاحي VORTAC
+Value sign	لوحة أرقام
+Van	شاحنة نقل خفيفة
+Vehicle	مركبة
+Voice node	عقدة صوتية
+Wait for the settings commit	انتظر اكتمال حفظ الإعدادات
+Waiting APRS ACK	بانتظار تأكيد APRS
+Water station	محطة مياه
+Weather service	خدمة الأرصاد الجوية
+Weather site	موقع رصد جوي
+Weather station	محطة طقس
+Wheelchair	كرسي متحرك
+WinAPRS	محطة WinAPRS
+Work zone	منطقة أعمال
+X	علامة تقاطع
+Yagi antenna	هوائي ياغي
+Unknown symbol	رمز غير معروف
+Bidirectional iGate	بوابة iGate ثنائية الاتجاه
+Receive-only iGate	بوابة iGate للاستقبال فقط
+One-hop TX iGate	بوابة iGate للإرسال بقفزة واحدة
+Two-hop TX iGate	بوابة iGate للإرسال بقفزتين
+Mic-E report	تقرير Mic-E
+Position report	تقرير الموقع
+Weather report	تقرير الطقس
+Object report	تقرير كائن
+Item report	تقرير عنصر
+Status report	تقرير الحالة
+Other report	تقرير آخر
+Unknown report	تقرير غير معروف

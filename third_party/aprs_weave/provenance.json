@@ -1,0 +1,28 @@
+{
+  "origin": "User-supplied aprs-weave workspace",
+  "files": {
+    "include/weave/beacon.hpp": "f21c2ae5092c64c5358de802647281f4df2222520b2922d2b5974bf76c810299",
+    "include/weave/beacon_schedule.hpp": "e86bf65d0cd96322c7c276e5a28c42fdfa2a00c25b0227907d70a12c1385e1e0",
+    "include/weave/mice.hpp": "820fecb666edaf5202e2f58b34267699681d97f0a7876d880c7dd9ac52081621",
+    "include/weave/own_position.hpp": "794957848dc17b332f5b8995fd4561769f567f454e6cb92146780622f34e3f3c",
+    "include/weave/position.hpp": "f8aa58f10b4a5be31677f31725db12b73e5cd8a19725c446564963349c6f1206",
+    "include/weave/protocol.hpp": "9e393f8b15a05dcd3e95324d74ae56b28f8b84cf9dea3353036a647a7d8c5584",
+    "include/weave/report.hpp": "53cfbad4ce530c49645d58cfd907759928c711b5e7b9d5446858d242f80396d0",
+    "include/weave/symbol_art.hpp": "5586745b687b6f0278663c1ffa061a55efb4902f2456c39b7b860fe5afb56c87",
+    "include/weave/symbols.hpp": "c93d6dff2cf4d1f000d21deaead6fd3ae018a21507323ad44d93c5d0ab5c249d",
+    "include/weave/weather.hpp": "09626a8ba727b71c87533380cedcbdf12aff6cd763508a2be26e9de2344c3464",
+    "src/protocol/beacon.cpp": "0e4e1b364da35f64fe45808d3f2d8970ccfb653dc1a7a7e034f71c321d540b8a",
+    "src/protocol/mice.cpp": "a186e5f26e4a6ee468a39b9a0d11393657e8bf437d8b37349083cbd62937ed63",
+    "src/protocol/position.cpp": "679696857f6d9b56aa9d183ede2e52bc04e1a6aa306d913ca9b86564f7ed104b",
+    "src/protocol/protocol.cpp": "54bdea353f9aa014058e7a1a01ad3e93fb9858210a725012e30439e990f2ccfd",
+    "src/protocol/report.cpp": "9a4b42ca6ac0598d2622d782000e8f707055be37242b00087418263e0ccc834f",
+    "src/protocol/rf_encode.cpp": "04a01ec0faa230a07257d71c803e50d74308082aca8f57d945b896d8e7bcfd9d",
+    "src/protocol/rf_frame.cpp": "540af6e8995ac7dad1f30f79c5d0287b1af8bdf3f1cda7a18315b965741853a0",
+    "src/protocol/symbol_art.cpp": "4cbd5802720ee1ec9d2d05b99e43238d7415e47308d1498b2c97d1abf5d32174",
+    "src/protocol/symbol_names.hpp": "a824b511b0cb9633ea67c5f2e69a9747b88bdae439196580021bc859afd99847",
+    "src/protocol/symbols.cpp": "b59138d93da2063201f9adb00fa20f86beb9596d78dd8684ebe18fc510161325",
+    "src/protocol/weather.cpp": "8b460dcc4fd3e9efc72680f46de1df18ee9ab94ff438eec3b6098f68b2d9296f",
+    "src/services/beacon_schedule.cpp": "4c649f585f20190951b3c343f020c2c132badfc697c4afa8422d9951a78d380c"
+  },
+  "adaptation": "core.hpp is a narrow local valid_message shim; all listed source files are copied unchanged. Linux C++20 only; public radio/APRS contracts remain C++17."
+}

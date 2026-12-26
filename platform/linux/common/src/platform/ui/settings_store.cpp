@@ -39,7 +39,7 @@ bool reset_blocks(const char* ns)
 {
     if ((!s_factory_reset_committed && !s_settings_import_committed) || !ns) return false;
     using namespace ::platform::linux_runtime::settings_storage;
-    if (!std::strcmp(ns, kAppNamespace) || !std::strcmp(ns, kNetworkNamespace) || !std::strcmp(ns, kConfigTransferNamespace)) return true;
+    if (!std::strcmp(ns, kAppNamespace) || !std::strcmp(ns, kNetworkNamespace) || !std::strcmp(ns, kConfigTransferNamespace) || !std::strcmp(ns, kAprsResetNamespace)) return true;
     for (const auto* name : ::platform::ui::settings_reset::kLegacyNamespaces)
         if (!std::strcmp(ns, name)) return true;
     return false;
@@ -739,6 +739,9 @@ bool commit_factory_reset(const void* defaults, std::size_t length)
     if (ok) ok = insert(kAppConfigKey, "x", defaults, static_cast<int>(length));
     if (ok) ok = insert(kResetMarker, "b", "1", 1);
     sqlite3_finalize(statement);
+    // The same transaction commits the request to reset file-backed APRS
+    // settings at next startup. Imports do not own this internal namespace.
+    if (ok) ok = exec_sql(handle.db, "INSERT OR REPLACE INTO settings(namespace,key,kind,payload) VALUES('linux_aprs_reset','token_v1','x',randomblob(16));");
     if (ok && exec_sql(handle.db, "COMMIT;"))
     {
         s_factory_reset_committed = true;

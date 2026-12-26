@@ -1,0 +1,47 @@
+{
+  "project_version": "1.3.0-rc.1",
+  "package_version": "1.3.0~rc.1",
+  "target_release": "1.3.0",
+  "published_stable_baseline": "1.2.3",
+  "installed": true,
+  "font_package_version": "1.3.0~rc.1",
+  "artifacts": [
+    {
+      "path": "/home/pi/trailmate-aprs-integration/trailmate_1.3.0~rc.1_arm64.deb",
+      "sha256": "57812728362142f21181a65ea037598e8baf7ff78b552da2e41fdea5fbe2d33f",
+      "bytes": 204974272
+    },
+    {
+      "path": "/home/pi/trailmate-aprs-integration/trailmate-linux-fonts_1.3.0~rc.1_all.deb",
+      "sha256": "58a2c0e8436a52ed6a7c4b921ad8965b591e1c09a075cb7da8ef3a4ed6c8b111",
+      "bytes": 37068992
+    }
+  ],
+  "dpkg_verified": true,
+  "retained_resources_verified": true,
+  "changed_old_app_files": [
+    "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+    "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev",
+    "usr/share/trailmate/build-manifest.json"
+  ],
+  "backup": "/var/backups/trailmate-cardputer-zero/before-1.3.0-rc.1",
+  "userdata_backed_up": true,
+  "normal_launcher_smoke": {
+    "version": "1.3.0~rc.1",
+    "executable": "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+    "sha256": "39a6dd7ef551871e594b1ae3ddce75e145d61b18d1e93de415b2db5340c89a12",
+    "exit_code": 0,
+    "normal_user_state": true,
+    "user": "pi",
+    "logind_delay_inhibitor_present": true,
+    "logind_inhibitor_released_after_exit": true,
+    "physical_applaunch_handoff_verified": false,
+    "stable_production_radio_verified": false
+  },
+  "normal_desktop_entry_verified": true,
+  "embedded_version_verified": true,
+  "installed_zh_strings_sha256": "556d1cf5b5758c9c076b854bf797e6e995798328f371ef2766a789c227280f2d",
+  "esp32_aprs_enabled": false,
+  "stable_production_radio_verified": false,
+  "full_feature_acceptance": "incomplete"
+}

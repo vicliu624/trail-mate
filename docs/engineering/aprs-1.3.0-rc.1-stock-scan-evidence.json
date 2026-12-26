@@ -1,0 +1,19 @@
+{
+  "scan_exit_code": 0,
+  "scan_completed": true,
+  "target_observed_by_backend": false,
+  "matching_peer_lines": [],
+  "k10_peer_count": 0,
+  "system_bluez_active": true,
+  "controller": "F0:40:AF:90:50:6D",
+  "controller_power_restored": true,
+  "normal_user": "pi",
+  "rf_tx_commands": 0,
+  "gatt_or_handshake_attempted": false,
+  "probe_sha256": "3f2badf9f0b24ea0f97e61a5ad8030e1fe6b91f26fdb1e4a42c77b44254af763",
+  "advertising_report_events": 676,
+  "target_advertising_events": 0,
+  "classic_inquiry_commands": 0,
+  "scan_enable_evidence": true,
+  "hci_trace_sha256": "9641d79c658dd4a0c8f64dc4214c1a3070d835f4401afaf7516f53f6dcad03da"
+}

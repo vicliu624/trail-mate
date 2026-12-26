@@ -1,4 +1,9 @@
 #include "ui/shell_ui_runner.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/ui/aprs_runtime.h"
+#include "ui/aprs/notification.h"
+#include "ui_aprs_runtime/pages.h"
+#endif
 #include "platform/linux/tmap_creation.h"
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/bundled_font_root.h"
@@ -183,6 +188,12 @@ ShellSession::~ShellSession()
 void ShellSession::releaseUiBindings()
 {
     impl_->text_input.reset();
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::platform::ui::aprs::setNotificationPresenter(nullptr);
+    ::platform::ui::aprs::setReportPresenter(nullptr);
+    ::ui::aprs::close_message_notice();
+    ::ui::aprs_runtime::close();
+#endif
     // Pages own LVGL timers and borrow binding-owned providers. Close them
     // while both are alive, including direct process exit from a Map modal.
     if (auto* active = ui_get_active_app())
@@ -228,6 +239,10 @@ bool ShellSession::begin()
 void ShellSession::tick()
 {
     if (!initialized_) return;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::platform::ui::aprs::setNotificationPresenter(::ui::aprs::queue_message_notice);
+    ::platform::ui::aprs::setReportPresenter(::ui::aprs::queue_report_notice);
+#endif
     if (!impl_->startup.tick())
         throw std::runtime_error("Shared UI startup sequence failed.");
     app_facade_.updateCoreServices();
@@ -235,6 +250,9 @@ void ShellSession::tick()
     app_facade_.dispatchPendingEvents();
     ::platform::ui::service_quick_controls();
     if (impl_->agenda) impl_->agenda->tick();
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::ui::aprs::tick_message_notice();
+#endif
 }
 
 bool ShellSession::ready() const noexcept

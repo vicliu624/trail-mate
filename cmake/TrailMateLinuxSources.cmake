@@ -153,12 +153,8 @@ set(TRAIL_MATE_LINUX_COMMON_SOURCES
     "${TRAIL_MATE_REPO_ROOT}/third_party/yxml/yxml.c"
     # app facade
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_app_services.cpp"
-    "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_phone_facade.cpp"
-    "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_phone_bluetooth_config.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_tms_document.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_tms_store.cpp"
-    "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_phone_protocol.cpp"
-    "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_phone_runtime.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_app_facade.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/app/linux_demo_world.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/chat/linux_noop_mesh_adapter.cpp"
@@ -460,10 +456,6 @@ set(TRAIL_MATE_LINUX_COMMON_SOURCES
     "${TRAIL_MATE_REPO_ROOT}/modules/core_mesh/src/usecase/mesh_session.cpp"
     "${TRAIL_MATE_REPO_ROOT}/modules/core_mesh/src/usecase/peer_identity_service.cpp"
     "${TRAIL_MATE_REPO_ROOT}/modules/core_mesh/src/usecase/receive_packet_service.cpp"
-    # modules/core_phone
-    "${TRAIL_MATE_REPO_ROOT}/modules/core_phone/src/meshcore/meshcore_phone_core.cpp"
-    "${TRAIL_MATE_REPO_ROOT}/modules/core_phone/src/meshtastic/meshtastic_phone_core.cpp"
-    "${TRAIL_MATE_REPO_ROOT}/modules/core_phone/src/meshtastic/meshtastic_phone_session.cpp"
     # modules/ui_presentation
     "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/src/device/device_status_model.cpp"
     "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/src/gps/gps_status_model.cpp"
@@ -485,7 +477,6 @@ set(TRAIL_MATE_LINUX_UI_SHELL_SOURCES
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/ui/shared_ui_shell.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/ui/shell_ui_runner.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/ui/voice_runtime_binding.cpp"
-    "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/ui/phone_pairing_binding.cpp"
     "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/ui/agenda_runtime_binding.cpp"
     "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/assets/agenda.c"
     "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/screens/agenda/agenda_state.cpp"
@@ -756,7 +747,6 @@ set(TRAIL_MATE_LINUX_UI_SHELL_SOURCES
     "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/widgets/top_bar.cpp"
     "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/input/pager_navigation.cpp"
     "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/input/cardputer_keyboard.cpp"
-    "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/widgets/ble_pairing_popup.cpp"
     "${TRAIL_MATE_UI_SHARED_SRC_ROOT}/ui/widgets/top_bar_power_presenter.cpp"
 )
 
@@ -848,8 +838,8 @@ function(trailmate_add_linux_common target_name)
     endif()
     include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxGnss.cmake")
     trailmate_add_linux_gnss()
-    include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxBluez.cmake")
-    trailmate_add_linux_bluez()
+    include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxAprs.cmake")
+    trailmate_add_linux_aprs()
     cmake_parse_arguments(LINUX_COMMON "ENABLE_LR2021;ENABLE_MEDIA" "" "" ${ARGN})
     include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateTmap.cmake")
     trailmate_add_tmap()
@@ -870,6 +860,11 @@ function(trailmate_add_linux_common target_name)
         PUBLIC ${linux_common_includes}
     )
     target_compile_features(${target_name} PUBLIC cxx_std_20)
+    if(TARGET trailmate_linux_aprs)
+        target_sources(${target_name} PRIVATE "${TRAIL_MATE_REPO_ROOT}/platform/linux/common/src/platform/linux/aprs_live_fix.cpp")
+        target_compile_definitions(${target_name} PUBLIC TRAIL_MATE_LINUX_APRS=1)
+        target_link_libraries(${target_name} PUBLIC trailmate_linux_aprs)
+    endif()
     set_property(SOURCE "${TRAIL_MATE_LINUX_COMMON_SRC_ROOT}/platform/linux/build_identity.cpp"
         APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/generated")
     if(LINUX_COMMON_ENABLE_MEDIA)
@@ -890,7 +885,6 @@ function(trailmate_add_linux_common target_name)
             tmap::tmap
             trailmate_linux_gnss_source
             trailmate_linux_bzip2
-            trailmate_linux_bluez
             Threads::Threads
             CURL::libcurl
             JPEG::JPEG
@@ -913,6 +907,8 @@ function(trailmate_add_linux_common target_name)
 endfunction()
 
 function(trailmate_add_linux_ui_shell target_name common_target)
+    # Optional radio/APRS pages belong to shared UI modules, composed only here
+    # on Linux; no ESP source list or automatic PlatformIO module sees them.
     if(NOT TARGET trailmate_linux_waypoint)
         add_library(trailmate_linux_waypoint
             "${TRAIL_MATE_REPO_ROOT}/modules/core_waypoint/src/waypoint.cpp"
@@ -948,6 +944,13 @@ function(trailmate_add_linux_ui_shell target_name common_target)
         PUBLIC ${linux_ui_shell_includes}
     )
     target_compile_features(${target_name} PUBLIC cxx_std_20)
+    if(TARGET trailmate_linux_aprs)
+        target_sources(${target_name} PRIVATE "${TRAIL_MATE_REPO_ROOT}/modules/ui_aprs_runtime/src/pages.cpp")
+        target_sources(${target_name} PRIVATE "${TRAIL_MATE_REPO_ROOT}/modules/ui_aprs_runtime/src/map_layer.cpp")
+        target_sources(${target_name} PRIVATE "${TRAIL_MATE_REPO_ROOT}/modules/ui_aprs_runtime/src/notification.cpp")
+        target_include_directories(${target_name} PUBLIC "${TRAIL_MATE_REPO_ROOT}/modules/ui_aprs_runtime/include")
+        target_link_libraries(${target_name} PUBLIC trailmate_linux_aprs PRIVATE trailmate_aprs_protocol trailmate_aprs_settings_editor)
+    endif()
     target_compile_definitions(
         ${target_name}
         PRIVATE

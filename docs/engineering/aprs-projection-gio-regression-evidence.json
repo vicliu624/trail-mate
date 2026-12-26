@@ -1,0 +1,86 @@
+{
+  "exit_code": 0,
+  "cases": [
+    {
+      "case": "receive",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 2,
+        "raw_chunks": 5,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "case": "recovery",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 10,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 2,
+        "service_owner_recovery": true,
+        "failed_connect_recovery": true,
+        "already_disconnected_cleanup": true,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "case": "suspend",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 6,
+        "raw_chunks": 15,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "case": "pending",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 13,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 1,
+        "late_local_receipts_ignored": true,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    }
+  ],
+  "probe_sha256": "ba9b9438055325cd9dc809e0a128ae903361e893a207959c39db75a80d1367ba"
+}

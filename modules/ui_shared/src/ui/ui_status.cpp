@@ -4,6 +4,9 @@
  */
 
 #include "ui/ui_status.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/ui/aprs_runtime.h"
+#endif
 
 #include "app/app_config.h"
 #include "app/app_facade_access.h"
@@ -44,7 +47,7 @@ extern "C"
     extern const lv_image_dsc_t team_topbar;
 #endif
     extern const lv_image_dsc_t tracker_topbar;
-#if TRAIL_MATE_ENABLE_BLE
+#if TRAIL_MATE_ENABLE_BLE || defined(TRAIL_MATE_LINUX_APRS)
     extern const lv_image_dsc_t ble_topbar;
 #endif
     extern const lv_image_dsc_t lora_mod_topbar;
@@ -66,7 +69,7 @@ struct StatusSnapshot
     bool gps_enabled = false;
     bool wifi_enabled = false;
     bool team_active = false;
-#if TRAIL_MATE_ENABLE_BLE
+#if TRAIL_MATE_ENABLE_BLE || defined(TRAIL_MATE_LINUX_APRS)
     bool ble_enabled = false;
 #endif
     bool radio_mod_visible = false;
@@ -163,6 +166,15 @@ StatusSnapshot collect_status()
 #endif
     }
 
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (auto* control = ::platform::ui::aprs::radio())
+    {
+        radio_link::Snapshot link{};
+        control->snapshot(link);
+        snap.ble_enabled = link.phase == radio_link::Phase::ForwardingRequested ||
+                           link.phase == radio_link::Phase::Receiving;
+    }
+#endif
     snap.track_recording = platform::ui::tracker::is_recording();
     const auto gps = gpsStatusModel().snapshot();
     snap.gps_enabled = gps.header.valid && gps.receiver_enabled;
@@ -234,7 +246,7 @@ void apply_menu_icons(const StatusSnapshot& snap)
     apply_icon(s_menu_team_icon, nullptr, false);
 #endif
     apply_icon(s_menu_msg_icon, &message_topbar, snap.unread > 0);
-#if TRAIL_MATE_ENABLE_BLE
+#if TRAIL_MATE_ENABLE_BLE || defined(TRAIL_MATE_LINUX_APRS)
     apply_icon(s_menu_ble_icon, &ble_topbar, snap.ble_enabled);
 #else
     apply_icon(s_menu_ble_icon, nullptr, false);
@@ -246,7 +258,7 @@ void apply_menu_icons(const StatusSnapshot& snap)
 
     const bool any = snap.route_active || snap.track_recording || snap.gps_enabled ||
                      snap.wifi_enabled || snap.team_active ||
-#if TRAIL_MATE_ENABLE_BLE
+#if TRAIL_MATE_ENABLE_BLE || defined(TRAIL_MATE_LINUX_APRS)
                      snap.ble_enabled ||
 #endif
                      snap.radio_mod_visible || snap.walkie_monitor || (snap.unread > 0);

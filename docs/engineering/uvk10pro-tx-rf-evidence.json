@@ -1,0 +1,17 @@
+{
+  "frequency_hz": 430025000,
+  "source": "BI8TCX",
+  "information": ">TM TX bench BI8TCX 101705 35F7",
+  "radio_accepted": true,
+  "independent_rf_match": true,
+  "ax25_bytes_with_fcs": 49,
+  "frame_with_fcs": "82a0a4a6404060849270a886b06103f03e544d2054582062656e636820424938544358203130313730352033354637b2a8",
+  "iq_sha256": "9409572b6c50f6b7d86ecd23943abaf4e93c9f349c931e3ff2442f030c59aa52",
+  "iq_bytes": 144179200,
+  "radio_response": "00020000",
+  "native_pi_ble_qualified": false,
+  "radio_nvm_write_commands_sent": 0,
+  "power_setting": "5 W (operator supplied; not measured by a wattmeter)",
+  "bluetooth_instrument": "Windows diagnostic central",
+  "production_tx_wire_matches_hardware_capture": true
+}

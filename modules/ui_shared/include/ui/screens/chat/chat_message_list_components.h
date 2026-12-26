@@ -16,6 +16,9 @@
 #include "ui/widgets/top_bar.h"
 #include <string>
 #include <vector>
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "radio_aprs/aprs_service.h"
+#endif
 
 namespace chat
 {
@@ -156,6 +159,10 @@ class ChatMessageListScreen
     struct MessageItem
     {
         chat::ConversationId conv{};
+#if defined(TRAIL_MATE_LINUX_APRS)
+        bool aprs = false;
+        communication::ConversationKey aprs_conversation;
+#endif
         lv_obj_t* btn = nullptr;
         lv_obj_t* name_label = nullptr;
         lv_obj_t* preview_label = nullptr;
@@ -166,6 +173,11 @@ class ChatMessageListScreen
 
     std::vector<MessageItem> items_;
     std::vector<chat::ConversationMeta> convs_;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    std::uint64_t aprs_revision_ = 0;
+    bool aprs_rebuild_pending_ = false;
+    bool openAprsSelection(bool information, bool actions);
+#endif
 
     LifetimeGuard* guard_ = nullptr;
     std::vector<TimerEntry> timers_;

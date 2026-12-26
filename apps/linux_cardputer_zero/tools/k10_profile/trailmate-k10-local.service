@@ -1,0 +1,27 @@
+[Unit]
+Description=Cardputer Zero optional K10 coexistence profile
+After=bluetooth.service NetworkManager.service
+ConditionPathExists=/home/pi/.trailmate_cardputer_zero/aprs
+ConditionPathExists=/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+RuntimeDirectory=trailmate-k10-local
+RuntimeDirectoryMode=0700
+ExecStart=/bin/sh /usr/local/libexec/trailmate-k10-local/watch.sh
+ExecStopPost=/usr/bin/python3 -I /usr/local/libexec/trailmate-k10-local/profile.py restore
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_BLUETOOTH AF_INET
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

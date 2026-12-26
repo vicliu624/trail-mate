@@ -9,6 +9,54 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class TranslationSourceAudit(unittest.TestCase):
+    def test_metadata_names_and_overlay_returns_exclude_includes(self):
+        source = '''#include "weave/symbols.hpp"
+        // return "Comment";
+        constexpr const char* names[] = {"Position report", "Weather report"};
+        if (overlay == 'I') return "Bidirectional iGate";
+        return name != "Unknown symbol";'''
+        self.assertEqual([key for key, _ in AUDIT.metadata_ui_literals(source)],
+                         ['Position report', 'Weather report', 'Bidirectional iGate', 'Unknown symbol'])
+        self.assertEqual([key for key, _ in AUDIT.metadata_ui_literals(source, True)], ['Bidirectional iGate'])
+
+    def test_dynamic_aprs_ui_assignments_exclude_content_and_comments(self):
+        source = '''// state->notice = "Comment";
+        state->notice = failed ? "Save failed; retry" : "Saved";
+        const char* status = "Radio accepted";
+        title = stationName(peer) + " / APRS";
+        title = std::string(group.name) + " / APRS";
+        title = alternate ? "Symbols / Alternate" : "Symbols / Primary";
+        auto example = R"(state->notice = "Sample";)";'''
+        self.assertEqual([key for key, _ in AUDIT.aprs_assigned_ui_literals(source)],
+                         ['Save failed; retry', 'Saved', 'Radio accepted', 'Symbols / Alternate', 'Symbols / Primary'])
+
+    def test_printf_width_and_precision_arguments_are_not_lost(self):
+        self.assertEqual(AUDIT.PRINTF_RE.findall('APRS  %.*s-%u  (%u new)'), ['%.*s', '%u', '%u'])
+        self.assertEqual(AUDIT.PRINTF_RE.findall('%*.*f / %llu / %%'), ['%*.*f', '%llu', '%%'])
+
+    def test_scoped_aprs_factories_and_formatter_exclude_content(self):
+        source = '''label(parent, "Radio"); button(parent, "Scan again", callback);
+        format("Received %s / %s", age, bearer);
+        ui::i18n::format("Path: %s", path);
+        ::ui::components::bottom_bar::add_button(menu, "Older messages", callback);
+        contentLabel(parent, "BI8TCX"); formattedLabel(parent, "Already formatted");
+        // button(parent, "Comment", callback);
+        auto sample = R"(format("Example", data))";'''
+        self.assertEqual([key for key, _ in AUDIT.translated_cpp_literals(
+            source, {'label': 1, 'button': 1, 'format': 0, '::ui::components::bottom_bar::add_button': 1})],
+            ['Radio', 'Scan again', 'Received %s / %s', 'Path: %s', 'Older messages'])
+        self.assertEqual(self.keys(source), ['Path: %s'])
+
+    def test_generated_aprs_catalog_titles_labels_and_options(self):
+        source = r'''const SettingsPage pages[] = {
+{"identity", "APRS / General", "aprs"},
+};
+{"identity", "Position source", "position.source", "choice", "", "GPS\nManual", false, nullptr, nullptr},
+{"identity", "Callsign", "local_station.callsign", "text", "", "", false, nullptr, nullptr},'''
+        self.assertEqual(AUDIT.catalog_translation_literals(source),
+                         [('APRS / General', 2), ('Position source', 4),
+                          ('GPS', 4), ('Manual', 4), ('Callsign', 5)])
+
     def keys(self, source):
         return [key for key, _ in AUDIT.translated_cpp_literals(source)]
 

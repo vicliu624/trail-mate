@@ -1,0 +1,244 @@
+{
+  "locale_tables": [
+    {
+      "locale": "ar",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "ar-naskh",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "ru",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "cyrillic-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "de",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "es",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "fr",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "it",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "nl",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "pl",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "pt-PT",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "ja",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "ja-cjk",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "ko",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "ko-cjk",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "zh-Hans",
+      "status": "release",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "zh-hans-core",
+          "missing": ""
+        },
+        {
+          "font": "tdeckpro-zh-hans-core",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "zh-Hant",
+      "status": "review",
+      "keys": 1330,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "zh-hant-cjk",
+          "missing": ""
+        }
+      ]
+    }
+  ],
+  "baseline_checks": [
+    {
+      "exit_code": 0,
+      "check": "locale-packs"
+    },
+    {
+      "exit_code": 0,
+      "check": "source-audit-tests"
+    },
+    {
+      "exit_code": 0,
+      "check": "agenda-locale-and-glyph-coverage"
+    },
+    {
+      "exit_code": 0,
+      "check": "site-i18n-tests"
+    }
+  ],
+  "font_memory_evidence": "aprs-font32-memory-evidence.json",
+  "all_current_table_and_source_checks_passed": true,
+  "all_font_estimates_sufficient_in_gnu_arm32_probe": true,
+  "review_locale_statuses_unchanged": true,
+  "native_language_review_complete": false,
+  "arabic_broad_seed_and_shaping_qualified": false,
+  "all_runtime_pages_and_font_fallback_qualified": false,
+  "translation_table_memory_budget_qualified": false,
+  "archives_published": false,
+  "installed_device_updated": false
+}

@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.20)
+project(aprs_notification_capture_tests LANGUAGES CXX)
+enable_testing()
+get_filename_component(REPO "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+add_executable(aprs_notification_capture_test test_capture.cpp)
+target_include_directories(aprs_notification_capture_test PRIVATE
+    "${REPO}/platform/linux/common/include" "${REPO}/modules/radio_aprs_contracts/include")
+target_compile_features(aprs_notification_capture_test PRIVATE cxx_std_17)
+foreach(scenario IN ITEMS shutdown io_failure limit)
+    add_test(NAME capture_${scenario} COMMAND aprs_notification_capture_test ${scenario} "${CMAKE_CURRENT_BINARY_DIR}")
+endforeach()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME capture_write_failure COMMAND aprs_notification_capture_test write_failure "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+add_test(NAME capture_maximum_chunk COMMAND aprs_notification_capture_test maximum_chunk "${CMAKE_CURRENT_BINARY_DIR}")
+
+add_executable(aprs_capture_retention_test test_retention.cpp)
+target_include_directories(aprs_capture_retention_test PRIVATE
+    "${REPO}/platform/linux/common/include" "${REPO}/modules/radio_aprs_contracts/include")
+target_compile_features(aprs_capture_retention_test PRIVATE cxx_std_17)
+add_test(NAME capture_retention COMMAND aprs_capture_retention_test "${CMAKE_CURRENT_BINARY_DIR}")

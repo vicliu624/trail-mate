@@ -1,0 +1,189 @@
+{
+  "exit_code": 0,
+  "cases": [
+    {
+      "mode": "baseline-measure",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "output": "Empty core C++ allocation payload: constructed=147624 initialized=147624 full_record_requests=3 retained_after_destruction=0"
+    },
+    {
+      "mode": "baseline-guard",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "passed": true,
+      "output": "Empty core C++ allocation payload: constructed=147624 initialized=147624 full_record_requests=3 retained_after_destruction=0"
+    },
+    {
+      "mode": "memory",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "output": "Empty core C++ allocation payload: constructed=14504 initialized=14504 full_record_requests=0 retained_after_destruction=0"
+    },
+    {
+      "mode": "core",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "output": "APRS parsing, durable-before-ACK, dedup, truncation, typed station positions, message radio-vs-APRS evidence and manual beacon tests passed"
+    },
+    {
+      "mode": "records",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "output": "Retained records: 600 arrivals, newest-256 order, bounded restored growth, full-buffer reuse, allocation failure and recovery passed"
+    },
+    {
+      "mode": "receive",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 2,
+        "raw_chunks": 5,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "recovery",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 10,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 2,
+        "service_owner_recovery": true,
+        "failed_connect_recovery": true,
+        "already_disconnected_cleanup": true,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "suspend",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 6,
+        "raw_chunks": 15,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "pending",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "passed": true,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 13,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 1,
+        "late_local_receipts_ignored": true,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    }
+  ],
+  "hashes": {
+    "records-test": "8bcff2b2389e7ad7e78d48d03dce7a940f2fc95115fcbc9560b7810a39c03f51",
+    "core-test": "dc9def99e42b05805681a708233959491b373a3217358279ecee888323f0089e",
+    "memory-test": "a8769344e69d4b3aeff0bd49ec7fedf6479b8301b10698188cd3e2cf34233485",
+    "probe": "d1b2886cc109c7e2694ef18f71ef8bd768acf384218188d8d595a52a7ad85493",
+    "baseline-memory": "3585084c614d0860cdde6b8192ab58b782520bde481abcee7f75812ed4fc0c6b",
+    "suspend/receipt.json": "d68bf212274818239e46736ea4008493ef50c8d05d9a2ad41d8a195821f9b0a1",
+    "suspend/probe.log": "d5da9af4afaf7891adf3a84f947e16dfec438f1d2f629f95d402d39865d16731",
+    "pending/receipt.json": "1f3b28b8c57a69623f7457ef9b5140e94017cd8032ddb58631542ca68700d81d",
+    "pending/probe.log": "99f6efba33f68d0d566f9097d8bbd70bc42cd5414dfe4a38c1ecedf0f08b2d8f",
+    "recovery/receipt.json": "4e747c9d6590fb4c9d07598d000ef19f9240ef52dc3f02b434f113f9e74bd922",
+    "recovery/probe.log": "1968ff416a07f0121b28ef2f332aac13715a9f78a592a39060f11a9d84b2f518",
+    "receive/receipt.json": "55b3cb1881aaf7274d33ee9d79797554ad683bb05e37dab8468b79bbad9ac41b",
+    "receive/probe.log": "363562d86bc6e9835179580033040f993e2b7d5f855fddf59a974ac6cf36bcdf"
+  },
+  "real_hci_or_rf_used": false,
+  "installed_application_updated": false,
+  "esp_aprs_enabled": false,
+  "empty_core_ordinary_cpp_allocation_payload_bytes": {
+    "baseline_constructed": 147624,
+    "baseline_initialized": 147624,
+    "updated_constructed": 14504,
+    "updated_initialized": 14504,
+    "reduction": 133120,
+    "retained_after_destruction": 0
+  },
+  "source_sha256": {
+    "modules/core_aprs/src/service.cpp": "f55019f32133b699be42022bd7d18525a17ab64eb501a9fb66018c3e69d61ce2",
+    "modules/core_aprs/src/retained_records.h": "0ea4d5f2f6389635d47e59fc2cba45472bc4226c9c4d5f56dc27e3807df4ea98",
+    "modules/radio_uvk10pro/src/k10_adapter.cpp": "a9d3cbd046a120db63b7b7f150f0faa7239951fdbb4bdf88bfcc93365eab337e",
+    "modules/radio_uvk10pro/include/radio_uvk10pro/k10_adapter.h": "aeb11854d4d1fcd063e4330c78af74db65cfaa127617731c0061504474442c39",
+    "tests/core_aprs/test_memory.cpp": "3a3718722cbbcfe529469f87d2499ec7827e12cbe0d16dd9f910968ca0e8cc09",
+    "tests/core_aprs/test_retained_records.cpp": "bfc19c9b92c96549f62e19b5e65edf7234f743d3a4fb73cc7dac3c8445ad2f10"
+  },
+  "baseline_core_source_sha256": "933a177b63e3224971ce5adda11edec8ba6c0c8190177ddc9435bcfbe97f7387",
+  "native_adapter_checks": {
+    "cases": [
+      {
+        "name": "adapter-test",
+        "exit_code": 0,
+        "output": "K10 handshake/forwarding, fragmentation/CRC, RX pool ownership/saturation, time/lock gates, stale sessions and TX evidence passed",
+        "sha256": "3b085031a2d00a43d9125f72e3d630bf62cc1c15305cd6d7c42b5b351ff6dabd"
+      },
+      {
+        "name": "discovery-test",
+        "exit_code": 0,
+        "output": "",
+        "sha256": "def74b4a88241b26fe39a21d87b76e27acaa08aad268a00b757ada5ae1964fc2"
+      }
+    ],
+    "real_hci_or_rf_used": false
+  },
+  "host_core_runtime_adapter_and_arm64_build_checks_passed": true,
+  "measurement_excludes": [
+    "allocator headers",
+    "C/libc allocations",
+    "other runtime objects",
+    "total process memory",
+    "stack use",
+    "ESP qualification"
+  ]
+}

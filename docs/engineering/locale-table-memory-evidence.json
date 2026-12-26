@@ -1,0 +1,495 @@
+{
+  "platform": "GNU ARM32 userspace on ARM64 kernel",
+  "files": {
+    "ar.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 147114,
+        "peak": 185885,
+        "allocation_calls": 2804,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 1069114096939480451
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 112650,
+        "peak": 112891,
+        "allocation_calls": 1403,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 1069114096939480451
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 72994
+    },
+    "de.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 134547,
+        "peak": 177004,
+        "allocation_calls": 2210,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 14069330427125246173
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 100083,
+        "peak": 100324,
+        "allocation_calls": 1106,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 14069330427125246173
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 76680
+    },
+    "es.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 135480,
+        "peak": 177316,
+        "allocation_calls": 2286,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 15930915495978938236
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 101016,
+        "peak": 101257,
+        "allocation_calls": 1144,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 15930915495978938236
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 76059
+    },
+    "fr.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 137154,
+        "peak": 178630,
+        "allocation_calls": 2372,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 494385784506437812
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 102690,
+        "peak": 102931,
+        "allocation_calls": 1187,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 494385784506437812
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 75699
+    },
+    "head-zh-Hans.tsv": {
+      "legacy": {
+        "entries": 943,
+        "capacity": 1024,
+        "retained": 71747,
+        "peak": 83863,
+        "allocation_calls": 1407,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 1975669299166292905
+      },
+      "counted": {
+        "entries": 943,
+        "capacity": 943,
+        "retained": 67859,
+        "peak": 68100,
+        "allocation_calls": 705,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 1975669299166292905
+      },
+      "catalog": {
+        "entries": 943,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 3888,
+      "peak_saving_bytes": 15763
+    },
+    "it.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 135687,
+        "peak": 177274,
+        "allocation_calls": 2294,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 1754338968140869595
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 101223,
+        "peak": 101464,
+        "allocation_calls": 1148,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 1754338968140869595
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 75810
+    },
+    "ja.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 141027,
+        "peak": 182872,
+        "allocation_calls": 2455,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 17444856339557525046
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 106563,
+        "peak": 107044,
+        "allocation_calls": 1230,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 17444856339557525046
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 722,
+        "allocation_calls": 5,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 75828
+    },
+    "ko.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 135567,
+        "peak": 177841,
+        "allocation_calls": 2236,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 12698356530893740218
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 101103,
+        "peak": 101344,
+        "allocation_calls": 1119,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 12698356530893740218
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 76497
+    },
+    "nl.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 133288,
+        "peak": 176219,
+        "allocation_calls": 2156,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 15120231561405280299
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 98824,
+        "peak": 99065,
+        "allocation_calls": 1079,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 15120231561405280299
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 77154
+    },
+    "pl.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 136079,
+        "peak": 177951,
+        "allocation_calls": 2308,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 649684771170648445
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 101615,
+        "peak": 101856,
+        "allocation_calls": 1155,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 649684771170648445
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 76095
+    },
+    "pt-PT.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 136728,
+        "peak": 177871,
+        "allocation_calls": 2360,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 2496324185016368350
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 102264,
+        "peak": 102505,
+        "allocation_calls": 1181,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 2496324185016368350
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 75366
+    },
+    "ru.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 154252,
+        "peak": 192010,
+        "allocation_calls": 2989,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 12913363595288316619
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 119788,
+        "peak": 120269,
+        "allocation_calls": 1497,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 12913363595288316619
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 722,
+        "allocation_calls": 5,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 71741
+    },
+    "zh-Hans.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 127757,
+        "peak": 171979,
+        "allocation_calls": 1840,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 12398685198227114990
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 93293,
+        "peak": 93534,
+        "allocation_calls": 921,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 12398685198227114990
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 78445
+    },
+    "zh-Hant.tsv": {
+      "legacy": {
+        "entries": 1330,
+        "capacity": 2048,
+        "retained": 128501,
+        "peak": 172426,
+        "allocation_calls": 1884,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 14319956445348324031
+      },
+      "counted": {
+        "entries": 1330,
+        "capacity": 1330,
+        "retained": 94037,
+        "peak": 94278,
+        "allocation_calls": 943,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 14319956445348324031
+      },
+      "catalog": {
+        "entries": 1330,
+        "capacity": 0,
+        "retained": 0,
+        "peak": 362,
+        "allocation_calls": 4,
+        "pointer_bits": 32,
+        "pair_bytes": 48,
+        "checksum": 0
+      },
+      "retained_saving_bytes": 34464,
+      "peak_saving_bytes": 78148
+    }
+  },
+  "baseline_source": {
+    "source": "modules\\ui_shared\\src\\ui\\i18n\\resource_pack_registry.cpp",
+    "source_sha256": "aa319b1976df100f61a1eb7f670c9a922c652f77495006598b4e862b7f93656f",
+    "functions": [
+      "decode_escapes",
+      "parse_locale_strings"
+    ]
+  },
+  "current_header_sha256": "88e7664ebcca725205f18bc21bf9a46a3bea034d8098e96f3ef6960cd0486293",
+  "measurement": "C++ allocation request payload through global new/delete; excludes allocator headers, C/LVGL allocations, libc IO and stack",
+  "all_checksums_match": true,
+  "all_release_assertions_passed": true,
+  "actual_esp_heap_or_task_stack_qualified": false,
+  "aprs_enabled_on_esp": false
+}

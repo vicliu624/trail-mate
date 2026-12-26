@@ -25,6 +25,10 @@
 #include <memory>
 #include <new>
 #include <string>
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/ui/aprs_runtime.h"
+#include <cctype>
+#endif
 
 #define CONTACTS_DEBUG 0
 #if CONTACTS_DEBUG
@@ -354,6 +358,14 @@ void hydrate_node_card()
 {
     auto& state = g_contacts_state;
     state.card_peer_valid = false;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    state.card_aprs_valid = state.card_index >= state.card_entries.size() && state.card_index < node_card_count();
+    if (state.card_aprs_valid)
+    {
+        state.selected_index = 0;
+        return;
+    }
+#endif
     if (!state.contact_service || state.card_index >= state.card_entries.size()) return;
     state.card_peer_valid = state.contact_service->readPeer(state.card_entries[state.card_index], state.card_peer).succeeded();
     state.selected_index = state.card_peer_valid ? 0 : -1;
@@ -367,6 +379,17 @@ void refresh_node_card_data()
     const bool same_context = state.card_context_valid && state.card_mode == state.current_mode &&
                               std::strcmp(state.card_query, state.search_query) == 0;
     chat::contacts::PeerBrowseEntry selected{};
+#if defined(TRAIL_MATE_LINUX_APRS)
+    communication::AprsStationId selected_aprs;
+    bool keep_aprs = false;
+    if (same_context)
+        if (const auto* contact = selected_aprs_contact())
+            if (const auto* id = std::get_if<communication::AprsStationId>(&contact->address.value))
+            {
+                selected_aprs = *id;
+                keep_aprs = true;
+            }
+#endif
     const bool keep_selection = same_context && state.card_index < state.card_entries.size();
     if (keep_selection) selected = state.card_entries[state.card_index];
     std::vector<chat::contacts::PeerBrowseEntry> next;
@@ -375,6 +398,36 @@ void refresh_node_card_data()
     const auto status = service.browsePeers(view, state.search_query, next);
     if (!status.succeeded()) return; // A busy directory must not erase the current card.
     state.card_entries.swap(next);
+#if defined(TRAIL_MATE_LINUX_APRS)
+    state.aprs_entries.clear();
+    if (auto* aprs = ::platform::ui::aprs::service())
+    {
+        std::array<communication::ContactView, 256> contacts{};
+        ::aprs::PageResult page;
+        if (aprs->contacts({0, 256}, contacts.data(), contacts.size(), page) == radio_link::Error::None)
+        {
+            std::string query(state.search_query);
+            std::transform(query.begin(), query.end(), query.begin(), [](unsigned char c)
+                           { return static_cast<char>(std::tolower(c)); });
+            for (std::size_t i = 0; i < page.written; ++i)
+            {
+                const auto& contact = contacts[i];
+                const auto* id = std::get_if<communication::AprsStationId>(&contact.address.value);
+                if (!id) continue;
+                const bool visible = state.current_mode == ContactsMode::Contacts ? contact.favorite && !contact.ignored : state.current_mode == ContactsMode::Ignored ? contact.ignored
+                                                                                                                                                                       : !contact.ignored;
+                if (!visible) continue;
+                std::string name(contact.display_name.bytes.data(), contact.display_name.size);
+                name += ' ';
+                name.append(id->callsign.bytes.data(), id->callsign.size);
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c)
+                               { return static_cast<char>(std::tolower(c)); });
+                if (!query.empty() && name.find(query) == std::string::npos) continue;
+                state.aprs_entries.push_back(contact);
+            }
+        }
+    }
+#endif
     if (!same_context) state.card_index = 0;
     if (keep_selection)
     {
@@ -385,13 +438,25 @@ void refresh_node_card_data()
                 break;
             }
     }
-    if (state.card_index >= state.card_entries.size()) state.card_index = 0;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (keep_aprs)
+        for (std::size_t i = 0; i < state.aprs_entries.size(); ++i)
+        {
+            const auto& id = std::get<communication::AprsStationId>(state.aprs_entries[i].address.value);
+            if (id.ssid == selected_aprs.ssid && id.callsign.size == selected_aprs.callsign.size && std::equal(id.callsign.bytes.begin(), id.callsign.bytes.begin() + id.callsign.size, selected_aprs.callsign.bytes.begin()))
+            {
+                state.card_index = state.card_entries.size() + i;
+                break;
+            }
+        }
+#endif
+    if (state.card_index >= node_card_count()) state.card_index = 0;
     state.card_mode = state.current_mode;
     state.card_context_valid = true;
     std::snprintf(state.card_query, sizeof(state.card_query), "%.*s",
                   static_cast<int>(sizeof(state.card_query) - 1), state.search_query);
     // Release full projections left by another mode; only one peer is hydrated.
-    state.total_items = state.card_entries.size();
+    state.total_items = node_card_count();
     hydrate_node_card();
     ++state.contacts_data_revision;
 }

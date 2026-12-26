@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "status": "Native interoperability not accepted",
+  "paired_trial": "k10-kernel-module-trial-7",
+  "iq_sha256": "7a817b6bd485e42bf72d38c613546b0be4c56a3462e42f0e13c69efa1cf95f03",
+  "iq_bytes": 192000000,
+  "sample_rate": 6000000,
+  "rx_lo_hz": 2404000000,
+  "capture_seconds": 8,
+  "dma_complex_samples": 2097152,
+  "no_iq_network_stream_during_trial": true,
+  "validated_connection_request": {
+    "channel": 37,
+    "time_us": 1594283.0,
+    "type": 5,
+    "advertiser": "C0:00:00:00:11:53",
+    "target": true,
+    "pdu": "25226d5090af40f05311000000c052bd9aafefd46303180027000000c00303000000002f",
+    "crc_valid": true,
+    "connection": {
+      "access_address": "52bd9aaf",
+      "crc_init": "efd463",
+      "window_size_ms": 3.75,
+      "window_offset_ms": 30.0,
+      "interval_ms": 48.75,
+      "latency": 0,
+      "supervision_ms": 9600,
+      "channel_map": "0300000000",
+      "hop": 15,
+      "sca": 1
+    }
+  },
+  "crc_valid_data_pdus": 232,
+  "radio_ll_version": {
+    "version_hex": "06",
+    "company_identifier_hex": "0504",
+    "subversion_hex": "0208",
+    "company_name": "PHYPLUS Inc",
+    "assignment_source": "https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html"
+  },
+  "same_dma_ack_examples": [
+    {
+      "central": {
+        "channel": 1,
+        "time_us": 1626986.3333333333,
+        "pdu": "03060c0b31011023",
+        "llid": 3,
+        "length": 6,
+        "crc_seed": "63d4ef",
+        "crc_valid": true,
+        "sn": 0,
+        "nesn": 0,
+        "cfo_hz": 25554.625,
+        "control_opcode": 12,
+        "dma_block": 4
+      },
+      "peer_ack": {
+        "channel": 1,
+        "time_us": 1627264.3333333333,
+        "pdu": "0500",
+        "llid": 1,
+        "length": 0,
+        "crc_seed": "63d4ef",
+        "crc_valid": true,
+        "sn": 0,
+        "nesn": 1,
+        "cfo_hz": -223182.921875,
+        "dma_block": 4
+      },
+      "next_central": {
+        "channel": 0,
+        "time_us": 1675735.3333333333,
+        "pdu": "03060c0b31011023",
+        "llid": 3,
+        "length": 6,
+        "crc_seed": "63d4ef",
+        "crc_valid": true,
+        "sn": 0,
+        "nesn": 0,
+        "cfo_hz": 26309.92578125,
+        "control_opcode": 12,
+        "dma_block": 4
+      },
+      "estimated_tifs_us": 150.0,
+      "same_contiguous_dma_block": true,
+      "peer_nesn_acknowledges_central_sn": true,
+      "central_repeats_previous_sn": true
+    },
+    {
+      "central": {
+        "channel": 0,
+        "time_us": 1675735.3333333333,
+        "pdu": "03060c0b31011023",
+        "llid": 3,
+        "length": 6,
+        "crc_seed": "63d4ef",
+        "crc_valid": true,
+        "sn": 0,
+        "nesn": 0,
+        "cfo_hz": 26309.92578125,
+        "control_opcode": 12,
+        "dma_block": 4
+      },
+      "peer_ack": {
+        "channel": 0,
+        "time_us": 1676013.3333333333,
+        "pdu": "1500",
+        "llid": 1,
+        "length": 0,
+        "crc_seed": "63d4ef",
+        "crc_valid": true,
+        "sn": 0,
+        "nesn": 1,
+        "cfo_hz": -229243.703125,
+        "dma_block": 4
+      },
+      "next_central": {
+        "channel": 0,
+        "time_us": 1724484.3333333333,
+        "pdu": "03060c0b31011023",
+        "llid": 3,
+        "length": 6,
+        "crc_seed": "63d4ef",
+        "crc_valid": true,
+        "sn": 0,
+        "nesn": 0,
+        "cfo_hz": 34028.79296875,
+        "control_opcode": 12,
+        "dma_block": 4
+      },
+      "estimated_tifs_us": 150.0,
+      "same_contiguous_dma_block": true,
+      "peer_nesn_acknowledges_central_sn": true,
+      "central_repeats_previous_sn": true
+    }
+  ],
+  "relative_tx_frequency_separation_hz": 246667.79368106477,
+  "frequency_measurement_limit": "No externally calibrated absolute RF reference was used; this is a relative packet-frequency observation.",
+  "conclusion": "Some CRC-valid timely peer ACKs are visible over the air while the central repeats its previous sequence number. This precedes host APRS parsing.",
+  "not_proven": "Carrier offset is not yet demonstrated as the sole cause, and absolute transmitter compliance is not established.",
+  "raw_artifacts": ".codex-build/ble-native-gatt-local-1"
+}

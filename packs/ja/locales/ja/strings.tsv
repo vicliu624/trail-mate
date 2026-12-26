@@ -951,3 +951,391 @@ Track	Track
 History unavailable	履歴を表示できません
 Team message history was not saved	チームメッセージの履歴を保存できませんでした
 Sent, but history was not saved	送信済みですが、履歴を保存できませんでした
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	%u 件選択中
+%ud ago	%u 日前
+%uh ago	%u 時間前
+%um ago	%u 分前
+%us ago	%u 秒前
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u（新着 %u 件）
+APRS / Beacon	APRS / ビーコン
+APRS / Display & map	APRS / 表示と地図
+APRS / General	APRS / 一般
+APRS / Messages	APRS / メッセージ
+APRS / Notifications	APRS / 通知
+APRS / Position	APRS / 位置
+APRS / Radio	APRS / 無線機
+APRS / Saved positions	APRS / 保存済み位置
+APRS / Smart beacon	APRS / スマートビーコン
+APRS / Status texts	APRS / ステータステキスト
+APRS / Symbols	APRS / シンボル
+APRS Internet	APRS インターネット
+APRS Local	APRS ローカル
+APRS RF	APRS 無線
+APRS map layer	APRS 地図レイヤー
+APRS message / maximum 67 bytes	APRS メッセージ / 最大 67 バイト
+APRS settings	APRS 設定
+APRS source unknown	APRS 送信元不明
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS（予約）
+APRS-IS / Reserved	APRS-IS / 予約
+Accepted UTC required	信頼できる UTC 時刻が必要
+Active entries	有効な項目数
+Active profile	使用中のプロファイル
+Active status	使用中のステータス
+Active symbol	使用中のシンボル
+Adapter	アダプター
+Alert duration (s)	通知時間（秒）
+Altitude (m)	高度（m）
+Auto reconnect	自動再接続
+Automatic beacon	自動ビーコン
+Backend unavailable	サービス利用不可
+Beacon	ビーコン
+Beacon path	ビーコン経路
+Bicycle	自転車
+Bluetooth scan failed	Bluetooth 検索失敗
+Bluetooth unavailable	Bluetooth 利用不可
+Bulletin subscriptions	掲示情報の購読
+Bulletins	掲示情報
+Callsign	コールサイン
+Car	自動車
+Clock sync on connect	接続時に時計を同期
+Compose message	メッセージを作成
+Connect / disconnect	接続 / 切断
+Connecting	接続中
+Connection error	接続エラー
+Default route	既定の経路
+Destination filter	宛先フィルター
+Diagnostics	診断
+Disconnected	切断済み
+Discovering	サービス検索中
+Dismiss	閉じる
+Dismiss (keeps unread)	閉じる（未読のまま）
+Display & map	表示と地図
+Entry 1	項目 1
+Entry 2	項目 2
+Entry 3	項目 3
+Entry 4	項目 4
+Entry 5	項目 5
+Entry 6	項目 6
+Entry 7	項目 7
+Entry 8	項目 8
+Fast interval (ms)	高速時の間隔（ms）
+Fast speed (kn)	高速のしきい値（kn）
+Firmware: %s	ファームウェア：%s
+Forwarding requested	受信転送を要求済み
+General & identity	一般と識別情報
+Group addressees	グループ宛先
+Groups	グループ
+Handshaking	ハンドシェイク中
+Hop 1 call-SSID	ホップ 1 コールサイン-SSID
+Hop 2 call-SSID	ホップ 2 コールサイン-SSID
+Hop 3 call-SSID	ホップ 3 コールサイン-SSID
+Hop 4 call-SSID	ホップ 4 コールサイン-SSID
+Hop 5 call-SSID	ホップ 5 コールサイン-SSID
+Hop 6 call-SSID	ホップ 6 コールサイン-SSID
+Hop 7 call-SSID	ホップ 7 コールサイン-SSID
+Hop 8 call-SSID	ホップ 8 コールサイン-SSID
+Include altitude	高度を含める
+Include motion	移動情報を含める
+Internet	インターネット
+Internet to RF	インターネットから無線へ
+Invalid %s	%s が無効です
+Item	アイテム
+Latest messages	最新のメッセージ
+Latitude (deg)	緯度（度）
+Local GNSS	本体 GNSS
+Longitude (deg)	経度（度）
+Manual	手動
+Manual position	手動位置
+Max fix age (ms)	測位の最大経過時間（ms）
+Maximum attempts	最大試行回数
+Message path	メッセージ経路
+Messaging capable	メッセージ対応
+Mic-E	Mic-E
+Min turn gap (ms)	方向変更時の最小間隔（ms）
+Min turn speed (kn)	方向変更の最低速度（kn）
+Minimum gap (ms)	最小間隔（ms）
+Mode	モード
+Newer messages	新しいメッセージ
+No radios found	無線機が見つかりません
+Not configured	未設定
+Notifications	通知
+Object	オブジェクト
+Older messages	以前のメッセージ
+Other	その他
+Overlay (empty / 0-9 / A-Z)	重ね文字（空欄 / 0-9 / A-Z）
+Passcode	パスコード
+Path entries	経路の項目数
+Path: %s	経路：%s
+Path: direct	経路：直接
+Person	人
+Port	ポート
+Position ambiguity	位置の曖昧さ
+Position configured	位置設定済み
+Position source	位置情報源
+Private messages	個別メッセージ
+Profile 1 / Vehicle	プロファイル 1 / 車
+Profile 2 / Cycling	プロファイル 2 / 自転車
+Profile 3 / Walking	プロファイル 3 / 徒歩
+RF path	無線経路
+RF to Internet	無線からインターネットへ
+RF transmit	無線送信
+RX %u / ingress loss %u / capture loss %u	受信 %u / 入力損失 %u / 記録損失 %u
+Radio	無線機
+Radio adapter	無線機アダプター
+Radio busy; try again	無線機が使用中です。再試行してください
+Radio connection	無線機接続
+Received %s / %s	受信：%s / %s
+Receiving	受信中
+Report popups	レポートのポップアップ
+Report sounds	レポートの通知音
+Request ACK	受信確認を要求
+Save & use	保存して使用
+Saved	保存済み
+Saved position 1	保存済み位置 1
+Saved position 10	保存済み位置 10
+Saved position 2	保存済み位置 2
+Saved position 3	保存済み位置 3
+Saved position 4	保存済み位置 4
+Saved position 5	保存済み位置 5
+Saved position 6	保存済み位置 6
+Saved position 7	保存済み位置 7
+Saved position 8	保存済み位置 8
+Saved position 9	保存済み位置 9
+Saved positions	保存済み位置
+Saved slot	保存先スロット
+Scan again	再検索
+Scan request rejected; try again	検索要求が拒否されました。再試行してください
+Scanning	検索中
+Scanning... select your K10 Pro	検索中…K10 Pro を選択してください
+Selected device	選択した機器
+Send beacon now	今すぐビーコン送信
+Server	サーバー
+Server filter	サーバーフィルター
+Settings / APRS	設定 / APRS
+Show age	経過時間を表示
+Show distance	距離を表示
+Show path	経路を表示
+Slot 1	スロット 1
+Slot 10	スロット 10
+Slot 2	スロット 2
+Slot 3	スロット 3
+Slot 4	スロット 4
+Slot 5	スロット 5
+Slot 6	スロット 6
+Slot 7	スロット 7
+Slot 8	スロット 8
+Slot 9	スロット 9
+Slow interval (ms)	低速時の間隔（ms）
+Slow speed (kn)	低速のしきい値（kn）
+Smart	スマート
+Smart beacon	スマートビーコン
+Smart profile 1	スマートプロファイル 1
+Smart profile 2	スマートプロファイル 2
+Smart profile 3	スマートプロファイル 3
+Sound events	音による通知
+Starting scan...	検索を開始しています…
+Station categories	局の分類
+Status 1 (60 B)	ステータス 1（60 バイト）
+Status 2 (60 B)	ステータス 2（60 バイト）
+Status 3 (60 B)	ステータス 3（60 バイト）
+Status 4 (60 B)	ステータス 4（60 バイト）
+Status 5 (60 B)	ステータス 5（60 バイト）
+Status every N	N 回ごとにステータスを付加
+Status texts	ステータステキスト
+Stopping	停止中
+Symbol presets	シンボルのプリセット
+Timed	定期
+Timed interval (ms)	定期間隔（ms）
+Turn angle (deg)	方向変更角度（度）
+Turn slope	方向変更係数
+Wake screen	画面を点灯
+Weather	気象
+Yaesu radio	八重洲無線機
+just now	たった今
+time unknown	時刻不明
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / 無線
+APRS / Symbol	APRS / シンボル
+APRS ACK received	APRS 受信確認済み
+ATV	アマチュアテレビ（ATV）
+Advisory	注意報
+Aid station	救護所
+Aircraft	航空機
+Ambiguous	不明確
+Ambulance	救急車
+Area	領域
+BBS	電子掲示板（BBS）
+Balloon	気球
+Balloon / rocket	気球 / ロケット
+Bank / ATM	銀行 / ATM
+Beacon queued; waiting for a fresh position	ビーコン待機中。新しい位置を待っています
+Beacon unavailable: check APRS and RF TX	ビーコン利用不可：APRS と無線送信設定を確認
+Box	四角枠
+Boy Scouts	ボーイスカウト
+Bus	バス
+Callsign: 1-6 uppercase letters or digits	コールサイン：英大文字または数字で 1～6 文字
+Campground	キャンプ場
+Canceled	キャンセル済み
+Canoe	カヌー
+Church	教会
+Circle	円
+Civil defense	民間防衛
+Cloud	雲
+Coast Guard	沿岸警備隊
+Contact save failed	連絡先を保存できませんでした
+DX cluster	DX クラスター
+DX spot	DX 情報
+Depot	補給所
+Digipeater	デジピーター
+Direction finding	方向探知
+Dish antenna	パラボラアンテナ
+Dog	犬
+Earthquake	地震
+Emergency	緊急事態
+Emergency operations	緊急対策本部
+Enable the radio adapter first	先に無線機アダプターを有効にしてください
+Event / eyeball	イベント / 対面交信
+Failed / rejected	失敗 / 拒否
+File server	ファイルサーバー
+Fire	火災
+Fire department	消防署
+Fire truck	消防車
+Flooding	洪水
+Fuel station	ガソリンスタンド
+Funnel cloud	漏斗雲
+Future prediction	予測される暴風雨の位置
+GPS symbol	GPS シンボル
+Gale	強風
+Gateway	ゲートウェイ
+Girl Scouts	ガールスカウト
+Glider	グライダー
+Grid square	グリッドロケーター
+HF gateway	短波ゲートウェイ
+Haze / hazard	もや / 危険
+Helicopter	ヘリコプター
+Horse	馬
+Hospital	病院
+Hotel	ホテル
+House	住宅
+Hurricane	ハリケーン
+IOTA	IOTA 島との交信
+Incident	事故現場
+Incident command	現場指揮所
+Information kiosk	案内所
+Invalid value	無効な値
+Jeep	ジープ
+Kenwood radio	ケンウッド無線機
+Laptop	ノートパソコン
+Large aircraft	大型航空機
+Lighthouse	灯台
+Logged-on user	ログイン中の利用者
+MODIS station	MODIS 観測局
+MacAPRS	MacAPRS 局
+Mail	郵便
+Message queued	メッセージ待機中
+Message request rejected	メッセージ要求が拒否されました
+Mic-E repeater	Mic-E レピーター
+Military service	軍事補助通信
+Mobile satellite	移動衛星局
+Motorcycle	オートバイ
+NTS station	NTS 局
+Navigation buoy	航路標識ブイ
+Network node	ネットワークノード
+Node	ノード
+Node info / APRS	ノード情報 / APRS
+Numbered circle	番号付き円
+Obstruction	障害物
+Outcome unknown	送信結果不明
+Overlay digipeater	重ね文字付きデジピーター
+Park	公園
+Parking	駐車場
+Person with overlay	重ね文字付き人物
+Pharmacy	薬局
+Phone	電話
+Pickup truck	ピックアップトラック
+Point of interest	注目地点
+Police	警察
+Power plant	発電所
+Powerboat	モーターボート
+Radio / device	無線機 / 機器
+Radio accepted	無線機が受け付けました
+Radio diagnostics	無線機の診断
+Radio settings rejected	無線機設定が拒否されました
+Rain	雨
+Rain shower	にわか雨
+Recreational vehicle	キャンピングカー
+Red Cross	赤十字
+Red dot	赤い点
+Repeater	レピーター
+Restaurant	レストラン
+Restroom	トイレ
+SSID must be 0-15	SSID は 0～15 にしてください
+Sailboat	帆船
+Save failed / settings unchanged	保存失敗 / 設定は変更されていません
+Saving radio settings...	無線機設定を保存しています…
+School	学校
+Select radio	無線機を選択
+Semi-trailer	セミトレーラー
+Sending	送信中
+Service organization	支援団体
+Settings request rejected	設定要求が拒否されました
+Shelter	避難所
+Ship	船舶
+Skywarn	Skywarn 気象観測
+Sleet	みぞれ
+Small aircraft	小型航空機
+Smoke	煙
+Snowmobile	スノーモービル
+Space shuttle	スペースシャトル
+Special vehicle	特殊車両
+Store	店舗
+Stream switch	TNC ストリーム切替
+Sunny	晴れ
+Symbols / Alternate	シンボル / 代替表
+Symbols / Primary	シンボル / 主表
+TCP/IP station	TCP/IP 局
+Thunderstorm	雷雨
+Tornado	竜巻
+Tractor	トラクター
+Train	列車
+Triangle	三角形
+Truck	トラック
+Truck stop	トラック休憩所
+Unassigned symbol	未割り当てシンボル
+Unavailable in radio-only delivery	無線専用モードでは利用できません
+Unix APRS	Unix APRS 局
+Updating contact...	連絡先を更新しています…
+VORTAC	VORTAC 航法援助施設
+Value sign	数値標識
+Van	バン
+Vehicle	車両
+Voice node	音声ノード
+Wait for the settings commit	設定の保存完了を待ってください
+Waiting APRS ACK	APRS 受信確認待ち
+Water station	給水所
+Weather service	気象サービス
+Weather site	気象観測地点
+Weather station	気象観測局
+Wheelchair	車椅子
+WinAPRS	WinAPRS 局
+Work zone	工事区間
+X	交差記号
+Yagi antenna	八木アンテナ
+Unknown symbol	不明なシンボル
+Bidirectional iGate	双方向 iGate
+Receive-only iGate	受信専用 iGate
+One-hop TX iGate	1 ホップ送信 iGate
+Two-hop TX iGate	2 ホップ送信 iGate
+Mic-E report	Mic-E レポート
+Position report	位置レポート
+Weather report	気象レポート
+Object report	オブジェクトレポート
+Item report	アイテムレポート
+Status report	ステータスレポート
+Other report	その他のレポート
+Unknown report	不明なレポート

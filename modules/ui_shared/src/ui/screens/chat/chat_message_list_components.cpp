@@ -23,6 +23,12 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "aprs_runtime/conversation_projection.h"
+#include "platform/ui/aprs_runtime.h"
+#include "ui_aprs_runtime/pages.h"
+#include <array>
+#endif
 
 #ifndef CHAT_MESSAGE_LIST_LOG_ENABLE
 #define CHAT_MESSAGE_LIST_LOG_ENABLE 0
@@ -491,6 +497,16 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
         chat::ui::message_list::input::init(this, &input_controller_);
     }
     CHAT_MESSAGE_LIST_LOG("[ChatMessageList] ctor input_group=%p\n", input_controller_.group());
+#if defined(TRAIL_MATE_LINUX_APRS)
+    add_timer([](lv_timer_t* timer)
+              {
+                  auto* screen=static_cast<ChatMessageListScreen*>(lv_timer_get_user_data(timer));
+                  if(!screen->guard_||!screen->guard_->alive||ui_is_overlay_active())return;
+                  auto* service=::platform::ui::aprs::service();if(!service)return;::aprs::PageResult result;
+                  service->conversations({0,0},nullptr,0,result);
+                  if(screen->aprs_rebuild_pending_||result.revision!=screen->aprs_revision_){screen->aprs_rebuild_pending_=false;screen->aprs_revision_=result.revision;screen->rebuildList();} },
+              500, this, TimerDomain::ScreenGeneral);
+#endif
 }
 
 ChatMessageListScreen::~ChatMessageListScreen()
@@ -612,6 +628,9 @@ void ChatMessageListScreen::setSelectedConversation(const chat::ConversationId& 
     selected_index_ = -1;
     for (size_t i = 0; i < items_.size(); ++i)
     {
+#if defined(TRAIL_MATE_LINUX_APRS)
+        if (items_[i].aprs) continue;
+#endif
         if (items_[i].conv == conv)
         {
             setSelected(static_cast<int>(i));
@@ -629,6 +648,9 @@ bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* con
     if (selected_index_ >= 0 &&
         selected_index_ < static_cast<int>(items_.size()))
     {
+#if defined(TRAIL_MATE_LINUX_APRS)
+        if (items_[selected_index_].aprs) return false;
+#endif
         *conv = items_[selected_index_].conv;
         return true;
     }
@@ -643,6 +665,9 @@ bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* con
             {
                 if (item.btn == focused)
                 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+                    if (item.aprs) return false;
+#endif
                     *conv = item.conv;
                     return true;
                 }
@@ -675,6 +700,9 @@ lv_obj_t* ChatMessageListScreen::getItemButton(size_t index) const
 
 bool ChatMessageListScreen::openSelectedActionMenu()
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (openAprsSelection(false, true)) return true;
+#endif
     if (!guard_ || !guard_->alive)
     {
         return false;
@@ -700,6 +728,45 @@ void ChatMessageListScreen::setActionCallback(
     action_cb_ = cb;
     action_cb_user_data_ = user_data;
 }
+
+#if defined(TRAIL_MATE_LINUX_APRS)
+bool ChatMessageListScreen::openAprsSelection(bool information, bool actions)
+{
+    if (!guard_ || !guard_->alive || selected_index_ < 0 || selected_index_ >= static_cast<int>(items_.size()) || !items_[selected_index_].aprs) return false;
+    struct Payload
+    {
+        LifetimeGuard* guard;
+        lv_obj_t* parent;
+        communication::ConversationKey key;
+        bool information, actions;
+    };
+    auto* payload = new Payload{guard_, container_, items_[selected_index_].aprs_conversation, information, actions};
+    ++guard_->pending_async;
+    lv_async_call([](void* raw)
+                  {
+                      auto* p=static_cast<Payload*>(raw);auto* guard=p->guard;
+                      if(guard&&guard->alive&&lv_obj_is_valid(p->parent))
+                      {
+                          const auto* station=std::get_if<communication::AprsStationId>(&p->key.peer.value);
+                          if(station&&p->information)::ui::aprs_runtime::openNodeInfo(p->parent,*station);
+                          else if(station&&p->actions)
+                          {
+                              communication::ContactView contact;contact.address=p->key.peer;
+                              if(auto* service=::platform::ui::aprs::service())
+                              {
+                                  std::array<communication::ContactView,256> contacts{};::aprs::PageResult result;
+                                  if(service->contacts({0,256},contacts.data(),contacts.size(),result)==radio_link::Error::None)
+                                      for(std::size_t i=0;i<result.written;++i)if(::aprs::runtime::sameAddress(contacts[i].address,p->key.peer)){contact=contacts[i];break;}
+                              }
+                              ::ui::aprs_runtime::openContactActions(p->parent,contact);
+                          }
+                          else ::ui::aprs_runtime::openConversation(p->parent,p->key);
+                      }
+                      if(guard){--guard->pending_async;if(guard->owner_dead&&!guard->alive&&!guard->pending_async)delete guard;}delete p; },
+                  payload);
+    return true;
+}
+#endif
 
 void ChatMessageListScreen::updateBatteryFromBoard()
 {
@@ -1113,6 +1180,20 @@ void ChatMessageListScreen::openDeleteConfirm(const chat::ConversationId& conv)
 // ------------------------------------------------
 void ChatMessageListScreen::rebuildList()
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (ui_is_overlay_active())
+    {
+        aprs_rebuild_pending_ = true;
+        return;
+    }
+    bool had_aprs = false;
+    communication::ConversationKey selected_aprs;
+    if (selected_index_ >= 0 && selected_index_ < static_cast<int>(items_.size()) && items_[selected_index_].aprs)
+    {
+        had_aprs = true;
+        selected_aprs = items_[selected_index_].aprs_conversation;
+    }
+#endif
     if (!guard_ || !guard_->alive || !list_panel_ || !lv_obj_is_valid(list_panel_))
     {
         return;
@@ -1133,10 +1214,60 @@ void ChatMessageListScreen::rebuildList()
     std::vector<chat::ConversationMeta> filtered;
     buildFilteredConversations(filtered);
 
+#if defined(TRAIL_MATE_LINUX_APRS)
+    struct DisplayRow
+    {
+        chat::ConversationMeta meta;
+        bool aprs = false;
+        communication::ConversationKey key;
+    };
+    std::vector<DisplayRow> combined;
+    for (const auto& conv : filtered) combined.push_back({conv, false, {}});
+    if (auto* service = ::platform::ui::aprs::service())
+    {
+        std::array<::aprs::ConversationView, 256> rows{};
+        ::aprs::PageResult result;
+        if (service->conversations({0, 256}, rows.data(), rows.size(), result) == radio_link::Error::None)
+            for (std::size_t i = 0; i < result.written; ++i)
+            {
+                const auto& row = rows[i];
+                const bool direct = std::holds_alternative<communication::AprsStationId>(row.key.peer.value);
+                if (filter_mode_ != FilterMode::All && filter_mode_ != (direct ? FilterMode::Direct : FilterMode::Broadcast)) continue;
+                DisplayRow display;
+                display.aprs = true;
+                display.key = row.key;
+                // Display-only metadata reuses existing row widgets. Its default
+                // mesh identity never leaves this projection or enters actions.
+                display.meta.name = "[APRS] " + std::string(row.title.bytes.data(), row.title.size);
+                display.meta.preview.assign(row.latest.text.bytes.data(), row.latest.text.size);
+                display.meta.unread = row.unread;
+                display.meta.last_timestamp = row.latest.source.has_epoch ? static_cast<std::uint32_t>(std::min<std::uint64_t>(row.latest.source.epoch_seconds, UINT32_MAX)) : 0;
+                std::string query(search_query_), haystack = display.meta.name + " " + display.meta.preview;
+                auto lower = [](unsigned char c)
+                { return static_cast<char>(std::tolower(c)); };
+                std::transform(query.begin(), query.end(), query.begin(), lower);
+                std::transform(haystack.begin(), haystack.end(), haystack.begin(), lower);
+                if (!query.empty() && haystack.find(query) == std::string::npos) continue;
+                combined.push_back(std::move(display));
+            }
+        aprs_revision_ = result.revision;
+    }
+    std::stable_sort(combined.begin(), combined.end(), [](const auto& a, const auto& b)
+                     { return a.meta.last_timestamp > b.meta.last_timestamp; });
+    for (const auto& display : combined)
+    {
+        const auto& conv = display.meta;
+#else
     for (const auto& conv : filtered)
     {
+#endif
         MessageItem item{};
-        item.conv = conversation_id_for_item(conv);
+#if defined(TRAIL_MATE_LINUX_APRS)
+        item.aprs = display.aprs;
+        item.aprs_conversation = display.key;
+        if (!item.aprs)
+#endif
+            item.conv = conversation_id_for_item(conv);
         item.unread_count = conv.unread;
 
         // ----- Layout -----
@@ -1231,6 +1362,15 @@ void ChatMessageListScreen::rebuildList()
     {
         setSelectedConversation(previous_selected);
     }
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (had_aprs)
+        for (std::size_t i = 0; i < items_.size(); ++i)
+            if (items_[i].aprs && ::aprs::runtime::sameAddress(items_[i].aprs_conversation.local, selected_aprs.local) && ::aprs::runtime::sameAddress(items_[i].aprs_conversation.peer, selected_aprs.peer))
+            {
+                setSelected(static_cast<int>(i));
+                break;
+            }
+#endif
 
     if (use_group_navigation())
     {
@@ -1317,6 +1457,13 @@ void ChatMessageListScreen::item_event_cb(lv_event_t* e)
         if (screen->items_[i].btn == item)
         {
             screen->setSelected(static_cast<int>(i));
+#if defined(TRAIL_MATE_LINUX_APRS)
+            if (screen->items_[i].aprs)
+            {
+                screen->openAprsSelection(false, true);
+                return;
+            }
+#endif
             normalize_touch_focus_tree(screen->container_);
             CHAT_MESSAGE_LIST_LOG("[ChatMessageList] item_click matched index=%u selected_after=%d peer=%lu\n",
                                   static_cast<unsigned>(i),
@@ -1492,6 +1639,25 @@ void ChatMessageListScreen::page_shortcut_cb(lv_event_t* e)
     }
 
     const uint32_t key = lv_event_get_key(e);
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (auto* group = screen->input_controller_.group())
+        if (auto* focused = lv_group_get_focused(group))
+            for (std::size_t index = 0; index < screen->items_.size(); ++index)
+                if (screen->items_[index].btn == focused)
+                {
+                    screen->setSelected(static_cast<int>(index));
+                    break;
+                }
+    if (screen->selected_index_ >= 0 && screen->selected_index_ < static_cast<int>(screen->items_.size()) && screen->items_[screen->selected_index_].aprs)
+    {
+        if (key == LV_KEY_ENTER || key == ' ' || key == 'c' || key == 'C' || key == 'i' || key == 'I')
+        {
+            screen->openAprsSelection(key == 'i' || key == 'I', key == LV_KEY_ENTER || key == ' ');
+            lv_event_stop_processing(e);
+            return;
+        }
+    }
+#endif
     chat::ConversationId conv{};
     const bool has_selected = screen->tryGetSelectedConversation(&conv);
     if ((key == LV_KEY_ENTER || key == ' ') && has_selected)

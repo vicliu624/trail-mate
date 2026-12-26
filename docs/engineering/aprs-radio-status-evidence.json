@@ -1,0 +1,34 @@
+{
+  "pause_before": {
+    "exit_code": 1,
+    "private_store_only": true,
+    "capture_sha256": "216ef66360dae436f2848664bea8a7027e825d5b9ca6337a343e8b0275279bca",
+    "log_sha256": "5e86e4985dcba96ae71b4e16805e3862c49af917b2e9e3adb3598c8e6371a90a"
+  },
+  "pause_after": {
+    "exit_code": 0,
+    "private_store_only": true,
+    "capture_sha256": "6a3e30c159e037640b9288be601a3eb97118aa59ee1204c82e24087ef8d5c837",
+    "log_sha256": "87cc0d381389bf6fb2ede4894985a31285eb6d30a8199a9e83cc0a808cfbc6de"
+  },
+  "diagnostics": {
+    "exit_code": 0,
+    "private_bus_only": true,
+    "real_hci_accessed": false,
+    "capture_sha256": "8b926146cee03c5d5982dafd8e98bdc83141a89c0b432c2837c35aeb82b0e83e",
+    "files": {
+      "capture.log": "782ac3c98b79975f7d2d935ca51f9bd645eebd5061bd99087ededbb24cb9f156",
+      "peer.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events.json": "feb2c8940e56c9a7eab9526cf5c9935fe32c5dc3c4c2ef83e98b1ec5bd34599f",
+      "bus.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "images/dashboard.png": "7338c6fc70c54b115b0fdf7eabced2bdb360ddf355bec62250b022791587f0bd",
+      "state/logs/lora.log": "17682eca46f06103e96de858ac3a85da94f98c92e562e3cbd9a7c1c4b1da5f54",
+      "state/logs/gps.log": "fe276052f970f28c05c253bd5ce9e5206ce0ec777d15677103022d0c9774bfda"
+    }
+  },
+  "qualification": {
+    "private_instances_only": true,
+    "physical_radio_qualified": false,
+    "installed_in_dev13": false
+  }
+}

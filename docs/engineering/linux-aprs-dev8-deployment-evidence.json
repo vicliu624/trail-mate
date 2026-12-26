@@ -1,0 +1,35 @@
+{
+  "version": "1.2.4+aprs.20261202.8",
+  "package_sha256": "c800095280549f454fc888ed9ab3096364f8158dba791862a7252fc82ba36aa9",
+  "backup": "/var/backups/trailmate-cardputer-zero/aprs-20261202-before-dev8",
+  "userdata_backed_up": true,
+  "dpkg_verified": true,
+  "retained_resources_verified": true,
+  "changed_old_files": [
+    "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+    "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev"
+  ],
+  "normal_launcher_smoke": {
+    "version": "1.2.4+aprs.20261202.8",
+    "executable": "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+    "sha256": "122243eaf5d0bc4a35fa0c72d2d920d0984f95fbb39b4ee284f19d9bf329df12",
+    "exit_code": 0,
+    "user": "pi",
+    "normal_user_state": true,
+    "physical_applaunch_handoff_verified": false,
+    "stable_production_radio_verified": false
+  },
+  "ui_ready_verified": true,
+  "ui_ready_marker": "[BOOT][UI] ready waking=0",
+  "normal_desktop_entry_verified": true,
+  "esp32_aprs_enabled": false,
+  "guarded_native_single_rf_rx_matched": true,
+  "stable_production_radio_verified": false,
+  "physical_applaunch_handoff_verified": false,
+  "full_feature_acceptance": "incomplete",
+  "output_files": {
+    "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero": "122243eaf5d0bc4a35fa0c72d2d920d0984f95fbb39b4ee284f19d9bf329df12",
+    "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev": "96da78cb824c3ffe70d9d1033a338f7ea933664d1c0b33fcf16a16720201f544",
+    "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-applaunch": "f92b3b10d57e43dbdf61d48ad87f57b2c01e5716ecd8c0603c2c34f227a98d9b"
+  }
+}

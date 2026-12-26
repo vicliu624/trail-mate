@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "status": "Software regressions passed; included in installed dev9 engineering build",
+  "intent_ordering_before": {
+    "phase": "red",
+    "exit_code": 3,
+    "expected_result_observed": true,
+    "binary_sha256": "1f7ec5782f4e44dd379f9ea13494046b0c02797905f53267e680d830485eb8b4",
+    "source_sha256": "5c853c2484f78662bfd05a4873b8b6dd839dd1ea1c3918bea07fdfde55a24341",
+    "test_sha256": "7072af9a4fe0f990de8cd93abe89fa0e7e35119d25aa4c25dfddcd141169eed7"
+  },
+  "intent_ordering_after": {
+    "phase": "green",
+    "exit_code": 0,
+    "expected_result_observed": true,
+    "binary_sha256": "1f7f5340eff250c181a73d39e345e5a334ed050639ae9d3f841f31287fcc2bae",
+    "source_sha256": "45f6c848d8896ef696e61b16d26f81f7ae51f1c3efb8043a5ec53635b2e389ec",
+    "test_sha256": "7072af9a4fe0f990de8cd93abe89fa0e7e35119d25aa4c25dfddcd141169eed7"
+  },
+  "receipt_after_storage_failure_before": {
+    "phase": "red",
+    "exit_code": 3,
+    "expected_result_observed": true,
+    "binary_sha256": "5d45f6efb379b72219a02b84bc9d8e0468176eac3f3f99400b09791b389b389e",
+    "source_sha256": "45f6c848d8896ef696e61b16d26f81f7ae51f1c3efb8043a5ec53635b2e389ec",
+    "test_sha256": "0391717aca2124ae3fa2b17b86e1bf1a875880da3d31f3039c2b5233d30c40b8"
+  },
+  "receipt_after_storage_failure_after": {
+    "phase": "green",
+    "exit_code": 0,
+    "expected_result_observed": true,
+    "binary_sha256": "64c83b5c2349b8e355a66f09f8174b2d213eae175ef7101e303814c82c65be6c",
+    "source_sha256": "84604139d52da28e6ddb4c7e40cb388214557d55bdc203241c123a7ac66e7847",
+    "test_sha256": "0391717aca2124ae3fa2b17b86e1bf1a875880da3d31f3039c2b5233d30c40b8"
+  },
+  "arm64_core": {
+    "exit_code": 0,
+    "binary_sha256": "cac287ac08b70b3e2c160d8dd55a3f4c783b9c546a3f5a864cd44201c2fe7bf8"
+  },
+  "private_runtime_cases": [
+    {
+      "case": "baseline",
+      "exit_code": 0
+    },
+    {
+      "case": "late-local-receipts",
+      "exit_code": 0
+    },
+    {
+      "case": "recovery",
+      "exit_code": 0
+    }
+  ],
+  "private_delayed_local_receipts": {
+    "private_peer_pid_verified": true,
+    "production_probe_exit": 0,
+    "rx_frames": 4,
+    "raw_chunks": 13,
+    "notification_before_write_ack": true,
+    "le_filter_before_discovery": true,
+    "le_filter_setups": 1,
+    "service_owner_recovery": false,
+    "failed_connect_recovery": false,
+    "already_disconnected_cleanup": false,
+    "simulated_tx_commands": 1,
+    "late_local_receipts_ignored": true,
+    "rf_tx_commands": 0,
+    "real_bluetooth_controller_used": false
+  },
+  "verified": [
+    "Sending intent is durable before transport submission.",
+    "A failed intent write prevents message handoff.",
+    "Busy/NoCapacity restore the previous state, throttle retries and do not consume actual transmission attempts.",
+    "Failed rollback stops the task; persisted intent recovers as OutcomeUnknown without automatic replay.",
+    "A valid remote ACK remains eligible after an admitted attempt even if recording local acceptance failed."
+  ],
+  "limits": [
+    "No real radio or RF transmission is used by these regression tests."
+  ],
+  "installed_engineering_build": {
+    "version": "1.2.4+aprs.20261202.9",
+    "source_sha256": "84604139d52da28e6ddb4c7e40cb388214557d55bdc203241c123a7ac66e7847",
+    "normal_entry_exit": 0
+  }
+}

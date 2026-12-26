@@ -1,0 +1,309 @@
+{
+  "schema_version": 1,
+  "status": "Native interoperability not accepted",
+  "wlan_off_gate": {
+    "soft_path": "/sys/class/rfkill/rfkill1/soft",
+    "blocked_utc": 1796153825.1803832,
+    "verified": true
+  },
+  "captures": [
+    {
+      "capture": "ble-native-gatt-local-1",
+      "iq": {
+        "bytes": 192000000,
+        "sha256": "7a817b6bd485e42bf72d38c613546b0be4c56a3462e42f0e13c69efa1cf95f03",
+        "sample_rate": 6000000,
+        "sample_seconds": 8,
+        "elapsed_uptime_seconds": 8.269999999996799,
+        "lo_hz": 2404000000,
+        "buffer_samples": 2097152,
+        "no_iq_network_stream_during_trial": true,
+        "paired_hci_case": "k10-kernel-module-trial-7"
+      },
+      "crc_valid_data_pdus": 232,
+      "qualified_initial_ack_triples": 3,
+      "ack_visible_but_version_repeated": 2,
+      "ack_visible_and_next_sn_advanced": 1,
+      "relative_carrier_separation_hz": 246667.79368106477,
+      "examples": [
+        {
+          "central": {
+            "channel": 1,
+            "time_us": 1626986.3333333333,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 25554.625,
+            "control_opcode": 12,
+            "dma_block": 4
+          },
+          "peer_ack": {
+            "channel": 1,
+            "time_us": 1627264.3333333333,
+            "pdu": "0500",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 1,
+            "cfo_hz": -223182.921875,
+            "dma_block": 4
+          },
+          "next_central": {
+            "channel": 0,
+            "time_us": 1675735.3333333333,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 26309.92578125,
+            "control_opcode": 12,
+            "dma_block": 4
+          },
+          "estimated_tifs_us": 150.0,
+          "central_repeats_version": true,
+          "central_advances_sn": false
+        },
+        {
+          "central": {
+            "channel": 0,
+            "time_us": 1675735.3333333333,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 26309.92578125,
+            "control_opcode": 12,
+            "dma_block": 4
+          },
+          "peer_ack": {
+            "channel": 0,
+            "time_us": 1676013.3333333333,
+            "pdu": "1500",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 1,
+            "cfo_hz": -229243.703125,
+            "dma_block": 4
+          },
+          "next_central": {
+            "channel": 0,
+            "time_us": 1724484.3333333333,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 34028.79296875,
+            "control_opcode": 12,
+            "dma_block": 4
+          },
+          "estimated_tifs_us": 150.0,
+          "central_repeats_version": true,
+          "central_advances_sn": false
+        },
+        {
+          "central": {
+            "channel": 0,
+            "time_us": 1870733.6666666667,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 24582.568359375,
+            "control_opcode": 12,
+            "dma_block": 5
+          },
+          "peer_ack": {
+            "channel": 0,
+            "time_us": 1871011.6666666667,
+            "pdu": "1500",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 1,
+            "cfo_hz": -222766.421875,
+            "dma_block": 5
+          },
+          "next_central": {
+            "channel": 0,
+            "time_us": 1871243.6666666667,
+            "pdu": "0d00",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "63d4ef",
+            "crc_valid": true,
+            "sn": 1,
+            "nesn": 1,
+            "cfo_hz": 25075.19921875,
+            "dma_block": 5
+          },
+          "estimated_tifs_us": 150.0,
+          "central_repeats_version": false,
+          "central_advances_sn": true
+        }
+      ],
+      "limit": "Selected same-DMA decoded triples; not total loss rate or a full-session observation."
+    },
+    {
+      "capture": "ble-native-gatt-wifioff-1",
+      "iq": {
+        "bytes": 192000000,
+        "sha256": "978fad50971022c14a2a422fdfe23ec848e12417544d5149a1f49a2b1b16f952",
+        "sample_rate": 6000000,
+        "sample_seconds": 8,
+        "elapsed_uptime_seconds": 8.270000000004075,
+        "lo_hz": 2404000000,
+        "buffer_samples": 2097152,
+        "no_iq_network_stream_during_trial": true,
+        "paired_hci_case": "k10-kernel-module-trial-8"
+      },
+      "crc_valid_data_pdus": 158,
+      "qualified_initial_ack_triples": 2,
+      "ack_visible_but_version_repeated": 1,
+      "ack_visible_and_next_sn_advanced": 1,
+      "relative_carrier_separation_hz": 246461.43273185196,
+      "examples": [
+        {
+          "central": {
+            "channel": 1,
+            "time_us": 4060485.6666666665,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "4c925c",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 29647.66796875,
+            "control_opcode": 12,
+            "dma_block": 11
+          },
+          "peer_ack": {
+            "channel": 1,
+            "time_us": 4060763.6666666665,
+            "pdu": "0500",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "4c925c",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 1,
+            "cfo_hz": -218704.609375,
+            "dma_block": 11
+          },
+          "next_central": {
+            "channel": 0,
+            "time_us": 4109235.6666666665,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "4c925c",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 85466.34375,
+            "control_opcode": 12,
+            "dma_block": 11
+          },
+          "estimated_tifs_us": 150.0,
+          "central_repeats_version": true,
+          "central_advances_sn": false
+        },
+        {
+          "central": {
+            "channel": 0,
+            "time_us": 4109235.6666666665,
+            "pdu": "03060c0b31011023",
+            "llid": 3,
+            "length": 6,
+            "crc_seed": "4c925c",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 0,
+            "cfo_hz": 85466.34375,
+            "control_opcode": 12,
+            "dma_block": 11
+          },
+          "peer_ack": {
+            "channel": 0,
+            "time_us": 4109513.6666666665,
+            "pdu": "1500",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "4c925c",
+            "crc_valid": true,
+            "sn": 0,
+            "nesn": 1,
+            "cfo_hz": -214854.59375,
+            "dma_block": 11
+          },
+          "next_central": {
+            "channel": 0,
+            "time_us": 4109745.6666666665,
+            "pdu": "0d00",
+            "llid": 1,
+            "length": 0,
+            "crc_seed": "4c925c",
+            "crc_valid": true,
+            "sn": 1,
+            "nesn": 1,
+            "cfo_hz": 83260.0703125,
+            "dma_block": 11
+          },
+          "estimated_tifs_us": 150.0,
+          "central_repeats_version": false,
+          "central_advances_sn": true
+        }
+      ],
+      "limit": "Selected same-DMA decoded triples; not total loss rate or a full-session observation."
+    }
+  ],
+  "observation": "Timely CRC-valid peer ACKs followed by a repeated central version packet occur in both captures.",
+  "scope": "Two-channel diagnostic connections, selected same-DMA triples, no overall packet-error rate inferred.",
+  "not_proven": "The measured relative carrier separation has not been demonstrated as the sole cause.",
+  "sdr_transmission_triggered": false,
+  "independent_sync_phase_crosscheck": [
+    {
+      "capture": "ble-native-gatt-local-1",
+      "method": "Mean phase rate over identical last six preamble and 32 access-address symbols; 800 kHz low-pass, no GFSK model fitting.",
+      "limits": "Absolute values include sync-pattern modulation imbalance and boundary effects; compare directions sharing the same sync bits.",
+      "medians_hz": {
+        "Pi": 62982.3922316956,
+        "radio": -190395.01679078714
+      },
+      "relative_separation_hz": 253377.40902248275
+    },
+    {
+      "capture": "ble-native-gatt-wifioff-1",
+      "method": "Mean phase rate over identical last six preamble and 32 access-address symbols; 800 kHz low-pass, no GFSK model fitting.",
+      "limits": "Absolute values include sync-pattern modulation imbalance and boundary effects; compare directions sharing the same sync bits.",
+      "medians_hz": {
+        "Pi": 63856.29897468597,
+        "radio": -188530.14140277443
+      },
+      "relative_separation_hz": 252386.44037746039
+    }
+  ]
+}

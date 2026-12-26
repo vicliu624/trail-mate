@@ -1,5 +1,13 @@
 # Cardputer Zero Screenshot Evidence
 
+Source-reading note (2026-11-30): historical empty Contacts captures below do
+not establish its current populated layout. Contacts, Nearby and Ignored now
+use `contacts_node_card_view.h`: one peer card with identity, location/region,
+status and footer navigation. Use current source when extending that surface;
+the older dense row observations are historical. The separate APRS visual review
+under `../images/cardputerzero/aprs-review/` contains fixtures, not new product
+or hardware acceptance screenshots.
+
 ## Current review after CM0 sync
 
 The `../images/cardputerzero/current-review/` directory contains fresh 320 x 170

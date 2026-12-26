@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(aprs_map_marker_slots LANGUAGES CXX)
+enable_testing()
+add_executable(aprs_map_marker_slots_test test_slots.cpp)
+target_compile_features(aprs_map_marker_slots_test PRIVATE cxx_std_17)
+target_include_directories(aprs_map_marker_slots_test PRIVATE
+    ../../modules/ui_aprs_runtime/include ../../modules/radio_aprs_contracts/include)
+if(MSVC)
+    target_compile_options(aprs_map_marker_slots_test PRIVATE /UNDEBUG)
+else()
+    target_compile_options(aprs_map_marker_slots_test PRIVATE -UNDEBUG -Wall -Wextra)
+endif()
+add_test(NAME aprs_map_marker_slots COMMAND aprs_map_marker_slots_test)

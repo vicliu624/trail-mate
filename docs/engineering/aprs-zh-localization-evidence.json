@@ -1,0 +1,54 @@
+{
+  "locale": "zh-Hans",
+  "source_package_version": "1.4.3",
+  "added_translation_keys": 207,
+  "source_checks": {
+    "locale": "zh-Hans",
+    "keys": 1150,
+    "unique_non_ascii_characters": 611,
+    "advertised_range_checks": [
+      {
+        "font": "zh-hans-core",
+        "missing": ""
+      },
+      {
+        "font": "tdeckpro-zh-hans-core",
+        "missing": ""
+      }
+    ],
+    "source_coverage_errors": []
+  },
+  "font_artifacts": [
+    {
+      "font": "tdeckpro-zh-hans-core",
+      "binary_bytes": 131380,
+      "binary_sha256": "8ba2a91903dd1567fd45af1eb53453f9072b7b5b4f9057018866e5008e023ab5",
+      "verified_glyph_mappings": 3205
+    },
+    {
+      "font": "tdeckpro-zh-hans-ext",
+      "binary_bytes": 143588,
+      "binary_sha256": "fbb553389e3adb547e7675d80fc83d5477c85dd2e82f3a46c1ea7bf5a1f939a6",
+      "verified_glyph_mappings": 3589
+    },
+    {
+      "font": "zh-hans-core",
+      "binary_bytes": 220564,
+      "binary_sha256": "d287df69910902d76a080de266fb36aa59f5219e4fee0a92dc4cfb85a4e96ec6",
+      "verified_glyph_mappings": 3205
+    },
+    {
+      "font": "zh-hans-ext",
+      "binary_bytes": 246352,
+      "binary_sha256": "0913e46124b8da4c3128e9514dc4d90f3c2cc25c61a6046bc8305a996fb75263",
+      "verified_glyph_mappings": 3589
+    }
+  ],
+  "glyph_tester": "real LVGL loader, MSVC x64, complete generated charsets",
+  "source_audit_unit_tests": 11,
+  "other_locales_missing_key_occurrences": 2484,
+  "font_ram_metadata_qualified": false,
+  "all_locales_qualified": false,
+  "distribution_archive_published": false,
+  "installed_device_updated": false
+}

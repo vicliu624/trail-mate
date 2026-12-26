@@ -294,10 +294,6 @@ void MinimalLinuxAppFacade::restartDevice()
 {
     services_.restartDevice();
 }
-void MinimalLinuxAppFacade::setPhonePairingPresenter(std::function<bool(const ::platform::linux_runtime::PhonePairingDisplay&)> presenter)
-{
-    services_.setPhonePairingPresenter(std::move(presenter));
-}
 
 ::chat::ui::IChatUiRuntime* MinimalLinuxAppFacade::getChatUiRuntime()
 {

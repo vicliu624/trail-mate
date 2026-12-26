@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(aprs_conversation_projection_tests LANGUAGES CXX)
+enable_testing()
+get_filename_component(REPO "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+add_executable(aprs_conversation_projection_test test_projection.cpp)
+target_compile_features(aprs_conversation_projection_test PRIVATE cxx_std_17)
+target_include_directories(aprs_conversation_projection_test PRIVATE "${REPO}/modules/core_aprs/include" "${REPO}/modules/radio_aprs_contracts/include")
+add_test(NAME aprs_conversation_projection COMMAND aprs_conversation_projection_test)

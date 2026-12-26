@@ -1,0 +1,173 @@
+{
+  "exit_code": 0,
+  "cases": [
+    {
+      "mode": "projection",
+      "exit_code": 0,
+      "output": "Conversation queries: legacy_peak_payload=77824 legacy_allocations_100_queries=100 index_retained_payload=1064 index_size=1064 warm_allocations_1000_queries=0 empty_index_released=1\nConversation differential paging, local/peer SSIDs, groups, shuffled records, revisions, bounds and allocation failure passed"
+    },
+    {
+      "mode": "core",
+      "exit_code": 0,
+      "output": "APRS parsing, durable-before-ACK, dedup, truncation, typed station positions, message radio-vs-APRS evidence and manual beacon tests passed"
+    },
+    {
+      "mode": "core-queries",
+      "exit_code": 0,
+      "output": "Loaded core queries: iterations=1000 cold_index_payload=1064 warm_cpp_allocations=0\nLoaded core C++ allocation payload: constructed=14512 initialized=67984 full_record_requests=1 retained_after_destruction=0"
+    },
+    {
+      "mode": "core-empty",
+      "exit_code": 0,
+      "output": "Empty core C++ allocation payload: constructed=14512 initialized=14512 full_record_requests=0 retained_after_destruction=0"
+    },
+    {
+      "mode": "runtime",
+      "exit_code": 0,
+      "output": "Worker queue/settings commit, disabled radio defaults, unavailable backend, shutdown admission and restart restoration passed (no GIO/hardware)"
+    },
+    {
+      "mode": "receive",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 2,
+        "raw_chunks": 5,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "recovery",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 10,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 2,
+        "service_owner_recovery": true,
+        "failed_connect_recovery": true,
+        "already_disconnected_cleanup": true,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "suspend",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 6,
+        "raw_chunks": 15,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "pending",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 13,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 1,
+        "late_local_receipts_ignored": true,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "message-ui",
+      "exit_code": 0,
+      "radio_and_rf_disabled": true
+    }
+  ],
+  "hashes": {
+    "core-test": "60344cef8f5617c72d81fd613ae13fc1f091d7cd7971b6c6a04171ceef370710",
+    "memory-test": "82c6f9353147afb8a0820ed2a892dfef1cc289592695d7123f4021e38c790c04",
+    "probe": "3f2badf9f0b24ea0f97e61a5ad8030e1fe6b91f26fdb1e4a42c77b44254af763",
+    "runtime-test": "2885ee855b92032a00df3d46e6e4efbace57afe406bce24a2ba6960bc1403bf8",
+    "capture": "1709941dd78718806d23a63ccdab12bcd0ef73a1b8f5595a994ac248a41f3d83",
+    "projection-test": "1d5925740ce325453ae1e092357cb69cee79a80d06a70e6ed510f161a3b24362",
+    "suspend/receipt.json": "d68bf212274818239e46736ea4008493ef50c8d05d9a2ad41d8a195821f9b0a1",
+    "suspend/probe.log": "596d3b2a9398102f94c33eddfea3eaf45278a011b2c8059f62f20f85fafcee72",
+    "pending/receipt.json": "1f3b28b8c57a69623f7457ef9b5140e94017cd8032ddb58631542ca68700d81d",
+    "pending/probe.log": "1c0dfdccd0116a9f7edbf8fbd1d518db5b0ea3e80382d07e8a442cca00caf353",
+    "recovery/receipt.json": "4e747c9d6590fb4c9d07598d000ef19f9240ef52dc3f02b434f113f9e74bd922",
+    "recovery/probe.log": "7e267357962fd627f67506e618229ba12bf2b9d61f4dc9d7c51d4215ed1f6451",
+    "receive/receipt.json": "55b3cb1881aaf7274d33ee9d79797554ad683bb05e37dab8468b79bbad9ac41b",
+    "receive/probe.log": "7c3f1d4049d81f391f2196efda7bfb0f108761e53f59b3a1a3cee1864cbf1533",
+    "fixture": "c7ec421ab02747553382dd21b88840c4f1d46cd6a5be3756b48a3887eb7488ea",
+    "message-ui-current/capture.log": "348dc14e559d839b13ce43d49657106a711536d63269fce01d39744b4d884119"
+  },
+  "real_hci_or_rf_used": false,
+  "installed_application_updated": false,
+  "esp_aprs_enabled": false,
+  "physical_keyboard_lcd_qualified": false,
+  "initial_fixture_failure": "old live-age fixture did not support --message-fixture; nine completed cases were retained",
+  "full_256_distinct_conversations_covered": true,
+  "replacement_storage_same_revision_covered": true,
+  "source_sha256": {
+    "modules/core_aprs/include/aprs_runtime/conversation_projection.h": "865138eeb552dfc2915613154a58bdc58977ddd5c3662b313793b8d55f9f1ed8",
+    "modules/core_aprs/src/service.cpp": "fb9ecdd58fe8bbf534a0d341976cc94d7455b9e1686e1d6ae75d0dbf0cf5933f",
+    "platform/linux/common/src/platform/linux/aprs_runtime.cpp": "e3418428d3dea3aee84a41342a0c9cd44fe2a0674eb0ca00bc3b58b6bf87e5f9",
+    "tests/aprs_conversation_projection/test_projection.cpp": "740d58c3b85ae043e95d5e4e33a92d9f732044ed9007971131c56b60e276e8e3",
+    "tests/aprs_conversation_projection/legacy_projection.h": "a27550e9f0e34c5e41b51dad97b7b5a14801613c6b690a028c4022b79ed9929f",
+    "tests/core_aprs/test_memory.cpp": "1b3bd351b0111f1dc9657f82a7b39ffafcd29862ba8a92b76123915d301dd0b5",
+    "tests/core_aprs/test_service.cpp": "df88e613027ec18a8d4e37e3f16bb1cf9c99964b693e6354f37f9aeecc41a05c",
+    "tests/linux_aprs_runtime/test_message_pages.cpp": "25ac8c6e301f5f02163d9458f35bd17e18d68ae9e1fd4d72233bbfb447b76c61"
+  },
+  "conversation_projection_measurement": {
+    "legacy_peak_cpp_payload_bytes": 77824,
+    "legacy_cpp_allocations_100_queries": 100,
+    "index_retained_cpp_payload_bytes": 1064,
+    "index_size_bytes": 1064,
+    "warm_cpp_allocations_1000_queries": 0,
+    "empty_index_released": true
+  },
+  "actual_core_message_and_conversation_api_iterations": 1000,
+  "differential_datasets": 60,
+  "differential_page_combinations_per_dataset": 90,
+  "source_record_capacity_unchanged": 256,
+  "host_core_runtime_query_tests_and_arm64_builds_passed": true,
+  "native_message_page_render_inspected": true,
+  "native_message_page_sha256": "be6bdbb541efe48e8f86912d0a7a819587d56485b94aef9e19384b6cdb4497c7",
+  "measurement_excludes": [
+    "allocator headers",
+    "C/libc/LVGL allocations",
+    "other runtime objects",
+    "total process memory",
+    "stack and callees",
+    "ESP qualification"
+  ]
+}

@@ -10,6 +10,30 @@ stable firmware release. Hardware support and validation remain target-specific.
 
 ## [Unreleased]
 
+## [1.3.0-rc.2] - 2026-12-26
+
+### Added
+
+- Linux-only APRS service and an extension-based radio packet interface, with
+  UV-K10 Pro as the first Bluetooth adapter. APRS runs alongside the selected
+  mesh protocol; ESP32 APRS and Bluetooth central roles remain disabled.
+- APRS callsign/SSID settings, messages and delivery evidence, contact cards,
+  map symbols, Node info, symbol presets and raw Bluetooth notification capture.
+- APRS localization through the existing language extension, released Simplified
+  Chinese resources, bounded model/query storage and diagnostic retention.
+
+### Changed
+
+- Show the Bluetooth icon on the Linux menu after the radio handshake and
+  forwarding request. Hide it when the radio disconnects.
+
+### Known limitations
+
+- The installed Cardputer Zero candidate exchanged directed APRS messages and
+  an acknowledgement with an SDR test peer at approximately 50 cm. Initial
+  connections can still fail, especially at longer distances. The optional
+  device-specific coexistence helper is installed separately.
+
 ## [1.2.4] - 2026-11-12
 
 ### Fixed

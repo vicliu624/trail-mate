@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "status": "Bounded official Android app positive control; Linux internal-controller acceptance remains open",
+  "handset": {
+    "model": "M2102K1C",
+    "android": "14",
+    "sdk": 34
+  },
+  "app": {
+    "package": "com.walkie_talkie_main",
+    "version": "1.2.0",
+    "version_code": 2012,
+    "apk_sha256": "158783d02a6832f54c7fe2c428bb80c73755483e9efa8f98dedd3e99cfac706f"
+  },
+  "peer": "C0:00:00:00:11:53",
+  "firmware": "8.01.49",
+  "connection": {
+    "hci_complete_epoch": 1796226815.305538,
+    "application_ready_epoch": 1796226817.463,
+    "local_close_requested_epoch": 1796227013.674,
+    "acl_disconnected_epoch": 1796227014.679,
+    "observed_acl_seconds": 199.373462,
+    "unexpected_disconnects_observed": 0,
+    "ended_by_test_owner": true,
+    "end_reason": "0x16 Connection Terminated By Local Host",
+    "att_client_rx_mtu": 517,
+    "att_server_rx_mtu": 247,
+    "negotiated_att_mtu": 247,
+    "remote_features_request_after_hci_complete_ms": 1.383,
+    "remote_features": "2100000000000000",
+    "negotiated_max_tx_octets": 251,
+    "negotiated_max_rx_octets": 251,
+    "final_interval_ms": 15,
+    "supervision_timeout_ms": 5000,
+    "channel_selection_algorithm": 1
+  },
+  "rf_bursts_completed": [
+    {
+      "source": "BI8TCX-13",
+      "destination": "APRS",
+      "information": ">TM RX bench BI8TCX 155430",
+      "ax25_without_fcs": "82a0a4a6404060849270a886b07b03f03e544d2052582062656e63682042493854435820313535343330",
+      "fcs": "10df",
+      "frequency_hz": 430025000,
+      "sample_rate": 2400000,
+      "deviation_hz": 2500,
+      "gain_db": -10.0,
+      "samples": 1796000,
+      "duration_seconds": 0.7483333333333333,
+      "iq_sha256": "860e00056af6836c0cc94bcdbdb5a29f2d8e13f481e0f44ad1d53831946dc952",
+      "transmit_requested": true,
+      "buffer_push_completed": true,
+      "restore_errors": [],
+      "tx_powerdown_after": "1"
+    },
+    {
+      "source": "BI8TCX-13",
+      "destination": "APRS",
+      "information": ">TM RX bench BI8TCX 155527",
+      "ax25_without_fcs": "82a0a4a6404060849270a886b07b03f03e544d2052582062656e63682042493854435820313535353237",
+      "fcs": "abe8",
+      "frequency_hz": 430025000,
+      "sample_rate": 2400000,
+      "deviation_hz": 2500,
+      "gain_db": -10.0,
+      "samples": 1794000,
+      "duration_seconds": 0.7475,
+      "iq_sha256": "810b7d1e65c20ea707c1743d4aab49938c27a2486ad69a9c9e6bb3edc5954363",
+      "transmit_requested": true,
+      "buffer_push_completed": true,
+      "restore_errors": [],
+      "tx_powerdown_after": "1"
+    }
+  ],
+  "matched_receives": [
+    {
+      "notification_bytes": 144,
+      "type": "0x02E1",
+      "k8_crc_valid": true,
+      "ax25_bytes": 42,
+      "ax25_without_fcs": "82a0a4a6404060849270a886b07b03f03e544d2052582062656e63682042493854435820313535343330",
+      "raw_notification": "abcd8800e10284002a00000882a0a4a6404060849270a886b07b03f03e544d2052582062656e636820424938544358203135353433300020020000006c330020be0000006821002000000240720000200100000073000020c3780108dfd70500001400500002000002020000ff0000000004005000010000939401082b0100000100000000000000980100204007dcba",
+      "rf_information": ">TM RX bench BI8TCX 155430"
+    }
+  ],
+  "second_burst_evidence": "Android logcat records a second ATT notification with 146 bytes after the opcode (144-byte value). Its raw payload was not retained; it is not counted as a second exact AX.25 match.",
+  "forwarding_enable_scope": "The observed official app HCI sequence writes 0x02BC but no 0x0323 before RF receive. Forwarding may remain enabled from the earlier Pi trial. This does not prove how the official app enables forwarding from a cold radio state.",
+  "cleanup": {
+    "phone_returned_to_higher_priority_task": true,
+    "returned_at_utc": "2026-12-02T15:57:10Z",
+    "app_stopped": true,
+    "owned_adb_clients_stopped": true,
+    "bluetooth_settings_changed": false,
+    "miohere_data_and_bindings_preserved": true,
+    "pluto_state": [
+      "sleep",
+      "1",
+      "1"
+    ]
+  },
+  "artifact_hashes": {
+    "summary-rf1.btsnoop": "258d2d98f540d1198b56a6381844312fab100aab176452e86aefdd59bf7194bd",
+    "bluetooth-rf1.txt": "205304447aa268b54030bb67f97bc32559684b1fea1bf174cb9e05afda0b688c",
+    "target-hci.json": "c78ae1ab6e2819c64a304d3ac22a099d6f3678c55bf454bd9ea9fcf812c86435",
+    "logcat.txt": "726835586ab2cb0578f86fb7e65bb4b70c62f587699edc3717d9d0924108443d",
+    "aosp-btsnooz.py": "ff4c96875c555f50e34eb5031ad23b53894cf0d8cfc59aac6289f711645a66bd"
+  },
+  "limits": [
+    "One connection, approximately 199 seconds; no long endurance or reconnect acceptance.",
+    "No claim of official app APRS receive UI presentation.",
+    "No Linux native-controller repair follows solely from this control."
+  ]
+}

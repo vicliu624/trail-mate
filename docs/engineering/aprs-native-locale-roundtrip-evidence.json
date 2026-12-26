@@ -1,0 +1,40 @@
+{
+  "locale_sequence": [
+    "en",
+    "zh-Hans",
+    "en",
+    "zh-Hans"
+  ],
+  "pages": [
+    "radio",
+    "diagnostics",
+    "identity",
+    "conversation"
+  ],
+  "exit_code": 0,
+  "active_chinese_glyph_verified": true,
+  "callsign_and_message_content_preserved": true,
+  "aprs_settings_revision_preserved": true,
+  "input_group_and_focus_restored": true,
+  "no_remaining_aprs_page_objects": true,
+  "setting_columns_inside_row_and_nonoverlapping": true,
+  "unselected_radio_prompt_localized": true,
+  "private_settings_and_pack_root": true,
+  "radio_and_rf_tx_disabled": true,
+  "capture_sha256": "43e1ea393b966cc3101dadb2fb2772e9038adf51277c25c97f531cab51348db6",
+  "locale_table_sha256": "556d1cf5b5758c9c076b854bf797e6e995798328f371ef2766a789c227280f2d",
+  "log_sha256": "340b9dec8db0d3c3d857eec063a34c69b2eb18035ec0be003a447576ae215006",
+  "images": {
+    "en-radio.png": "3a345cb3a6beb82b3ea2cb3088755cec675324bb58464361a5913d6d0c68f361",
+    "en-diagnostics.png": "36a0567ae09edceb350c29efc05df04e53fb3fd3837851b01d8c6e8c3809653d",
+    "en-identity.png": "4927a805331de03794bbcaed49f1afdf5e360901c37ce85f7ff0d09a7e1e5b60",
+    "en-conversation.png": "53b0e1e17b3804eb2c4051e0c51270758d53030323925486c8fd62d185bf9278",
+    "zh-Hans-radio.png": "727fb9b5197e08daf3725980c37482cbbace19b12132bfd4dcc4ad76919c9f1b",
+    "zh-Hans-diagnostics.png": "bbc5fba4f895c90fa6b6df16c87a0fd6b9cd67cd9aaf59566598322f15ae2a70",
+    "zh-Hans-identity.png": "efbcea50a68cb6de23af3eb9bedbfd7630aeb138bb26e37cac55bf5b59bd4fa5",
+    "zh-Hans-conversation.png": "00cf8744d2d88be2fe6e77929397b8b90a6526380207ff50725414d4a2f77e3f"
+  },
+  "font_source": "existing Linux FreeType system font packs",
+  "physical_keyboard_lcd_or_radio_acceptance": false,
+  "other_review_locale_runtime_acceptance": false
+}

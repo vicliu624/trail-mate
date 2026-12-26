@@ -1,0 +1,193 @@
+{
+  "exit_code": 0,
+  "cases": [
+    {
+      "mode": "projection",
+      "exit_code": 0,
+      "output": "Projection metadata=80 B; empty record allocation=0; three-record double buffer=3120 B; 100 warm refreshes added no C++ allocations\nProjection failures, revision/count changes, allocation failure, bounded growth, newest records and buffer release passed"
+    },
+    {
+      "mode": "runtime",
+      "exit_code": 0,
+      "output": "Worker queue/settings commit, disabled radio defaults, unavailable backend, shutdown admission and restart restoration passed (no GIO/hardware)"
+    },
+    {
+      "mode": "receive",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 2,
+        "raw_chunks": 5,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "recovery",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 10,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 2,
+        "service_owner_recovery": true,
+        "failed_connect_recovery": true,
+        "already_disconnected_cleanup": true,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "suspend",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 6,
+        "raw_chunks": 15,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "pending",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 13,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 1,
+        "late_local_receipts_ignored": true,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "report-ui",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "capture_exit": 0,
+        "normalized_position_seen": true,
+        "real_bluetooth_controller_used": false,
+        "rf_tx_commands": 0,
+        "visual_inspection_required": true
+      }
+    }
+  ],
+  "hashes": {
+    "projection.log": "8067e9e4360d22f08d53ee55c0c71cbc0f2c7d6e22466189e25e9fe96cef2071",
+    "runtime.log": "4087d53557fcd182911cacf7901cac7fa044e219eff996321d76ff350eccdd2b",
+    "probe": "92bf1245666f6d9a5beefa9500903c457734ed2e9a10d682caa00621a9156b88",
+    "runtime-test": "e19a638b28d5cdc716ea259443fba9c640215a32e5aae323d499657d1674daf5",
+    "capture": "23e9b680b54875312514caea9a8759183e9ee7785872822addb4115b91615f8c",
+    "projection-test": "c0089e5b7b822a2dc993941e8aab72806d1ee443535b6a4277b7ab54c3fd5172",
+    "suspend/receipt.json": "d68bf212274818239e46736ea4008493ef50c8d05d9a2ad41d8a195821f9b0a1",
+    "suspend/probe.log": "59a2e012f715d83ffa984d40da030e7aec57c68852dc32e558cd91350f8bb5c7",
+    "pending/receipt.json": "1f3b28b8c57a69623f7457ef9b5140e94017cd8032ddb58631542ca68700d81d",
+    "pending/probe.log": "a1e0cb620de7916e6d478dce710183a4b7f7f363ea262157cf91e09622748f7f",
+    "report-ui/capture.log": "87c2e0c35e93cfa65405e9c18c395998bd613da53c867a235578a4bc20ec9ed6",
+    "report-ui/receipt.json": "c239b6c12cbd09efcb62c1b348d6b333363e58a443de207b89c5388249fdd3de",
+    "recovery/receipt.json": "4e747c9d6590fb4c9d07598d000ef19f9240ef52dc3f02b434f113f9e74bd922",
+    "recovery/probe.log": "262a88da7cc4e288bec6a46369c8483a83600870d11b4003fa5def2ccc28e9d5",
+    "receive/receipt.json": "55b3cb1881aaf7274d33ee9d79797554ad683bb05e37dab8468b79bbad9ac41b",
+    "receive/probe.log": "c8cbbcef393754c5812f1215e7ec430d926bd5a0bd6762cfd510a0abde2e3de6"
+  },
+  "real_hci_or_rf_used": false,
+  "installed_application_updated": false,
+  "physical_keyboard_lcd_qualified": false,
+  "source_sha256": {
+    "platform/linux/common/include/platform/linux/detail/aprs_model_projection.h": "861c86f03153e6778af1c88b4fc9c007eedcdbe1c49d1a28882712a71e383f42",
+    "platform/linux/common/src/platform/linux/aprs_runtime.cpp": "34d975ebe933157880898cd664007ba93ef9be46fde8e981e72c22e23f341f31",
+    "tests/linux_aprs_runtime/test_model_projection.cpp": "924d3edbf1d4fb8cf5b2585508cc91015a9b9c4aec0d1c60e96985bd527e2635",
+    "tests/linux_aprs_runtime/test_projection_budget.cpp": "7c992204550282224a464d47b1712460f75393ab34385e578094956cc03dedc6"
+  },
+  "compiler_record_layout": [
+    {
+      "target": "aarch64-linux-gnu",
+      "phase": "before",
+      "source_sha256": "69bbef68a0206f9588a9a37607abd03390ba3120a9048b3484c3bd98d69e2cb4",
+      "layouts_bytes": {
+        "platform::linux_runtime::LinuxAprsRuntime::Impl": 202160
+      }
+    },
+    {
+      "target": "aarch64-linux-gnu",
+      "phase": "after",
+      "source_sha256": "34d975ebe933157880898cd664007ba93ef9be46fde8e981e72c22e23f341f31",
+      "layouts_bytes": {
+        "platform::linux_runtime::LinuxAprsRuntime::Impl": 69120
+      }
+    }
+  ],
+  "compiler_static_stack_frames": {
+    "target": "aarch64-linux-gnu",
+    "optimization": "Clang 19 -O2",
+    "cases": [
+      {
+        "phase": "before",
+        "records": [
+          "runtime-projection-before.cpp:251:_ZN8platform13linux_runtime16LinuxAprsRuntime4Impl7publishEv\t368\tstatic",
+          "runtime-projection-before.cpp:146:_ZN8platform13linux_runtime16LinuxAprsRuntime4Impl5eventERKN4aprs5EventE\t1952\tstatic"
+        ]
+      },
+      {
+        "phase": "after",
+        "records": [
+          "runtime-projection-after.cpp:251:_ZN8platform13linux_runtime16LinuxAprsRuntime4Impl7publishEv\t336\tstatic",
+          "runtime-projection-after.cpp:145:_ZN8platform13linux_runtime16LinuxAprsRuntime4Impl5eventERKN4aprs5EventE\t144\tstatic",
+          "apps/linux_cardputer_zero/../../platform/linux/common/include/platform/linux/detail/aprs_model_projection.h:87:_ZN8platform13linux_runtime6detail15ModelProjection4readERKN4aprs14IAprsReadModelERKNS3_7runtime8IJournalE\t192\tstatic"
+        ]
+      }
+    ],
+    "includes_callees_interrupts_or_total_task_stack": false
+  },
+  "aarch64_projection_metadata_bytes": 80,
+  "three_record_double_buffer_capacity_payload_bytes": 3120,
+  "fixed_implementation_storage_reduction_bytes": 133040,
+  "maximum_records_per_projection_vector": 256,
+  "empty_model_record_buffer_capacity_bytes": 0,
+  "ordinary_cpp_allocations_in_100_warm_helper_refreshes": 0,
+  "windows_two_test_suite_exit_code": 0,
+  "arm64_app_probe_build_exit_code": 0,
+  "esp_aprs_enabled": false,
+  "measurement_excludes": [
+    "separately allocated adapter, store and service objects",
+    "other runtime buffers",
+    "allocator headers",
+    "C/libc/LVGL allocations",
+    "callees and total task stack",
+    "ESP heap qualification"
+  ],
+  "native_report_render_inspected": true,
+  "native_report_image_sha256": "2de599f72a2d4a072157b8499b9852e2efc88327fdc0b0b68b92a98b597765e8"
+}

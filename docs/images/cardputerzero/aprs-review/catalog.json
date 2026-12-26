@@ -1,0 +1,2118 @@
+{
+  "settings": {
+    "id": "settings",
+    "title": "Settings",
+    "parent": "home",
+    "note": "",
+    "items": [
+      {
+        "key": "existing.user_name",
+        "label": "User Name",
+        "value": "Cardputer Zero",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.short_name",
+        "label": "Short Name",
+        "value": "CZ",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.protocol",
+        "label": "Protocol",
+        "value": "Meshtastic",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.message_alerts",
+        "label": "Message Alerts",
+        "value": "ON",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "categories": {
+    "id": "categories",
+    "title": "Settings categories",
+    "parent": "settings",
+    "note": "",
+    "items": [
+      {
+        "key": "existing.Profile",
+        "label": "Profile",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Mesh",
+        "label": "Mesh",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Radio",
+        "label": "Radio",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Wi-Fi",
+        "label": "Wi-Fi",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Reticulum",
+        "label": "Reticulum",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Location",
+        "label": "Location",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Device",
+        "label": "Device",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "existing.Maintenance",
+        "label": "Maintenance",
+        "value": "Existing",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "label": "APRS",
+        "target": "aprs",
+        "value": ">",
+        "kind": "link"
+      }
+    ]
+  },
+  "aprs": {
+    "id": "aprs",
+    "title": "Settings / APRS",
+    "parent": "settings",
+    "note": "",
+    "items": [
+      {
+        "label": "General & identity",
+        "target": "identity",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Radio connection",
+        "target": "radio",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Position",
+        "target": "position",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Beacon",
+        "target": "beacon",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Messages",
+        "target": "messages",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Display & map",
+        "target": "display",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Notifications",
+        "target": "alerts",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "APRS-IS (reserved)",
+        "target": "internet",
+        "value": ">",
+        "kind": "link"
+      }
+    ]
+  },
+  "identity": {
+    "id": "identity",
+    "title": "APRS / General",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "enabled",
+        "label": "APRS",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "local_station.callsign",
+        "label": "Callsign",
+        "value": "",
+        "kind": "callsign",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "local_station.ssid",
+        "label": "SSID",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio_tx_permitted",
+        "label": "RF transmit",
+        "value": "OFF",
+        "kind": "tx",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "selected_symbol",
+        "label": "Active symbol",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ],
+        "locked": false
+      },
+      {
+        "label": "Symbol presets",
+        "target": "symbols",
+        "value": ">",
+        "kind": "link"
+      }
+    ]
+  },
+  "symbols": {
+    "id": "symbols",
+    "title": "APRS / Symbols",
+    "parent": "identity",
+    "note": "",
+    "items": [
+      {
+        "key": "symbols[0]",
+        "label": "Person",
+        "value": "/[",
+        "kind": "symbol",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "symbols[1]",
+        "label": "Bicycle",
+        "value": "/b",
+        "kind": "symbol",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "symbols[2]",
+        "label": "Car",
+        "value": "/>",
+        "kind": "symbol",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "symbols[3]",
+        "label": "Yaesu radio",
+        "value": "YY",
+        "kind": "symbol",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "radio": {
+    "id": "radio",
+    "title": "APRS / Radio",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "radio.enabled",
+        "label": "Radio adapter",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio.peer.adapter_id",
+        "label": "Adapter",
+        "value": "UV-K10 Pro",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio.peer",
+        "label": "Selected device",
+        "value": "None",
+        "kind": "device",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio.reconnect_selected_peer",
+        "label": "Auto reconnect",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio.connect",
+        "label": "Connect / disconnect",
+        "value": "Disconnected",
+        "kind": "connect",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio.diagnostics",
+        "label": "Diagnostics",
+        "value": ">",
+        "kind": "diagnostics",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "radio.clock_policy",
+        "label": "Clock sync on connect",
+        "value": "Requires UTC",
+        "kind": "info",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "position": {
+    "id": "position",
+    "title": "APRS / Position",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "position.source",
+        "label": "Position source",
+        "value": "None",
+        "kind": "choice",
+        "options": [
+          "None",
+          "Local GNSS",
+          "Manual",
+          "Saved"
+        ],
+        "locked": false
+      },
+      {
+        "key": "position.maximum_fix_age_ms",
+        "label": "Max fix age (ms)",
+        "value": "30000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "label": "Manual position",
+        "target": "manual",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "key": "position.saved_slot",
+        "label": "Saved slot",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ],
+        "locked": false
+      },
+      {
+        "label": "Saved positions",
+        "target": "saved",
+        "value": ">",
+        "kind": "link"
+      }
+    ]
+  },
+  "manual": {
+    "id": "manual",
+    "title": "Manual position",
+    "parent": "position",
+    "note": "",
+    "items": [
+      {
+        "key": "position.manual.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.manual.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.manual.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.manual.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.manual.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-0": {
+    "id": "saved-0",
+    "title": "Saved position 1",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[0].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[0].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[0].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[0].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[0].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[0].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-1": {
+    "id": "saved-1",
+    "title": "Saved position 2",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[1].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[1].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[1].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[1].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[1].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[1].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-2": {
+    "id": "saved-2",
+    "title": "Saved position 3",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[2].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[2].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[2].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[2].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[2].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[2].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-3": {
+    "id": "saved-3",
+    "title": "Saved position 4",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[3].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[3].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[3].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[3].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[3].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[3].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-4": {
+    "id": "saved-4",
+    "title": "Saved position 5",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[4].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[4].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[4].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[4].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[4].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[4].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-5": {
+    "id": "saved-5",
+    "title": "Saved position 6",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[5].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[5].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[5].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[5].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[5].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[5].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-6": {
+    "id": "saved-6",
+    "title": "Saved position 7",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[6].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[6].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[6].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[6].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[6].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[6].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-7": {
+    "id": "saved-7",
+    "title": "Saved position 8",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[7].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[7].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[7].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[7].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[7].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[7].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-8": {
+    "id": "saved-8",
+    "title": "Saved position 9",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[8].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[8].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[8].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[8].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[8].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[8].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved-9": {
+    "id": "saved-9",
+    "title": "Saved position 10",
+    "parent": "saved",
+    "note": "",
+    "items": [
+      {
+        "key": "position.saved[9].name",
+        "label": "Name",
+        "value": "",
+        "kind": "name",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[9].location.configured",
+        "label": "Position configured",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[9].location.latitude",
+        "label": "Latitude (deg)",
+        "value": "0",
+        "kind": "latitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[9].location.longitude",
+        "label": "Longitude (deg)",
+        "value": "0",
+        "kind": "longitude",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[9].location.has_altitude",
+        "label": "Include altitude",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "position.saved[9].location.altitude_meters",
+        "label": "Altitude (m)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "saved": {
+    "id": "saved",
+    "title": "APRS / Saved positions",
+    "parent": "position",
+    "note": "",
+    "items": [
+      {
+        "label": "Slot 1",
+        "target": "saved-0",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 2",
+        "target": "saved-1",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 3",
+        "target": "saved-2",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 4",
+        "target": "saved-3",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 5",
+        "target": "saved-4",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 6",
+        "target": "saved-5",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 7",
+        "target": "saved-6",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 8",
+        "target": "saved-7",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 9",
+        "target": "saved-8",
+        "value": "Not configured >",
+        "kind": "link"
+      },
+      {
+        "label": "Slot 10",
+        "target": "saved-9",
+        "value": "Not configured >",
+        "kind": "link"
+      }
+    ]
+  },
+  "beacon": {
+    "id": "beacon",
+    "title": "APRS / Beacon",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.automatic_enabled",
+        "label": "Automatic beacon",
+        "value": "OFF",
+        "kind": "auto",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.mode",
+        "label": "Mode",
+        "value": "Manual",
+        "kind": "choice",
+        "options": [
+          "Manual",
+          "Timed",
+          "Smart"
+        ],
+        "locked": false
+      },
+      {
+        "key": "beacon.route",
+        "label": "Route",
+        "value": "Radio",
+        "kind": "choice",
+        "options": [
+          "Radio",
+          "Internet",
+          "Auto"
+        ],
+        "locked": false
+      },
+      {
+        "key": "beacon.interval_ms",
+        "label": "Timed interval (ms)",
+        "value": "600000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.minimum_gap_ms",
+        "label": "Minimum gap (ms)",
+        "value": "30000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "label": "RF path",
+        "target": "beacon-path",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Smart beacon",
+        "target": "smart",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Status texts",
+        "target": "statuses",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "key": "beacon.status_slot",
+        "label": "Active status",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "locked": false
+      },
+      {
+        "key": "beacon.status_every",
+        "label": "Status every N",
+        "value": "1",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.ambiguity",
+        "label": "Position ambiguity",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "locked": false
+      },
+      {
+        "key": "beacon.include_motion",
+        "label": "Include motion",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.include_altitude",
+        "label": "Include altitude",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.advertise_messaging",
+        "label": "Messaging capable",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "statuses": {
+    "id": "statuses",
+    "title": "APRS / Status texts",
+    "parent": "beacon",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.status[0]",
+        "label": "Status 1 (60 B)",
+        "value": "",
+        "kind": "status",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.status[1]",
+        "label": "Status 2 (60 B)",
+        "value": "",
+        "kind": "status",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.status[2]",
+        "label": "Status 3 (60 B)",
+        "value": "",
+        "kind": "status",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.status[3]",
+        "label": "Status 4 (60 B)",
+        "value": "",
+        "kind": "status",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.status[4]",
+        "label": "Status 5 (60 B)",
+        "value": "",
+        "kind": "status",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "smart": {
+    "id": "smart",
+    "title": "APRS / Smart beacon",
+    "parent": "beacon",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.smart_profile",
+        "label": "Active profile",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2"
+        ],
+        "locked": false
+      },
+      {
+        "label": "Profile 1 / Vehicle",
+        "target": "smart-0",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Profile 2 / Cycling",
+        "target": "smart-1",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Profile 3 / Walking",
+        "target": "smart-2",
+        "value": ">",
+        "kind": "link"
+      }
+    ]
+  },
+  "smart-0": {
+    "id": "smart-0",
+    "title": "Smart profile 1",
+    "parent": "smart",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.smart_profiles[0].slow_knots",
+        "label": "Slow speed (kn)",
+        "value": "1",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].fast_knots",
+        "label": "Fast speed (kn)",
+        "value": "30",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].turn_minimum_knots",
+        "label": "Min turn speed (kn)",
+        "value": "1",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].turn_angle_degrees",
+        "label": "Turn angle (deg)",
+        "value": "30",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].turn_slope",
+        "label": "Turn slope",
+        "value": "30",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].slow_interval_ms",
+        "label": "Slow interval (ms)",
+        "value": "1800000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].fast_interval_ms",
+        "label": "Fast interval (ms)",
+        "value": "60000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[0].turn_minimum_gap_ms",
+        "label": "Min turn gap (ms)",
+        "value": "30000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "smart-1": {
+    "id": "smart-1",
+    "title": "Smart profile 2",
+    "parent": "smart",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.smart_profiles[1].slow_knots",
+        "label": "Slow speed (kn)",
+        "value": "0.5",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].fast_knots",
+        "label": "Fast speed (kn)",
+        "value": "8",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].turn_minimum_knots",
+        "label": "Min turn speed (kn)",
+        "value": "0.5",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].turn_angle_degrees",
+        "label": "Turn angle (deg)",
+        "value": "30",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].turn_slope",
+        "label": "Turn slope",
+        "value": "15",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].slow_interval_ms",
+        "label": "Slow interval (ms)",
+        "value": "1800000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].fast_interval_ms",
+        "label": "Fast interval (ms)",
+        "value": "120000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[1].turn_minimum_gap_ms",
+        "label": "Min turn gap (ms)",
+        "value": "60000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "smart-2": {
+    "id": "smart-2",
+    "title": "Smart profile 3",
+    "parent": "smart",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.smart_profiles[2].slow_knots",
+        "label": "Slow speed (kn)",
+        "value": "0.2",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].fast_knots",
+        "label": "Fast speed (kn)",
+        "value": "3",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].turn_minimum_knots",
+        "label": "Min turn speed (kn)",
+        "value": "0.2",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].turn_angle_degrees",
+        "label": "Turn angle (deg)",
+        "value": "40",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].turn_slope",
+        "label": "Turn slope",
+        "value": "5",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].slow_interval_ms",
+        "label": "Slow interval (ms)",
+        "value": "1800000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].fast_interval_ms",
+        "label": "Fast interval (ms)",
+        "value": "180000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.smart_profiles[2].turn_minimum_gap_ms",
+        "label": "Min turn gap (ms)",
+        "value": "120000",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "messages": {
+    "id": "messages",
+    "title": "APRS / Messages",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "messages.default_route",
+        "label": "Default route",
+        "value": "Radio",
+        "kind": "choice",
+        "options": [
+          "Radio",
+          "Internet",
+          "Auto"
+        ],
+        "locked": false
+      },
+      {
+        "label": "RF path",
+        "target": "message-path",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "key": "messages.request_ack",
+        "label": "Request ACK",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.maximum_attempts",
+        "label": "Maximum attempts",
+        "value": "6",
+        "kind": "attempts",
+        "options": [],
+        "locked": false
+      },
+      {
+        "label": "Group addressees",
+        "target": "groups",
+        "value": ">",
+        "kind": "link"
+      },
+      {
+        "label": "Bulletin subscriptions",
+        "target": "bulletins",
+        "value": ">",
+        "kind": "link"
+      }
+    ]
+  },
+  "beacon-path": {
+    "id": "beacon-path",
+    "title": "Beacon path",
+    "parent": "beacon",
+    "note": "",
+    "items": [
+      {
+        "key": "beacon.path.count",
+        "label": "Path entries",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[0]",
+        "label": "Hop 1 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[1]",
+        "label": "Hop 2 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[2]",
+        "label": "Hop 3 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[3]",
+        "label": "Hop 4 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[4]",
+        "label": "Hop 5 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[5]",
+        "label": "Hop 6 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[6]",
+        "label": "Hop 7 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "beacon.path.via[7]",
+        "label": "Hop 8 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "message-path": {
+    "id": "message-path",
+    "title": "Message path",
+    "parent": "messages",
+    "note": "",
+    "items": [
+      {
+        "key": "messages.path.count",
+        "label": "Path entries",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[0]",
+        "label": "Hop 1 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[1]",
+        "label": "Hop 2 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[2]",
+        "label": "Hop 3 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[3]",
+        "label": "Hop 4 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[4]",
+        "label": "Hop 5 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[5]",
+        "label": "Hop 6 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[6]",
+        "label": "Hop 7 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.path.via[7]",
+        "label": "Hop 8 call-SSID",
+        "value": "",
+        "kind": "station",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "groups": {
+    "id": "groups",
+    "title": "Group addressees",
+    "parent": "messages",
+    "note": "",
+    "items": [
+      {
+        "key": "messages.group_count",
+        "label": "Active entries",
+        "value": "4",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ],
+        "locked": false
+      },
+      {
+        "key": "messages.group_addressees[0]",
+        "label": "Entry 1",
+        "value": "ALL",
+        "kind": "group",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.group_addressees[1]",
+        "label": "Entry 2",
+        "value": "CQ",
+        "kind": "group",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.group_addressees[2]",
+        "label": "Entry 3",
+        "value": "QST",
+        "kind": "group",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.group_addressees[3]",
+        "label": "Entry 4",
+        "value": "YAESU",
+        "kind": "group",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.group_addressees[4]",
+        "label": "Entry 5",
+        "value": "",
+        "kind": "group",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "bulletins": {
+    "id": "bulletins",
+    "title": "Bulletin subscriptions",
+    "parent": "messages",
+    "note": "",
+    "items": [
+      {
+        "key": "messages.bulletin_group_count",
+        "label": "Active entries",
+        "value": "0",
+        "kind": "choice",
+        "options": [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[0]",
+        "label": "Entry 1",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[1]",
+        "label": "Entry 2",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[2]",
+        "label": "Entry 3",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[3]",
+        "label": "Entry 4",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[4]",
+        "label": "Entry 5",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[5]",
+        "label": "Entry 6",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[6]",
+        "label": "Entry 7",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "messages.bulletin_groups[7]",
+        "label": "Entry 8",
+        "value": "",
+        "kind": "bulletin",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "display": {
+    "id": "display",
+    "title": "APRS / Display & map",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "presentation.show_age",
+        "label": "Show age",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "presentation.show_path",
+        "label": "Show path",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "presentation.show_distance",
+        "label": "Show distance",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "presentation.aprs_map_layer",
+        "label": "APRS map layer",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "presentation.station_category_mask",
+        "label": "Station categories",
+        "value": "127",
+        "kind": "mask7",
+        "options": [
+          "Mic-E",
+          "Position",
+          "Weather",
+          "Object",
+          "Item",
+          "Status",
+          "Other"
+        ],
+        "locked": false
+      },
+      {
+        "key": "presentation.destination_filter",
+        "label": "Destination filter",
+        "value": "",
+        "kind": "group",
+        "options": [],
+        "locked": false
+      }
+    ]
+  },
+  "alerts": {
+    "id": "alerts",
+    "title": "APRS / Notifications",
+    "parent": "aprs",
+    "note": "",
+    "items": [
+      {
+        "key": "notifications.private_messages",
+        "label": "Private messages",
+        "value": "ON",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "notifications.groups",
+        "label": "Groups",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "notifications.bulletins",
+        "label": "Bulletins",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "notifications.wake_screen",
+        "label": "Wake screen",
+        "value": "OFF",
+        "kind": "toggle",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "notifications.alert_seconds",
+        "label": "Alert duration (s)",
+        "value": "0",
+        "kind": "number",
+        "options": [],
+        "locked": false
+      },
+      {
+        "key": "notifications.sound_mask",
+        "label": "Sound events",
+        "value": "0",
+        "kind": "mask3",
+        "options": [
+          "Private messages",
+          "Groups",
+          "Bulletins"
+        ],
+        "locked": false
+      },
+      {
+        "key": "notifications.report_popup_mask",
+        "label": "Report popups",
+        "value": "0",
+        "kind": "mask7",
+        "options": [
+          "Mic-E",
+          "Position",
+          "Weather",
+          "Object",
+          "Item",
+          "Status",
+          "Other"
+        ],
+        "locked": false
+      },
+      {
+        "key": "notifications.report_sound_mask",
+        "label": "Report sounds",
+        "value": "0",
+        "kind": "mask7",
+        "options": [
+          "Mic-E",
+          "Position",
+          "Weather",
+          "Object",
+          "Item",
+          "Status",
+          "Other"
+        ],
+        "locked": false
+      }
+    ]
+  },
+  "internet": {
+    "id": "internet",
+    "title": "APRS-IS / Reserved",
+    "parent": "aprs",
+    "note": "Unsupported in the first radio-only delivery. Read-only; cannot enable or forward.",
+    "items": [
+      {
+        "key": "internet.enabled",
+        "label": "APRS-IS",
+        "value": "OFF / unavailable",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      },
+      {
+        "key": "internet.host",
+        "label": "Server",
+        "value": "rotate.aprs2.net",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      },
+      {
+        "key": "internet.port",
+        "label": "Port",
+        "value": "14580",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      },
+      {
+        "key": "internet.passcode",
+        "label": "Passcode",
+        "value": "-1",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      },
+      {
+        "key": "internet.filter",
+        "label": "Server filter",
+        "value": "",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      },
+      {
+        "key": "internet.gateway_rx",
+        "label": "RF to Internet",
+        "value": "OFF / unavailable",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      },
+      {
+        "key": "internet.gateway_tx",
+        "label": "Internet to RF",
+        "value": "OFF / unavailable",
+        "kind": "info",
+        "options": [],
+        "locked": true
+      }
+    ]
+  }
+}

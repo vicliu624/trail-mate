@@ -1,0 +1,147 @@
+{
+  "exit_code": 0,
+  "cases": [
+    {
+      "mode": "shutdown",
+      "exit_code": 0,
+      "output": "Capture shutdown passed"
+    },
+    {
+      "mode": "io_failure",
+      "exit_code": 0,
+      "output": "Capture io_failure passed"
+    },
+    {
+      "mode": "write_failure",
+      "exit_code": 0,
+      "output": "Capture write_failure passed"
+    },
+    {
+      "mode": "limit",
+      "exit_code": 0,
+      "output": "Capture limit passed"
+    },
+    {
+      "mode": "maximum_chunk",
+      "exit_code": 0,
+      "output": "Maximum chunk and metadata retained exactly"
+    },
+    {
+      "mode": "retention",
+      "exit_code": 0,
+      "output": "Capture retention lazy admission, bounded sweep, newest history, exact naming, 20 restarts, aggregate byte limit and failure accounting passed"
+    },
+    {
+      "mode": "receive",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 2,
+        "raw_chunks": 5,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "recovery",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 10,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 2,
+        "service_owner_recovery": true,
+        "failed_connect_recovery": true,
+        "already_disconnected_cleanup": true,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "suspend",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 6,
+        "raw_chunks": 15,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 0,
+        "late_local_receipts_ignored": false,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    },
+    {
+      "mode": "pending",
+      "exit_code": 0,
+      "receipt": {
+        "private_peer_pid_verified": true,
+        "production_probe_exit": 0,
+        "rx_frames": 4,
+        "raw_chunks": 13,
+        "notification_before_write_ack": true,
+        "le_filter_before_discovery": true,
+        "le_filter_setups": 1,
+        "service_owner_recovery": false,
+        "failed_connect_recovery": false,
+        "already_disconnected_cleanup": false,
+        "simulated_tx_commands": 1,
+        "late_local_receipts_ignored": true,
+        "rf_tx_commands": 0,
+        "real_bluetooth_controller_used": false
+      }
+    }
+  ],
+  "hashes": {
+    "retention-test": "333005126e5b6d8680719616394d4b52e1783bedcf27c208b19df4b03a4a9c3b",
+    "probe": "f682006e63958f81f320cab4e6a1a9f60cf6686d0255515b6f73300581230898",
+    "capture-test": "3c1f51c1f3a338b94cd0b154c39a803c2e144fb280b657ebb0fbea16a19d6356",
+    "suspend/receipt.json": "d68bf212274818239e46736ea4008493ef50c8d05d9a2ad41d8a195821f9b0a1",
+    "suspend/probe.log": "74d8eae978aec9737f2c047df6d4432e99ebeec988a85ad44ef05793293b1720",
+    "pending/receipt.json": "1f3b28b8c57a69623f7457ef9b5140e94017cd8032ddb58631542ca68700d81d",
+    "pending/probe.log": "91d2824f93d02497c21f0982f593ba25e1516f9b2f2073671550a8b7bcee0b62",
+    "recovery/receipt.json": "4e747c9d6590fb4c9d07598d000ef19f9240ef52dc3f02b434f113f9e74bd922",
+    "recovery/probe.log": "0e5ea401548f3df451818aefea0f2edb9bbf1c186b243cc3990dcc8e02abf607",
+    "receive/receipt.json": "55b3cb1881aaf7274d33ee9d79797554ad683bb05e37dab8468b79bbad9ac41b",
+    "receive/probe.log": "b83925293b925b80c2ea9bedbc7bbd7ad88772a9d7423deb81ef6cc1fdcbbc37"
+  },
+  "default_file_limit_bytes": 2097152,
+  "managed_regular_file_count_limit": 2,
+  "default_aggregate_capture_bytes": 4194304,
+  "retention_directory_entries_per_tick": 16,
+  "real_hci_or_rf_used": false,
+  "installed_application_updated": false,
+  "source_sha256": {
+    "platform/linux/common/include/platform/linux/detail/aprs_capture_retention.h": "c25c1613371d11187c0d5c15268c1748b417915add847bfe24a65b0383077a15",
+    "platform/linux/common/include/platform/linux/detail/aprs_notification_capture.h": "a8806315af83ea35d1a8e4a9aad91367a9197dba25bbe8bf11b22afd36c09142",
+    "tests/aprs_notification_capture/test_retention.cpp": "b4cd6f084304088e296b03ec79f96fee970de5b776b51f0c26472a1dece9f0c8",
+    "tests/aprs_notification_capture/test_capture.cpp": "c87dc8cbc9afe944519e3ab76555c89fdd537604aff4b25dc0ebec9e9dbbeb5b"
+  },
+  "windows_capture_cases_passed": 5,
+  "windows_runtime_suite_exit_code": 0,
+  "arm64_wayland_fbdev_capture_probe_build_exit_code": 0,
+  "native_test_directory": "/home/pi/trailmate-aprs-integration/capture-retention-native-2",
+  "existing_oversized_current_file_rejected_and_preserved": true,
+  "directory_policy_scope": "single-owner managed numeric regular capture files after successful retention",
+  "esp_aprs_enabled": false
+}

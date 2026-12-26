@@ -52,12 +52,18 @@ def iter_extra_texts(extra_paths: list[Path]):
             raise FileNotFoundError(f"missing extra chars file: {path}")
         yield path.read_text(encoding="utf-8")
 
+def is_pack_glyph(ch: str) -> bool:
+    # These spaces need advance widths and carry nonbreaking layout semantics.
+    # ASCII remains supplied by the built-in font; file separators are omitted.
+    return ord(ch) >= 0x80 and (not ch.isspace() or ch in ('\u00a0', '\u202f'))
+
+
 def iter_charset_file_chars(paths: list[Path]):
     for path in paths:
         if not path.exists():
             raise FileNotFoundError(f"missing charset file: {path}")
         for ch in path.read_text(encoding="utf-8"):
-            if ch.isspace() or ord(ch) < 0x80:
+            if not is_pack_glyph(ch):
                 continue
             yield ch
 
@@ -95,7 +101,7 @@ def collect_charset(pack_root: Path,
 
     for text in text_sources:
         for ch in text:
-            if ch.isspace() or ord(ch) < 0x80:
+            if not is_pack_glyph(ch):
                 continue
             chars.add(ch)
 

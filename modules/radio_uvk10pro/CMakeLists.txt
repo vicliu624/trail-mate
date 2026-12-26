@@ -1,0 +1,7 @@
+if(ESP_PLATFORM OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "radio_uvk10pro production integration is Linux-only")
+endif()
+add_library(trailmate_radio_uvk10pro STATIC src/k10_adapter.cpp)
+target_include_directories(trailmate_radio_uvk10pro PUBLIC include)
+target_link_libraries(trailmate_radio_uvk10pro PUBLIC trailmate_radio_aprs_contracts)
+target_compile_features(trailmate_radio_uvk10pro PUBLIC cxx_std_17)

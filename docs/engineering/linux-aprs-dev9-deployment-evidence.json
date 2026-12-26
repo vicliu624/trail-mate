@@ -1,0 +1,37 @@
+{
+  "version": "1.2.4+aprs.20261202.9",
+  "package_sha256": "117574cdd96c7edf01cf7025fecd818114eb7b7f5e4e1615b5006732fd397e86",
+  "backup": "/var/backups/trailmate-cardputer-zero/aprs-20261202-before-dev9",
+  "userdata_backed_up": true,
+  "dpkg_verified": true,
+  "retained_resources_verified": true,
+  "changed_old_files": [
+    "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+    "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev",
+    "usr/share/trailmate/build-manifest.json"
+  ],
+  "normal_launcher_smoke": {
+    "version": "1.2.4+aprs.20261202.9",
+    "executable": "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+    "sha256": "0716066de130d111a031c803c77288fea79cc8c0880a2ee685dddc94786e5895",
+    "exit_code": 0,
+    "user": "pi",
+    "normal_user_state": true,
+    "physical_applaunch_handoff_verified": false,
+    "stable_production_radio_verified": false
+  },
+  "ui_ready_verified": true,
+  "ui_ready_marker": "[BOOT][UI] ready waking=0",
+  "normal_desktop_entry_verified": true,
+  "esp32_aprs_enabled": false,
+  "message_transaction_source_sha256": "84604139d52da28e6ddb4c7e40cb388214557d55bdc203241c123a7ac66e7847",
+  "guarded_native_single_rf_rx_matched": true,
+  "stable_production_radio_verified": false,
+  "physical_applaunch_handoff_verified": false,
+  "full_feature_acceptance": "incomplete",
+  "output_files": {
+    "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero": "0716066de130d111a031c803c77288fea79cc8c0880a2ee685dddc94786e5895",
+    "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev": "66b8c543a4c851255786a831b1b523390e90db494228d4dbdbb8e8b83a70f533",
+    "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-applaunch": "f92b3b10d57e43dbdf61d48ad87f57b2c01e5716ecd8c0603c2c34f227a98d9b"
+  }
+}

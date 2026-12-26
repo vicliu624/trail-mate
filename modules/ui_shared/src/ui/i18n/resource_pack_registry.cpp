@@ -14,6 +14,7 @@
 #include "sys/clock.h"
 #include "ui/assets/fonts/bundled_font_root.h"
 #include "ui/assets/fonts/font_utils.h"
+#include "ui/i18n/translation_table.h"
 #include "ui/runtime/memory_profile.h"
 #include "ui/support/lvgl_fs_utils.h"
 #include "ui/widgets/foreground_operation_overlay.h"
@@ -647,42 +648,9 @@ std::string join_path(const std::string& base, const std::string& child)
     return name;
 }
 
-std::string decode_escapes(const std::string& text)
+std::string decode_escapes(std::string_view text)
 {
-    std::string out;
-    out.reserve(text.size());
-
-    for (std::size_t i = 0; i < text.size(); ++i)
-    {
-        const char ch = text[i];
-        if (ch != '\\' || (i + 1U) >= text.size())
-        {
-            out.push_back(ch);
-            continue;
-        }
-
-        const char next = text[++i];
-        switch (next)
-        {
-        case 'n':
-            out.push_back('\n');
-            break;
-        case 't':
-            out.push_back('\t');
-            break;
-        case 'r':
-            out.push_back('\r');
-            break;
-        case '\\':
-            out.push_back('\\');
-            break;
-        default:
-            out.push_back(next);
-            break;
-        }
-    }
-
-    return out;
+    return ::ui::i18n::detail::decode_translation_text(text);
 }
 
 const char* manifest_value(const Manifest& manifest, const char* key)
@@ -2722,34 +2690,10 @@ bool catalog_external_ime_pack(const std::string& pack_dir)
 bool parse_locale_strings(const std::string& path,
                           std::vector<std::pair<std::string, std::string>>& out)
 {
-    out.clear();
-
-    const bool read_ok = ::ui::fs::read_text_file_lines(path.c_str(), [&out](std::string& line)
-                                                        {
-        if (!line.empty() && line[0] != '#')
-        {
-            const std::size_t sep = line.find('\t');
-            if (sep != std::string::npos && sep > 0 && sep + 1U < line.size())
-            {
-                std::string english = decode_escapes(line.substr(0, sep));
-                std::string localized = decode_escapes(line.substr(sep + 1U));
-                if (!english.empty())
-                {
-                    out.emplace_back(std::move(english), std::move(localized));
-                }
-            }
-        }
-        return true; });
-
-    std::sort(out.begin(),
-              out.end(),
-              [](const std::pair<std::string, std::string>& lhs,
-                 const std::pair<std::string, std::string>& rhs)
-              {
-                  return lhs.first < rhs.first;
-              });
-
-    return read_ok && !out.empty();
+    return ::ui::i18n::detail::load_translation_table(
+        out, [&path](auto on_line)
+        { return ::ui::fs::read_text_file_lines(path.c_str(), on_line); },
+        decode_escapes);
 }
 
 bool ensure_locale_translations_loaded(LocalePackRecord& locale)
@@ -2938,7 +2882,11 @@ bool catalog_external_locale_pack(const std::string& pack_dir)
 
     const char* strings_value = manifest_value(manifest, "strings");
     const std::string strings_path = resolve_pack_file_path(pack_dir, strings_value);
-    if (strings_path.empty() || !parse_locale_strings(strings_path, pack.translations))
+    std::size_t translation_count = 0;
+    if (strings_path.empty() || !::ui::i18n::detail::count_translation_rows(
+                                    [&strings_path](auto on_line)
+                                    { return ::ui::fs::read_text_file_lines(strings_path.c_str(), on_line); },
+                                    translation_count))
     {
         std::printf("%s skip locale pack id=%s reason=missing_strings path=%s\n",
                     kLogTag,
@@ -2947,11 +2895,9 @@ bool catalog_external_locale_pack(const std::string& pack_dir)
         return false;
     }
 
-    // Keep cataloguing strict: a malformed pack is rejected before it can be
-    // selected.  The just-validated table is then released and reloaded only
-    // when the user activates this locale.
-    const std::size_t translation_count = pack.translations.size();
-    decltype(pack.translations){}.swap(pack.translations);
+    // Validate the same usable-row and IO conditions without decoding and
+    // allocating a table that cataloguing would immediately discard. Only
+    // activation owns the complete translation table.
     pack.translations_path = strings_path;
 
     std::printf("%s locale pack catalog id=%s ui_font=%s content_font=%s ime=%s strings=%lu\n",

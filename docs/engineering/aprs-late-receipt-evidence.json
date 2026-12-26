@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "status": "Software regressions passed; included in installed dev9 engineering build",
+  "pre_fix_windows": {
+    "phase": "red",
+    "exit_code": 3,
+    "expected_result_observed": true,
+    "binary_sha256": "b2806966d6a792d29b3161c227d385367171f9ae646543a743e194d9322c0a01",
+    "source_sha256": "25b27b98b595513956e193e507ad5707c18dd3303af614e64ffdf8296dd83629",
+    "test_sha256": "34a1ec72997aca95ed7a5aef2131d4580c886b6efa7d16baa4be02f3401f9b42"
+  },
+  "post_fix_windows": {
+    "phase": "green",
+    "exit_code": 0,
+    "expected_result_observed": true,
+    "binary_sha256": "a402b8c55c99833084abafb4e1af57a515dc1c5027c4c2d9c765dd9dd4f1c4f3",
+    "source_sha256": "5c853c2484f78662bfd05a4873b8b6dd839dd1ea1c3918bea07fdfde55a24341",
+    "test_sha256": "34a1ec72997aca95ed7a5aef2131d4580c886b6efa7d16baa4be02f3401f9b42"
+  },
+  "post_fix_arm64": {
+    "exit_code": 0,
+    "binary_sha256": "54aab47362aa327db6a68e0f9d4818edc4cc278caea66f73ab3e20ccb4bb6ecc"
+  },
+  "private_bus_cases": [
+    {
+      "case": "baseline",
+      "exit_code": 0
+    },
+    {
+      "case": "late-local-receipts",
+      "exit_code": 0
+    }
+  ],
+  "delayed_local_receipt_case": {
+    "private_peer_pid_verified": true,
+    "production_probe_exit": 0,
+    "rx_frames": 4,
+    "raw_chunks": 13,
+    "notification_before_write_ack": true,
+    "le_filter_before_discovery": true,
+    "le_filter_setups": 1,
+    "service_owner_recovery": false,
+    "failed_connect_recovery": false,
+    "already_disconnected_cleanup": false,
+    "simulated_tx_commands": 1,
+    "late_local_receipts_ignored": true,
+    "rf_tx_commands": 0,
+    "real_bluetooth_controller_used": false
+  },
+  "verified": [
+    "A matching remote APRS ACK or rejection resolves durable OutcomeUnknown history after restart.",
+    "Wrong peer SSID, message number, or local conversation identity does not match.",
+    "Storage failure preserves both durable and visible uncertainty until a later successful update.",
+    "Queued but unsubmitted messages cannot be acknowledged; an in-flight ACK may precede the local radio receipt.",
+    "Old GATT write completion and 0x02DE after reconnect do not resolve OutcomeUnknown.",
+    "No automatic replay is introduced."
+  ],
+  "limits": [
+    "Private-bus tests do not qualify physical BLE or real peer RF receipts."
+  ],
+  "installed_engineering_build": {
+    "version": "1.2.4+aprs.20261202.9",
+    "source_sha256": "84604139d52da28e6ddb4c7e40cb388214557d55bdc203241c123a7ac66e7847",
+    "normal_entry_exit": 0
+  }
+}

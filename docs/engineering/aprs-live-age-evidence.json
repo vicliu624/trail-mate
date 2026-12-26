@@ -1,0 +1,103 @@
+{
+  "status": 0,
+  "cases": [
+    {
+      "case": "node-on",
+      "action": "aprs-node-display-on",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "ae0bef91af1a52d40700ecbcf64099f83fa0140dd4720499ae7724433c40ff21",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "dashboard.png": "7f53a85e71a7bfb909a359e8a70c2e7e0e243aab407bee22c5c183c39a9b4b34"
+      }
+    },
+    {
+      "case": "node-off",
+      "action": "aprs-node-display-off",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "072aa632cd54b52e5b4903973de27ad6e6e18115d2db793610ecef7de0bd75c2",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "dashboard.png": "2541972f1ec9c0ac795ca4e84eb2aa1619e4899a4c20973a2293708ff55a366e"
+      }
+    },
+    {
+      "case": "node-age-only",
+      "action": "aprs-node-display-age-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "04f1d24f6a3b863e98cb02c3be1c20a9a339503b73c67d3e3b2822b35c59d414",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "dashboard.png": "156b5770e3a4d8838d6472ed7649ddf80e959cf3ffae7e8a5d7b6d4c664eee43"
+      }
+    },
+    {
+      "case": "node-path-only",
+      "action": "aprs-node-display-path-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "6b22cfd112fc83f87d7ad17bb78be78a7f28c702b3c0d480d0853ce29abbfa66",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "dashboard.png": "195718e78c16b666d98bcc6e785ee936d8bc74f5b2edcae1937b0d266ab2535a"
+      }
+    },
+    {
+      "case": "contact-on",
+      "action": "aprs-contact-display-on",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "f440ad49ac809b639f60bb84259e609038dc8674a823fa15fb612c3e86e95aa8",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "contacts.png": "20e6c9b4985b03352e446a5142f272fa0f8b60b65a8555cb0556771f9d9fc7b0"
+      }
+    },
+    {
+      "case": "contact-off",
+      "action": "aprs-contact-display-off",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "12d3a6044c7858b56e650ca4c72377a2c63fa49eb8e0e960558000f449872e06",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "contacts.png": "980a002d97fd80153b67caa037c705c214d3222c277904e34e59c416ecb830d6"
+      }
+    },
+    {
+      "case": "contact-age-only",
+      "action": "aprs-contact-display-age-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "2a444a702aa146a4e3a321d3c62c9a1b8bc1ab60083dde48a3f919ccda4909ca",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "contacts.png": "05f87da18f5a6f675f21049b7722a0662922e9cf4957838a537bf3732349dfd0"
+      }
+    },
+    {
+      "case": "contact-distance-only",
+      "action": "aprs-contact-display-distance-only",
+      "exit_code": 0,
+      "files": {
+        "capture.log": "34db8ebceda0f997f0179407dee90975639a9b0c74d26eb2a0f4c790d95cf48e",
+        "fixture.log": "78178ab696fd8b4a995024190fce3488932c23c79d190defc1cd4ef2d6e43dd1",
+        "contacts.png": "7c80e08fe62db408375b71d3379503d6edc16f6958f9b9d59356f94ded49d182"
+      }
+    }
+  ],
+  "synthetic_ui_fixture": true,
+  "radio_and_rf_tx_disabled": true,
+  "private_stores_only": true,
+  "capture_sha256": "a66986729004a9fb04921f6125e7eb038ebbf4e4e26f5d93d7d62a6ca0262a90",
+  "fixture_sha256": "879dac0eb126d5709e6a8dade4d7adce9c80eb32d41c0b908f6bc04e0d566f5d",
+  "qualification": {
+    "live_age_advances_when_enabled": true,
+    "source_only_label_stable_when_disabled": true,
+    "focus_scroll_and_body_objects_preserved": true,
+    "independent_display_combinations": true,
+    "installed_in_dev11": false,
+    "physical_keyboard_qualified": false,
+    "radio_interoperability_qualified": false
+  },
+  "source_sha256": {
+    "modules/ui_aprs_runtime/src/pages.cpp": "86feb8bf00629a0602ed817f040b7529345c5d66f494051da735d95f476c33b2",
+    "apps/linux_cardputer_zero/tools/cardputer_zero_screenshot_capture.cpp": "f2a99024db414beea0f9010a6b668de431ef0dc573908775729475dbb4904b22"
+  }
+}

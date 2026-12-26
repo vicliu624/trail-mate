@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "status": "LE discovery fix verified; stable radio interoperability remains open",
+  "source_sha256": "83d33b3637c446e8f0946ce41da47f3c2ab07b12c3992a158b00db61cf48cd12",
+  "pre_fix_regression": {
+    "probe_exit": 2,
+    "observed_private_peer_events": [
+      "ready"
+    ],
+    "reason": "Old backend reported initialization success without establishing the required caller filter."
+  },
+  "filter_failure_recovery": {
+    "private_peer_pid_verified": true,
+    "probe_exit": 0,
+    "initial_failure_then_recovery": true,
+    "le_filter_established": true,
+    "filter_failure_injected": true,
+    "real_bluetooth_controller_used": false
+  },
+  "private_runtime_suite": [
+    {
+      "case": "powered-recovery",
+      "exit_code": 0
+    },
+    {
+      "case": "runtime",
+      "exit_code": 0
+    },
+    {
+      "case": "runtime-recovery",
+      "exit_code": 0
+    },
+    {
+      "case": "runtime-suspension",
+      "exit_code": 0
+    },
+    {
+      "case": "runtime-pending-tx",
+      "exit_code": 0
+    }
+  ],
+  "owner_recovery_with_filter_order_assertions": {
+    "private_peer_pid_verified": true,
+    "production_probe_exit": 0,
+    "rx_frames": 4,
+    "raw_chunks": 10,
+    "notification_before_write_ack": true,
+    "le_filter_before_discovery": true,
+    "le_filter_setups": 2,
+    "service_owner_recovery": true,
+    "failed_connect_recovery": true,
+    "already_disconnected_cleanup": true,
+    "simulated_tx_commands": 0,
+    "rf_tx_commands": 0,
+    "real_bluetooth_controller_used": false
+  },
+  "native_controller_discovery": {
+    "probe_exit": 0,
+    "probe_user": "pi",
+    "real_controller_used": true,
+    "le_scan_enabled": true,
+    "classic_inquiry_commands": 0,
+    "no_connected_devices_after": true,
+    "discovery_stopped_after": true,
+    "aprs_tx_commands": 0,
+    "application_gatt_writes": 0,
+    "probe_sha256": "9f5b9ad95401337e7e35e0498dc47229a4247b94b77f33ef4cf9e9991c0eccab",
+    "hci_sha256": "268fbfc53225689dcb98113a55c7fceb0c38d07746d2a47f0b77370f51ca1179",
+    "btmon_sha256": "bff4dabcb8858c31da2260a86746918edd4c69494464aa18523ebfbebb006fb5"
+  },
+  "arm64_application_build": {
+    "wayland": "passed",
+    "fbdev": "passed"
+  },
+  "limits": [
+    "Native verification uses scan-only under the ordinary pi user; it does not connect to the radio or transmit APRS.",
+    "Private-bus recovery tests do not qualify physical link stability.",
+    "Normal-entry startup qualifies deployment; physical handoff and stable radio operation remain separate gates."
+  ],
+  "installed_engineering_build": {
+    "version": "1.2.4+aprs.20261202.8",
+    "package_sha256": "c800095280549f454fc888ed9ab3096364f8158dba791862a7252fc82ba36aa9",
+    "backup": "/var/backups/trailmate-cardputer-zero/aprs-20261202-before-dev8",
+    "userdata_backed_up": true,
+    "dpkg_verified": true,
+    "retained_resources_verified": true,
+    "changed_old_files": [
+      "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+      "usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev"
+    ],
+    "normal_launcher_smoke": {
+      "version": "1.2.4+aprs.20261202.8",
+      "executable": "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero",
+      "sha256": "122243eaf5d0bc4a35fa0c72d2d920d0984f95fbb39b4ee284f19d9bf329df12",
+      "exit_code": 0,
+      "user": "pi",
+      "normal_user_state": true,
+      "physical_applaunch_handoff_verified": false,
+      "stable_production_radio_verified": false
+    },
+    "ui_ready_verified": true,
+    "ui_ready_marker": "[BOOT][UI] ready waking=0",
+    "normal_desktop_entry_verified": true,
+    "esp32_aprs_enabled": false,
+    "guarded_native_single_rf_rx_matched": true,
+    "stable_production_radio_verified": false,
+    "physical_applaunch_handoff_verified": false,
+    "full_feature_acceptance": "incomplete",
+    "output_files": {
+      "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero": "122243eaf5d0bc4a35fa0c72d2d920d0984f95fbb39b4ee284f19d9bf329df12",
+      "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-fbdev": "96da78cb824c3ffe70d9d1033a338f7ea933664d1c0b33fcf16a16720201f544",
+      "/usr/lib/trailmate-cardputer-zero/trailmate-cardputer-zero-applaunch": "f92b3b10d57e43dbdf61d48ad87f57b2c01e5716ecd8c0603c2c34f227a98d9b"
+    }
+  }
+}

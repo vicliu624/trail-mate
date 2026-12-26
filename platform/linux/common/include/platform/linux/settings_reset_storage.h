@@ -8,6 +8,8 @@ inline constexpr const char* kAppConfigKey = "app_config_v1";
 inline constexpr const char* kNetworkNamespace = "linux_reticulum";
 inline constexpr const char* kConfigTransferNamespace = "linux_config_transfer";
 inline constexpr const char* kResetMarker = "factory_reset_completed";
+inline constexpr const char* kAprsResetNamespace = "linux_aprs_reset";
+inline constexpr const char* kAprsResetToken = "token_v1";
 
 // Atomically clear settings and install the caller's default AppConfig blob.
 // A committed reset blocks old-process writes to the cleared namespaces until

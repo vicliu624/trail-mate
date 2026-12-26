@@ -7,6 +7,9 @@
 #include "platform/ui/reticulum_network_config_runtime.h"
 #include "platform/ui/settings_reset_policy.h"
 #include "platform/ui/settings_reset_runtime.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/linux/aprs_runtime.h"
+#endif
 
 #include <algorithm>
 #include <cassert>
@@ -87,6 +90,26 @@ int child(char* const argv[], const std::filesystem::path& root)
     assert(services.initialize());
     if (phase == "reset")
     {
+#if defined(TRAIL_MATE_LINUX_APRS)
+        auto* aprs = services.aprsRuntime();
+        assert(aprs);
+        aprs::Settings config;
+        std::uint64_t revision = 0;
+        aprs->settings(config, revision);
+        config.enabled = true;
+        config.local_station.callsign.bytes = {'N', '0', 'T', 'E', 'S', 'T'};
+        config.local_station.callsign.size = 6;
+        config.local_station.ssid = 9;
+        assert(aprs->requestSettingsReplace(700, revision, config).admission == radio_link::Admission::Accepted);
+        const auto ready = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        do
+        {
+            aprs->settings(config, revision);
+            if (revision == 1) break;
+            assert(std::chrono::steady_clock::now() < ready);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } while (true);
+#endif
         assert(!reset_storage::factory_reset_committed());
         assert(std::string(services.getConfig().reticulumConfig().reticulum_groups[0].name) == "Legacy reset group");
         persistName(services, "ResetOldName Ab!9");
@@ -108,6 +131,10 @@ int child(char* const argv[], const std::filesystem::path& root)
             const auto before = appBlob();
             assert(!reset::begin());
             assert(!reset_storage::factory_reset_committed() && appBlob() == before);
+#if defined(TRAIL_MATE_LINUX_APRS)
+            aprs->settings(config, revision);
+            assert(config.enabled && config.local_station.ssid == 9 && revision == 1);
+#endif
             for (const auto* ns : reset::kLegacyNamespaces)
             {
                 std::string text;
@@ -158,6 +185,34 @@ int child(char* const argv[], const std::filesystem::path& root)
     }
     else
     {
+#if defined(TRAIL_MATE_LINUX_APRS)
+        auto* aprs = services.aprsRuntime();
+        assert(aprs);
+        aprs::Settings config;
+        std::uint64_t revision = 0;
+        const auto ready = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        do
+        {
+            aprs->settings(config, revision);
+            if (revision) break;
+            assert(std::chrono::steady_clock::now() < ready);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } while (true);
+        if (phase == "verify")
+        {
+            assert(!config.enabled && !config.radio_tx_permitted && !config.local_station.callsign.size && config.local_station.ssid == 0);
+            config.local_station.ssid = 4;
+            assert(aprs->requestSettingsReplace(701, revision, config).admission == radio_link::Admission::Accepted);
+            do
+            {
+                aprs->settings(config, revision);
+                if (revision == 2) break;
+                assert(std::chrono::steady_clock::now() < ready);
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            } while (true);
+        }
+        else assert(config.local_station.ssid == 4 && revision == 2);
+#endif
         assert(!reset_storage::factory_reset_committed());
         assert(storage::get_uint("reset_fixture_metadata", "pid", 0) == uint32_t(getpid()));
         assert(storage::get_uint("reset_fixture_metadata", "node", 0) == services.getSelfNodeId());

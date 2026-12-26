@@ -8,10 +8,12 @@ from collections import Counter
 from pathlib import Path
 
 
-PRINTF_RE = re.compile(r"%(?:[-+ #0]*\d*)?(?:\.\d+)?(?:hh|h|ll|l|z|t|j)?[diuoxXfFeEgGaAcspn%]")
+PRINTF_RE = re.compile(r"%[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?(?:hh|h|ll|l|z|t|j)?[diuoxXfFeEgGaAcspn%]")
 ESCAPE_RE = re.compile(r"\\[ntr\\]")
 
 ALLOWED_ENGLISH_EQUIVALENTS = {
+    "APRS",
+    "APRS-IS",
     "%d%%",
     "%s  %s",
     "%s -",
@@ -24,6 +26,7 @@ ALLOWED_ENGLISH_EQUIVALENTS = {
     "ID: !%08lX",
     "ID: !%08lx",
     "ID: -",
+    "Mic-E",
     "PKI: -",
     "RSSI %.0f dBm",
     "RSSI -92 dBm",
@@ -369,7 +372,7 @@ CPP_SCREEN_LABEL_RE = re.compile(
     r'\b(?:out|registry)\.add\s*\(\s*\{\s*(?:\w+::)*ScreenId::\w+\s*,')
 
 
-def translated_cpp_literals(text: str) -> list[tuple[str, int]]:
+def translated_cpp_literals(text: str, extra_calls: dict[str, int] | None = None) -> list[tuple[str, int]]:
     """Collect direct UTF-8 translation literals, preserving source line offsets."""
     blank = lambda value: re.sub(r'[^\n]', ' ', value)
     masked = CPP_TOKEN_RE.sub(lambda match: blank(match[0]), text)
@@ -378,6 +381,10 @@ def translated_cpp_literals(text: str) -> list[tuple[str, int]]:
     result = []
     calls = [(call.start(), call.end(), 0 if call['name'] in ('tr', 'i18n::format') else 1)
              for call in CPP_TRANSLATION_CALL_RE.finditer(masked)]
+    if extra_calls:
+        extra_pattern = re.compile(r'(?<![\w:])(?P<name>' + '|'.join(re.escape(name) for name in extra_calls) + r')\s*\(')
+        calls.extend((call.start(), call.end(), extra_calls[call['name']])
+                     for call in extra_pattern.finditer(masked))
     calls.extend((entry.start(), entry.end(), 0) for entry in CPP_SCREEN_LABEL_RE.finditer(masked))
     for offset, start, argument in sorted(calls):
         depth, current = 0, 0
@@ -414,6 +421,53 @@ def translated_cpp_literals(text: str) -> list[tuple[str, int]]:
     return result
 
 
+def catalog_translation_literals(text: str) -> list[tuple[str, int]]:
+    """Read UI columns of the generated APRS page/field catalog, not IDs."""
+    literal = r'"(?:\\.|[^"\\])*"'
+    prefix = re.compile(r'^\{(?P<values>' + literal + r'(?:\s*,\s*' + literal + r'){2,5})\s*[,}]')
+    result = []
+    for line, source in enumerate(text.splitlines(), 1):
+        match = prefix.match(source)
+        if not match:
+            continue
+        values = [json.loads(value) for value in re.findall(literal, match['values'])]
+        result.append((values[1], line))
+        if len(values) == 6:
+            result.extend((option, line) for option in values[5].split('\n') if option)
+    return result
+
+
+def aprs_assigned_ui_literals(text: str) -> list[tuple[str, int]]:
+    """APRS notices, static titles and delivery states are translated on render."""
+    masked = CPP_TOKEN_RE.sub(lambda match: re.sub(r'[^\n]', ' ', match[0]), text)
+    result = []
+    for assignment in re.finditer(r'\b(?:state->notice|title|status)\s*=(?!=)(?P<value>[^;]*);', masked):
+        # Titles containing station/group data are content, not whole UI keys.
+        if '+' in assignment['value']:
+            continue
+        start, end = assignment.span('value')
+        for token in CPP_TOKEN_RE.finditer(text[start:end]):
+            if token.lastgroup == 'string':
+                result.append((json.loads(token[0]), start + token.start()))
+    return result
+
+
+def metadata_ui_literals(text: str, returns_only: bool = False) -> list[tuple[str, int]]:
+    """Read known UI metadata tables or literal-return descriptions."""
+    masked = CPP_TOKEN_RE.sub(lambda match: re.sub(r'[^\n]', ' ', match[0]), text)
+    result = []
+    for token in CPP_TOKEN_RE.finditer(text):
+        if token.lastgroup != 'string':
+            continue
+        line_start = text.rfind('\n', 0, token.start()) + 1
+        if text[line_start:token.start()].lstrip().startswith('#'):
+            continue
+        if returns_only and not re.search(r'\breturn\s*$', masked[:token.start()]):
+            continue
+        result.append((json.loads(token[0]), token.start()))
+    return result
+
+
 def validate_ui_translation_coverage(pack_root: Path) -> list[str]:
     root = Path(__file__).resolve().parents[1]
     # Custom pack fixtures are validated independently of this checkout's UI.
@@ -426,15 +480,47 @@ def validate_ui_translation_coverage(pack_root: Path) -> list[str]:
     errors = []
     for directory in ('modules/ui_shared/src', 'modules/ui_shared/include',
                       'modules/ui_lvgl_ux_packs/src', 'modules/ui_lvgl_ux_packs/include',
-                      'platform/linux/common/src/ui', 'apps/linux_cardputer_zero/src'):
+                      'platform/linux/common/src/ui', 'apps/linux_cardputer_zero/src',
+                      'modules/ui_aprs_runtime/src', 'modules/ui_aprs_runtime/include'):
         for path in sorted((root / directory).rglob('*')):
             if path.suffix not in ('.cpp', '.h', '.hpp'):
                 continue
             source = path.read_text(encoding='utf-8')
-            for key, offset in translated_cpp_literals(source):
+            extra_calls = {'label': 1, 'button': 1, 'format': 0,
+                           '::ui::components::bottom_bar::add_button': 1} if directory.startswith('modules/ui_aprs_runtime/') else None
+            for key, offset in translated_cpp_literals(source, extra_calls):
                 if re.search(r'[A-Za-z]', key) and key not in keys:
                     line = source.count('\n', 0, offset) + 1
                     errors.append(f'{path.relative_to(root)}:{line}: missing zh-Hans UI key: {key!r}')
+            if directory.startswith('modules/ui_aprs_runtime/'):
+                for key, offset in aprs_assigned_ui_literals(source):
+                    if re.search(r'[A-Za-z]', key) and key not in keys:
+                        line = source.count('\n', 0, offset) + 1
+                        errors.append(f'{path.relative_to(root)}:{line}: missing zh-Hans UI key: {key!r}')
+    # The generated catalog contains runtime-selected titles, field labels and
+    # dropdown options; direct tr("...") scanning cannot see these call sites.
+    catalog = root / 'modules/core_aprs/src/settings_catalog.inc'
+    if catalog.exists():
+        for key, line in catalog_translation_literals(catalog.read_text(encoding='utf-8')):
+            if re.search(r'[A-Za-z]', key) and key not in keys:
+                errors.append(f'{catalog.relative_to(root)}:{line}: missing zh-Hans UI key: {key!r}')
+    for relative, returns_only in (
+        ('third_party/aprs_weave/src/protocol/symbol_names.hpp', False),
+        ('third_party/aprs_weave/src/protocol/symbols.cpp', True),
+        ('modules/radio_aprs_contracts/include/radio_aprs/aprs_service.h', False),
+    ):
+        metadata = root / relative
+        if not metadata.exists():
+            continue
+        source = metadata.read_text(encoding='utf-8')
+        seen = set()
+        for key, offset in metadata_ui_literals(source, returns_only):
+            if key in seen:
+                continue
+            seen.add(key)
+            if re.search(r'[A-Za-z]', key) and key not in keys:
+                line = source.count('\n', 0, offset) + 1
+                errors.append(f'{metadata.relative_to(root)}:{line}: missing zh-Hans UI key: {key!r}')
     return errors
 
 

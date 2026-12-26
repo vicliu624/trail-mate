@@ -367,7 +367,11 @@ struct UiState
     lv_obj_t* visible_list_content = nullptr;
     lv_obj_t* list_back_btn = nullptr;
     ::ui::widgets::TopBar top_bar;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    lv_obj_t* filter_buttons[9]{};
+#else
     lv_obj_t* filter_buttons[8]{};
+#endif
     size_t filter_count = 0;
     ItemWidget item_widgets[64]{};
     size_t item_count = 0;

@@ -106,6 +106,8 @@ Capabilities vary with memory, peripherals, input hardware, and port maturity. T
 
 Engineering evidence: [CI and release workflow](.github/workflows/ci.yml) · [shared protocol tests](modules/core_chat/tests) · [repository architecture](docs/specification/REPOSITORY_LAYOUT_ARCHITECTURE_SPEC.md) · [version history](CHANGELOG.md).
 
+Linux-only draft architecture, not shipped functionality: [external radio adapters and APRS](docs/engineering/radio-packet-interface-aprs.md), with [UV-K10 Pro as the first adapter](docs/engineering/uvk10pro-radio-adapter.md). Current checkpoint: [abstract interfaces for review](modules/radio_aprs_contracts/README.md); ESP32 remains disabled.
+
 ## 🚀 Try Trail Mate
 
 ### Plan and follow a route offline

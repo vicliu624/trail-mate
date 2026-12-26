@@ -1,0 +1,21 @@
+{
+  "exit_code": 0,
+  "unknown_locale_preserved_chinese": true,
+  "missing_dependency_not_selectable": true,
+  "uncached_font_loss_fell_back_to_english": true,
+  "translation_file_loss_fell_back_to_english": true,
+  "failed_font_locale_table_released": true,
+  "chinese_reactivation_and_aprs_page_verified": true,
+  "private_assets_restored": {
+    "packs/fonts/test-lost-font/font.bin": "ff2f4973fb9aa771e1e37ca1952d82356a25aae82b13648b761a55f606f87e48",
+    "packs/locales/zz-lost-strings/strings.tsv": "18fc973d273329bb9bff36b5a00d79682eafdb0c9d6f2b5e2f20208dfe96dcf0"
+  },
+  "capture_sha256": "ab5167e1d3635edd1a736eeaf01afac0e60671366ecb235608c810d19dbbb67d",
+  "log_sha256": "91e107f0fd2a25f1846a736809f2f9476c7200dde7e4df4a728ba87c61b7be33",
+  "image_sha256": "727fb9b5197e08daf3725980c37482cbbace19b12132bfd4dcc4ad76919c9f1b",
+  "font_fixture_usage": "ui; prevents content-supplement preload",
+  "private_synthetic_locale_fixtures_only": true,
+  "real_locale_statuses_unchanged": true,
+  "installed_application_updated": false,
+  "physical_keyboard_lcd_or_radio_qualified": false
+}

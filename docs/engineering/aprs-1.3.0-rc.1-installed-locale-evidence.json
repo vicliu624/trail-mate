@@ -1,0 +1,22 @@
+{
+  "exit_code": 0,
+  "installed_resource_root": "/usr/share/trailmate/packs",
+  "private_settings_root": "/home/pi/trailmate-aprs-integration/rc1301-installed-locale/state",
+  "english_chinese_roundtrip_passed": true,
+  "translation_rows": 1330,
+  "radio_and_rf_disabled": true,
+  "normal_user_data_changed": false,
+  "capture_sha256": "2ed5e982c5e98aefa1d13b066e58c44acb7e60ff4f07bb5f3f395316fbdd04eb",
+  "installed_zh_strings_sha256": "556d1cf5b5758c9c076b854bf797e6e995798328f371ef2766a789c227280f2d",
+  "images": {
+    "images/en-radio.png": "3a345cb3a6beb82b3ea2cb3088755cec675324bb58464361a5913d6d0c68f361",
+    "images/zh-Hans-conversation.png": "00cf8744d2d88be2fe6e77929397b8b90a6526380207ff50725414d4a2f77e3f",
+    "images/en-identity.png": "4927a805331de03794bbcaed49f1afdf5e360901c37ce85f7ff0d09a7e1e5b60",
+    "images/zh-Hans-diagnostics.png": "cbaa1d57b9ecd780c860b3f0f7bacfff79ab1ed0a6fb7e3b70953b86275a65a2",
+    "images/zh-Hans-radio.png": "727fb9b5197e08daf3725980c37482cbbace19b12132bfd4dcc4ad76919c9f1b",
+    "images/dashboard.png": "00cf8744d2d88be2fe6e77929397b8b90a6526380207ff50725414d4a2f77e3f",
+    "images/en-conversation.png": "53b0e1e17b3804eb2c4051e0c51270758d53030323925486c8fd62d185bf9278",
+    "images/en-diagnostics.png": "6cbd0188fcc94a554d8a78c3c03790ef5303a685cbc38198e807b69b7506ee6d",
+    "images/zh-Hans-identity.png": "efbcea50a68cb6de23af3eb9bedbfd7630aeb138bb26e37cac55bf5b59bd4fa5"
+  }
+}

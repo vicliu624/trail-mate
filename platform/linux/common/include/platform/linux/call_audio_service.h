@@ -11,6 +11,9 @@ struct CallAudioOptions
     std::function<std::unique_ptr<ICallPcm>()> make_pcm;
     uint32_t start_timeout_ms = 1500;
     bool ring_alert = true;
+    // Nonblocking, thread-safe notification of exclusive call-resource lifetime.
+    // Invoked outside the audio mutex; implementations must not reenter calls.
+    std::function<void(bool)> resource_focus_changed;
 };
 struct CallAudioSnapshot
 {

@@ -12,6 +12,11 @@
 #include "ui/components/floating_search_box.h"
 #include "ui/widgets/top_bar.h"
 #include <vector>
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "radio_aprs/aprs_settings.h"
+#include "radio_aprs/communication_types.h"
+#include <memory>
+#endif
 
 // Forward declaration
 namespace chat
@@ -96,6 +101,15 @@ struct ContactsPageState
     std::vector<chat::contacts::PeerDirectoryItem> reticulum_group_list;
     std::vector<chat::contacts::PeerDirectoryItem> display_list;
     std::vector<chat::contacts::PeerBrowseEntry> card_entries;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    std::vector<communication::ContactView> aprs_entries;
+    std::unique_ptr<::aprs::Settings> aprs_display_settings;
+    communication::PositionView aprs_position_scratch;
+    bool card_aprs_valid = false;
+    lv_obj_t* aprs_icon = nullptr;
+    lv_obj_t* aprs_overlay = nullptr;
+    lv_image_dsc_t aprs_icon_descriptor{};
+#endif
     chat::contacts::PeerDirectoryItem card_peer{};
     size_t card_index = 0;
     bool card_peer_valid = false;
@@ -165,6 +179,23 @@ struct ContactsPageState
 };
 
 extern ContactsPageState g_contacts_state;
+inline std::size_t node_card_count()
+{
+#if defined(TRAIL_MATE_LINUX_APRS)
+    return g_contacts_state.card_entries.size() + g_contacts_state.aprs_entries.size();
+#else
+    return g_contacts_state.card_entries.size();
+#endif
+}
+#if defined(TRAIL_MATE_LINUX_APRS)
+inline const communication::ContactView* selected_aprs_contact()
+{
+    const auto& s = g_contacts_state;
+    if (!s.card_aprs_valid || s.card_index < s.card_entries.size()) return nullptr;
+    const auto index = s.card_index - s.card_entries.size();
+    return index < s.aprs_entries.size() ? &s.aprs_entries[index] : nullptr;
+}
+#endif
 
 inline bool uses_node_card()
 {

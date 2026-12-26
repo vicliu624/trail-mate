@@ -1,8 +1,13 @@
 #include "call_pcm_fixture.h"
 #include "platform/audio/audio_focus.h"
+#include <atomic>
 #include <cassert>
 #include <iostream>
 #include <thread>
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/linux/aprs_runtime.h"
+#include <filesystem>
+#endif
 
 namespace call = platform::ui::reticulum_call;
 namespace native = platform::linux_runtime;
@@ -46,7 +51,30 @@ int main()
                                                   [](void* context)
                                                   { auto& value=*static_cast<Focus*>(context); assert(value.state->live == 0); ++value.resumes; }});
     {
-        native::NativeCallAudioBinding binding(call_audio_test::options(state));
+        std::atomic<unsigned> resource_pauses{0}, resource_resumes{0};
+        std::atomic<bool> resource_held{false};
+#if defined(TRAIL_MATE_LINUX_APRS)
+        const auto state_directory = std::filesystem::temp_directory_path() /
+                                     ("trailmate-call-aprs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        auto aprs_runtime = std::make_shared<native::LinuxAprsRuntime>(state_directory.string());
+        aprs_runtime->start();
+        const std::weak_ptr<native::LinuxAprsRuntime> aprs_observer = aprs_runtime;
+#endif
+        auto options = call_audio_test::options(state);
+        options.resource_focus_changed = [&](bool held)
+        {
+            resource_held = held;
+#if defined(TRAIL_MATE_LINUX_APRS)
+            if (const auto runtime = aprs_observer.lock()) runtime->setSuspended(native::AprsSuspendSource::Realtime, held);
+#endif
+            if (held) ++resource_pauses;
+            else
+            {
+                assert(state->live == 0);
+                ++resource_resumes;
+            }
+        };
+        native::NativeCallAudioBinding binding(options);
         assert(binding.snapshot().built && binding.snapshot().installed && binding.snapshot().supported);
         {
             native::NativeCallAudioBinding duplicate(call_audio_test::options(state));
@@ -54,6 +82,12 @@ int main()
         }
         const auto value = peer(1);
         assert(call::begin_outgoing(value));
+        assert(resource_held && resource_pauses == 1);
+#if defined(TRAIL_MATE_LINUX_APRS)
+        until([&]
+              { radio_link::Snapshot s; aprs_runtime->snapshotRadio(s); return s.phase == radio_link::Phase::Suspended; });
+        assert(aprs_runtime->connect(900).error == radio_link::Error::Busy);
+#endif
         assert(platform::audio::music_blocked() && state->live == 0);
         call::mark_link_active(value.link_id);
         assert(call::prepare_media(value.link_id) && call::mark_call_active(value.link_id));
@@ -74,6 +108,12 @@ int main()
         close(value);
         until([&]
               { return state->live == 0 && !platform::audio::music_blocked(); });
+        until([&]
+              { return !resource_held && resource_resumes == 1; });
+#if defined(TRAIL_MATE_LINUX_APRS)
+        until([&]
+              { radio_link::Snapshot s; aprs_runtime->snapshotRadio(s); return s.phase != radio_link::Phase::Suspended; });
+#endif
         assert(!binding.snapshot().running && binding.snapshot().failed == 0);
         binding.shutdown();
         assert(!binding.snapshot().installed && !call::snapshot().media_supported);

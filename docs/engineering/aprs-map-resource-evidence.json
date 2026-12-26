@@ -1,0 +1,49 @@
+{
+  "platform": "Cardputer Zero Linux AArch64",
+  "native_test_exit_code": 0,
+  "native_test_sha256": "00966617bb8e75ba707ce92f9a30231309df03d53efc5a0546a021cb02dae8d9",
+  "native_log_sha256": "6688d94807d327ddc98a4cdadfca946bf47d0fb8d02ff0568a72d9c6a66e8fb6",
+  "map_source_sha256": "6947cacd4d63034cc8ee7130eebb9ae23a5e8573b0bc38004151135428dda8d0",
+  "capture_sha256": "5419dca09d0c992d950e1ed7007ebd446312ee35f3b4cc8e12c5e5670ea0c841",
+  "compiler_record_layout_bytes": {
+    "legacy_projection_arrays": 92928,
+    "current_projection_workspace": 20608,
+    "current_base_implementation": 1880,
+    "marker_record": 280,
+    "marker_capacity": 32
+  },
+  "tracked_ordinary_cpp_new_payload_bytes": {
+    "disabled": 1880,
+    "enabled": 31448,
+    "released_on_disable": 29568,
+    "retained_after_layer_destruction": 0
+  },
+  "enable_disable_cycles": 25,
+  "maximum_page_capacity": 16,
+  "model_record_limit": 256,
+  "passed": [
+    "late-page position and ignored contact",
+    "revision mismatch hides incomplete projection and recovers",
+    "contact read failure does not bypass ignore filtering",
+    "no contact or position reads while disabled",
+    "idle ordinary C++ allocation payload remains stable",
+    "toggle cycles release active storage",
+    "parent-first destruction",
+    "category, destination, SSID and ignored filters",
+    "invalid and off-screen positions",
+    "focus, click identity, reordering and retirement",
+    "pressed marker stays bound until click delivery"
+  ],
+  "measurement_excludes": [
+    "LVGL and C allocations",
+    "allocator headers",
+    "image-cache payload",
+    "stack and callee use",
+    "other runtime components"
+  ],
+  "linux_wayland_fbdev_capture_build_exit_code": 0,
+  "windows_native_test_exit_code": 0,
+  "installed_application_updated": false,
+  "esp_aprs_enabled": false,
+  "physical_keyboard_lcd_or_radio_qualified": false
+}

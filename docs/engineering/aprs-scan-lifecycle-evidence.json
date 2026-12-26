@@ -1,0 +1,45 @@
+{
+  "status": 0,
+  "cases": [
+    {
+      "mode": "unavailable",
+      "exit_code": 0,
+      "log_tail": [
+        "[BOOT][UI] ready waking=0",
+        "[I18N] ensure active fonts ui=builtin-latin-ui loaded=1 content=builtin-latin-ui loaded=1 changed=0",
+        "Native scan completion/retry passed: aprs-radio-scan-unavailable",
+        "captured /home/pi/trailmate-aprs-integration/scan-ui-green-1/unavailable/images/dashboard.png"
+      ],
+      "files": {
+        "capture.log": "e1ca03254db73c54a5859a4cda2f21dab20642a24f8ba8b5404353d88130b71a",
+        "peer.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bus.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "images/dashboard.png": "9a32b943fb6d502423aec86896a6e24140f98ef8506e1c510e98c701033dc742",
+        "state/logs/lora.log": "5edc1eb4a8488c74c9f7699661d72e1b58af83effb2bd24a06d0ea03e91ab9a5",
+        "state/logs/gps.log": "3fe8b0f541ef8d72c6f7e26b8485c6e9a10c12b28b2cf3caf645a74ba8a8dbf1"
+      }
+    },
+    {
+      "mode": "empty",
+      "exit_code": 0,
+      "log_tail": [
+        "[BOOT][UI] ready waking=0",
+        "[I18N] ensure active fonts ui=builtin-latin-ui loaded=1 content=builtin-latin-ui loaded=1 changed=0",
+        "Native scan completion/retry passed: aprs-radio-scan-empty",
+        "captured /home/pi/trailmate-aprs-integration/scan-ui-green-1/empty/images/dashboard.png"
+      ],
+      "files": {
+        "capture.log": "81fafbd339d777820f2c731cc8c0920a6d560ad0e9def8371ceb195bd701c068",
+        "peer.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events.json": "df79b4f563bb92f58483218e84f92ac967d61808b91b354376ecfe2bfc10be4d",
+        "bus.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "images/dashboard.png": "6c1773f5ae7560a2eb0c7cd770cffed466e9f78a1aaa713ba02d0c1217b3f1b7",
+        "state/logs/lora.log": "876d6cbe790695610d2dcb09941cc10b7078944881ca994d2cbd021c56043638",
+        "state/logs/gps.log": "c27c042b2735d55cf103fd5ce26c47fb0d60bc7ef387cf453b667e41e8d9ecfb"
+      }
+    }
+  ],
+  "capture_sha256": "5419dca09d0c992d950e1ed7007ebd446312ee35f3b4cc8e12c5e5670ea0c841",
+  "private_bus_only": true,
+  "real_hci_accessed": false
+}

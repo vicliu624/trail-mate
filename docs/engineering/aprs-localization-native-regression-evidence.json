@@ -1,0 +1,70 @@
+{
+  "passed": true,
+  "cases": [
+    {
+      "action": "aprs-node-display-on",
+      "exit_code": 0,
+      "log_tail": [
+        "Node info detail/Message keyboard scrolling verified",
+        "Native display policy verified aprs-node-display-on revision=2",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-node-display-on/images/dashboard.png"
+      ]
+    },
+    {
+      "action": "aprs-node-display-off",
+      "exit_code": 0,
+      "log_tail": [
+        "Node info detail/Message keyboard scrolling verified",
+        "Native display policy verified aprs-node-display-off revision=2",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-node-display-off/images/dashboard.png"
+      ]
+    },
+    {
+      "action": "aprs-node-display-age-only",
+      "exit_code": 0,
+      "log_tail": [
+        "Node info detail/Message keyboard scrolling verified",
+        "Native display policy verified aprs-node-display-age-only revision=2",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-node-display-age-only/images/dashboard.png"
+      ]
+    },
+    {
+      "action": "aprs-node-display-path-only",
+      "exit_code": 0,
+      "log_tail": [
+        "Node info detail/Message keyboard scrolling verified",
+        "Native display policy verified aprs-node-display-path-only revision=2",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-node-display-path-only/images/dashboard.png"
+      ]
+    },
+    {
+      "action": "aprs-notice",
+      "exit_code": 0,
+      "log_tail": [
+        "[BOOT][UI] ready waking=0",
+        "[I18N] ensure active fonts ui=builtin-latin-ui loaded=1 content=builtin-latin-ui loaded=1 changed=0",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-notice/images/dashboard.png"
+      ]
+    },
+    {
+      "action": "aprs-notice-timeout",
+      "exit_code": 0,
+      "log_tail": [
+        "[BOOT][UI] ready waking=0",
+        "[I18N] ensure active fonts ui=builtin-latin-ui loaded=1 content=builtin-latin-ui loaded=1 changed=0",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-notice-timeout/images/dashboard.png"
+      ]
+    },
+    {
+      "action": "aprs-notice-preempt",
+      "exit_code": 0,
+      "log_tail": [
+        "[BOOT][UI] ready waking=0",
+        "[I18N] ensure active fonts ui=builtin-latin-ui loaded=1 content=builtin-latin-ui loaded=1 changed=0",
+        "captured /home/pi/trailmate-aprs-integration/i18n-summary-native-1/aprs-notice-preempt/images/dashboard.png"
+      ]
+    }
+  ],
+  "capture_sha256": "7942790587014c8c7beb8e7dad76b537ea6f832bfe30059c3b1b0df51c1c392c",
+  "scope": "English native UI regression; not external locale/font qualification"
+}

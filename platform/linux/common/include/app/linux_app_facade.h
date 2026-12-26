@@ -84,7 +84,6 @@ class MinimalLinuxAppFacade final : public ::app::IAppFacade
     const ::ble::BleManager* getBleManager() const override;
     bool isBleEnabled() const override;
     void setBleEnabled(bool enabled) override;
-    void setPhonePairingPresenter(std::function<bool(const ::platform::linux_runtime::PhonePairingDisplay&)>);
     void restartDevice() override;
     ::chat::ui::IChatUiRuntime* getChatUiRuntime() override;
     void setChatUiRuntime(::chat::ui::IChatUiRuntime* runtime) override;

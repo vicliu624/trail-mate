@@ -1,0 +1,70 @@
+settings-settings-0	Settings	1/1	M: categories   Enter: edit   Esc: back	User Name	Cardputer Zero	Short Name	CZ	Protocol	Meshtastic	Message Alerts	ON
+settings-categories-0	Settings categories	1/3	M: categories   Enter: edit   Esc: back	Profile	Existing	Mesh	Existing	Radio	Existing	Wi-Fi	Existing
+settings-categories-1	Settings categories	2/3	M: categories   Enter: edit   Esc: back	Reticulum	Existing	Location	Existing	Device	Existing	Maintenance	Existing
+settings-categories-2	Settings categories	3/3	M: categories   Enter: edit   Esc: back	APRS	>
+settings-aprs-0	Settings / APRS	1/2	M: categories   Enter: edit   Esc: back	General & identity	>	Radio connection	>	Position	>	Beacon	>
+settings-aprs-1	Settings / APRS	2/2	M: categories   Enter: edit   Esc: back	Messages	>	Display & map	>	Notifications	>	APRS-IS (reserved)	>
+settings-identity-0	APRS / General	1/2	M: categories   Enter: edit   Esc: back	APRS	OFF	Callsign	Not configured	SSID	0	RF transmit	OFF
+settings-identity-1	APRS / General	2/2	M: categories   Enter: edit   Esc: back	Active symbol	0	Symbol presets	>
+settings-symbols-0	APRS / Symbols	1/1	M: categories   Enter: edit   Esc: back	Person	/[	Bicycle	/b	Car	/>	Yaesu radio	YY
+settings-radio-0	APRS / Radio	1/2	M: categories   Enter: edit   Esc: back	Radio adapter	OFF	Adapter	UV-K10 Pro	Selected device	None	Auto reconnect	OFF
+settings-radio-1	APRS / Radio	2/2	M: categories   Enter: edit   Esc: back	Connect / disconnect	Disconnected	Diagnostics	>	Clock sync on connect	Requires UTC
+settings-position-0	APRS / Position	1/2	M: categories   Enter: edit   Esc: back	Position source	None	Max fix age (ms)	30000	Manual position	>	Saved slot	0
+settings-position-1	APRS / Position	2/2	M: categories   Enter: edit   Esc: back	Saved positions	>
+settings-manual-0	Manual position	1/2	M: categories   Enter: edit   Esc: back	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0	Include altitude	OFF
+settings-manual-1	Manual position	2/2	M: categories   Enter: edit   Esc: back	Altitude (m)	0
+settings-saved-0-0	Saved position 1	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-0-1	Saved position 1	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-1-0	Saved position 2	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-1-1	Saved position 2	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-2-0	Saved position 3	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-2-1	Saved position 3	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-3-0	Saved position 4	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-3-1	Saved position 4	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-4-0	Saved position 5	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-4-1	Saved position 5	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-5-0	Saved position 6	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-5-1	Saved position 6	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-6-0	Saved position 7	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-6-1	Saved position 7	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-7-0	Saved position 8	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-7-1	Saved position 8	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-8-0	Saved position 9	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-8-1	Saved position 9	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-9-0	Saved position 10	1/2	M: categories   Enter: edit   Esc: back	Name	Not configured	Position configured	OFF	Latitude (deg)	0	Longitude (deg)	0
+settings-saved-9-1	Saved position 10	2/2	M: categories   Enter: edit   Esc: back	Include altitude	OFF	Altitude (m)	0
+settings-saved-0	APRS / Saved positions	1/3	M: categories   Enter: edit   Esc: back	Slot 1	Not configured >	Slot 2	Not configured >	Slot 3	Not configured >	Slot 4	Not configured >
+settings-saved-1	APRS / Saved positions	2/3	M: categories   Enter: edit   Esc: back	Slot 5	Not configured >	Slot 6	Not configured >	Slot 7	Not configured >	Slot 8	Not configured >
+settings-saved-2	APRS / Saved positions	3/3	M: categories   Enter: edit   Esc: back	Slot 9	Not configured >	Slot 10	Not configured >
+settings-beacon-0	APRS / Beacon	1/4	M: categories   Enter: edit   Esc: back	Automatic beacon	OFF	Mode	Manual	Route	Radio	Timed interval (ms)	600000
+settings-beacon-1	APRS / Beacon	2/4	M: categories   Enter: edit   Esc: back	Minimum gap (ms)	30000	RF path	>	Smart beacon	>	Status texts	>
+settings-beacon-2	APRS / Beacon	3/4	M: categories   Enter: edit   Esc: back	Active status	0	Status every N	1	Position ambiguity	0	Include motion	ON
+settings-beacon-3	APRS / Beacon	4/4	M: categories   Enter: edit   Esc: back	Include altitude	ON	Messaging capable	ON
+settings-statuses-0	APRS / Status texts	1/2	M: categories   Enter: edit   Esc: back	Status 1 (60 B)	Not configured	Status 2 (60 B)	Not configured	Status 3 (60 B)	Not configured	Status 4 (60 B)	Not configured
+settings-statuses-1	APRS / Status texts	2/2	M: categories   Enter: edit   Esc: back	Status 5 (60 B)	Not configured
+settings-smart-0	APRS / Smart beacon	1/1	M: categories   Enter: edit   Esc: back	Active profile	0	Profile 1 / Vehicle	>	Profile 2 / Cycling	>	Profile 3 / Walking	>
+settings-smart-0-0	Smart profile 1	1/2	M: categories   Enter: edit   Esc: back	Slow speed (kn)	1	Fast speed (kn)	30	Min turn speed (kn)	1	Turn angle (deg)	30
+settings-smart-0-1	Smart profile 1	2/2	M: categories   Enter: edit   Esc: back	Turn slope	30	Slow interval (ms)	1800000	Fast interval (ms)	60000	Min turn gap (ms)	30000
+settings-smart-1-0	Smart profile 2	1/2	M: categories   Enter: edit   Esc: back	Slow speed (kn)	0.5	Fast speed (kn)	8	Min turn speed (kn)	0.5	Turn angle (deg)	30
+settings-smart-1-1	Smart profile 2	2/2	M: categories   Enter: edit   Esc: back	Turn slope	15	Slow interval (ms)	1800000	Fast interval (ms)	120000	Min turn gap (ms)	60000
+settings-smart-2-0	Smart profile 3	1/2	M: categories   Enter: edit   Esc: back	Slow speed (kn)	0.2	Fast speed (kn)	3	Min turn speed (kn)	0.2	Turn angle (deg)	40
+settings-smart-2-1	Smart profile 3	2/2	M: categories   Enter: edit   Esc: back	Turn slope	5	Slow interval (ms)	1800000	Fast interval (ms)	180000	Min turn gap (ms)	120000
+settings-messages-0	APRS / Messages	1/2	M: categories   Enter: edit   Esc: back	Default route	Radio	RF path	>	Request ACK	ON	Maximum attempts	6
+settings-messages-1	APRS / Messages	2/2	M: categories   Enter: edit   Esc: back	Group addressees	>	Bulletin subscriptions	>
+settings-beacon-path-0	Beacon path	1/3	M: categories   Enter: edit   Esc: back	Path entries	0	Hop 1 call-SSID	Not configured	Hop 2 call-SSID	Not configured	Hop 3 call-SSID	Not configured
+settings-beacon-path-1	Beacon path	2/3	M: categories   Enter: edit   Esc: back	Hop 4 call-SSID	Not configured	Hop 5 call-SSID	Not configured	Hop 6 call-SSID	Not configured	Hop 7 call-SSID	Not configured
+settings-beacon-path-2	Beacon path	3/3	M: categories   Enter: edit   Esc: back	Hop 8 call-SSID	Not configured
+settings-message-path-0	Message path	1/3	M: categories   Enter: edit   Esc: back	Path entries	0	Hop 1 call-SSID	Not configured	Hop 2 call-SSID	Not configured	Hop 3 call-SSID	Not configured
+settings-message-path-1	Message path	2/3	M: categories   Enter: edit   Esc: back	Hop 4 call-SSID	Not configured	Hop 5 call-SSID	Not configured	Hop 6 call-SSID	Not configured	Hop 7 call-SSID	Not configured
+settings-message-path-2	Message path	3/3	M: categories   Enter: edit   Esc: back	Hop 8 call-SSID	Not configured
+settings-groups-0	Group addressees	1/2	M: categories   Enter: edit   Esc: back	Active entries	4	Entry 1	ALL	Entry 2	CQ	Entry 3	QST
+settings-groups-1	Group addressees	2/2	M: categories   Enter: edit   Esc: back	Entry 4	YAESU	Entry 5	Not configured
+settings-bulletins-0	Bulletin subscriptions	1/3	M: categories   Enter: edit   Esc: back	Active entries	0	Entry 1	Not configured	Entry 2	Not configured	Entry 3	Not configured
+settings-bulletins-1	Bulletin subscriptions	2/3	M: categories   Enter: edit   Esc: back	Entry 4	Not configured	Entry 5	Not configured	Entry 6	Not configured	Entry 7	Not configured
+settings-bulletins-2	Bulletin subscriptions	3/3	M: categories   Enter: edit   Esc: back	Entry 8	Not configured
+settings-display-0	APRS / Display & map	1/2	M: categories   Enter: edit   Esc: back	Show age	ON	Show path	ON	Show distance	ON	APRS map layer	ON
+settings-display-1	APRS / Display & map	2/2	M: categories   Enter: edit   Esc: back	Station categories	7 categories >	Destination filter	Not configured
+settings-alerts-0	APRS / Notifications	1/2	M: categories   Enter: edit   Esc: back	Private messages	ON	Groups	OFF	Bulletins	OFF	Wake screen	OFF
+settings-alerts-1	APRS / Notifications	2/2	M: categories   Enter: edit   Esc: back	Alert duration (s)	0	Sound events	None >	Report popups	None >	Report sounds	None >
+settings-internet-0	APRS-IS / Reserved	1/2	M: categories   Enter: edit   Esc: back	APRS-IS	OFF / unavailable	Server	rotate.aprs2.net	Port	14580	Passcode	-1
+settings-internet-1	APRS-IS / Reserved	2/2	M: categories   Enter: edit   Esc: back	Server filter	Not configured	RF to Internet	OFF / unavailable	Internet to RF	OFF / unavailable

@@ -49,6 +49,15 @@
 #include "ui/widgets/busy_overlay.h"
 #include "ui/widgets/reticulum_ping_overlay.h"
 #include "ui/widgets/top_bar.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/ui/aprs_runtime.h"
+#include "src/misc/cache/instance/lv_image_cache.h"
+#include "src/misc/cache/instance/lv_image_header_cache.h"
+#include "ui_aprs_runtime/pages.h"
+#include "ui_aprs_runtime/received_summary.h"
+#include "weave/position.hpp"
+#include "weave/symbol_art.hpp"
+#endif
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 
 #include <cctype>
@@ -3885,9 +3894,9 @@ static void open_action_menu_modal()
 static void step_node_card(int direction)
 {
     auto& state = g_contacts_state;
-    if (state.card_entries.empty()) return;
+    if (!node_card_count()) return;
     const int next = static_cast<int>(state.card_index) + direction;
-    if (next < 0 || next >= static_cast<int>(state.card_entries.size())) return;
+    if (next < 0 || next >= static_cast<int>(node_card_count())) return;
     state.card_index = static_cast<size_t>(next);
     hydrate_node_card();
     refresh_ui();
@@ -3900,6 +3909,14 @@ static void on_card_step(lv_event_t* event)
 
 static void on_card_details(lv_event_t*)
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (const auto* contact = selected_aprs_contact())
+        if (const auto* station = std::get_if<communication::AprsStationId>(&contact->address.value))
+        {
+            ::ui::aprs_runtime::openNodeInfo(g_contacts_state.root, *station);
+            return;
+        }
+#endif
     const auto* peer = get_selected_node();
     if (!peer) return;
     if (is_reticulum_node(*peer)) open_reticulum_node_info_screen(*peer, g_contacts_state.root);
@@ -3935,6 +3952,14 @@ static void on_card_navigation(lv_event_t* event)
 
 static void on_card_actions(lv_event_t* event)
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (lv_event_get_target(event) == g_contacts_state.node_card)
+        if (const auto* contact = selected_aprs_contact())
+        {
+            ::ui::aprs_runtime::openContactActions(g_contacts_state.root, *contact);
+            return;
+        }
+#endif
     if (lv_event_get_target(event) == g_contacts_state.node_card && g_contacts_state.card_peer_valid)
         on_list_item_clicked(event);
 }
@@ -3953,6 +3978,9 @@ static void refresh_node_card_ui()
     const bool created = !state.node_card;
     if (created)
     {
+#if defined(TRAIL_MATE_LINUX_APRS)
+        state.aprs_icon = state.aprs_overlay = nullptr;
+#endif
         clear_footer_actions();
         lv_obj_clean(state.list_panel);
         state.sub_container = nullptr;
@@ -3999,7 +4027,114 @@ static void refresh_node_card_ui()
     }
     char text[96]{};
     const auto& peer = state.card_peer;
-    if (!state.card_peer_valid)
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (state.aprs_icon) lv_obj_add_flag(state.aprs_icon, LV_OBJ_FLAG_HIDDEN);
+    if (state.aprs_overlay) lv_obj_add_flag(state.aprs_overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_pad_left(lv_obj_get_parent(state.card_distance), 3, 0);
+    if (const auto* contact = selected_aprs_contact())
+    {
+        if (!state.aprs_display_settings) state.aprs_display_settings = std::make_unique<::aprs::Settings>();
+        auto& display_settings = *state.aprs_display_settings;
+        std::uint64_t display_revision = 0;
+        auto* aprs = ::platform::ui::aprs::service();
+        if (aprs) aprs->settings(display_settings, display_revision);
+        const auto& station = std::get<communication::AprsStationId>(contact->address.value);
+        std::string name(contact->display_name.bytes.data(), contact->display_name.size);
+        if (name.empty())
+        {
+            name.assign(station.callsign.bytes.data(), station.callsign.size);
+            if (station.ssid) name += "-" + std::to_string(station.ssid);
+        }
+        ::ui::i18n::set_content_label_text_raw(state.card_name, name.c_str());
+        ::ui::i18n::set_label_text(state.card_identity, "APRS / RF");
+        if (display_settings.presentation.show_distance) ::ui::i18n::set_label_text(state.card_distance, "Distance unknown");
+        else ::ui::i18n::set_label_text_raw(state.card_distance, "");
+        ::ui::i18n::set_label_text(state.card_region, "Position unknown");
+        if (display_settings.presentation.show_age)
+        {
+            const auto summary = ::ui::aprs_runtime::receivedEpochSummary(
+                contact->last_heard, sys::epoch_seconds_now(), true, ::ui::i18n::tr,
+                [](const char* pattern, auto... args)
+                { return ::ui::i18n::format(pattern, args...); });
+            ::ui::i18n::set_label_text_raw(state.card_status, summary.c_str());
+        }
+        else ::ui::i18n::set_label_text(state.card_status, "APRS / RF");
+        for (std::uint32_t offset = 0; aprs && offset < 256; ++offset)
+        {
+            ::aprs::PageResult result;
+            auto& position = state.aprs_position_scratch;
+            if (aprs->stations({offset, 1}, &position, 1, result) != radio_link::Error::None || !result.written) break;
+            const auto* id = std::get_if<communication::AprsStationId>(&position.station.value);
+            if (position.entity_kind != communication::AprsEntityKind::Station || !id || id->ssid != station.ssid || id->callsign.size != station.callsign.size ||
+                !std::equal(id->callsign.bytes.begin(), id->callsign.bytes.begin() + id->callsign.size, station.callsign.bytes.begin())) continue;
+            if (!position.valid) break;
+            std::snprintf(text, sizeof(text), "%.5f, %.5f", position.latitude, position.longitude);
+            ::ui::i18n::set_content_label_text_raw(state.card_region, text);
+            if (display_settings.presentation.show_distance)
+            {
+                const auto own = ::platform::ui::gps::get_data();
+                if (own.valid)
+                {
+                    const auto relative = weave::protocol::relative_position(own.lat, own.lng, position.latitude, position.longitude);
+                    if (relative.distance_km.valid())
+                        ::ui::i18n::set_label_text_fmt(state.card_distance, "Distance %.1f km", relative.distance_km.value);
+                }
+                else ::ui::i18n::set_label_text(state.card_distance, "My position unknown");
+            }
+            break;
+        }
+        if (contact->has_symbol)
+        {
+            weave::protocol::AprsSymbol symbol;
+            weave::protocol::decode_symbol(contact->symbol_table, contact->symbol_code, symbol);
+            const auto* art = weave::protocol::symbol_art(symbol);
+            if (art)
+            {
+                auto* location = lv_obj_get_parent(state.card_distance);
+                lv_obj_set_style_pad_left(location, 34, 0);
+                if (!state.aprs_icon)
+                {
+                    state.aprs_icon = lv_image_create(location);
+                    lv_obj_add_flag(state.aprs_icon, LV_OBJ_FLAG_FLOATING);
+                    lv_obj_set_pos(state.aprs_icon, -30, 9);
+                    lv_obj_set_style_image_recolor(state.aprs_icon, lv_color_hex(0x245B50), 0);
+                    lv_obj_set_style_image_recolor_opa(state.aprs_icon, LV_OPA_COVER, 0);
+                    state.aprs_overlay = lv_label_create(location);
+                    lv_obj_add_flag(state.aprs_overlay, LV_OBJ_FLAG_FLOATING);
+                    lv_obj_set_pos(state.aprs_overlay, -14, 21);
+                    lv_obj_set_style_text_font(state.aprs_overlay, ::ui::page_profile::resolve_caption_font(), 0);
+                    lv_obj_set_style_bg_color(state.aprs_overlay, lv_color_hex(0x245B50), 0);
+                    lv_obj_set_style_bg_opa(state.aprs_overlay, LV_OPA_COVER, 0);
+                    lv_obj_set_style_text_color(state.aprs_overlay, lv_color_white(), 0);
+                }
+                auto& dsc = state.aprs_icon_descriptor;
+                if (dsc.data != art->alpha)
+                {
+                    lv_image_cache_drop(&dsc);
+                    lv_image_header_cache_drop(&dsc);
+                    dsc = {};
+                    dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+                    dsc.header.cf = LV_COLOR_FORMAT_A8;
+                    dsc.header.w = dsc.header.h = dsc.header.stride = 24;
+                    dsc.data_size = 576;
+                    dsc.data = art->alpha;
+                    lv_image_set_src(state.aprs_icon, &dsc);
+                }
+                lv_image_set_src(state.aprs_icon, &dsc);
+                lv_obj_remove_flag(state.aprs_icon, LV_OBJ_FLAG_HIDDEN);
+                if (symbol.overlay)
+                {
+                    const char overlay[] = {symbol.overlay, 0};
+                    lv_label_set_text(state.aprs_overlay, overlay);
+                    lv_obj_remove_flag(state.aprs_overlay, LV_OBJ_FLAG_HIDDEN);
+                }
+                else lv_obj_add_flag(state.aprs_overlay, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+    }
+    else
+#endif
+        if (!state.card_peer_valid)
     {
         ::ui::i18n::set_label_text(state.card_name, state.contacts_data_hydration_pending ? "Loading..." : "No nodes");
         lv_label_set_text(state.card_identity, "");
@@ -4090,12 +4225,12 @@ static void refresh_node_card_ui()
         else std::snprintf(text, sizeof(text), "%s", age.c_str());
         lv_label_set_text(state.card_status, text);
     }
-    std::snprintf(text, sizeof(text), "%u / %u", state.card_entries.empty() ? 0U : static_cast<unsigned>(state.card_index + 1),
-                  static_cast<unsigned>(state.card_entries.size()));
+    std::snprintf(text, sizeof(text), "%u / %u", !node_card_count() ? 0U : static_cast<unsigned>(state.card_index + 1),
+                  static_cast<unsigned>(node_card_count()));
     lv_label_set_text(state.card_counter, text);
     if (state.card_index == 0) lv_obj_add_state(state.prev_btn, LV_STATE_DISABLED);
     else lv_obj_clear_state(state.prev_btn, LV_STATE_DISABLED);
-    if (state.card_index + 1 >= state.card_entries.size()) lv_obj_add_state(state.next_btn, LV_STATE_DISABLED);
+    if (state.card_index + 1 >= node_card_count()) lv_obj_add_state(state.next_btn, LV_STATE_DISABLED);
     else lv_obj_clear_state(state.next_btn, LV_STATE_DISABLED);
     refresh_filter_checked_state();
     state.rendered_data_revision = state.contacts_data_revision;

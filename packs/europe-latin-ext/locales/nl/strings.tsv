@@ -951,3 +951,391 @@ Track	Track
 History unavailable	Geschiedenis niet beschikbaar
 Team message history was not saved	De berichtgeschiedenis van het team is niet opgeslagen
 Sent, but history was not saved	Verzonden, maar de geschiedenis is niet opgeslagen
+
+# APRS radio integration and shared contact UI. Native review remains pending.
+%u selected	%u geselecteerd
+%ud ago	%u dagen geleden
+%uh ago	%u uur geleden
+%um ago	%u min geleden
+%us ago	%u s geleden
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u  (%u nieuw)
+APRS / Beacon	APRS / Baken
+APRS / Display & map	APRS / Weergave en kaart
+APRS / General	APRS / Algemeen
+APRS / Messages	APRS / Berichten
+APRS / Notifications	APRS / Meldingen
+APRS / Position	APRS / Positie
+APRS / Radio	APRS / Radio
+APRS / Saved positions	APRS / Opgeslagen posities
+APRS / Smart beacon	APRS / Slim baken
+APRS / Status texts	APRS / Statusteksten
+APRS / Symbols	APRS / Symbolen
+APRS Internet	APRS via internet
+APRS Local	Lokale APRS
+APRS RF	APRS via radio
+APRS map layer	APRS-kaartlaag
+APRS message / maximum 67 bytes	APRS-bericht / maximaal 67 bytes
+APRS settings	APRS-instellingen
+APRS source unknown	APRS-bron onbekend
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS (gereserveerd)
+APRS-IS / Reserved	APRS-IS / Gereserveerd
+Accepted UTC required	Betrouwbare UTC-tijd vereist
+Active entries	Actieve vermeldingen
+Active profile	Actief profiel
+Active status	Actieve status
+Active symbol	Actief symbool
+Adapter	Adapter
+Alert duration (s)	Meldingsduur (s)
+Altitude (m)	Hoogte (m)
+Auto reconnect	Automatisch opnieuw verbinden
+Automatic beacon	Automatisch baken
+Backend unavailable	Dienst niet beschikbaar
+Beacon	Baken
+Beacon path	Bakenpad
+Bicycle	Fiets
+Bluetooth scan failed	Bluetooth-zoeken mislukt
+Bluetooth unavailable	Bluetooth niet beschikbaar
+Bulletin subscriptions	Bulletinabonnementen
+Bulletins	Bulletins
+Callsign	Roepnaam
+Car	Auto
+Clock sync on connect	Klok bij verbinden synchroniseren
+Compose message	Bericht opstellen
+Connect / disconnect	Verbinden / verbreken
+Connecting	Verbinding maken
+Connection error	Verbindingsfout
+Default route	Standaardpad
+Destination filter	Bestemmingsfilter
+Diagnostics	Diagnostiek
+Disconnected	Verbinding verbroken
+Discovering	Diensten zoeken
+Dismiss	Sluiten
+Dismiss (keeps unread)	Sluiten (ongelezen laten)
+Display & map	Weergave en kaart
+Entry 1	Vermelding 1
+Entry 2	Vermelding 2
+Entry 3	Vermelding 3
+Entry 4	Vermelding 4
+Entry 5	Vermelding 5
+Entry 6	Vermelding 6
+Entry 7	Vermelding 7
+Entry 8	Vermelding 8
+Fast interval (ms)	Interval bij hoge snelheid (ms)
+Fast speed (kn)	Drempel hoge snelheid (kn)
+Firmware: %s	Firmware: %s
+Forwarding requested	Terugsturen van pakketten aangevraagd
+General & identity	Algemeen en identiteit
+Group addressees	Groepsontvangers
+Groups	Groepen
+Handshaking	Verbinding afstemmen
+Hop 1 call-SSID	Hop 1 roepnaam-SSID
+Hop 2 call-SSID	Hop 2 roepnaam-SSID
+Hop 3 call-SSID	Hop 3 roepnaam-SSID
+Hop 4 call-SSID	Hop 4 roepnaam-SSID
+Hop 5 call-SSID	Hop 5 roepnaam-SSID
+Hop 6 call-SSID	Hop 6 roepnaam-SSID
+Hop 7 call-SSID	Hop 7 roepnaam-SSID
+Hop 8 call-SSID	Hop 8 roepnaam-SSID
+Include altitude	Hoogte opnemen
+Include motion	Beweging opnemen
+Internet	Internet
+Internet to RF	Internet naar radio
+Invalid %s	%s ongeldig
+Item	Item
+Latest messages	Nieuwste berichten
+Latitude (deg)	Breedtegraad (graden)
+Local GNSS	Lokale GNSS
+Longitude (deg)	Lengtegraad (graden)
+Manual	Handmatig
+Manual position	Handmatige positie
+Max fix age (ms)	Maximale positieleeftijd (ms)
+Maximum attempts	Maximaal aantal pogingen
+Message path	Berichtenpad
+Messaging capable	Berichten mogelijk
+Mic-E	Mic-E
+Min turn gap (ms)	Minimaal interval tussen bochten (ms)
+Min turn speed (kn)	Minimale snelheid voor bochten (kn)
+Minimum gap (ms)	Minimaal interval (ms)
+Mode	Modus
+Newer messages	Nieuwere berichten
+No radios found	Geen radio’s gevonden
+Not configured	Niet ingesteld
+Notifications	Meldingen
+Object	Object
+Older messages	Oudere berichten
+Other	Overige
+Overlay (empty / 0-9 / A-Z)	Overlay (leeg / 0-9 / A-Z)
+Passcode	Toegangscode
+Path entries	Padvermeldingen
+Path: %s	Pad: %s
+Path: direct	Pad: rechtstreeks
+Person	Persoon
+Port	Poort
+Position ambiguity	Positieonnauwkeurigheid
+Position configured	Positie ingesteld
+Position source	Positiebron
+Private messages	Privéberichten
+Profile 1 / Vehicle	Profiel 1 / Voertuig
+Profile 2 / Cycling	Profiel 2 / Fietsen
+Profile 3 / Walking	Profiel 3 / Lopen
+RF path	Radiopad
+RF to Internet	Radio naar internet
+RF transmit	Radio-uitzending
+RX %u / ingress loss %u / capture loss %u	RX %u / invoerverlies %u / opnameverlies %u
+Radio	Radio
+Radio adapter	Radio-adapter
+Radio busy; try again	Radio bezet; probeer opnieuw
+Radio connection	Radioverbinding
+Received %s / %s	Ontvangen %s / %s
+Receiving	Ontvangen
+Report popups	Rapportvensters
+Report sounds	Rapportgeluiden
+Request ACK	Bevestiging aanvragen
+Save & use	Opslaan en gebruiken
+Saved	Opgeslagen
+Saved position 1	Opgeslagen positie 1
+Saved position 10	Opgeslagen positie 10
+Saved position 2	Opgeslagen positie 2
+Saved position 3	Opgeslagen positie 3
+Saved position 4	Opgeslagen positie 4
+Saved position 5	Opgeslagen positie 5
+Saved position 6	Opgeslagen positie 6
+Saved position 7	Opgeslagen positie 7
+Saved position 8	Opgeslagen positie 8
+Saved position 9	Opgeslagen positie 9
+Saved positions	Opgeslagen posities
+Saved slot	Opgeslagen plek
+Scan again	Opnieuw zoeken
+Scan request rejected; try again	Zoekopdracht geweigerd; probeer opnieuw
+Scanning	Bezig met zoeken
+Scanning... select your K10 Pro	Zoeken… selecteer je K10 Pro
+Selected device	Geselecteerd apparaat
+Send beacon now	Baken nu verzenden
+Server	Server
+Server filter	Serverfilter
+Settings / APRS	Instellingen / APRS
+Show age	Leeftijd tonen
+Show distance	Afstand tonen
+Show path	Pad tonen
+Slot 1	Plek 1
+Slot 10	Plek 10
+Slot 2	Plek 2
+Slot 3	Plek 3
+Slot 4	Plek 4
+Slot 5	Plek 5
+Slot 6	Plek 6
+Slot 7	Plek 7
+Slot 8	Plek 8
+Slot 9	Plek 9
+Slow interval (ms)	Interval bij lage snelheid (ms)
+Slow speed (kn)	Drempel lage snelheid (kn)
+Smart	Slim
+Smart beacon	Slim baken
+Smart profile 1	Slim profiel 1
+Smart profile 2	Slim profiel 2
+Smart profile 3	Slim profiel 3
+Sound events	Geluidsgebeurtenissen
+Starting scan...	Zoeken starten…
+Station categories	Stationscategorieën
+Status 1 (60 B)	Status 1 (60 B)
+Status 2 (60 B)	Status 2 (60 B)
+Status 3 (60 B)	Status 3 (60 B)
+Status 4 (60 B)	Status 4 (60 B)
+Status 5 (60 B)	Status 5 (60 B)
+Status every N	Status na elke N bakens
+Status texts	Statusteksten
+Stopping	Bezig met stoppen
+Symbol presets	Symboolvoorinstellingen
+Timed	Periodiek
+Timed interval (ms)	Vast interval (ms)
+Turn angle (deg)	Draaihoek (graden)
+Turn slope	Bochtcoëfficiënt
+Wake screen	Scherm activeren
+Weather	Weer
+Yaesu radio	Yaesu-radio
+just now	zojuist
+time unknown	tijd onbekend
+
+# Runtime-selected APRS symbols, delivery states and notices; review pending.
+APRS / RF	APRS / Radiofrequentie
+APRS / Symbol	APRS / Symbool
+APRS ACK received	APRS-bevestiging ontvangen
+ATV	Amateurtelevisie (ATV)
+Advisory	Waarschuwing
+Aid station	Hulppost
+Aircraft	Luchtvaartuig
+Ambiguous	Onduidelijk
+Ambulance	Ambulance
+Area	Gebied
+BBS	Elektronisch prikbord BBS
+Balloon	Ballon
+Balloon / rocket	Ballon / raket
+Bank / ATM	Bank / geldautomaat
+Beacon queued; waiting for a fresh position	Baken in wachtrij; wachten op een recente positie
+Beacon unavailable: check APRS and RF TX	Baken niet beschikbaar: controleer APRS en radio-uitzending
+Box	Kader
+Boy Scouts	Jongensscouts
+Bus	Bus
+Callsign: 1-6 uppercase letters or digits	Roepnaam: 1 tot 6 hoofdletters of cijfers
+Campground	Kampeerterrein
+Canceled	Geannuleerd
+Canoe	Kano
+Church	Kerk
+Circle	Cirkel
+Civil defense	Civiele bescherming
+Cloud	Wolk
+Coast Guard	Kustwacht
+Contact save failed	Contact opslaan mislukt
+DX cluster	DX-cluster
+DX spot	DX-melding
+Depot	Bevoorradingsdepot
+Digipeater	Digitale relaiszender
+Direction finding	Radiopeiling
+Dish antenna	Schotelantenne
+Dog	Hond
+Earthquake	Aardbeving
+Emergency	Noodgeval
+Emergency operations	Noodcoördinatiecentrum
+Enable the radio adapter first	Schakel eerst de radio-adapter in
+Event / eyeball	Evenement / persoonlijke ontmoeting
+Failed / rejected	Mislukt / geweigerd
+File server	Bestandsserver
+Fire	Brand
+Fire department	Brandweer
+Fire truck	Brandweerwagen
+Flooding	Overstroming
+Fuel station	Tankstation
+Funnel cloud	Trechterwolk
+Future prediction	Voorspelde stormpositie
+GPS symbol	GPS-symbool
+Gale	Harde wind
+Gateway	Netwerkpoort
+Girl Scouts	Meisjesscouts
+Glider	Zweefvliegtuig
+Grid square	Locatorvak
+HF gateway	Kortegolfnetwerkpoort
+Haze / hazard	Nevel / gevaar
+Helicopter	Helikopter
+Horse	Paard
+Hospital	Ziekenhuis
+Hotel	Hotel
+House	Huis
+Hurricane	Orkaan
+IOTA	IOTA-eilandverbindingen
+Incident	Incidentlocatie
+Incident command	Commandopost
+Information kiosk	Informatiepunt
+Invalid value	Ongeldige waarde
+Jeep	Terreinwagen
+Kenwood radio	Kenwood-radio
+Laptop	Draagbare computer
+Large aircraft	Groot vliegtuig
+Lighthouse	Vuurtoren
+Logged-on user	Aangemelde gebruiker
+MODIS station	MODIS-waarnemingsstation
+MacAPRS	MacAPRS-station
+Mail	Post
+Message queued	Bericht in wachtrij
+Message request rejected	Berichtverzoek geweigerd
+Mic-E repeater	Mic-E-relaiszender
+Military service	Militaire hulpradiodienst
+Mobile satellite	Mobiel satellietstation
+Motorcycle	Motorfiets
+NTS station	NTS-station
+Navigation buoy	Navigatieboei
+Network node	Netwerkknooppunt
+Node	Knooppunt
+Node info / APRS	Knooppuntinformatie / APRS
+Numbered circle	Genummerde cirkel
+Obstruction	Obstakel
+Outcome unknown	Verzendresultaat onbekend
+Overlay digipeater	Digitale relaiszender met overlay
+Park	Park
+Parking	Parkeerplaats
+Person with overlay	Persoon met overlay
+Pharmacy	Apotheek
+Phone	Telefoon
+Pickup truck	Pick-uptruck
+Point of interest	Interessante locatie
+Police	Politie
+Power plant	Elektriciteitscentrale
+Powerboat	Motorboot
+Radio / device	Radio / apparaat
+Radio accepted	Door radio geaccepteerd
+Radio diagnostics	Radiodiagnostiek
+Radio settings rejected	Radio-instellingen geweigerd
+Rain	Regen
+Rain shower	Regenbui
+Recreational vehicle	Camper
+Red Cross	Rode Kruis
+Red dot	Rode stip
+Repeater	Relaiszender
+Restaurant	Restaurant
+Restroom	Toilet
+SSID must be 0-15	SSID moet tussen 0 en 15 liggen
+Sailboat	Zeilboot
+Save failed / settings unchanged	Opslaan mislukt / instellingen ongewijzigd
+Saving radio settings...	Radio-instellingen opslaan…
+School	School
+Select radio	Radio kiezen
+Semi-trailer	Oplegger
+Sending	Bezig met verzenden
+Service organization	Hulporganisatie
+Settings request rejected	Instellingenverzoek geweigerd
+Shelter	Schuilplaats
+Ship	Schip
+Skywarn	Skywarn-weerwaarneming
+Sleet	Natte sneeuw
+Small aircraft	Klein vliegtuig
+Smoke	Rook
+Snowmobile	Sneeuwscooter
+Space shuttle	Ruimteveer
+Special vehicle	Speciaal voertuig
+Store	Winkel
+Stream switch	TNC-gegevensstroomschakelaar
+Sunny	Zonnig
+Symbols / Alternate	Symbolen / Alternatieve tabel
+Symbols / Primary	Symbolen / Hoofdtabel
+TCP/IP station	TCP/IP-station
+Thunderstorm	Onweer
+Tornado	Tornado
+Tractor	Tractor
+Train	Trein
+Triangle	Driehoek
+Truck	Vrachtwagen
+Truck stop	Vrachtwagenrustplaats
+Unassigned symbol	Niet-toegewezen symbool
+Unavailable in radio-only delivery	Niet beschikbaar bij uitsluitend radio
+Unix APRS	Unix-APRS-station
+Updating contact...	Contact bijwerken…
+VORTAC	VORTAC-navigatiebaken
+Value sign	Numeriek bord
+Van	Bestelwagen
+Vehicle	Voertuig
+Voice node	Spraakknooppunt
+Wait for the settings commit	Wacht tot de instellingen zijn opgeslagen
+Waiting APRS ACK	Wachten op APRS-bevestiging
+Water station	Waterpunt
+Weather service	Weerdienst
+Weather site	Weerlocatie
+Weather station	Weerstation
+Wheelchair	Rolstoel
+WinAPRS	WinAPRS-station
+Work zone	Werkgebied
+X	Kruisteken
+Yagi antenna	Yagi-antenne
+Unknown symbol	Onbekend symbool
+Bidirectional iGate	Tweerichtings-iGate
+Receive-only iGate	iGate voor alleen ontvangst
+One-hop TX iGate	iGate met één zendhop
+Two-hop TX iGate	iGate met twee zendhops
+Mic-E report	Mic-E-rapport
+Position report	Positierapport
+Weather report	Weerrapport
+Object report	Objectrapport
+Item report	Itemrapport
+Status report	Statusrapport
+Other report	Overig rapport
+Unknown report	Onbekend rapport

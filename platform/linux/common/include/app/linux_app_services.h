@@ -11,7 +11,6 @@
 #include "chat/domain/chat_types.h"
 #include "chat/domain/reticulum_network_config.h"
 #include "chat/ports/device_identity_restore.h"
-#include "platform/linux/bluez_phone_gatt.h"
 #include "platform/linux/runtime_mode.h"
 #include <string>
 
@@ -30,6 +29,7 @@ namespace platform::linux_runtime
 class IPacketRadio;
 class IRadioPowerControl;
 class IVoiceSource;
+class LinuxAprsRuntime;
 struct IdentityRestoreCommand;
 } // namespace platform::linux_runtime
 
@@ -48,7 +48,6 @@ struct Event;
 
 namespace trailmate::linux_app
 {
-class LinuxPhoneRuntime;
 struct TmsCommitOptions;
 
 using UiEventDispatcher = bool (*)(void* context, ::sys::Event* event);
@@ -61,8 +60,6 @@ struct LinuxAppServicesOptions
     platform::linux_runtime::LinuxRuntimeMode runtime_mode =
         platform::linux_runtime::resolve_runtime_mode();
     bool ble_supported = false;
-    platform::linux_runtime::BluezPhoneGattOptions phone_ble{};
-    std::function<bool(const platform::linux_runtime::PhonePairingDisplay&)> phone_pairing_presenter{};
     // Optional composition-owned radio; it must outlive these services.
     platform::linux_runtime::IPacketRadio* packet_radio = nullptr;
     platform::linux_runtime::IRadioPowerControl* radio_power = nullptr;
@@ -89,6 +86,7 @@ class LinuxAppServices final
     // success is activated only after application restart and fresh proof.
     chat::DeviceIdentityRestoreResult restoreDeviceIdentity(const platform::linux_runtime::IdentityRestoreCommand&);
     platform::linux_runtime::IVoiceSource* voiceSource();
+    platform::linux_runtime::LinuxAprsRuntime* aprsRuntime();
     [[nodiscard]] bool isInitialized() const noexcept;
 
     void setUiEventDispatcher(UiEventDispatcher dispatcher,
@@ -165,7 +163,6 @@ class LinuxAppServices final
 
     bool isBleEnabled() const;
     void setBleEnabled(bool enabled);
-    void setPhonePairingPresenter(std::function<bool(const platform::linux_runtime::PhonePairingDisplay&)>);
     void restartDevice();
 
   private:
@@ -175,7 +172,6 @@ class LinuxAppServices final
     const Implementation& impl() const;
     bool loadPersistedConfig();
     void seedDefaultIdentity();
-    void updatePhoneRuntime();
     void syncLocalIdentity();
     void ensureServicesReady();
     bool ensureNodeIdentity();
@@ -193,7 +189,10 @@ class LinuxAppServices final
     bool has_reticulum_network_config_ = false;
     ::app::ConfigPersistenceRuntime config_persistence_runtime_{};
     std::unique_ptr<Implementation> impl_;
-    std::unique_ptr<LinuxPhoneRuntime> phone_;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    std::shared_ptr<platform::linux_runtime::LinuxAprsRuntime> aprs_;
+    std::uint32_t aprs_fix_poll_ms_ = 0;
+#endif
     UiEventDispatcher ui_event_dispatcher_ = nullptr;
     void* ui_event_context_ = nullptr;
     bool initialized_ = false;

@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(aprs_reconnect_policy_tests LANGUAGES CXX)
+enable_testing()
+add_executable(aprs_reconnect_policy_test test_policy.cpp)
+target_compile_features(aprs_reconnect_policy_test PRIVATE cxx_std_17)
+target_include_directories(aprs_reconnect_policy_test PRIVATE
+    ../../platform/linux/common/include ../../modules/radio_aprs_contracts/include)
+if(MSVC)
+    target_compile_options(aprs_reconnect_policy_test PRIVATE /UNDEBUG)
+else()
+    target_compile_options(aprs_reconnect_policy_test PRIVATE -UNDEBUG -Wall -Wextra)
+endif()
+add_test(NAME aprs_reconnect_policy COMMAND aprs_reconnect_policy_test)

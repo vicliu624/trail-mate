@@ -1,0 +1,139 @@
+{
+  "source_package": "europe-latin-ext",
+  "source_package_version": "1.3.3",
+  "locales": [
+    {
+      "locale": "de",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "es",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "fr",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "it",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "nl",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "pl",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    },
+    {
+      "locale": "pt-PT",
+      "status": "review",
+      "keys": 1150,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "duplicate_keys": 0,
+      "malformed_rows": 0,
+      "placeholder_mismatches": [],
+      "font_range_checks": [
+        {
+          "font": "latin-ext-eu",
+          "missing": ""
+        }
+      ]
+    }
+  ],
+  "added_keys_per_locale": 207,
+  "font": {
+    "font": "latin-ext-eu",
+    "binary_bytes": 2520,
+    "binary_sha256": "ff2f4973fb9aa771e1e37ca1952d82356a25aae82b13648b761a55f606f87e48",
+    "glyph_probe": "Verified 61 glyph mappings (binary pack only): europe-latin-ext/fonts/latin-ext-eu/font.bin",
+    "font_ram_metadata_qualified": false
+  },
+  "glyph_tester": "real LVGL loader, MSVC x64, complete generated charset",
+  "nonbreaking_space_regression": {
+    "before": "2 failures",
+    "after": "3 passed"
+  },
+  "font_build_recipe_tests": 3,
+  "source_audit_tests": 11,
+  "remaining_missing_key_occurrences": 1035,
+  "remaining_non_missing_errors": [],
+  "native_language_review_complete": false,
+  "all_locales_qualified": false,
+  "distribution_archive_published": false,
+  "installed_device_updated": false
+}

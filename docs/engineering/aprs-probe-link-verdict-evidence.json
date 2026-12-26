@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "mode": "old-drop",
+      "runner_exit": 1,
+      "expected_runner_exit": 1,
+      "observation": {
+        "probe_exit": 0,
+        "drop_injected": true
+      }
+    },
+    {
+      "mode": "new-drop",
+      "runner_exit": 0,
+      "expected_runner_exit": 0,
+      "observation": {
+        "probe_exit": 1,
+        "drop_injected": true
+      }
+    },
+    {
+      "mode": "receive",
+      "runner_exit": 0,
+      "expected_runner_exit": 0
+    },
+    {
+      "mode": "recovery",
+      "runner_exit": 0,
+      "expected_runner_exit": 0
+    },
+    {
+      "mode": "suspend",
+      "runner_exit": 0,
+      "expected_runner_exit": 0
+    },
+    {
+      "mode": "pending",
+      "runner_exit": 0,
+      "expected_runner_exit": 0
+    }
+  ],
+  "all_expected_results_matched": true,
+  "real_hci_used": false,
+  "old_sha256": "3f2badf9f0b24ea0f97e61a5ad8030e1fe6b91f26fdb1e4a42c77b44254af763",
+  "new_sha256": "3b75debdf35f6428ed286ec464c04c5339c04fc5bd8fe2d9fd4981343c5777aa"
+}

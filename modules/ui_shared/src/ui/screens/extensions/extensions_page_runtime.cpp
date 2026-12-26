@@ -24,6 +24,10 @@
 #include "ui/ui_theme.h"
 #include "ui/widgets/foreground_operation_overlay.h"
 #include "ui/widgets/top_bar.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/ui/aprs_runtime.h"
+#include "ui_aprs_runtime/pages.h"
+#endif
 
 #if defined(ESP_PLATFORM)
 #include "esp_log.h"
@@ -75,6 +79,9 @@ struct RuntimeState
     lv_obj_t* installed_filter_btn = nullptr;
     lv_obj_t* uninstalled_filter_btn = nullptr;
     lv_obj_t* creator_btn = nullptr;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    lv_obj_t* radio_btn = nullptr;
+#endif
     lv_obj_t* main_panel = nullptr;
     lv_obj_t* header_card = nullptr;
     lv_obj_t* title_label = nullptr;
@@ -552,6 +559,9 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
     {
         add_focusable(s_runtime.installed_filter_btn);
         add_focusable(s_runtime.uninstalled_filter_btn);
+#if defined(TRAIL_MATE_LINUX_APRS)
+        add_focusable(s_runtime.radio_btn);
+#endif
         add_focusable(s_runtime.creator_btn);
         lv_group_focus_obj(s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn);
         set_default_group(app_g);
@@ -1378,6 +1388,20 @@ void create_filter_panel(lv_obj_t* parent)
         create_filter_button("Installed", PackageFilter::Installed, true);
     s_runtime.uninstalled_filter_btn =
         create_filter_button("Uninstalled", PackageFilter::Uninstalled, false);
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (::platform::ui::aprs::available())
+    {
+        s_runtime.radio_btn = create_filter_button("Radio adapters", PackageFilter::Installed, false);
+        lv_obj_remove_event_cb(s_runtime.radio_btn, on_filter_clicked);
+        lv_obj_remove_flag(s_runtime.radio_btn, LV_OBJ_FLAG_CHECKABLE);
+        lv_obj_add_event_cb(
+            s_runtime.radio_btn, [](lv_event_t*)
+            {
+                               s_runtime.menu.close();
+                               lv_async_call([](void*) { ::ui::aprs_runtime::openRadio(s_runtime.root); }, nullptr); },
+            LV_EVENT_CLICKED, nullptr);
+    }
+#endif
 }
 
 void create_main_panel(lv_obj_t* parent)

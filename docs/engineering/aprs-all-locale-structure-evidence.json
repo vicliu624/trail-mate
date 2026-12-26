@@ -1,0 +1,314 @@
+{
+  "locale_progress": {
+    "locales": [
+      {
+        "locale": "ar",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "ar-naskh",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "ru",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "cyrillic-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "de",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "es",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "fr",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "it",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "nl",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "pl",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "pt-PT",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "latin-ext-eu",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "ja",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "ja-cjk",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "ko",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "ko-cjk",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "zh-Hans",
+        "status": "release",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "zh-hans-core",
+            "missing": ""
+          },
+          {
+            "font": "tdeckpro-zh-hans-core",
+            "missing": ""
+          }
+        ]
+      },
+      {
+        "locale": "zh-Hant",
+        "status": "review",
+        "keys": 1150,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "duplicate_keys": 0,
+        "malformed_rows": 0,
+        "placeholder_mismatches": [],
+        "font_range_checks": [
+          {
+            "font": "zh-hant-cjk",
+            "missing": ""
+          }
+        ]
+      }
+    ],
+    "structural_error_count": 0,
+    "non_missing_errors": [],
+    "source_coverage_errors": [],
+    "all_locales_qualified": false,
+    "native_language_review_complete": false
+  },
+  "font_artifacts": [
+    {
+      "bundle": "zh-Hant",
+      "fonts": [
+        {
+          "id": "zh-hant-cjk",
+          "binary_bytes": 41168,
+          "binary_sha256": "af55f3c365ab584ea9bc6c61bcc2a48578106d0e2e7c081261e2a9b5b59f4800",
+          "glyph_probe": "Verified 630 glyph mappings (binary pack only): zh-Hant/fonts/zh-hant-cjk/font.bin",
+          "font_ram_metadata_qualified": false
+        }
+      ]
+    },
+    {
+      "bundle": "ja",
+      "fonts": [
+        {
+          "id": "ja-cjk",
+          "binary_bytes": 35900,
+          "binary_sha256": "777485c726ce26850305fc4bcb11b3a94d6e9a60aa8b2c0f61f38d8cbee826c2",
+          "glyph_probe": "Verified 535 glyph mappings (binary pack only): ja/fonts/ja-cjk/font.bin",
+          "font_ram_metadata_qualified": false
+        }
+      ]
+    },
+    {
+      "bundle": "ko",
+      "fonts": [
+        {
+          "id": "ko-cjk",
+          "binary_bytes": 24936,
+          "binary_sha256": "a3dc1269033098452cdc26fbe3ee7aa95b520deed4d69047620478318ea49077",
+          "glyph_probe": "Verified 464 glyph mappings (binary pack only): ko/fonts/ko-cjk/font.bin",
+          "font_ram_metadata_qualified": false
+        }
+      ]
+    },
+    {
+      "bundle": "europe-cyrillic-ext",
+      "locale": "ru",
+      "fonts": [
+        {
+          "id": "cyrillic-eu",
+          "binary_bytes": 3688,
+          "binary_sha256": "38f54fbc3c31e311d30d62ab3fc0604add41c72be3d8c55cff6c208c3cf39cc1",
+          "glyph_probe": "Verified 74 glyph mappings (binary pack only): europe-cyrillic-ext/fonts/cyrillic-eu/font.bin",
+          "scope": "complete generated charset",
+          "font_ram_metadata_qualified": false
+        }
+      ]
+    },
+    {
+      "bundle": "ar",
+      "locale": "ar",
+      "fonts": [
+        {
+          "id": "ar-naskh",
+          "binary_bytes": 48732,
+          "binary_sha256": "a2c78f753d1a15c31de250081cba18b3b601d8ab1d8f5c52c9942b8f7a7f8e14",
+          "glyph_probe": "Verified 46 glyph mappings (binary pack only): ar/fonts/ar-naskh/font.bin",
+          "scope": "all current Arabic translation characters; broad seed and shaping unqualified",
+          "font_ram_metadata_qualified": false
+        }
+      ]
+    }
+  ],
+  "baseline_checks": [
+    {
+      "exit_code": 0,
+      "check": "locale-packs"
+    },
+    {
+      "exit_code": 0,
+      "check": "source-audit-tests"
+    },
+    {
+      "exit_code": 0,
+      "check": "agenda-locale-and-glyph-coverage"
+    },
+    {
+      "exit_code": 0,
+      "check": "site-i18n-tests"
+    }
+  ],
+  "glyph_tester": "real LVGL loader, MSVC x64",
+  "font_ram_metadata_qualified": false,
+  "runtime_language_switch_qualified": false,
+  "arabic_full_seed_and_shaping_qualified": false,
+  "native_language_review_complete": false,
+  "distribution_archives_published": false,
+  "installed_device_updated": false
+}

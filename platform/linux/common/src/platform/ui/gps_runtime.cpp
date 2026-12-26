@@ -1822,6 +1822,15 @@ GpsState get_data()
     return make_default_state();
 }
 
+#if defined(TRAIL_MATE_LINUX_APRS)
+GpsState get_aprs_live_data()
+{
+    if (!runtime_active()) return {};
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return external_source_active_locked() ? make_external_state_locked() : GpsState{};
+}
+#endif
+
 bool get_gnss_snapshot(GnssSatInfo* out, std::size_t max, std::size_t* out_count, GnssStatus* status)
 {
     if (!runtime_active())

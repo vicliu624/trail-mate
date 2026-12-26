@@ -1,8 +1,15 @@
 #include "app/linux_app_services.h"
 #include "app/app_system_tick.h"
 #include "app/linux_app_config_blob.h"
-#include "app/linux_phone_runtime.h"
 #include "app/linux_tms_store.h"
+#if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/linux/aprs_live_fix.h"
+#include "platform/linux/aprs_runtime.h"
+#include "platform/linux/aprs_ui_binding.h"
+#include "platform/linux/detail/aprs_maintenance_lease.h"
+#include "platform/ui/aprs_runtime.h"
+#include "platform/ui/screen_runtime.h"
+#endif
 #include "chat/runtime/user_identity_policy.h"
 #include "hostlink/identity_restore_request.h"
 #include "hostlink/radio_identity_backup.h"
@@ -294,13 +301,14 @@ std::string chat_notification_summary(const ::chat::ChatMessage& msg)
     return std::string(scope) + " from " + node;
 }
 
-void send_desktop_notification_async(std::string summary, std::string body)
+void send_desktop_notification_async(std::string summary, std::string body, int expiry_ms = -1)
 {
 #if defined(__linux__)
-    std::thread([summary = std::move(summary), body = std::move(body)]() mutable
+    std::thread([summary = std::move(summary), body = std::move(body), expiry_ms]() mutable
                 {
         const char* urgency = "normal";
         const char* category = "im.received";
+        const std::string expiry = std::to_string(expiry_ms);
         char* const argv[] = {
             const_cast<char*>("notify-send"),
             const_cast<char*>("-a"),
@@ -309,6 +317,8 @@ void send_desktop_notification_async(std::string summary, std::string body)
             const_cast<char*>(urgency),
             const_cast<char*>("-c"),
             const_cast<char*>(category),
+            const_cast<char*>("-t"),
+            const_cast<char*>(expiry.c_str()),
             const_cast<char*>(summary.c_str()),
             const_cast<char*>(body.c_str()),
             nullptr,
@@ -328,6 +338,7 @@ void send_desktop_notification_async(std::string summary, std::string body)
 #else
     (void)summary;
     (void)body;
+    (void)expiry_ms;
 #endif
 }
 
@@ -1730,10 +1741,8 @@ struct LinuxAppServices::Implementation
 LinuxAppServices::LinuxAppServices(LinuxAppServicesOptions options)
     : options_(options)
 {
-    // Phone BLE is intentionally outside the current Linux support scope.
-    // Ignore legacy composition flags and persisted requests until it returns.
+    // The legacy phone GATT server is no longer part of Linux composition.
     options_.ble_supported = false;
-    options_.phone_pairing_presenter = {};
 }
 
 LinuxAppServices::~LinuxAppServices()
@@ -1775,7 +1784,9 @@ bool LinuxAppServices::initialize()
     config_persistence_runtime_.initialize();
     (void)::sys::EventBus::init();
     ensureServicesReady();
+#if !defined(TRAIL_MATE_LINUX_APRS)
     if (!impl_->call_audio) impl_->call_audio = std::make_unique<::platform::linux_runtime::NativeCallAudioBinding>();
+#endif
     if (!impl_->demo_world_enabled)
     {
         ::platform::linux_runtime::bind_radio_power(impl_->raw_lora_mesh_adapter.powerRequests());
@@ -1833,6 +1844,40 @@ bool LinuxAppServices::initialize()
     }
 #endif
     initialized_ = true;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (!aprs_)
+    {
+        std::array<std::uint8_t, 16> reset_token{};
+        std::size_t reset_size = 0;
+        const auto reset = ::platform::ui::settings_store::read_blob_into(
+            ::platform::linux_runtime::settings_storage::kAprsResetNamespace,
+            ::platform::linux_runtime::settings_storage::kAprsResetToken,
+            reset_token.data(), reset_token.size(), &reset_size);
+        if (reset != ::platform::ui::settings_store::BlobReadResult::Missing &&
+            (reset != ::platform::ui::settings_store::BlobReadResult::Ok || reset_size != reset_token.size() ||
+             std::all_of(reset_token.begin(), reset_token.end(), [](auto byte)
+                         { return byte == 0; })))
+        {
+            initialized_ = false;
+            return false;
+        }
+        aprs_ = std::make_shared<::platform::linux_runtime::LinuxAprsRuntime>(
+            (::platform::linux_runtime::resolve_paths().settings_root / "aprs").string(), reset_token);
+        aprs_->start();
+    }
+    ::platform::linux_runtime::bind_aprs_ui(this, aprs_.get());
+    if (!impl_->call_audio)
+    {
+        ::platform::linux_runtime::CallAudioOptions audio;
+        const std::weak_ptr<::platform::linux_runtime::LinuxAprsRuntime> observer = aprs_;
+        audio.resource_focus_changed = [observer](bool held)
+        {
+            if (const auto runtime = observer.lock())
+                runtime->setSuspended(::platform::linux_runtime::AprsSuspendSource::Realtime, held);
+        };
+        impl_->call_audio = std::make_unique<::platform::linux_runtime::NativeCallAudioBinding>(std::move(audio));
+    }
+#endif
     ::platform::linux_runtime::bind_tms_snapshot(this);
     ::platform::linux_runtime::bind_tms_import(this);
     ::platform::linux_runtime::bind_identity_restore(this, ::platform::linux_runtime::sqlite_database_path());
@@ -1848,11 +1893,6 @@ bool LinuxAppServices::initialize()
              return service->impl_ && !service->impl_->demo_world_enabled && service->impl_->raw_lora_mesh_adapter.reticulumNetworkConfigPending();
          }},
         reticulum_network_config_, has_reticulum_network_config_);
-    if (options_.ble_supported)
-    {
-        phone_ = std::make_unique<LinuxPhoneRuntime>(*this, options_.phone_pairing_presenter);
-        updatePhoneRuntime();
-    }
     // The native application owns its local HostLink endpoint. Bind frontend
     // configuration services before admitting worker requests; shutdown stops
     // that worker before releasing domain services. The transport defaults to
@@ -1925,6 +1965,10 @@ chat::DeviceIdentityRestoreResult LinuxAppServices::restoreDeviceIdentity(const 
         if (current.generation != wireless.expected_radio_generation || current.present != bool(wireless.expected_radio_public.data) ||
             (current.present && std::memcmp(current.public_key.data(), wireless.expected_radio_public.data, 32))) return Result::StaleRadioIdentity;
     }
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::platform::linux_runtime::detail::AprsMaintenanceLease aprs_gate(aprs_);
+    if (!aprs_gate) return Result::Unavailable;
+#endif
     // Once resident users stop, restart on every outcome. A failed storage
     // transaction keeps the old key; restarting reopens its normal services.
     struct Restart
@@ -1932,6 +1976,9 @@ chat::DeviceIdentityRestoreResult LinuxAppServices::restoreDeviceIdentity(const 
         ~Restart() { (void)native::request_application_restart(); }
     } restart;
     identity_restore_pending_ = true;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    aprs_gate.retainUntilShutdown();
+#endif
     gate.retain = true;
 #if defined(TRAIL_MATE_LINUX_HAS_MEDIA)
     if (impl_->voice) impl_->voice->shutdown();
@@ -1946,6 +1993,11 @@ chat::DeviceIdentityRestoreResult LinuxAppServices::restoreDeviceIdentity(const 
 
 void LinuxAppServices::shutdown()
 {
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::platform::linux_runtime::unbind_aprs_ui(this);
+    if (aprs_) aprs_->stop();
+    aprs_.reset();
+#endif
     ::platform::linux_runtime::unbind_identity_restore(this);
     ::platform::linux_runtime::unbind_tms_snapshot(this);
     ::platform::linux_runtime::unbind_tms_import(this);
@@ -1954,8 +2006,6 @@ void LinuxAppServices::shutdown()
     ::platform::ui::hostlink::stop();
     ::platform::linux_runtime::stop_resource_pack_tasks();
     ::platform::linux_runtime::stop_route_image_tasks();
-    // Phone callbacks use the domain services; stop them before radio/storage teardown.
-    phone_.reset();
     if (initialized_ && config_persistence_runtime_.hasPending())
     {
         const auto now = ::sys::millis_now();
@@ -1987,6 +2037,15 @@ void LinuxAppServices::shutdown()
 bool LinuxAppServices::isInitialized() const noexcept
 {
     return initialized_;
+}
+
+::platform::linux_runtime::LinuxAprsRuntime* LinuxAppServices::aprsRuntime()
+{
+#if defined(TRAIL_MATE_LINUX_APRS)
+    return aprs_.get();
+#else
+    return nullptr;
+#endif
 }
 
 ::platform::linux_runtime::IVoiceSource* LinuxAppServices::voiceSource()
@@ -2105,6 +2164,10 @@ bool LinuxAppServices::prepareSettingsFactoryReset()
     if (settings_reset_pending_) return true;
     ::platform::ui::reticulum_group_edits::MutationLease group_lease;
     if (!group_lease || !::platform::ui::reticulum_group_edits::idle()) return false;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::platform::linux_runtime::detail::AprsMaintenanceLease aprs_gate(aprs_);
+    if (!aprs_gate) return false;
+#endif
     // The legacy Linux backend stores an object representation. Clear padding
     // and inactive text tails before constructing defaults in that storage.
     alignas(PersistedConfigBlob) unsigned char default_bytes[sizeof(PersistedConfigBlob)]{};
@@ -2116,6 +2179,9 @@ bool LinuxAppServices::prepareSettingsFactoryReset()
     defaults->~PersistedConfigBlob();
     if (!committed) return false;
     settings_reset_pending_ = true;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    aprs_gate.retainUntilShutdown();
+#endif
     config_persistence_runtime_.initialize();
     ::platform::linux_runtime::unbind_reticulum_network_config(this);
     return true;
@@ -2268,6 +2334,10 @@ LinuxAppServices::SettingsImportResult LinuxAppServices::importSettingsDocument(
             if (!retain) ::platform::ui::reticulum_call::end_configuration_change();
         }
     } gate;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    ::platform::linux_runtime::detail::AprsMaintenanceLease aprs_gate(aprs_);
+    if (!aprs_gate) return Result::Busy;
+#endif
     const auto committed = commit ? plan->commit(*commit) : (plan->commit() ? LinuxTmsImport::CommitResult::Committed : LinuxTmsImport::CommitResult::StorageError);
     if (committed != LinuxTmsImport::CommitResult::Committed)
     {
@@ -2275,6 +2345,9 @@ LinuxAppServices::SettingsImportResult LinuxAppServices::importSettingsDocument(
     }
     gate.retain = true;
     settings_import_pending_ = true;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    aprs_gate.retainUntilShutdown();
+#endif
     config_persistence_runtime_.initialize();
     ::platform::linux_runtime::unbind_reticulum_network_config(this);
     // Existing UI loops observe the restart intent and perform normal teardown
@@ -2510,23 +2583,19 @@ void LinuxAppServices::clearMessageDb()
 
 bool LinuxAppServices::isBleEnabled() const
 {
-    return config_.ble_enabled && phone_ && phone_->status().ready;
+    return false;
 }
 
 void LinuxAppServices::setBleEnabled(bool enabled)
 {
-    config_.ble_enabled = options_.ble_supported && enabled;
+    (void)enabled;
+    config_.ble_enabled = false;
     saveConfig();
 }
 
 void LinuxAppServices::restartDevice()
 {
     ::platform::ui::device::restart();
-}
-void LinuxAppServices::setPhonePairingPresenter(std::function<bool(const ::platform::linux_runtime::PhonePairingDisplay&)> presenter)
-{
-    options_.phone_pairing_presenter = std::move(presenter);
-    if (phone_) phone_->setPairingPresenter(options_.phone_pairing_presenter);
 }
 
 void LinuxAppServices::updateCoreServices()
@@ -2535,6 +2604,45 @@ void LinuxAppServices::updateCoreServices()
     {
         return;
     }
+#if defined(TRAIL_MATE_LINUX_APRS)
+    const auto fix_poll_now = ::sys::millis_now();
+    if (aprs_)
+    {
+        ::platform::linux_runtime::AprsNotification notice;
+        // UI-thread delivery never consumes settings/message completion events.
+        for (unsigned budget = 0; budget < 4 && aprs_->pollNotification(notice); ++budget)
+        {
+            if (notice.wake_screen) ::platform::ui::screen::wake_for_modal();
+            if (notice.sound) ::platform::ui::device::play_message_tone();
+            if (notice.is_report)
+            {
+                if (notice.popup) ::platform::ui::aprs::presentReport(notice.report, notice.alert_seconds);
+                if (notice.popup && desktop_notifications_enabled())
+                {
+                    const auto& sender = notice.report.station;
+                    const auto title = "[APRS] " + std::string(sender.callsign.bytes.data(), sender.callsign.size) + "-" + std::to_string(sender.ssid);
+                    send_desktop_notification_async(title, ::aprs::reportCategoryName(notice.report.category), static_cast<int>(notice.alert_seconds) * 1000);
+                }
+                continue;
+            }
+            if (notice.popup) ::platform::ui::aprs::presentNotification(notice.message, notice.alert_seconds);
+            if (notice.popup && desktop_notifications_enabled())
+            {
+                const auto& sender = std::get<communication::AprsStationId>(notice.message.sender.value);
+                std::string title = "[APRS] " + std::string(sender.callsign.bytes.data(), sender.callsign.size);
+                if (sender.ssid) title += "-" + std::to_string(sender.ssid);
+                send_desktop_notification_async(std::move(title),
+                                                notification_text(std::string(notice.message.text.bytes.data(), notice.message.text.size), 67),
+                                                static_cast<int>(notice.alert_seconds) * 1000);
+            }
+        }
+    }
+    if (aprs_ && !impl_->demo_world_enabled && (aprs_fix_poll_ms_ == 0 || static_cast<std::uint32_t>(fix_poll_now - aprs_fix_poll_ms_) >= 1000))
+    {
+        aprs_fix_poll_ms_ = fix_poll_now;
+        aprs_->observeLocalFix(::platform::linux_runtime::read_aprs_live_fix());
+    }
+#endif
     ::platform::linux_runtime::service_tms_snapshot(this, [](void* owner, std::string& output)
                                                     { return static_cast<LinuxAppServices*>(owner)->exportSettingsDocument(::app::tms::DocumentKind::Working, output); });
     ::platform::linux_runtime::service_tms_import(this, [](void* owner, const ::platform::linux_runtime::TmsImportCommand& command)
@@ -2589,20 +2697,6 @@ void LinuxAppServices::updateCoreServices()
     ::platform::ui::gps::tick_service();
     impl_->team_track_sampler.update(&impl_->team_controller, has_team);
     ::platform::ui::tracker::poll();
-    updatePhoneRuntime();
-}
-
-void LinuxAppServices::updatePhoneRuntime()
-{
-    if (!phone_) return;
-    auto options = options_.phone_ble;
-    const bool compatible = config_.mesh_protocol == ::chat::MeshProtocol::Meshtastic ||
-                            config_.mesh_protocol == ::chat::MeshProtocol::MeshCore;
-    options.protocol = config_.mesh_protocol == ::chat::MeshProtocol::MeshCore
-                           ? ::platform::linux_runtime::PhoneGattProtocol::MeshCore
-                           : ::platform::linux_runtime::PhoneGattProtocol::Meshtastic;
-    phone_->configure(config_.ble_enabled && compatible, options);
-    phone_->tick();
 }
 
 void LinuxAppServices::tickEventRuntime()

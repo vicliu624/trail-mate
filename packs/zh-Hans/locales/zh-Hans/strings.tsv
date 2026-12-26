@@ -951,3 +951,391 @@ Track	轨迹
 History unavailable	历史消息不可用
 Team message history was not saved	队伍消息历史未保存
 Sent, but history was not saved	已发送，但历史消息未保存
+
+# APRS radio integration and shared contact UI.
+%u selected	已选 %u 项
+%ud ago	%u 天前
+%uh ago	%u 小时前
+%um ago	%u 分钟前
+%us ago	%u 秒前
+APRS	APRS
+APRS  %.*s-%u  (%u new)	APRS  %.*s-%u（%u 条新消息）
+APRS / Beacon	APRS / 信标
+APRS / Display & map	APRS / 显示与地图
+APRS / General	APRS / 常规
+APRS / Messages	APRS / 消息
+APRS / Notifications	APRS / 通知
+APRS / Position	APRS / 位置
+APRS / Radio	APRS / 电台
+APRS / Saved positions	APRS / 已保存位置
+APRS / Smart beacon	APRS / 智能信标
+APRS / Status texts	APRS / 状态文本
+APRS / Symbols	APRS / 符号
+APRS Internet	APRS 互联网
+APRS Local	APRS 本机
+APRS RF	APRS 射频
+APRS map layer	APRS 地图图层
+APRS message / maximum 67 bytes	APRS 消息 / 最多 67 字节
+APRS settings	APRS 设置
+APRS source unknown	APRS 来源未知
+APRS-IS	APRS-IS
+APRS-IS (reserved)	APRS-IS（预留）
+APRS-IS / Reserved	APRS-IS / 预留
+Accepted UTC required	需要可信的 UTC 时间
+Active entries	生效条数
+Active profile	当前方案
+Active status	当前状态文本
+Active symbol	当前符号
+Adapter	适配插件
+Alert duration (s)	提示时长（秒）
+Altitude (m)	海拔（米）
+Auto reconnect	自动重连
+Automatic beacon	自动信标
+Backend unavailable	后端不可用
+Beacon	信标
+Beacon path	信标路径
+Bicycle	自行车
+Bluetooth scan failed	蓝牙扫描失败
+Bluetooth unavailable	蓝牙不可用
+Bulletin subscriptions	公告订阅
+Bulletins	公告
+Callsign	呼号
+Car	汽车
+Clock sync on connect	连接时同步时钟
+Compose message	编写消息
+Connect / disconnect	连接 / 断开
+Connecting	正在连接
+Connection error	连接错误
+Default route	默认路径
+Destination filter	目的地址筛选
+Diagnostics	诊断
+Disconnected	已断开
+Discovering	正在发现服务
+Dismiss	关闭
+Dismiss (keeps unread)	关闭（保留未读）
+Display & map	显示与地图
+Entry 1	条目 1
+Entry 2	条目 2
+Entry 3	条目 3
+Entry 4	条目 4
+Entry 5	条目 5
+Entry 6	条目 6
+Entry 7	条目 7
+Entry 8	条目 8
+Fast interval (ms)	高速间隔（毫秒）
+Fast speed (kn)	高速阈值（节）
+Firmware: %s	固件：%s
+Forwarding requested	已请求开启回传
+General & identity	常规与身份
+Group addressees	群组收件地址
+Groups	群组
+Handshaking	正在握手
+Hop 1 call-SSID	第 1 跳呼号-SSID
+Hop 2 call-SSID	第 2 跳呼号-SSID
+Hop 3 call-SSID	第 3 跳呼号-SSID
+Hop 4 call-SSID	第 4 跳呼号-SSID
+Hop 5 call-SSID	第 5 跳呼号-SSID
+Hop 6 call-SSID	第 6 跳呼号-SSID
+Hop 7 call-SSID	第 7 跳呼号-SSID
+Hop 8 call-SSID	第 8 跳呼号-SSID
+Include altitude	包含海拔
+Include motion	包含运动信息
+Internet	互联网
+Internet to RF	互联网转射频
+Invalid %s	%s 无效
+Item	条目
+Latest messages	最新消息
+Latitude (deg)	纬度（度）
+Local GNSS	本机 GNSS
+Longitude (deg)	经度（度）
+Manual	手动
+Manual position	手动位置
+Max fix age (ms)	定位最大有效期（毫秒）
+Maximum attempts	最多尝试次数
+Message path	消息路径
+Messaging capable	支持消息
+Mic-E	Mic-E
+Min turn gap (ms)	转向最小间隔（毫秒）
+Min turn speed (kn)	转向最低速度（节）
+Minimum gap (ms)	最小间隔（毫秒）
+Mode	模式
+Newer messages	更新的消息
+No radios found	未发现电台
+Not configured	未配置
+Notifications	通知
+Object	对象
+Older messages	更早的消息
+Other	其他
+Overlay (empty / 0-9 / A-Z)	叠加字符（留空 / 0-9 / A-Z）
+Passcode	验证码
+Path entries	路径条数
+Path: %s	路径：%s
+Path: direct	路径：直达
+Person	人员
+Port	端口
+Position ambiguity	位置模糊度
+Position configured	已配置位置
+Position source	位置来源
+Private messages	私信
+Profile 1 / Vehicle	方案 1 / 驾车
+Profile 2 / Cycling	方案 2 / 骑行
+Profile 3 / Walking	方案 3 / 步行
+RF path	射频路径
+RF to Internet	射频转互联网
+RF transmit	射频发射
+RX %u / ingress loss %u / capture loss %u	接收 %u / 入站丢失 %u / 记录丢失 %u
+Radio	电台
+Radio adapter	电台适配插件
+Radio busy; try again	电台忙，请重试
+Radio connection	电台连接
+Received %s / %s	接收于%s / %s
+Receiving	正在接收
+Report popups	报告弹窗
+Report sounds	报告提示音
+Request ACK	请求确认
+Save & use	保存并使用
+Saved	已保存
+Saved position 1	已保存位置 1
+Saved position 10	已保存位置 10
+Saved position 2	已保存位置 2
+Saved position 3	已保存位置 3
+Saved position 4	已保存位置 4
+Saved position 5	已保存位置 5
+Saved position 6	已保存位置 6
+Saved position 7	已保存位置 7
+Saved position 8	已保存位置 8
+Saved position 9	已保存位置 9
+Saved positions	已保存位置
+Saved slot	保存位置槽
+Scan again	重新扫描
+Scan request rejected; try again	扫描请求被拒绝，请重试
+Scanning	正在扫描
+Scanning... select your K10 Pro	正在扫描…请选择 K10 Pro
+Selected device	所选设备
+Send beacon now	立即发送信标
+Server	服务器
+Server filter	服务器筛选条件
+Settings / APRS	设置 / APRS
+Show age	显示接收时间
+Show distance	显示距离
+Show path	显示路径
+Slot 1	槽位 1
+Slot 10	槽位 10
+Slot 2	槽位 2
+Slot 3	槽位 3
+Slot 4	槽位 4
+Slot 5	槽位 5
+Slot 6	槽位 6
+Slot 7	槽位 7
+Slot 8	槽位 8
+Slot 9	槽位 9
+Slow interval (ms)	低速间隔（毫秒）
+Slow speed (kn)	低速阈值（节）
+Smart	智能
+Smart beacon	智能信标
+Smart profile 1	智能方案 1
+Smart profile 2	智能方案 2
+Smart profile 3	智能方案 3
+Sound events	声音事件
+Starting scan...	正在开始扫描…
+Station categories	电台类别
+Status 1 (60 B)	状态 1（60 字节）
+Status 2 (60 B)	状态 2（60 字节）
+Status 3 (60 B)	状态 3（60 字节）
+Status 4 (60 B)	状态 4（60 字节）
+Status 5 (60 B)	状态 5（60 字节）
+Status every N	每 N 次附带状态
+Status texts	状态文本
+Stopping	正在停止
+Symbol presets	预设符号
+Timed	定时
+Timed interval (ms)	定时间隔（毫秒）
+Turn angle (deg)	转向角度（度）
+Turn slope	转向阈值系数
+Wake screen	唤醒屏幕
+Weather	天气
+Yaesu radio	八重洲电台
+just now	刚刚
+time unknown	时间未知
+
+# Runtime-selected APRS symbols, delivery states and notices.
+APRS / RF	APRS / 射频
+APRS / Symbol	APRS / 符号
+APRS ACK received	已收到 APRS ACK
+ATV	业余电视（ATV）
+Advisory	提示警报
+Aid station	救助站
+Aircraft	航空器
+Ambiguous	含义不明
+Ambulance	救护车
+Area	区域
+BBS	电子公告板（BBS）
+Balloon	气球
+Balloon / rocket	气球 / 火箭
+Bank / ATM	银行 / 自动取款机
+Beacon queued; waiting for a fresh position	信标已排队，等待有效的新位置
+Beacon unavailable: check APRS and RF TX	信标不可用：请检查 APRS 和射频发射设置
+Box	方框
+Boy Scouts	男童军
+Bus	公交车
+Callsign: 1-6 uppercase letters or digits	呼号：1 至 6 位大写字母或数字
+Campground	营地
+Canceled	已取消
+Canoe	独木舟
+Church	教堂
+Circle	圆形
+Civil defense	民防
+Cloud	云
+Coast Guard	海岸警卫队
+Contact save failed	联系人保存失败
+DX cluster	DX 信息集群
+DX spot	DX 台站通报
+Depot	补给站
+Digipeater	数字中继台
+Direction finding	测向
+Dish antenna	碟形天线
+Dog	狗
+Earthquake	地震
+Emergency	紧急情况
+Emergency operations	应急指挥中心
+Enable the radio adapter first	请先启用电台适配插件
+Event / eyeball	活动 / 现场会面
+Failed / rejected	失败 / 被拒绝
+File server	文件服务器
+Fire	火灾
+Fire department	消防部门
+Fire truck	消防车
+Flooding	洪水
+Fuel station	加油站
+Funnel cloud	漏斗云
+Future prediction	风暴预测位置
+GPS symbol	GPS 符号
+Gale	大风
+Gateway	网关
+Girl Scouts	女童军
+Glider	滑翔机
+Grid square	网格定位区域
+HF gateway	短波网关
+Haze / hazard	霾 / 危险
+Helicopter	直升机
+Horse	马
+Hospital	医院
+Hotel	旅馆
+House	房屋
+Hurricane	飓风
+IOTA	IOTA 海岛通联
+Incident	事故现场
+Incident command	事故指挥所
+Information kiosk	信息查询亭
+Invalid value	数值无效
+Jeep	吉普车
+Kenwood radio	建伍电台
+Laptop	笔记本电脑
+Large aircraft	大型飞机
+Lighthouse	灯塔
+Logged-on user	已登录用户
+MODIS station	MODIS 观测站
+MacAPRS	MacAPRS 电台
+Mail	邮政
+Message queued	消息已排队
+Message request rejected	消息请求被拒绝
+Mic-E repeater	Mic-E 中继台
+Military service	军事辅助通信
+Mobile satellite	移动卫星台
+Motorcycle	摩托车
+NTS station	NTS 业务电台
+Navigation buoy	导航浮标
+Network node	网络节点
+Node	节点
+Node info / APRS	节点信息 / APRS
+Numbered circle	数字圆圈
+Obstruction	障碍物
+Outcome unknown	发送结果未知
+Overlay digipeater	叠加数字中继台
+Park	公园
+Parking	停车场
+Person with overlay	带叠加字符的人员
+Pharmacy	药房
+Phone	电话
+Pickup truck	皮卡
+Point of interest	兴趣点
+Police	警察
+Power plant	发电厂
+Powerboat	动力船
+Radio / device	电台 / 设备
+Radio accepted	电台已接受
+Radio diagnostics	电台诊断
+Radio settings rejected	电台设置被拒绝
+Rain	雨
+Rain shower	阵雨
+Recreational vehicle	房车
+Red Cross	红十字
+Red dot	红点
+Repeater	中继台
+Restaurant	餐馆
+Restroom	洗手间
+SSID must be 0-15	SSID 必须为 0 至 15
+Sailboat	帆船
+Save failed / settings unchanged	保存失败 / 设置未更改
+Saving radio settings...	正在保存电台设置…
+School	学校
+Select radio	选择电台
+Semi-trailer	半挂车
+Sending	正在发送
+Service organization	服务组织
+Settings request rejected	设置请求被拒绝
+Shelter	避难所
+Ship	船舶
+Skywarn	Skywarn 气象观察
+Sleet	雨夹雪
+Small aircraft	小型飞机
+Smoke	烟雾
+Snowmobile	雪地摩托
+Space shuttle	航天飞机
+Special vehicle	特种车辆
+Store	商店
+Stream switch	TNC 流切换
+Sunny	晴
+Symbols / Alternate	符号 / 扩展表
+Symbols / Primary	符号 / 主表
+TCP/IP station	TCP/IP 电台
+Thunderstorm	雷暴
+Tornado	龙卷风
+Tractor	拖拉机
+Train	火车
+Triangle	三角形
+Truck	卡车
+Truck stop	卡车服务站
+Unassigned symbol	未分配符号
+Unavailable in radio-only delivery	仅电台模式下不可用
+Unix APRS	Unix APRS 电台
+Updating contact...	正在更新联系人…
+VORTAC	VORTAC 导航台
+Value sign	数值标牌
+Van	厢式车
+Vehicle	车辆
+Voice node	语音节点
+Wait for the settings commit	请等待设置保存完成
+Waiting APRS ACK	等待 APRS ACK
+Water station	供水站
+Weather service	气象服务
+Weather site	气象站点
+Weather station	气象站
+Wheelchair	轮椅
+WinAPRS	WinAPRS 电台
+Work zone	施工区域
+X	叉形
+Yagi antenna	八木天线
+Unknown symbol	未知符号
+Bidirectional iGate	双向 iGate 网关
+Receive-only iGate	仅接收 iGate 网关
+One-hop TX iGate	单跳发射 iGate 网关
+Two-hop TX iGate	双跳发射 iGate 网关
+Mic-E report	Mic-E 报告
+Position report	位置报告
+Weather report	天气报告
+Object report	对象报告
+Item report	条目报告
+Status report	状态报告
+Other report	其他报告
+Unknown report	未知报告
