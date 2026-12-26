@@ -10,7 +10,11 @@
 namespace r = chat::reticulum;
 using State = r::NetworkEgressState;
 static unsigned checks = 0;
-static void check(bool value) { ++checks; assert(value); }
+static void check(bool value)
+{
+    ++checks;
+    assert(value);
+}
 struct Crypto
 {
     unsigned randoms = 0, curves = 0, signing = 0;
@@ -59,7 +63,8 @@ static bool save(void*, uint8_t purpose, const r::NetworkStampProofRecord& recor
 {
     std::filesystem::create_directories(store);
     const auto path = store / (std::to_string(purpose) + ".proof");
-    auto temporary = path; temporary += ".tmp";
+    auto temporary = path;
+    temporary += ".tmp";
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
     output.write(reinterpret_cast<const char*>(record.bytes), sizeof(record.bytes));
     output.close();
@@ -70,7 +75,9 @@ static bool save(void*, uint8_t purpose, const r::NetworkStampProofRecord& recor
 static r::NetworkStampJobBinding binding()
 {
     r::NetworkStampJobBinding value;
-    value.identity_generation = 1; value.owner_generation = 2; value.policy_generation = 3;
+    value.identity_generation = 1;
+    value.owner_generation = 2;
+    value.policy_generation = 3;
     std::memset(value.owner, 0x12, sizeof(value.owner));
     return value;
 }
@@ -82,8 +89,10 @@ static void cold(bool reading, bool invalid = false)
 {
     Crypto crypto;
     r::NetworkStampEgress owner;
-    owner.bind(binding()); owner.setPersistence({load, save, nullptr});
-    uint8_t material[90]; populate(material);
+    owner.bind(binding());
+    owner.setPersistence({load, save, nullptr});
+    uint8_t material[90];
+    populate(material);
     const uint8_t* proof = nullptr;
     auto state = owner.announce(0, material, 576, 100, proof);
     if (invalid)
@@ -115,12 +124,17 @@ static void ownerControls()
     Crypto crypto;
     r::NetworkStampEgress owner;
     check(owner.bind(binding()) && !owner.bind(binding()));
-    uint8_t material[90]; populate(material);
-    uint8_t a[16], b[16], c[16]; std::memset(a, 0x11, 16); std::memset(b, 0x22, 16); std::memset(c, 0x33, 16);
+    uint8_t material[90];
+    populate(material);
+    uint8_t a[16], b[16], c[16];
+    std::memset(a, 0x11, 16);
+    std::memset(b, 0x22, 16);
+    std::memset(c, 0x33, 16);
     const uint8_t* proof = nullptr;
     check(owner.announce(0, material, 576, 100, proof) == State::Pending && !proof);
     check(owner.requestPath(a, 1, true, 576, 100, random, &crypto) == State::Pending);
-    uint8_t first_tag[16]; std::memcpy(first_tag, owner.path(0).tag, 16);
+    uint8_t first_tag[16];
+    std::memcpy(first_tag, owner.path(0).tag, 16);
     const auto randoms = crypto.randoms;
     check(owner.requestPath(a, 1, true, 576, 101, random, &crypto) == State::Pending && crypto.randoms == randoms);
     check(!std::memcmp(first_tag, owner.path(0).tag, 16));
@@ -137,45 +151,63 @@ static void ownerControls()
         const auto budget = owner.poll(100, random, curve, &crypto, clock);
         check(budget.detached_attempts <= 32 && budget.curve_attempts <= 1);
         if (owner.linkState(100) == State::Ready && owner.pathReady(0, 100, proof) == State::Ready &&
-            owner.pathReady(1, 100, proof) == State::Ready) { ready = true; break; }
+            owner.pathReady(1, 100, proof) == State::Ready)
+        {
+            ready = true;
+            break;
+        }
     }
     check(ready && owner.linkKeys(c, 100, keys));
-    uint8_t lr_material[48], hash[32]; std::memcpy(lr_material, c, 16); std::memcpy(lr_material + 16, keys.signing_public, 32);
+    uint8_t lr_material[48], hash[32];
+    std::memcpy(lr_material, c, 16);
+    std::memcpy(lr_material + 16, keys.signing_public, 32);
     check(r::fullHashJoined(lr_material, 48, keys.encryption_public, 32, hash) && r::networkStampHashMeetsCost(hash, 576));
     const uint8_t* retained_private = keys.signing_private;
     owner.releaseLink();
-    bool wiped = true; for (unsigned i = 0; i < 64; ++i) wiped &= retained_private[i] == 0;
+    bool wiped = true;
+    for (unsigned i = 0; i < 64; ++i) wiped &= retained_private[i] == 0;
     check(wiped && !owner.linkPendingFor(c));
     for (size_t i = 0; i < 2; ++i)
     {
         check(owner.pathReady(i, 100, proof) == State::Ready && proof);
-        uint8_t payload[64], packet[128]; size_t size = sizeof(packet);
+        uint8_t payload[64], packet[128];
+        size_t size = sizeof(packet);
         check(r::buildNetworkPathRequest(owner.path(i).destination, binding().owner, owner.path(i).tag, proof, 0,
                                          payload, sizeof(payload), packet, &size));
-        r::ParsedPacket parsed; r::NetworkPathRequestView request;
+        r::ParsedPacket parsed;
+        r::NetworkPathRequestView request;
         check(r::parsePacket(packet, size, &parsed) && parsed.payload_len == 64 && r::parseNetworkPathRequest(parsed.payload, parsed.payload_len, request));
-        r::NetworkStampPolicy policy; policy.enforce_path_requests = true; policy.path_request_cost_fp = 576;
+        r::NetworkStampPolicy policy;
+        policy.enforce_path_requests = true;
+        policy.path_request_cost_fp = 576;
         check(!r::verifyPathRequestNetworkStamp(request, policy, payload, sizeof(payload)));
         owner.releasePath(i);
     }
     check(owner.announce(0, material, 576, 100, proof) == State::Ready && owner.occupied() == 0);
-    r::NetworkStampProofRecord record; uint8_t scratch[32];
+    r::NetworkStampProofRecord record;
+    uint8_t scratch[32];
     check(r::encodeNetworkStampProofRecord(material, proof, 576, record, scratch));
     check(r::validateNetworkStampProofRecord(record, material, 576, scratch));
     for (size_t i = 0; i < sizeof(record.bytes); ++i)
     {
-        record.bytes[i] ^= 0x80; check(!r::validateNetworkStampProofRecord(record, material, 576, scratch)); record.bytes[i] ^= 0x80;
+        record.bytes[i] ^= 0x80;
+        check(!r::validateNetworkStampProofRecord(record, material, 576, scratch));
+        record.bytes[i] ^= 0x80;
     }
-    material[0] ^= 1; check(!r::validateNetworkStampProofRecord(record, material, 576, scratch)); material[0] ^= 1;
+    material[0] ^= 1;
+    check(!r::validateNetworkStampProofRecord(record, material, 576, scratch));
+    material[0] ^= 1;
     check(!r::validateNetworkStampProofRecord(record, material, 575, scratch));
     check(owner.prepareLink(c, 0, 100, signing, &crypto) == State::Pending);
     owner.poll(100, random, curve, &crypto, clock);
     check(owner.linkState(100) == State::Ready && owner.linkState(15100) == State::Expired && !owner.linkKeys(c, 15100, keys));
-    auto changed = binding(); ++changed.policy_generation;
+    auto changed = binding();
+    ++changed.policy_generation;
     check(owner.bind(changed) && owner.occupied() == 0 && !owner.linkPendingFor(c));
     check(owner.requestPath(c, 0, false, 0, 100, random, &crypto) == State::Pending);
     check(owner.pathReady(0, 100, proof) == State::Ready && !proof && owner.pathReady(0, 15100, proof) == State::Expired);
-    owner.reset(); check(owner.occupied() == 0 && !owner.path(0).live);
+    owner.reset();
+    check(owner.occupied() == 0 && !owner.path(0).live);
 }
 int main(int argc, char** argv)
 {

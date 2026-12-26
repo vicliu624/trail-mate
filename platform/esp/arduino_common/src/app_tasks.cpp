@@ -7,8 +7,8 @@
 
 #include "platform/radio/radio_power.h"
 #include "platform/ui/reticulum_call_runtime.h"
-#include "platform/ui/screen_runtime.h"
 #include "platform/ui/reticulum_network_work.h"
+#include "platform/ui/screen_runtime.h"
 #include "platform/ui/settings_store.h"
 #if defined(ARDUINO)
 #include <Arduino.h>

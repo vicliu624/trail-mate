@@ -11,6 +11,7 @@
  */
 
 #pragma once
+#include "chat/domain/reticulum_network_stamp_config.h"
 #include "chat/infra/lxmf/lxmf_announce_projection.h"
 #include "chat/infra/lxmf/lxmf_packet_router.h"
 #include "chat/infra/lxmf/lxmf_path_manager.h"
@@ -18,7 +19,6 @@
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/infra/reticulum/announce_verifier.h"
 #include "chat/infra/reticulum/network_stamp_egress.h"
-#include "chat/domain/reticulum_network_stamp_config.h"
 #include "chat/ports/track_delivery_binding.h"
 #include "platform/linux/mesh/linux_reticulum_identity.h"
 #include <array>

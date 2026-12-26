@@ -73,7 +73,7 @@ LinuxReticulumIngress::RequestResult LinuxReticulumIngress::requestPath(const ui
     tick(now);
     if (!identity_.ready() || !sender) return RequestResult::NotReady;
     if (!destination || !std::any_of(destination, destination + 16, [](uint8_t byte)
-                                             { return byte != 0; })) return RequestResult::Invalid;
+                                     { return byte != 0; })) return RequestResult::Invalid;
     if (paths_.pendingPathRequestCoolingDown(destination, now, options_.request_interval_ms)) return RequestResult::CoolingDown;
     if (egress_ && stamp_config_)
     {

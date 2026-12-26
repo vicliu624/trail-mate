@@ -522,15 +522,15 @@ LoadResult loadWorkingConfig(AppConfig& config)
         uint16_t recovery_schema = 0U;
         tms::DocumentInfo current_info{};
         const bool recoverable = source_path == kConfigPath &&
-            ::platform::esp::arduino_common::storage::sd_exists(kConfigRecoveryPath) &&
-            !read_document(kConfigPath, tms::DocumentKind::Working, nullptr, nullptr, &current_info) &&
-            // Open/read/allocation failures leave error unset. They do not
-            // establish corruption and must preserve the possible authority.
-            current_info.error != tms::DecodeError::None &&
-            current_info.error != tms::DecodeError::UnsupportedSchema &&
-            read_document(kConfigRecoveryPath, tms::DocumentKind::Working,
-                          nullptr, &recovery_schema, nullptr, true, true) &&
-            recovery_schema == tms::kSchemaVersion;
+                                 ::platform::esp::arduino_common::storage::sd_exists(kConfigRecoveryPath) &&
+                                 !read_document(kConfigPath, tms::DocumentKind::Working, nullptr, nullptr, &current_info) &&
+                                 // Open/read/allocation failures leave error unset. They do not
+                                 // establish corruption and must preserve the possible authority.
+                                 current_info.error != tms::DecodeError::None &&
+                                 current_info.error != tms::DecodeError::UnsupportedSchema &&
+                                 read_document(kConfigRecoveryPath, tms::DocumentKind::Working,
+                                               nullptr, &recovery_schema, nullptr, true, true) &&
+                                 recovery_schema == tms::kSchemaVersion;
         if (!recoverable || !::platform::esp::arduino_common::storage::sd_remove(kConfigPath))
         {
             s_repair_required = true;

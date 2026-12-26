@@ -30,7 +30,7 @@ int main()
         std::vector<uint8_t> signed_part(wire.size() * 2 + 64);
         size_t size = signed_part.size();
         valid = valid && chat::lxmf::buildSignedPart(envelope.destination_hash, envelope.source_hash,
-            envelope.packed_payload.data(), envelope.packed_payload.size(), signed_part.data(), &size, hash);
+                                                     envelope.packed_payload.data(), envelope.packed_payload.size(), signed_part.data(), &size, hash);
         const bool signed_ok = valid && ed25519_verify(envelope.signature, signed_part.data(), size, key.data() + 32) == 1;
         valid = valid && chat::lxmf::unpackTextPayload(envelope.packed_payload.data(), envelope.packed_payload.size(), &text);
         std::cout << valid << ' ' << signed_ok << ' ';

@@ -1,6 +1,6 @@
 #include <cstdlib>
-#include <new>
 #include <execinfo.h>
+#include <new>
 extern "C" void* __real_malloc(size_t);
 extern "C" void __real_free(void*);
 namespace injection
@@ -8,7 +8,11 @@ namespace injection
 bool active = false;
 size_t calls = 0, fail = 0;
 size_t live_bytes = 0, peak_bytes = 0;
-struct Allocation { void* pointer; size_t size; };
+struct Allocation
+{
+    void* pointer;
+    size_t size;
+};
 Allocation allocations[2048] = {};
 bool rejects()
 {
@@ -72,8 +76,8 @@ void operator delete(void* pointer) noexcept { injection::free(pointer); }
 void operator delete(void* pointer, size_t) noexcept { injection::free(pointer); }
 void operator delete(void* pointer, const std::nothrow_t&) noexcept { injection::free(pointer); }
 
-#include "chat/infra/lxmf/lxmf_consumer_storage.h"
 #include "chat/infra/lxmf/lxmf_consumer_scope.h"
+#include "chat/infra/lxmf/lxmf_consumer_storage.h"
 #include "chat/infra/lxmf/lxmf_delivery_view.h"
 #include "chat/infra/lxmf/lxmf_envelope_view.h"
 #include "chat/infra/lxmf/lxmf_payload_view.h"
@@ -104,12 +108,12 @@ int payloadLines()
         chat::lxmf::ByteSpan type, data;
         const auto custom = parsed ? chat::lxmf::extractCustomDataView(view, &type, &data) : chat::lxmf::CustomDataResult::Invalid;
         const bool same = parsed == old_parsed && (!parsed ||
-            (view.content.size == legacy.content.size() && view.title.size == legacy.title.size() &&
-             view.has_stamp == legacy.has_stamp && view.stamp.size == legacy.stamp.size() &&
-             (!view.content.size || !std::memcmp(view.content.data, legacy.content.data(), view.content.size)) &&
-             (!view.title.size || !std::memcmp(view.title.data, legacy.title.data(), view.title.size)) &&
-             (!view.stamp.size || !std::memcmp(view.stamp.data, legacy.stamp.data(), view.stamp.size)) &&
-             custom == chat::lxmf::extractCustomData(legacy, &type, &data)));
+                                                   (view.content.size == legacy.content.size() && view.title.size == legacy.title.size() &&
+                                                    view.has_stamp == legacy.has_stamp && view.stamp.size == legacy.stamp.size() &&
+                                                    (!view.content.size || !std::memcmp(view.content.data, legacy.content.data(), view.content.size)) &&
+                                                    (!view.title.size || !std::memcmp(view.title.data, legacy.title.data(), view.title.size)) &&
+                                                    (!view.stamp.size || !std::memcmp(view.stamp.data, legacy.stamp.data(), view.stamp.size)) &&
+                                                    custom == chat::lxmf::extractCustomData(legacy, &type, &data)));
         std::cout << parsed << ' ' << same << '\n';
     }
     return 0;
@@ -142,7 +146,7 @@ int envelopeLines()
         uint8_t hash[32] = {};
         bool awaiting = false;
         const bool accepted = adapter.acceptVerifiedEnvelopeForDestination(destination.data(), conversation, mode == "group", true,
-            wire.data(), wire.size(), nullptr, 0, hash, &awaiting, mode == "link" ? &session : nullptr);
+                                                                           wire.data(), wire.size(), nullptr, 0, hash, &awaiting, mode == "link" ? &session : nullptr);
         chat::MeshIncomingText incoming;
         const bool queued = adapter.text_receive_queue_.pop(&incoming);
         std::cout << accepted << ' ' << awaiting << ' ' << queued << ' ' << incoming.source_unverified << ' ' << incoming.encrypted << ' ';
@@ -187,8 +191,8 @@ int main(int argc, char** argv)
     std::vector<uint8_t> raw_packet(wire.size() + 64);
     size_t raw_size = raw_packet.size();
     if (!chat::reticulum::buildHeader1Packet(chat::reticulum::PacketType::Data,
-        chat::reticulum::DestinationType::Single, chat::reticulum::PacketContext::None,
-        false, wire.data(), wire.data(), wire.size(), raw_packet.data(), &raw_size)) return 3;
+                                             chat::reticulum::DestinationType::Single, chat::reticulum::PacketContext::None,
+                                             false, wire.data(), wire.data(), wire.size(), raw_packet.data(), &raw_size)) return 3;
     raw_packet.resize(raw_size);
     uint8_t packet_hash[32];
     chat::reticulum::computePacketHash(raw_packet.data(), raw_packet.size(), packet_hash);

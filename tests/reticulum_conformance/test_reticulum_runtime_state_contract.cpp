@@ -1973,7 +1973,7 @@ int main()
     const auto nonlocal_delivery_hash =
         filled_hash<reticulum::kTruncatedHashSize>(0x55);
     std::vector<uint8_t> nonlocal_propagated(nonlocal_delivery_hash.begin(),
-                                            nonlocal_delivery_hash.end());
+                                             nonlocal_delivery_hash.end());
     nonlocal_propagated.push_back(0xB1);
     nonlocal_propagated.push_back(0xB2);
     assert(!planPropagationMessageAcceptance(message_propagation,

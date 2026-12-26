@@ -1,10 +1,10 @@
-#include "chat/linux_network_stamp_crypto.h"
 #include "chat/infra/reticulum/network_stamp_egress.h"
-#include <initializer_list>
+#include "chat/linux_network_stamp_crypto.h"
 #include <cassert>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace r = chat::reticulum;
 namespace crypto = trailmate::linux_app;
@@ -42,9 +42,12 @@ int main()
         for (unsigned trial = 0; trial < 8; ++trial)
         {
             r::NetworkStampEgress owner;
-            r::NetworkStampJobBinding binding; binding.identity_generation = binding.owner_generation = binding.policy_generation = 1;
-            std::memset(binding.owner, trial + 1, 16); owner.bind(binding);
-            uint8_t destination[16]; std::memset(destination, trial + 11, 16);
+            r::NetworkStampJobBinding binding;
+            binding.identity_generation = binding.owner_generation = binding.policy_generation = 1;
+            std::memset(binding.owner, trial + 1, 16);
+            owner.bind(binding);
+            uint8_t destination[16];
+            std::memset(destination, trial + 11, 16);
             Port port;
             assert(owner.requestPath(destination, 0, true, 4045, port.now, randomBytes, &port) == r::NetworkEgressState::Pending);
             assert(owner.prepareLink(destination, 3200, port.now, crypto::networkStampSigning, nullptr) == r::NetworkEgressState::Pending);
@@ -60,8 +63,10 @@ int main()
                     if (state != r::NetworkEgressState::Pending)
                     {
                         assert(state == r::NetworkEgressState::Ready || state == r::NetworkEgressState::Expired);
-                        pr_ready += state == r::NetworkEgressState::Ready; pr_expired += state == r::NetworkEgressState::Expired;
-                        owner.releasePath(0); path_done = true;
+                        pr_ready += state == r::NetworkEgressState::Ready;
+                        pr_expired += state == r::NetworkEgressState::Expired;
+                        owner.releasePath(0);
+                        path_done = true;
                     }
                 }
                 if (!link_done)
@@ -70,14 +75,17 @@ int main()
                     if (state != r::NetworkEgressState::Pending)
                     {
                         assert(state == r::NetworkEgressState::Ready || state == r::NetworkEgressState::Expired);
-                        lr_ready += state == r::NetworkEgressState::Ready; lr_expired += state == r::NetworkEgressState::Expired;
-                        owner.releaseLink(); link_done = true;
+                        lr_ready += state == r::NetworkEgressState::Ready;
+                        lr_expired += state == r::NetworkEgressState::Expired;
+                        owner.releaseLink();
+                        link_done = true;
                     }
                 }
                 port.now += step;
                 assert(port.now <= 15100 + step);
             }
-            curves += port.curves; hashes += port.hashes;
+            curves += port.curves;
+            hashes += port.hashes;
             if (port.max_curve_us > max_curve_us) max_curve_us = port.max_curve_us;
         }
         const auto host_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();

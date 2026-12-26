@@ -63,8 +63,8 @@
 #include "platform/esp/arduino_common/chat/infra/reticulum/native_gateway_discovery.h"
 #include "platform/esp/arduino_common/chat/infra/reticulum/reticulum_interfaces.h"
 #include "platform/ui/reticulum_announce_clock_types.h"
-#include "platform/ui/reticulum_group_keys.h"
 #include "platform/ui/reticulum_call_preparation.h"
+#include "platform/ui/reticulum_group_keys.h"
 #include "platform/ui/reticulum_page_runtime.h"
 
 #include <array>

@@ -1,7 +1,7 @@
 #if defined(ARDUINO_T_DECK)
 #include "boards/tdeck/tdeck_board.h"
-#include "boards/tdeck/gps_auto_baud.h"
 #include "board/sd_utils.h"
+#include "boards/tdeck/gps_auto_baud.h"
 #include "display/drivers/ST7789TDeck.h"
 #include "platform/esp/arduino_common/power/battery_adc.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
@@ -325,18 +325,20 @@ bool TDeckBoard::initGPS()
     }
     else if (gps_init_config_.profile == kGpsProfileAuto)
     {
-        const auto result = boards::tdeck::gps_auto_baud::probe({
-            nullptr,
-            [](void*, uint32_t baud)
-            {
-                Serial1.end();
-                delay(10);
-                Serial1.begin(baud, SERIAL_8N1, GPS_RX, GPS_TX);
-                (void)gpio_set_pull_mode(static_cast<gpio_num_t>(GPS_RX), GPIO_PULLUP_ONLY);
-            },
-            [](void*) { return Serial1.available() > 0 ? Serial1.read() : -1; },
-            [](void*) { return static_cast<uint32_t>(millis()); },
-            [](void*, uint32_t ms) { delay(ms); }});
+        const auto result = boards::tdeck::gps_auto_baud::probe({nullptr,
+                                                                 [](void*, uint32_t baud)
+                                                                 {
+                                                                     Serial1.end();
+                                                                     delay(10);
+                                                                     Serial1.begin(baud, SERIAL_8N1, GPS_RX, GPS_TX);
+                                                                     (void)gpio_set_pull_mode(static_cast<gpio_num_t>(GPS_RX), GPIO_PULLUP_ONLY);
+                                                                 },
+                                                                 [](void*)
+                                                                 { return Serial1.available() > 0 ? Serial1.read() : -1; },
+                                                                 [](void*)
+                                                                 { return static_cast<uint32_t>(millis()); },
+                                                                 [](void*, uint32_t ms)
+                                                                 { delay(ms); }});
         selected_baud = result.baud;
         selected_source = result.detected ? "auto_passive" : "auto_no_valid_frame";
         signature = result.detected ? "checksum_valid_frame" : "not_detected";

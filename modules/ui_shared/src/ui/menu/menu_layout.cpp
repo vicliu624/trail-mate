@@ -1381,9 +1381,7 @@ void createAppGrid()
     {
         uint32_t key;
         const char* label;
-    } actions[] = {{LV_KEY_UP, LV_SYMBOL_UP}, {LV_KEY_LEFT, LV_SYMBOL_LEFT},
-                   {LV_KEY_DOWN, LV_SYMBOL_DOWN}, {LV_KEY_RIGHT, LV_SYMBOL_RIGHT},
-                   {LV_KEY_ENTER, "Enter Open"}, {'h', "H Help"}};
+    } actions[] = {{LV_KEY_UP, LV_SYMBOL_UP}, {LV_KEY_LEFT, LV_SYMBOL_LEFT}, {LV_KEY_DOWN, LV_SYMBOL_DOWN}, {LV_KEY_RIGHT, LV_SYMBOL_RIGHT}, {LV_KEY_ENTER, "Enter Open"}, {'h', "H Help"}};
     for (const auto& action : actions)
     {
         auto* button = ::ui::components::bottom_bar::add_button(
@@ -1400,8 +1398,8 @@ void createAppGrid()
                             lv_obj_send_event(focused, LV_EVENT_CLICKED, nullptr);
                     }
                     else lv_group_send_data(menu_g, key);
-                }
-            }, reinterpret_cast<void*>(static_cast<uintptr_t>(action.key)));
+                } },
+            reinterpret_cast<void*>(static_cast<uintptr_t>(action.key)));
         lv_group_remove_obj(button);
         lv_obj_remove_flag(button, LV_OBJ_FLAG_CLICK_FOCUSABLE);
     }

@@ -263,7 +263,11 @@ tmap::Status TmapMapTileSource::catalog() const
                 {
                     size_t duplicate = retained;
                     for (size_t j = 0; j < retained; ++j)
-                        if (sameContent(*s.entries[j], *s.entries[i])) { duplicate = j; break; }
+                        if (sameContent(*s.entries[j], *s.entries[i]))
+                        {
+                            duplicate = j;
+                            break;
+                        }
                     if (duplicate == retained) s.entries[retained++] = s.entries[i];
                     else if (s.entries[i]->package.raster_storage == preferred_ &&
                              s.entries[duplicate]->package.raster_storage != preferred_)

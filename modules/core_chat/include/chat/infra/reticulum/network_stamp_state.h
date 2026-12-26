@@ -54,7 +54,11 @@ class NetworkStampState
         bool available = false;
         for (const auto& entry : paths_)
         {
-            if (!entry.active || uint32_t(now - entry.accepted) >= kPathTtlMs) { available = true; continue; }
+            if (!entry.active || uint32_t(now - entry.accepted) >= kPathTtlMs)
+            {
+                available = true;
+                continue;
+            }
             if (!std::memcmp(entry.destination.data(), request.destination, 16) && !std::memcmp(entry.tag.data(), request.tag, 16))
                 return NetworkPathAdmission::Duplicate;
         }

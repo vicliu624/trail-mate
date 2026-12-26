@@ -81,7 +81,7 @@ bool LinuxReticulumAnnounce::build(Aspect aspect, const char* name, uint32_t utc
     if (label_size) std::memcpy(signed_.data() + 100, name, label_size);
     const size_t extension_size = network_proof ? r::kNetworkAnnounceExtensionSize : 0;
     if (network_proof && !r::writeNetworkAnnounceExtension(network_proof, stamp_config_->link_request_cost_fp, 0,
-                                                          signed_.data() + 100 + label_size, signed_.size() - 100 - label_size)) return false;
+                                                           signed_.data() + 100 + label_size, signed_.size() - 100 - label_size)) return false;
     if (!identity_.sign(signed_.data(), 100 + label_size + extension_size, payload_.data() + 84)) return false;
     if (label_size) std::memcpy(payload_.data() + 148, name, label_size);
     if (extension_size) std::memcpy(payload_.data() + 148 + label_size, signed_.data() + 100 + label_size, extension_size);

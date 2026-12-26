@@ -17,9 +17,9 @@
 #include "chat/infra/reticulum/link_handshake_wire.h"
 #include "chat/infra/reticulum/network_stamp_config_binding.h"
 #include "chat/infra/reticulum/path_request_wire.h"
+#include "chat/linux_network_stamp_crypto.h"
 #include "chat/linux_reticulum_announce.h"
 #include "chat/linux_reticulum_calls.h"
-#include "chat/linux_network_stamp_crypto.h"
 #include "platform/ui/reticulum_call_runtime.h"
 #include "platform/ui/reticulum_network_stamp_store.h"
 #include "sys/epoch_observation.h"
@@ -428,7 +428,8 @@ struct LinuxReticulumNetwork::Impl
         if (!current()) return;
         syncStampOwner();
         network_stamps.poll(now, networkStampRandom, networkStampCurve, nullptr,
-                            [](void*) { return ::sys::millis_now(); });
+                            [](void*)
+                            { return ::sys::millis_now(); });
         network_stamps.flushPersistence();
         const bool transmit = transmitEnabled();
         if (was_allowed && !transmit)

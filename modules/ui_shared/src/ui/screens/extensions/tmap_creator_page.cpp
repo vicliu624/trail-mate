@@ -679,7 +679,8 @@ void render()
         }
         page->fields[3] = dropdown(body, "Raw pixels\nLossless compression (LZ4)", draft.compress_raster ? 1 : 0);
         lv_obj_set_width(page->fields[3], LV_PCT(100));
-        lv_obj_add_event_cb(page->fields[3], [](lv_event_t* event)
+        lv_obj_add_event_cb(
+            page->fields[3], [](lv_event_t* event)
             { draft.compress_raster = lv_dropdown_get_selected(lv_event_get_target_obj(event)) == 1; },
             LV_EVENT_VALUE_CHANGED, nullptr);
         auto* hint = label(body, "Map data downloads automatically. POI, search and labels are included.");

@@ -33,7 +33,11 @@ class PathResponseBudget
         bool available = false;
         for (const auto& slot : slots_)
         {
-            if (!slot.id) { available = true; continue; }
+            if (!slot.id)
+            {
+                available = true;
+                continue;
+            }
             if (slot.id == interface_id) return uint32_t(now_ms - slot.last_ms) >= std::max(slot.interval_ms, interval_ms);
         }
         return available;

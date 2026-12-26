@@ -16,13 +16,17 @@ namespace r = chat::reticulum;
 namespace linux_chat = trailmate::linux_app;
 static unsigned checks = 0, clock_writes = 0;
 static uint32_t now_ms = 100;
-static void check(bool value) { ++checks; assert(value); }
+static void check(bool value)
+{
+    ++checks;
+    assert(value);
+}
 static std::map<std::string, std::vector<uint8_t>> records;
 namespace sys
 {
 uint32_t millis_now() { return now_ms; }
 uint32_t epoch_seconds_now() { return 0; }
-}
+} // namespace sys
 namespace platform::ui::settings_store
 {
 BlobReadResult read_blob_into(const char* ns, const char* key, void* output, size_t capacity, size_t* length)
@@ -31,7 +35,8 @@ BlobReadResult read_blob_into(const char* ns, const char* key, void* output, siz
     const auto found = records.find(std::string(ns) + "/" + key);
     if (found == records.end()) return BlobReadResult::Missing;
     if (found->second.size() > capacity) return BlobReadResult::Invalid;
-    std::memcpy(output, found->second.data(), found->second.size()); *length = found->second.size();
+    std::memcpy(output, found->second.data(), found->second.size());
+    *length = found->second.size();
     return BlobReadResult::Ok;
 }
 bool put_blob(const char* ns, const char* key, const void* value, size_t size)
@@ -40,12 +45,17 @@ bool put_blob(const char* ns, const char* key, const void* value, size_t size)
     if (!std::strcmp(ns, "rt_annclock")) ++clock_writes;
     return true;
 }
-}
+} // namespace platform::ui::settings_store
 static std::string hex(const uint8_t* data, size_t size)
 {
     constexpr char digits[] = "0123456789abcdef";
-    std::string text; text.reserve(size * 2);
-    for (size_t i = 0; i < size; ++i) { text += digits[data[i] >> 4]; text += digits[data[i] & 15]; }
+    std::string text;
+    text.reserve(size * 2);
+    for (size_t i = 0; i < size; ++i)
+    {
+        text += digits[data[i] >> 4];
+        text += digits[data[i] & 15];
+    }
     return text;
 }
 struct Frames
@@ -56,7 +66,8 @@ struct Frames
     static bool send(void* context, const uint8_t* bytes, size_t size)
     {
         auto& self = *static_cast<Frames*>(context);
-        ++self.attempts; self.last.assign(bytes, bytes + size);
+        ++self.attempts;
+        self.last.assign(bytes, bytes + size);
         return self.succeeds;
     }
 };
@@ -67,30 +78,43 @@ static std::vector<uint8_t> pathFrame(r::NetworkStampEgress& requester, const ui
     for (unsigned i = 0; i < 2000 && requester.pathReady(0, now_ms, proof) == r::NetworkEgressState::Pending; ++i)
         requester.poll(now_ms, linux_chat::networkStampRandom, linux_chat::networkStampCurve, nullptr);
     check(requester.pathReady(0, now_ms, proof) == r::NetworkEgressState::Ready);
-    uint8_t payload[64]; std::vector<uint8_t> bytes(100); size_t size = bytes.size();
+    uint8_t payload[64];
+    std::vector<uint8_t> bytes(100);
+    size_t size = bytes.size();
     const auto& request = requester.path(0);
     check(r::buildNetworkPathRequest(destination, requester.binding().owner, request.tag, proof, 0, payload, sizeof(payload), bytes.data(), &size));
-    bytes.resize(size); requester.releasePath(0); return bytes;
+    bytes.resize(size);
+    requester.releasePath(0);
+    return bytes;
 }
 static void radioControls(platform::linux_runtime::LinuxReticulumIdentity& identity)
 {
     r::NetworkStampEgress owner, requester;
     r::NetworkStampJobBinding binding;
-    binding.identity_generation = identity.generation(); binding.policy_generation = binding.owner_generation = 1;
-    std::memcpy(binding.owner, identity.identityHash().data(), 16); owner.bind(binding);
-    binding.owner[0] ^= 1; requester.bind(binding);
-    r::NetworkStampConfig config; config.stamp_destinations = true; config.destination_value_fp = 576;
-    r::NetworkStampIngress ingress; r::NetworkStampIngressOptions options;
-    options.policy.enforce_path_requests = true; options.policy.path_request_cost_fp = 576;
+    binding.identity_generation = identity.generation();
+    binding.policy_generation = binding.owner_generation = 1;
+    std::memcpy(binding.owner, identity.identityHash().data(), 16);
+    owner.bind(binding);
+    binding.owner[0] ^= 1;
+    requester.bind(binding);
+    r::NetworkStampConfig config;
+    config.stamp_destinations = true;
+    config.destination_value_fp = 576;
+    r::NetworkStampIngress ingress;
+    r::NetworkStampIngressOptions options;
+    options.policy.enforce_path_requests = true;
+    options.policy.path_request_cost_fp = 576;
     check(ingress.configure(options) && ingress.bind(identity.identityHash().data(), identity.generation()));
     linux_chat::LinuxReticulumRadioAnnounce radio(identity);
-    radio.bindNetworkStampIngress(ingress); radio.bindNetworkStampEgress(owner, config);
+    radio.bindNetworkStampIngress(ingress);
+    radio.bindNetworkStampEgress(owner, config);
     radio.configure(true, "radio actual", now_ms);
     Frames frames;
     const auto ordinary = pathFrame(requester, identity.destinationHash().data(), false);
     check(radio.receive(ordinary.data(), ordinary.size(), now_ms, 0, Frames::send, &frames) && frames.attempts == 0);
     const auto request = pathFrame(requester, identity.destinationHash().data(), true);
-    r::ParsedPacket packet; r::NetworkPathRequestView view;
+    r::ParsedPacket packet;
+    r::NetworkPathRequestView view;
     check(r::parsePacket(request.data(), request.size(), &packet) && !ingress.verifyPathRequest(packet, view));
     const auto writes = clock_writes;
     check(radio.receive(request.data(), request.size(), now_ms, 0, Frames::send, &frames) && frames.attempts == 0 && clock_writes == writes);
@@ -107,7 +131,8 @@ static void radioControls(platform::linux_runtime::LinuxReticulumIdentity& ident
     check(r::parsePacket(next.data(), next.size(), &packet) && !ingress.verifyPathRequest(packet, view));
     check(radio.receive(next.data(), next.size(), now_ms, 0, Frames::send, &frames) && frames.attempts == 1);
     check(ingress.probePathRequest(view, now_ms) == r::NetworkPathAdmission::Accepted);
-    now_ms += 1000; frames.succeeds = true;
+    now_ms += 1000;
+    frames.succeeds = true;
     check(radio.receive(next.data(), next.size(), now_ms, 0, Frames::send, &frames) && frames.attempts == 2);
     check(ingress.probePathRequest(view, now_ms) == r::NetworkPathAdmission::Duplicate);
 }
@@ -120,9 +145,14 @@ int main(int argc, char** argv)
         check(identity.begin());
         r::NetworkStampEgress owner;
         r::NetworkStampJobBinding binding;
-        binding.identity_generation = identity.generation(); binding.policy_generation = binding.owner_generation = 1;
-        std::memcpy(binding.owner, identity.identityHash().data(), 16); owner.bind(binding);
-        r::NetworkStampConfig config; config.stamp_destinations = true; config.destination_value_fp = 576; config.link_request_cost_fp = 384;
+        binding.identity_generation = identity.generation();
+        binding.policy_generation = binding.owner_generation = 1;
+        std::memcpy(binding.owner, identity.identityHash().data(), 16);
+        owner.bind(binding);
+        r::NetworkStampConfig config;
+        config.stamp_destinations = true;
+        config.destination_value_fp = 576;
+        config.link_request_cost_fp = 384;
         linux_chat::LinuxReticulumAnnounce announce(identity);
         announce.bindNetworkStampEgress(owner, config);
         check(identity.hasFreshAnnouncePermit(0));
@@ -132,14 +162,22 @@ int main(int argc, char** argv)
         for (unsigned i = 0; i < 1000; ++i)
         {
             owner.poll(now_ms, linux_chat::networkStampRandom, linux_chat::networkStampCurve, nullptr);
-            if (announce.build(linux_chat::LinuxReticulumAnnounce::Aspect::Delivery, "Actual emitter", 0)) { ready = true; break; }
+            if (announce.build(linux_chat::LinuxReticulumAnnounce::Aspect::Delivery, "Actual emitter", 0))
+            {
+                ready = true;
+                break;
+            }
             check(announce.networkPending() && clock_writes == 0 && identity.hasFreshAnnouncePermit(0));
         }
         check(ready && clock_writes == 1 && !identity.hasFreshAnnouncePermit(0));
-        r::ParsedPacket packet; r::ParsedAnnounce parsed;
+        r::ParsedPacket packet;
+        r::ParsedAnnounce parsed;
         check(r::parsePacket(announce.data(), announce.size(), &packet) && r::parseAnnounce(packet, &parsed));
-        r::NetworkStampPolicy policy; policy.destination_cost_fp = 576; policy.enforce_announces = true;
-        r::NetworkStampObservation observation; uint8_t scratch[500];
+        r::NetworkStampPolicy policy;
+        policy.destination_cost_fp = 576;
+        policy.enforce_announces = true;
+        r::NetworkStampObservation observation;
+        uint8_t scratch[500];
         check(!r::verifyAnnounceNetworkStamp(packet, parsed, policy, observation, scratch, sizeof(scratch)));
         check(observation.status == r::NetworkStampStatus::Valid && observation.application_size == std::strlen("Actual emitter") &&
               !std::memcmp(observation.application_data, "Actual emitter", observation.application_size) && observation.network_link_cost_fp == 384);

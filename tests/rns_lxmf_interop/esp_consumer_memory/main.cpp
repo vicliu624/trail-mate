@@ -1,9 +1,9 @@
-#include "chat/infra/lxmf/lxmf_consumer_storage.h"
 #include "chat/infra/lxmf/lxmf_consumer_scope.h"
-#include "chat/infra/lxmf/lxmf_signature_view.h"
+#include "chat/infra/lxmf/lxmf_consumer_storage.h"
 #include "chat/infra/lxmf/lxmf_envelope_view.h"
 #include "chat/infra/lxmf/lxmf_payload_view.h"
 #include "chat/infra/lxmf/lxmf_resource_storage.h"
+#include "chat/infra/lxmf/lxmf_signature_view.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
