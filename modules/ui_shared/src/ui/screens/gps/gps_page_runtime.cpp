@@ -36,6 +36,7 @@ using Projection = gps::ui::shell::Projection;
 #include "ui/support/lvgl_fs_utils.h"
 #include "ui/support/native_navigation_controls.h"
 #include "ui/support/native_navigation_session.h"
+#include "ui/support/route_following_session.h"
 #include "ui/support/route_image_kml_reader.h"
 #include "ui/support/route_image_memory.h"
 #include "ui/support/route_image_source_state.h"
@@ -270,8 +271,7 @@ bool s_route_image_strip_visible = false;
 bool s_route_image_saved_state_known = false;
 bool s_route_image_cache_state_known = false;
 bool s_route_image_cache_build_running = false;
-bool s_route_deviation_active = false;
-double s_route_deviation_distance_m = 0.0;
+::ui::support::RouteFollowingSession s_route_following;
 ::ui::support::KmlNavigationMatch* s_route_navigation = nullptr;
 ::ui::support::TmRouteMap* s_native_route = nullptr;
 ::ui::support::TmRouteMap* s_native_candidate = nullptr;
@@ -327,7 +327,9 @@ void sync_native_controls()
     view.arrived = phase == Session::Phase::Arrived;
     view.automatic = !s_native_session || s_native_session->automatic();
     view.storage = platform::ui::device::sd_ready();
-    view.planning_supported = platform::ui::navigation::supported();
+    view.planning_supported = ::ui::support::RouteFollowingSession::capabilities(
+                                  ::ui::support::RouteFollowingSession::Format::Native, platform::ui::navigation::supported())
+                                  .can_replan;
     s_native_controls.update(view, s_track_file.c_str());
 }
 
@@ -745,8 +747,7 @@ void clear_map_controls()
     s_route_image_saved_state_known = false;
     s_route_image_cache_state_known = false;
     s_route_image_cache_build_running = false;
-    s_route_deviation_active = false;
-    s_route_deviation_distance_m = 0.0;
+    s_route_following.stop();
     s_route_selected_image = 0;
     s_route_image_strip_items_hash = 0;
     s_member_buttons.clear();
@@ -1063,17 +1064,10 @@ double route_point_distance_m(const TrackOverlayPoint& a, const TrackOverlayPoin
 
 bool current_fix_lat_lon(double& lat, double& lon)
 {
-    const auto snapshot = gps_status_model().snapshot();
-    if (!snapshot.header.valid ||
-        !snapshot.fix_valid ||
-        !std::isfinite(snapshot.latitude) ||
-        !std::isfinite(snapshot.longitude))
-    {
-        return false;
-    }
-
-    lat = snapshot.latitude;
-    lon = snapshot.longitude;
+    const auto fix = platform::ui::gps::get_data();
+    if (!::gps::isFreshGpsState(fix, ::ui::support::RouteFollowingSession::kMaximumFixAgeMs)) return false;
+    lat = fix.lat;
+    lon = fix.lng;
     return true;
 }
 
@@ -1131,6 +1125,7 @@ void advance_native_session(tmap::GeoPoint point, bool valid, uint32_t age, uint
         s_native_session->destination(s_native_route->destination());
     }
     const auto action = s_native_session->tick(s_native_route->guidance(now), point, valid, age, now);
+    if (action == Session::Action::Finish) s_route_following.arrived();
     if (action == Session::Action::ApplyCandidate)
     {
         s_native_candidate_path = s_native_session->candidatePath();
@@ -1193,80 +1188,32 @@ void advance_native_session(tmap::GeoPoint point, bool valid, uint32_t age, uint
     }
 }
 
-void project_route_point_to_local_m(double ref_lat,
-                                    double ref_lon,
-                                    const TrackOverlayPoint& point,
-                                    double& x_m,
-                                    double& y_m)
-{
-    const double ref_lat_rad = degrees_to_radians(ref_lat);
-    x_m = degrees_to_radians(std::remainder(point.lon - ref_lon, 360.0)) *
-          kEarthRadiusM *
-          std::cos(ref_lat_rad);
-    y_m = degrees_to_radians(point.lat - ref_lat) * kEarthRadiusM;
-}
-
-double distance_to_segment_m(double ax,
-                             double ay,
-                             double bx,
-                             double by)
-{
-    const double vx = bx - ax;
-    const double vy = by - ay;
-    const double segment_len2 = (vx * vx) + (vy * vy);
-    if (segment_len2 <= 0.000001)
-    {
-        return std::sqrt((ax * ax) + (ay * ay));
-    }
-
-    const double t = std::max(0.0, std::min(1.0, -((ax * vx) + (ay * vy)) / segment_len2));
-    const double nearest_x = ax + (t * vx);
-    const double nearest_y = ay + (t * vy);
-    return std::sqrt((nearest_x * nearest_x) + (nearest_y * nearest_y));
-}
-
-bool nearest_route_distance_m(double self_lat,
-                              double self_lon,
-                              double& out_distance_m)
-{
-    if (!route_deviation_mode_active())
-    {
-        return false;
-    }
-
-    double first_x = 0.0;
-    double first_y = 0.0;
-    project_route_point_to_local_m(self_lat, self_lon, s_track_points.front(), first_x, first_y);
-    out_distance_m = std::sqrt((first_x * first_x) + (first_y * first_y));
-
-    if (s_track_points.size() == 1)
-    {
-        return std::isfinite(out_distance_m);
-    }
-
-    double prev_x = first_x;
-    double prev_y = first_y;
-    for (std::size_t index = 1; index < s_track_points.size(); ++index)
-    {
-        double next_x = 0.0;
-        double next_y = 0.0;
-        project_route_point_to_local_m(self_lat, self_lon, s_track_points[index], next_x, next_y);
-        const double distance = s_track_points[index].break_before ? std::hypot(next_x, next_y) : distance_to_segment_m(prev_x, prev_y, next_x, next_y);
-        if (std::isfinite(distance))
-        {
-            out_distance_m = std::min(out_distance_m, distance);
-        }
-        prev_x = next_x;
-        prev_y = next_y;
-    }
-    return std::isfinite(out_distance_m);
-}
-
 void advance_route_navigation()
 {
-    if (s_native_route && s_root && s_projection == Projection::Map)
+    using Following = ::ui::support::RouteFollowingSession;
+    using Session = ::ui::support::NativeNavigationSession;
+    if (!s_native_route && !s_route_navigation)
     {
-        if (!platform::ui::device::sd_ready())
+        s_route_following.stop();
+        return;
+    }
+    const auto fix = platform::ui::gps::get_data();
+    const uint32_t now = sys::millis_now();
+    const auto& config = app::configFacade().readConfig();
+    Following::Input input;
+    input.format = s_native_route ? Following::Format::Native : s_route_navigation ? Following::Format::Kml
+                                                                                   : Following::Format::None;
+    input.loaded = route_deviation_mode_active();
+    input.ready = s_native_route ? s_native_route->ready() : s_route_navigation != nullptr;
+    input.active = config.route_enabled && s_track_file == config.route_path;
+    input.visible = s_root && s_projection == Projection::Map;
+    input.blocked = s_location_request || s_map_target;
+    input.storage = platform::ui::device::sd_ready();
+    input.arrived = s_native_session && s_native_session->phase() == Session::Phase::Arrived;
+    s_route_following.update(input, fix);
+    if (s_native_route && input.visible)
+    {
+        if (!input.storage)
         {
             clear_native_session();
             s_native_route->storageLost();
@@ -1274,13 +1221,11 @@ void advance_route_navigation()
             return;
         }
         sync_native_viewport();
-        const auto fix = platform::ui::gps::get_data();
-        const bool valid = fix.valid && std::isfinite(fix.lat) && std::isfinite(fix.lng) && std::abs(fix.lat) <= 90 && std::abs(fix.lng) <= 180;
-        const auto& config = app::configFacade().readConfig();
-        const bool following = config.route_enabled && s_track_file == config.route_path && !s_location_request && !s_map_target;
+        const bool valid = ::gps::isFreshGpsState(fix, Following::kMaximumFixAgeMs);
+        const bool following = s_route_following.view().following;
         const tmap::GeoPoint point{valid ? static_cast<int32_t>(std::llround(fix.lat * 1e7)) : 0,
                                    valid ? static_cast<int32_t>(std::llround(fix.lng * 1e7)) : 0};
-        const bool changed = s_native_route->poll(valid, point, sys::millis_now(), fix.age, following, sys::millis_now);
+        const bool changed = s_native_route->poll(valid, point, now, fix.age, following, sys::millis_now);
         if (s_native_center_pending && s_native_route->ready())
         {
             auto viewport = map_workspace_model().viewport();
@@ -1295,90 +1240,31 @@ void advance_route_navigation()
             request_refresh_view();
         }
         if (changed) request_refresh_view();
-        advance_native_session(point, valid, fix.age, sys::millis_now(), following);
+        input.ready = s_native_route->ready();
+        s_route_following.update(input, fix);
+        advance_native_session(point, valid, fix.age, now, following);
         return;
     }
     if (!s_route_navigation) return;
-    double lat = 0, lon = 0;
-    if (!s_root || s_projection != Projection::Map || s_location_request || s_map_target ||
-        !route_deviation_mode_active() || !platform::ui::device::sd_ready() || !current_fix_lat_lon(lat, lon))
+    if (!s_route_following.view().can_match)
     {
         s_route_navigation->cancel();
         return;
     }
-    s_route_navigation->poll(s_track_file.c_str(), lat, lon, sys::millis_now(), sys::millis_now);
+    s_route_navigation->poll(s_track_file.c_str(), fix.lat, fix.lng, now, sys::millis_now);
 }
 
 void update_route_deviation_state()
 {
-    if (!route_deviation_mode_active() || !s_route_navigation || !platform::ui::device::sd_ready())
+    double lat = 0.0, lon = 0.0, lower = 0.0, upper = 0.0;
+    if (!s_route_following.view().can_match || !s_route_navigation ||
+        !platform::ui::device::sd_ready() || !current_fix_lat_lon(lat, lon) ||
+        !s_route_navigation->bounds(lat, lon, sys::millis_now(), lower, upper))
     {
-        s_route_deviation_active = false;
-        s_route_deviation_distance_m = 0.0;
+        s_route_following.clearDeviation();
         return;
     }
-
-    double self_lat = 0.0;
-    double self_lon = 0.0;
-    double lower = 0.0, upper = 0.0;
-    if (!current_fix_lat_lon(self_lat, self_lon) ||
-        !s_route_navigation->bounds(self_lat, self_lon, sys::millis_now(), lower, upper))
-    {
-        s_route_deviation_active = false;
-        s_route_deviation_distance_m = 0.0;
-        return;
-    }
-
-    // Conservative distance at the current fix; movement while reading must
-    // neither invent an off-route alert nor prematurely clear one.
-    s_route_deviation_distance_m = lower > kRouteDeviationClearThresholdM ? lower : NAN;
-    if (s_route_deviation_active)
-    {
-        if (upper <= kRouteDeviationClearThresholdM) s_route_deviation_active = false;
-    }
-    else
-    {
-        s_route_deviation_active = lower > kRouteDeviationThresholdM;
-    }
-}
-
-void update_track_elevation_metrics(TrackElevationMetrics& metrics,
-                                    double altitude_m,
-                                    bool has_altitude)
-{
-    if (!has_altitude || !std::isfinite(altitude_m))
-    {
-        metrics.has_previous_altitude = false;
-        return;
-    }
-
-    if (metrics.altitude_count == 0)
-    {
-        metrics.min_altitude_m = altitude_m;
-        metrics.max_altitude_m = altitude_m;
-    }
-    else
-    {
-        metrics.min_altitude_m = std::min(metrics.min_altitude_m, altitude_m);
-        metrics.max_altitude_m = std::max(metrics.max_altitude_m, altitude_m);
-    }
-
-    if (metrics.has_previous_altitude)
-    {
-        const double delta = altitude_m - metrics.previous_altitude_m;
-        if (delta > 0.0)
-        {
-            metrics.ascent_m += delta;
-        }
-        else
-        {
-            metrics.descent_m -= delta;
-        }
-    }
-
-    metrics.previous_altitude_m = altitude_m;
-    metrics.has_previous_altitude = true;
-    ++metrics.altitude_count;
+    s_route_following.deviationBounds(lower, upper, kRouteDeviationThresholdM, kRouteDeviationClearThresholdM);
 }
 
 bool route_elevation_profile_available()
@@ -2003,13 +1889,13 @@ void sync_map_notice_overlay()
         lv_obj_move_foreground(s_map_notice_panel);
         return;
     }
-    if (s_route_deviation_active && std::isfinite(s_route_deviation_distance_m))
+    if (s_route_following.view().deviation_active && std::isfinite(s_route_following.view().deviation_distance_m))
     {
         char notice[40]{};
         std::snprintf(notice,
                       sizeof(notice),
                       ::ui::i18n::tr("Off route %.0fm"),
-                      s_route_deviation_distance_m);
+                      s_route_following.view().deviation_distance_m);
         ::ui::i18n::set_content_label_text_raw(s_map_notice_label, notice);
         lv_obj_set_style_bg_color(s_map_notice_panel, lv_color_hex(0x8F2E1D), 0);
         lv_obj_clear_flag(s_map_notice_panel, LV_OBJ_FLAG_HIDDEN);
@@ -2687,22 +2573,6 @@ bool load_csv_track_points(const char* path, TrackPointBuffer& out)
     return read_ok && !out.empty();
 }
 
-bool load_kml_track_points(const char* path,
-                           TrackPointBuffer& out,
-                           TrackElevationMetrics& metrics,
-                           ElevationSampleBuffer& profile_samples)
-{
-    out.clear();
-    metrics = TrackElevationMetrics{};
-    profile_samples.clear();
-    if (!platform::ui::device::sd_ready())
-    {
-        return false;
-    }
-
-    return ::ui::support::projectKmlRoute(path, out, profile_samples, metrics, kMaxTrackOverlayPoints) && !out.empty();
-}
-
 void append_route_image_overlay(::ui::map::MapOverlaySnapshot& snapshot)
 {
     if (!s_route_image_strip_visible || !route_image_context_active())
@@ -2832,6 +2702,7 @@ void keep_only_current_position_overlay(::ui::map::MapOverlaySnapshot& snapshot)
 
 void clear_map_track_overlay()
 {
+    s_route_following.stop();
     clear_native_session();
     ::ui::support::RouteUiMemory::destroy(s_native_route);
     s_native_center_pending = false;
@@ -2851,8 +2722,6 @@ void clear_map_track_overlay()
     s_route_image_saved_state_known = false;
     s_route_image_cache_state_known = false;
     s_route_image_cache_build_running = false;
-    s_route_deviation_active = false;
-    s_route_deviation_distance_m = 0.0;
     s_route_selected_image = 0;
     s_route_image_strip_items_hash = 0;
     ::ui::widgets::route_image_strip::destroy(s_route_image_strip);
@@ -2870,6 +2739,7 @@ bool load_map_track_file_impl(const char* path, bool show_fail_toast)
     ElevationSampleBuffer elevation_samples;
     const std::string normalized = ::ui::fs::normalize_path(path);
     TrackOverlayFileKind file_kind = TrackOverlayFileKind::Track;
+    s_route_following.stop();
     clear_native_session();
     ::ui::support::RouteUiMemory::destroy(s_native_route);
     ::ui::support::KmlNavigationMatch::destroy(s_route_navigation);
@@ -2950,8 +2820,6 @@ bool load_map_track_file_impl(const char* path, bool show_fail_toast)
     {
         s_route_elevation_profile_visible = false;
     }
-    s_route_deviation_active = false;
-    s_route_deviation_distance_m = 0.0;
     if (!s_track_points.empty())
     {
         const auto& last = s_track_points.back();
@@ -3807,10 +3675,10 @@ void native_navigation_action(lv_event_t* event)
         else
         {
             const auto fix = platform::ui::gps::get_data();
-            const bool valid = fix.valid && std::isfinite(fix.lat) && std::isfinite(fix.lng) && std::abs(fix.lat) <= 90 && std::abs(fix.lng) <= 180;
+            const bool valid = ::gps::isFreshGpsState(fix, ::ui::support::RouteFollowingSession::kMaximumFixAgeMs);
             const tmap::GeoPoint point{valid ? static_cast<int32_t>(std::llround(fix.lat * 1e7)) : 0,
                                        valid ? static_cast<int32_t>(std::llround(fix.lng * 1e7)) : 0};
-            if (!valid || fix.age > 5000) set_map_notice("No GPS fix", 1500);
+            if (!valid) set_map_notice("No GPS fix", 1500);
             else if (!s_native_session->replan(point, valid, fix.age, sys::millis_now())) set_map_notice("Replan unavailable; retry", 1500);
         }
     }
@@ -3961,26 +3829,6 @@ void show_route_context_notice()
         return;
     }
     set_map_notice("Route active", 1200);
-    request_refresh_view();
-}
-
-void show_team_overlay_notice()
-{
-    const auto snapshot = map_workspace_model().snapshot();
-    if (!snapshot.team.available)
-    {
-        set_map_notice("No team", 1200);
-        request_refresh_view();
-        return;
-    }
-
-    char message[48]{};
-    std::snprintf(message,
-                  sizeof(message),
-                  "Team %u/%u",
-                  static_cast<unsigned>(snapshot.team.visible_members),
-                  static_cast<unsigned>(snapshot.team.stale_members));
-    set_map_notice(message, 1400);
     request_refresh_view();
 }
 
@@ -4817,15 +4665,6 @@ void set_marker_binding(const ::ui::map::MapMarkerBinding* binding)
 bool is_available()
 {
     return platform::ui::device::gps_supported();
-}
-
-void remember_gps_view_state()
-{
-}
-
-bool restore_gps_view_state()
-{
-    return s_map_view_initialized;
 }
 
 uint32_t selected_map_member_id()

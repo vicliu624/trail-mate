@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 
 namespace ui::components::info_card
 {
@@ -25,20 +25,20 @@ void init_once()
 
     lv_style_init(&s_item_base);
     lv_style_set_bg_opa(&s_item_base, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_item_base, lv_color_hex(::ui::components::two_pane_styles::kSidePanelBg));
+    lv_style_set_bg_color(&s_item_base, lv_color_hex(::ui::theme::widgets::kSurfaceBg));
     lv_style_set_border_width(&s_item_base, 1);
-    lv_style_set_border_color(&s_item_base, lv_color_hex(::ui::components::two_pane_styles::kBorder));
+    lv_style_set_border_color(&s_item_base, lv_color_hex(::ui::theme::widgets::kBorder));
     lv_style_set_radius(&s_item_base, 10);
 
     lv_style_init(&s_item_active);
     lv_style_set_bg_opa(&s_item_active, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_item_active, lv_color_hex(::ui::components::two_pane_styles::kMainPanelBg));
+    lv_style_set_bg_color(&s_item_active, lv_color_hex(::ui::theme::widgets::kMainPanelBg));
     lv_style_set_border_width(&s_item_active, 2);
-    lv_style_set_border_color(&s_item_active, lv_color_hex(::ui::components::two_pane_styles::kAccent));
+    lv_style_set_border_color(&s_item_active, lv_color_hex(::ui::theme::widgets::kAccent));
 
     lv_style_init(&s_header_row);
     lv_style_set_bg_opa(&s_header_row, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_header_row, lv_color_hex(::ui::components::two_pane_styles::kAccent));
+    lv_style_set_bg_color(&s_header_row, lv_color_hex(::ui::theme::widgets::kAccent));
     lv_style_set_border_width(&s_header_row, 0);
     lv_style_set_radius(&s_header_row, 8);
     lv_style_set_pad_left(&s_header_row, 8);

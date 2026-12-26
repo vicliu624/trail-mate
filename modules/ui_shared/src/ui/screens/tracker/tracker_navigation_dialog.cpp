@@ -6,7 +6,7 @@
 #include "ui/app_runtime.h"
 #include "ui/components/dialog_frame.h"
 #include "ui/components/map_poi_search.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include <cmath>
@@ -192,7 +192,7 @@ void key(lv_event_t* event)
 lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uintptr_t data = 0)
 {
     auto* object = lv_btn_create(parent);
-    ::ui::components::two_pane_styles::apply_btn_basic(object);
+    ::ui::components::widget_styles::apply_btn_basic(object);
     lv_obj_set_size(object, LV_PCT(100), ::ui::page_profile::current().large_touch_hitbox ? 44 : 32);
     auto* label = lv_label_create(object);
     lv_obj_set_width(label, LV_PCT(100));

@@ -3,7 +3,7 @@
 #include "platform/ui/psram_ui_lease.h"
 #include "ui/app_runtime.h"
 #include "ui/components/bottom_bar.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/gps/gps_page_runtime.h"
 #include "ui/support/card_location.h"
@@ -21,7 +21,7 @@ namespace geocaching::ui::shell
 {
 namespace
 {
-namespace styles = ::ui::components::two_pane_styles;
+namespace styles = ::ui::components::widget_styles;
 using Section = ::ui::geocaching::Section;
 constexpr size_t kVisibleRows = 1;
 struct Editor
@@ -644,14 +644,14 @@ lv_obj_t* detailCard(lv_obj_t* parent, const char* heading, bool highlighted = f
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(card, lv_color_hex(highlighted ? 0xE7ECDD : 0xFFFAEF), 0);
     lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(highlighted ? 0xB5C5A5 : styles::kBorder), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(highlighted ? 0xB5C5A5 : ::ui::theme::widgets::kBorder), 0);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     auto* label = lv_label_create(card);
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_text(label, heading);
     lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_caption_font(), 0);
     lv_obj_set_style_text_letter_space(label, 1, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(highlighted ? 0x365D45 : styles::kTextMuted), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(highlighted ? 0x365D45 : ::ui::theme::widgets::kTextMuted), 0);
     return card;
 }
 lv_obj_t* detailBody(lv_obj_t* card, const char* text)
@@ -704,7 +704,7 @@ void showDetails(const ::ui::geocaching::Item& item, size_t index)
     lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
     auto* metadata = detailBody(detailCard(p.list, "LOCATION & DETAILS"), item.detail.data());
     lv_obj_set_style_text_font(metadata, ::ui::page_profile::resolve_caption_font(), 0);
-    lv_obj_set_style_text_color(metadata, lv_color_hex(styles::kTextMuted), 0);
+    lv_obj_set_style_text_color(metadata, lv_color_hex(::ui::theme::widgets::kTextMuted), 0);
     if (item.downloaded)
     {
         auto* remove = button(p.list, "Delete local copy", ::ui::page_profile::current().control_button_height);
@@ -993,11 +993,11 @@ void openEditor(const ::ui::geocaching::Item* item)
             lv_textarea_set_max_length(field, limits[i]);
             lv_textarea_set_text(field, i == 5 || i == 6 ? "1.0" : "");
             ::ui::widgets::attach_touch_text_editor(field);
-            lv_obj_set_style_bg_color(field, lv_color_hex(styles::kSidePanelBg), 0);
-            lv_obj_set_style_text_color(field, lv_color_hex(styles::kTextPrimary), 0);
-            lv_obj_set_style_border_color(field, lv_color_hex(styles::kBorder), 0);
-            lv_obj_set_style_border_color(field, lv_color_hex(styles::kAccent), LV_STATE_FOCUSED);
-            lv_obj_set_style_outline_color(field, lv_color_hex(styles::kAccent), LV_STATE_FOCUSED);
+            lv_obj_set_style_bg_color(field, lv_color_hex(::ui::theme::widgets::kSurfaceBg), 0);
+            lv_obj_set_style_text_color(field, lv_color_hex(::ui::theme::widgets::kTextPrimary), 0);
+            lv_obj_set_style_border_color(field, lv_color_hex(::ui::theme::widgets::kBorder), 0);
+            lv_obj_set_style_border_color(field, lv_color_hex(::ui::theme::widgets::kAccent), LV_STATE_FOCUSED);
+            lv_obj_set_style_outline_color(field, lv_color_hex(::ui::theme::widgets::kAccent), LV_STATE_FOCUSED);
             addFocusable(field);
             lv_obj_add_event_cb(
                 field, [](lv_event_t*)
@@ -1008,18 +1008,18 @@ void openEditor(const ::ui::geocaching::Item* item)
         lv_label_set_text(label, "Container");
         editor.container = lv_dropdown_create(page->list);
         lv_dropdown_set_options(editor.container, "Unspecified\nMicro\nSmall\nRegular\nLarge\nOther");
-        lv_obj_set_style_bg_color(editor.container, lv_color_hex(styles::kMainPanelBg), 0);
-        lv_obj_set_style_text_color(editor.container, lv_color_hex(styles::kTextPrimary), 0);
-        lv_obj_set_style_border_color(editor.container, lv_color_hex(styles::kAccent), LV_STATE_FOCUSED);
-        lv_obj_set_style_outline_color(editor.container, lv_color_hex(styles::kAccent), LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_color(editor.container, lv_color_hex(::ui::theme::widgets::kMainPanelBg), 0);
+        lv_obj_set_style_text_color(editor.container, lv_color_hex(::ui::theme::widgets::kTextPrimary), 0);
+        lv_obj_set_style_border_color(editor.container, lv_color_hex(::ui::theme::widgets::kAccent), LV_STATE_FOCUSED);
+        lv_obj_set_style_outline_color(editor.container, lv_color_hex(::ui::theme::widgets::kAccent), LV_STATE_FOCUSED);
         lv_obj_add_event_cb(
             editor.container, [](lv_event_t* event)
             {
         auto* list = lv_dropdown_get_list(lv_event_get_target_obj(event));
         if (!list) return;
-        lv_obj_set_style_bg_color(list, lv_color_hex(styles::kMainPanelBg), 0);
-        lv_obj_set_style_text_color(list, lv_color_hex(styles::kTextPrimary), 0);
-        lv_obj_set_style_bg_color(list, lv_color_hex(styles::kAccent), LV_PART_SELECTED | LV_STATE_CHECKED); },
+        lv_obj_set_style_bg_color(list, lv_color_hex(::ui::theme::widgets::kMainPanelBg), 0);
+        lv_obj_set_style_text_color(list, lv_color_hex(::ui::theme::widgets::kTextPrimary), 0);
+        lv_obj_set_style_bg_color(list, lv_color_hex(::ui::theme::widgets::kAccent), LV_PART_SELECTED | LV_STATE_CHECKED); },
             LV_EVENT_CLICKED, nullptr);
         addFocusable(editor.container);
         lv_obj_add_event_cb(
@@ -1218,8 +1218,8 @@ void enter(void* user_data, lv_obj_t* parent)
     lv_obj_set_size(p.root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(p.root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_bg_opa(p.root, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(p.root, lv_color_hex(styles::kSidePanelBg), 0);
-    lv_obj_set_style_text_color(p.root, lv_color_hex(styles::kTextPrimary), 0);
+    lv_obj_set_style_bg_color(p.root, lv_color_hex(::ui::theme::widgets::kSurfaceBg), 0);
+    lv_obj_set_style_text_color(p.root, lv_color_hex(::ui::theme::widgets::kTextPrimary), 0);
     lv_obj_set_style_text_font(p.root, ::ui::page_profile::resolve_body_font(), 0);
     lv_obj_set_style_pad_row(p.root, profile.top_content_gap, 0);
     lv_obj_remove_flag(p.root, LV_OBJ_FLAG_SCROLLABLE);

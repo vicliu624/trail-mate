@@ -1,5 +1,4 @@
 #pragma once
-#include "platform/ui/gps_runtime.h"
 #include "platform/ui/navigation_runtime.h"
 #include "ui_map_runtime/navigation/saved_route.h"
 #include <cstdio>
@@ -7,9 +6,10 @@
 
 namespace ui::support
 {
-// UI policy and ownership, independent of drawing. Storage/search run through
+// Native replanning policy, independent of drawing. Storage/search run through
 // the existing asynchronous platform port. A candidate is not activated until
 // the UI has opened/validated it; failures leave the current saved route intact.
+// RouteFollowingSession owns the common GPS lease for both route formats.
 class NativeNavigationSession
 {
   public:
@@ -31,7 +31,6 @@ class NativeNavigationSession
     NativeNavigationSession()
     {
         automatic_ = platform::ui::navigation::supported();
-        platform::ui::gps::acquire_power_lease("navigation-follow");
     }
     ~NativeNavigationSession() { stop(); }
     NativeNavigationSession(const NativeNavigationSession&) = delete;
@@ -79,7 +78,6 @@ class NativeNavigationSession
         {
             cancelOwnedJob();
             phase_ = Phase::Arrived;
-            releaseGps();
             return Action::Finish;
         }
         if (phase_ == Phase::Applying) return Action::None;
@@ -141,7 +139,6 @@ class NativeNavigationSession
     {
         cancelOwnedJob();
         phase_ = Phase::Stopped;
-        releaseGps();
     }
 
   private:
@@ -150,11 +147,6 @@ class NativeNavigationSession
         if (owns_job_) platform::ui::navigation::cancel();
         owns_job_ = false;
     }
-    void releaseGps()
-    {
-        if (gps_lease_) platform::ui::gps::release_power_lease("navigation-follow");
-        gps_lease_ = false;
-    }
     platform::ui::navigation::Request request_{};
     platform::ui::navigation::Snapshot job_{};
     tmap::GeoPoint destination_{};
@@ -162,6 +154,6 @@ class NativeNavigationSession
     uint32_t last_attempt_ = 0;
     Phase phase_ = Phase::Following;
     uint8_t save_attempts_ = 0;
-    bool automatic_ = true, attempted_ = false, off_route_latched_ = false, owns_job_ = false, gps_lease_ = true;
+    bool automatic_ = true, attempted_ = false, off_route_latched_ = false, owns_job_ = false;
 };
 } // namespace ui::support

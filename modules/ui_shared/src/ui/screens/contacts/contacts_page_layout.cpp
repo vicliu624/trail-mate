@@ -11,7 +11,7 @@
 
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/info_card.h"
-#include "ui/components/two_pane_layout.h"
+#include "ui/components/page_layout.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/contacts/contacts_filter_profile.h"
@@ -34,7 +34,7 @@ static lv_obj_t* create_filter_button(lv_obj_t* parent, const char* label)
     const auto& profile = ::ui::page_profile::current();
     lv_obj_t* btn = lv_btn_create(parent);
     lv_obj_set_size(btn, LV_PCT(100), profile.filter_button_height);
-    ::ui::components::two_pane_layout::make_non_scrollable(btn);
+    ::ui::components::page_layout::make_non_scrollable(btn);
     style::apply_btn_filter(btn);
 
     lv_obj_t* text = lv_label_create(btn);
@@ -114,9 +114,9 @@ void apply_single_line(lv_obj_t* label)
 lv_obj_t* create_root(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::RootSpec spec;
+    ::ui::components::page_layout::RootSpec spec;
     spec.pad_row = profile.top_content_gap;
-    return ::ui::components::two_pane_layout::create_root(parent, spec);
+    return ::ui::components::page_layout::create_root(parent, spec);
 }
 
 lv_obj_t* create_header(lv_obj_t* root,
@@ -124,11 +124,11 @@ lv_obj_t* create_header(lv_obj_t* root,
                         void* user_data)
 {
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::HeaderSpec header_spec;
+    ::ui::components::page_layout::HeaderSpec header_spec;
     header_spec.height = profile.top_bar_height;
-    header_spec.bg_hex = ::ui::components::two_pane_styles::kSidePanelBg;
+    header_spec.bg_hex = ::ui::theme::widgets::kSurfaceBg;
     header_spec.pad_all = 0;
-    lv_obj_t* header = ::ui::components::two_pane_layout::create_header_container(root, header_spec);
+    lv_obj_t* header = ::ui::components::page_layout::create_header_container(root, header_spec);
 
     ::ui::widgets::TopBarConfig cfg;
     cfg.height = profile.top_bar_height;
@@ -142,26 +142,24 @@ lv_obj_t* create_header(lv_obj_t* root,
 lv_obj_t* create_content(lv_obj_t* root)
 {
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::ContentSpec spec;
+    ::ui::components::page_layout::ContentSpec spec;
     spec.pad_left = profile.content_pad_left;
     spec.pad_right = profile.content_pad_right;
     spec.pad_top = profile.content_pad_top;
     spec.pad_bottom = profile.content_pad_bottom;
-    return ::ui::components::two_pane_layout::create_content_row(root, spec);
+    return ::ui::components::page_layout::create_content_row(root, spec);
 }
 
 void create_filter_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
     const bool reticulum_profile = uses_reticulum_filter_profile();
-    ::ui::components::two_pane_layout::SidePanelSpec panel_spec;
+    ::ui::components::page_layout::MenuPanelSpec panel_spec;
     panel_spec.width = profile.filter_panel_width;
     panel_spec.pad_row = profile.filter_panel_pad_row > 0 ? profile.filter_panel_pad_row : kButtonSpacing;
-    panel_spec.margin_left = 0;
-    panel_spec.margin_right = 0;
-    g_contacts_state.filter_panel = ::ui::components::two_pane_layout::create_side_panel(parent, panel_spec);
+    g_contacts_state.filter_panel = ::ui::components::page_layout::create_menu_panel(parent, panel_spec);
 
-    style::apply_panel_side(g_contacts_state.filter_panel);
+    style::apply_menu_panel(g_contacts_state.filter_panel);
 
     g_contacts_state.contacts_btn = create_filter_button(g_contacts_state.filter_panel, "Contacts");
     g_contacts_state.nearby_btn = create_filter_button(
@@ -196,13 +194,13 @@ void create_filter_panel(lv_obj_t* parent)
 void create_list_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::MainPanelSpec panel_spec;
+    ::ui::components::page_layout::MainPanelSpec panel_spec;
     panel_spec.pad_all = 0;
     panel_spec.pad_row = profile.list_panel_pad_row;
     panel_spec.margin_left = 0;
     panel_spec.margin_right = 0;
     panel_spec.scrollbar_mode = LV_SCROLLBAR_MODE_OFF;
-    g_contacts_state.list_panel = ::ui::components::two_pane_layout::create_main_panel(parent, panel_spec);
+    g_contacts_state.list_panel = ::ui::components::page_layout::create_main_panel(parent, panel_spec);
 
     style::apply_panel_main(g_contacts_state.list_panel);
 }
@@ -214,7 +212,7 @@ void ensure_list_subcontainers()
     if (g_contacts_state.sub_container == nullptr)
     {
         g_contacts_state.sub_container = lv_obj_create(g_contacts_state.list_panel);
-        ::ui::components::two_pane_layout::make_non_scrollable(g_contacts_state.sub_container);
+        ::ui::components::page_layout::make_non_scrollable(g_contacts_state.sub_container);
 
         style::apply_container_white(g_contacts_state.sub_container);
 
@@ -243,7 +241,7 @@ lv_obj_t* create_list_item(lv_obj_t* parent,
     else
     {
         lv_obj_set_size(item, LV_PCT(100), profile.list_item_height);
-        ::ui::components::two_pane_layout::make_non_scrollable(item);
+        ::ui::components::page_layout::make_non_scrollable(item);
     }
 
     style::apply_list_item(item);

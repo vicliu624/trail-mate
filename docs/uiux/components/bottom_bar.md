@@ -1,8 +1,8 @@
 # Shared bottom bar and popup menu
 
 The former filter/list pages use full-width content and a right-aligned bottom
-Menu. Tracker, Contacts, Chat and Settings integrate through the existing shared
-navigation adapter. Extensions and Network use the same visual components with
+Menu. Tracker, Contacts, Chat and Settings use `page_navigation::Controller`.
+Extensions and Network use the same visual components with
 their own page focus callbacks. Map uses the same bar and popup implementation
 for its Menu and Team controls.
 
@@ -42,7 +42,11 @@ selection in a submenu.
 - A bar button toggles its menu. Clicking outside closes it.
 - Filter activation runs the existing page action and returns focus to content.
 - Escape/Back/Left dismiss the current menu level before leaving the page.
-- The shared navigation controller retains keyboard and encoder groups.
+- The shared navigation controller uses the popup's open state to rebuild the
+  keyboard and encoder focus group. Page code should call `open_menu()` or
+  `focus_content()` and avoid caching a separate focus mode.
+- Submenus own focus until dismissed. A background refresh preserves the
+  focused item when it still belongs to the active group.
 - Map retains its direct layer picker and independent conditional Team menu.
 - Page teardown resets the menu before deleting its root.
 
@@ -63,7 +67,7 @@ and 480 pixel widths. It checks recovered content width, upward placement,
 translated-text bounds, exactly-once filter activation, selected-category focus,
 lazy Info construction, submenu return, Escape and restored widget counts.
 
-`tests/site/two-pane-layout.test.mjs` exercises all six former two-pane pages
+`tests/site/page-menu-layout.test.mjs` exercises all six menu pages
 from the production sources compiled to WASM on Pager, T-Deck and Wio L2.
 `tracker-page.test.mjs` exercises recording and route cards through the new
 category menu. Native preview evidence is not a physical-device capture.

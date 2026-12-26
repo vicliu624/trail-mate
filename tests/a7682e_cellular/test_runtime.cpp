@@ -25,11 +25,15 @@ std::optional<bool> voicemail_enabled;
 std::optional<uint32_t> voicemail_delay;
 std::optional<int> timezone_profile, timezone_offset;
 std::map<std::string, std::string> strings;
+std::optional<bool> auto_answer;
+std::map<std::string, uint32_t> numbers;
+bool fail_recipient = false;
 bool fail_write = false;
 
 std::optional<bool>* setting(const char* ns, const char* key)
 {
     if (!std::strcmp(ns, "settings") && !std::strcmp(key, "airplane_mode")) return &airplane;
+    if (!std::strcmp(ns, "a7682e") && !std::strcmp(key, "auto_answer")) return &auto_answer;
     if (!std::strcmp(ns, "a7682e") && !std::strcmp(key, "enabled")) return &cellular;
     if (!std::strcmp(ns, "a7682e") && !std::strcmp(key, "data_enabled")) return &data;
     if (!std::strcmp(ns, "a7682e") && !std::strcmp(key, "voicemail")) return &voicemail_enabled;
@@ -82,10 +86,14 @@ void put_uint(const char* ns, const char* key, uint32_t value)
 {
     if (!stored::fail_write && !std::strcmp(ns, "a7682e") && !std::strcmp(key, "vm_delay"))
         stored::voicemail_delay = value;
+    else if (!stored::fail_write && !std::strcmp(ns, "a7682e"))
+        stored::numbers[key] = value;
 }
 bool put_string(const char* ns, const char* key, const char* value)
 {
-    if (stored::fail_write) return false;
+    if (stored::fail_write || std::strlen(key) > 15 ||
+        (stored::fail_recipient && !std::strcmp(key, "smtp_recipient")))
+        return false;
     stored::strings[std::string(ns) + "/" + key] = value;
     return true;
 }
@@ -98,6 +106,7 @@ uint32_t get_uint(const char* ns, const char* key, uint32_t fallback)
 {
     if (!std::strcmp(ns, "a7682e") && !std::strcmp(key, "vm_delay"))
         return stored::voicemail_delay.value_or(fallback);
+    if (!std::strcmp(ns, "a7682e") && stored::numbers.count(key)) return stored::numbers.at(key);
     return fallback;
 }
 int get_int(const char* ns, const char* key, int fallback)
@@ -1338,6 +1347,7 @@ void airplane_boot(std::optional<bool> preference)
     port->readSettings(settings);
     port->readStatus(view);
     CHECK(settings.enabled == config().enabled && !view.enabled);
+    CHECK(!port->setCellularEnabled(!settings.enabled));
 
     CHECK(set_enabled(false));
     CHECK(stored::cellular == false && !config().enabled);
@@ -1363,9 +1373,27 @@ void airplane_request()
     boot();
     CHECK(flight::request(false) && !flight::pending());
     stored::fail_write = true;
+    const auto before = service_state();
+    CHECK(!set_enabled(false));
+    CHECK(config().enabled && status().enabled && stored::cellular == true && service_state() == before);
     CHECK(!flight::request(true) && !flight::pending());
+    auto next = config();
+    next.enabled = false;
+    next.smtp_port = 2525;
+    std::strcpy(next.smtp_default_recipient, "test@example.org");
+    CHECK(!save_config(next));
     stored::fail_write = false;
+    stored::fail_recipient = true;
+    CHECK(!save_config(next));
+    CHECK(config().enabled && config().smtp_port != 2525 && service_state() == before);
+    CHECK(stored::cellular == true);
+    stored::fail_recipient = false;
+    next.enabled = true;
+    CHECK(save_config(next));
+    CHECK(config().smtp_port == 2525 && stored::strings["a7682e/smtp_recipient"] == "test@example.org");
     CHECK(flight::request(true) && flight::pending());
+    install_screen_240x320_port();
+    CHECK(!ui::mono::screens::screen_240x320::cellularPort()->setCellularEnabled(false));
     CHECK(!flight::active() && stored::airplane == true);
     CHECK(!flight::request(false));
     CHECK(stored::airplane == true && stored::cellular == true);

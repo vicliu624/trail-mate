@@ -367,7 +367,7 @@ void modem_stop_uart()
 
 void start_power_on()
 {
-    if (airplane_mode::active() || airplane_mode::pending() || !s_runtime.config.enabled ||
+    if (airplane_mode::radios_blocked() || !s_runtime.config.enabled ||
         !valid_pin(pins().a7682e_enable) ||
         !valid_pin(pins().a7682e_pwrkey))
     {
@@ -459,9 +459,24 @@ void begin_power_down()
     set_event("4G stopping");
 }
 
-void persist_string(const char* key, const char* value)
+constexpr char kRecipientKey[] = "smtp_recipient";
+
+bool persist_uint(const char* key, uint32_t value)
 {
-    (void)::platform::ui::settings_store::put_string(kSettingsNamespace, key, value != nullptr ? value : "");
+    settings_store::put_uint(kSettingsNamespace, key, value);
+    return settings_store::get_uint(kSettingsNamespace, key, ~value) == value;
+}
+
+bool persist_bool(const char* key, bool value)
+{
+    settings_store::put_bool(kSettingsNamespace, key, value);
+    return settings_store::get_bool(kSettingsNamespace, key, !value) == value;
+}
+
+template <size_t N>
+bool persist_string(const char* key, const char (&value)[N])
+{
+    return std::memchr(value, 0, N) && settings_store::put_string(kSettingsNamespace, key, value);
 }
 
 void load_string(const char* key, char* output, size_t capacity)
@@ -511,11 +526,9 @@ void load_config_once()
     load_string("smtp_user", config.smtp_user, sizeof(config.smtp_user));
     load_string("smtp_password", config.smtp_password, sizeof(config.smtp_password));
     load_string("smtp_from", config.smtp_from, sizeof(config.smtp_from));
-    load_string("smtp_default_recipient",
-                config.smtp_default_recipient,
-                sizeof(config.smtp_default_recipient));
+    load_string(kRecipientKey, config.smtp_default_recipient, sizeof(config.smtp_default_recipient));
     s_runtime.status.airplane_mode = airplane_mode::active();
-    s_runtime.status.enabled = config.enabled && !airplane_mode::active();
+    s_runtime.status.enabled = config.enabled && !airplane_mode::radios_blocked();
     s_runtime.status.data_enabled = ::platform::ui::settings_store::get_bool(kSettingsNamespace, "data_enabled", true);
 }
 
@@ -895,7 +908,7 @@ void command_failed(const char* reason)
             if (++r.stop_failures >= 3)
             {
                 begin_power_down();
-                r.status.enabled = r.config.enabled && !airplane_mode::pending() && !airplane_mode::active();
+                r.status.enabled = r.config.enabled && !airplane_mode::radios_blocked();
                 set_event("Audio reset");
             }
         }
@@ -1572,27 +1585,33 @@ bool save_config(const Config& next)
 {
     ::platform::ui::settings_store::ScopedChangeBatch changes;
     load_config_once();
+    if (!persist_bool("auto_answer", next.auto_answer) ||
+        !persist_uint("speaker_gain", next.speaker_gain) ||
+        !persist_uint("microphone_gain", next.microphone_gain) ||
+        !persist_uint("smtp_port", next.smtp_port) ||
+        !persist_uint("smtp_security", next.smtp_security) ||
+        !persist_string("apn", next.apn) ||
+        !persist_string("apn_user", next.apn_user) ||
+        !persist_string("apn_password", next.apn_password) ||
+        !persist_string("smsc", next.smsc) ||
+        !persist_string("smtp_host", next.smtp_host) ||
+        !persist_string("smtp_user", next.smtp_user) ||
+        !persist_string("smtp_password", next.smtp_password) ||
+        !persist_string("smtp_from", next.smtp_from) ||
+        !persist_string(kRecipientKey, next.smtp_default_recipient) ||
+        !persist_bool("enabled", next.enabled))
+        return false;
+
     if (next.enabled && (s_runtime.config.microphone_gain != next.microphone_gain ||
                          s_runtime.config.speaker_gain != next.speaker_gain))
         s_runtime.reconfigure = true;
     s_runtime.config = next;
-    ::platform::ui::settings_store::put_bool(kSettingsNamespace, "enabled", next.enabled);
-    ::platform::ui::settings_store::put_bool(kSettingsNamespace, "auto_answer", next.auto_answer);
-    ::platform::ui::settings_store::put_uint(kSettingsNamespace, "speaker_gain", next.speaker_gain);
-    ::platform::ui::settings_store::put_uint(kSettingsNamespace, "microphone_gain", next.microphone_gain);
-    ::platform::ui::settings_store::put_uint(kSettingsNamespace, "smtp_port", next.smtp_port);
-    ::platform::ui::settings_store::put_uint(kSettingsNamespace, "smtp_security", next.smtp_security);
-    persist_string("apn", next.apn);
-    persist_string("apn_user", next.apn_user);
-    persist_string("apn_password", next.apn_password);
-    persist_string("smsc", next.smsc);
-    persist_string("smtp_host", next.smtp_host);
-    persist_string("smtp_user", next.smtp_user);
-    persist_string("smtp_password", next.smtp_password);
-    persist_string("smtp_from", next.smtp_from);
-    persist_string("smtp_default_recipient", next.smtp_default_recipient);
-    (void)set_enabled(next.enabled);
-    return true;
+    return set_enabled(next.enabled);
+}
+
+bool set_user_enabled(bool enabled)
+{
+    return !airplane_mode::radios_blocked() && set_enabled(enabled);
 }
 
 bool set_enabled(bool enabled)
@@ -1601,10 +1620,10 @@ bool set_enabled(bool enabled)
     load_config_once();
     if (s_runtime.config.enabled != enabled)
     {
-        ::platform::ui::settings_store::put_bool(kSettingsNamespace, "enabled", enabled);
+        if (!persist_bool("enabled", enabled)) return false;
         s_runtime.config.enabled = enabled;
     }
-    s_runtime.status.enabled = enabled && !airplane_mode::active() && !airplane_mode::pending();
+    s_runtime.status.enabled = enabled && !airplane_mode::radios_blocked();
     if (s_runtime.status.enabled)
     {
         // A quick off/on still needs to complete the previous power-down.

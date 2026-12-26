@@ -15,8 +15,7 @@ namespace input
 namespace
 {
 
-using BackPlacement = ::ui::components::two_pane_nav::BackPlacement;
-using Adapter = ::ui::components::two_pane_nav::Adapter;
+using Adapter = ::ui::components::page_navigation::Adapter;
 
 static bool screen_alive(void* ctx)
 {
@@ -122,7 +121,6 @@ static Adapter make_adapter(ChatMessageListScreen* screen)
     adapter.get_list_button = get_list_button;
     adapter.get_preferred_list_index = get_preferred_list_index;
     adapter.get_list_back_button = get_list_back_button;
-    adapter.filter_top_back_placement = BackPlacement::Leading;
     return adapter;
 }
 
@@ -149,13 +147,13 @@ void on_ui_refreshed(Controller* controller)
 void focus_filter(Controller* controller)
 {
     if (!controller) return;
-    controller->focus_filter();
+    controller->open_menu();
 }
 
 void focus_list(Controller* controller)
 {
     if (!controller) return;
-    controller->focus_list();
+    controller->focus_content();
 }
 
 } // namespace input

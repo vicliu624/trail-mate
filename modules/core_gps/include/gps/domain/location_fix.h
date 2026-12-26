@@ -2,6 +2,7 @@
 
 #include "gps/domain/gps_state.h"
 
+#include <cmath>
 #include <cstdint>
 
 namespace gps
@@ -24,13 +25,40 @@ struct LocationFix
     uint32_t observed_at_ms = 0;
 };
 
+// All observation ticks use the same wrapping monotonic millisecond clock.
+// Tick zero is a valid observation; validity, not a zero timestamp, admits a fix.
+inline bool validLocationCoordinates(double latitude, double longitude)
+{
+    return std::isfinite(latitude) && std::isfinite(longitude) &&
+           latitude >= -90.0 && latitude <= 90.0 && longitude >= -180.0 && longitude <= 180.0;
+}
+
+inline uint32_t locationFixAgeMs(const LocationFix& fix, uint32_t now_ms)
+{
+    return fix.valid ? now_ms - fix.observed_at_ms : UINT32_MAX;
+}
+
+inline bool isFreshLocationFix(const LocationFix& fix, uint32_t now_ms, uint32_t maximum_age_ms)
+{
+    return fix.valid && validLocationCoordinates(fix.latitude, fix.longitude) &&
+           locationFixAgeMs(fix, now_ms) <= maximum_age_ms;
+}
+
+inline bool isFreshGpsState(const GpsState& state, uint32_t maximum_age_ms)
+{
+    return state.valid && state.age != UINT32_MAX && state.age <= maximum_age_ms &&
+           validLocationCoordinates(state.lat, state.lng);
+}
+
+// sampled_at_ms/epoch describe the read, not a new GNSS observation. Preserve
+// the source age when projecting it into an observation timestamp (including wrap).
 inline LocationFix locationFixFromGpsState(const GpsState& state,
-                                           uint32_t observed_at_ms = 0,
+                                           uint32_t sampled_at_ms,
                                            uint64_t epoch_seconds = 0,
                                            float hdop = 0.0f)
 {
     LocationFix fix{};
-    fix.valid = state.valid;
+    fix.valid = state.valid && state.age != UINT32_MAX && validLocationCoordinates(state.lat, state.lng);
     fix.latitude = state.lat;
     fix.longitude = state.lng;
     fix.altitude_m = static_cast<float>(state.alt_m);
@@ -41,15 +69,16 @@ inline LocationFix locationFixFromGpsState(const GpsState& state,
     fix.has_course = state.has_course;
     fix.satellites = state.satellites;
     fix.hdop = hdop;
-    fix.epoch_seconds = epoch_seconds;
-    fix.observed_at_ms = observed_at_ms;
+    const uint32_t age_seconds = state.age / 1000U;
+    fix.epoch_seconds = fix.valid && epoch_seconds >= age_seconds ? epoch_seconds - age_seconds : 0;
+    fix.observed_at_ms = fix.valid ? sampled_at_ms - state.age : 0;
     return fix;
 }
 
-inline GpsState gpsStateFromLocationFix(const LocationFix& fix)
+inline GpsState gpsStateFromLocationFix(const LocationFix& fix, uint32_t now_ms)
 {
     GpsState state{};
-    state.valid = fix.valid;
+    state.valid = fix.valid && validLocationCoordinates(fix.latitude, fix.longitude);
     state.lat = fix.latitude;
     state.lng = fix.longitude;
     state.alt_m = fix.has_altitude ? static_cast<double>(fix.altitude_m) : 0.0;
@@ -59,7 +88,7 @@ inline GpsState gpsStateFromLocationFix(const LocationFix& fix)
     state.has_speed = fix.has_speed;
     state.has_course = fix.has_course;
     state.satellites = fix.satellites;
-    state.age = 0;
+    state.age = state.valid ? locationFixAgeMs(fix, now_ms) : UINT32_MAX;
     return state;
 }
 

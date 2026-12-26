@@ -38,7 +38,6 @@
 #include "platform/ui/team_ui_store_runtime.h"
 #include "platform/ui/time_runtime.h"
 #include "platform/ui/timezone_profile.h"
-#include "platform/ui/tracker_runtime.h"
 #include "platform/ui/wifi_runtime.h"
 #include "platform/ui/wireless_companion_runtime.h"
 #include "ui/app_runtime.h"
@@ -91,7 +90,6 @@ namespace settings_store = ::platform::ui::settings_store;
 #if defined(ARDUINO_ARCH_ESP32)
 namespace spi_diagnostics_runtime = ::platform::ui::spi_diagnostics;
 #endif
-namespace tracker_runtime = ::platform::ui::tracker;
 namespace wireless_companion_runtime = ::platform::ui::wireless_companion;
 namespace wifi_runtime = ::platform::ui::wifi;
 
@@ -110,8 +108,6 @@ constexpr int kNetTxPowerMin = app::AppConfig::kTxPowerMinDbm;
 constexpr int kNetTxPowerMax = app::AppConfig::kTxPowerMaxDbm;
 constexpr size_t kTxPowerOptionCapacity =
     static_cast<size_t>(kNetTxPowerMax - kNetTxPowerMin + 1);
-constexpr int kGpsInitProbeMinMs = 250;
-constexpr int kGpsInitProbeMaxMs = 1600;
 #if defined(ARDUINO_T_DECK_PRO)
 constexpr uint32_t kSettingsAmber = 0x000000;
 constexpr uint32_t kSettingsAmberDark = 0x000000;
@@ -177,18 +173,6 @@ DynamicOptionStorage& dynamic_options()
 #endif
     }();
     return *storage;
-}
-
-gps_runtime::GpsReceiverInitConfig make_gps_receiver_init_config(const app::AppConfig& config)
-{
-    gps_runtime::GpsReceiverInitConfig init{};
-    init.baud = config.gps_init_baud;
-    init.probe_ms = config.gps_init_probe_ms;
-    init.profile = config.gps_init_profile;
-    init.rxm_policy = config.gps_init_rxm_policy;
-    init.gnss_policy = config.gps_init_gnss_policy;
-    init.nmea_policy = config.gps_init_nmea_policy;
-    return init;
 }
 
 static OptionClick s_option_clicks[kMaxOptions]{};
@@ -321,6 +305,115 @@ static bool apply_settings_bool_patch(const char* key, bool value)
     ::ui::settings::SettingsPatchView patch;
     ::ui::copyText(patch.key, key);
     ::ui::copyText(patch.value, value ? "1" : "0");
+    return settings_model().apply(patch).ok;
+}
+
+static bool is_runtime_position_option(settings::ui::SettingId id)
+{
+    using Id = settings::ui::SettingId;
+    switch (id)
+    {
+    case Id::GpsInitBaud:
+    case Id::GpsInitProbeMs:
+    case Id::GpsInitProfile:
+    case Id::GpsInitRxm:
+    case Id::GpsInitGnss:
+    case Id::GpsInitNmea:
+    case Id::GpsMode:
+    case Id::GpsSatMask:
+    case Id::GpsStrategy:
+    case Id::GpsInterval:
+    case Id::GpsAltRef:
+    case Id::GpsCoordFmt:
+    case Id::ExternalNmea:
+    case Id::ExternalNmeaSent:
+    case Id::MapCoord:
+    case Id::MapSource:
+    case Id::MapTrackInterval:
+    case Id::MapTrackFormat:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static const char* runtime_command_key(settings::ui::SettingId id)
+{
+    using Id = settings::ui::SettingId;
+    const auto protocol = app::configFacade().readConfig().mesh_protocol;
+    const bool reticulum = chat::infra::isReticulumMeshProtocol(protocol);
+    switch (id)
+    {
+    case Id::MeshProtocol:
+        return "mesh_protocol";
+    case Id::ChatChannel:
+        return "chat_channel";
+    case Id::ChatRegion:
+        return "mt_region";
+    case Id::RtBearer:
+        return "rt_bearer";
+    case Id::NetUsePreset:
+        return "mt_use_preset";
+    case Id::NetPreset:
+        return "mt_modem_preset";
+    case Id::NetBw:
+        return reticulum ? "rt_bandwidth" : "mt_bandwidth";
+    case Id::NetSf:
+        return reticulum ? "rt_sf" : "mt_sf";
+    case Id::NetCr:
+        return reticulum ? "rt_cr" : "mt_cr";
+    case Id::NetTxPower:
+        return reticulum ? "rt_power" : "mt_power";
+    case Id::NetHopLimit:
+        return "mt_hop_limit";
+    case Id::NetChannelNum:
+        return "mt_channel_num";
+    case Id::McRegionPreset:
+        return "mc_region_preset";
+    case Id::McSf:
+        return "mc_sf";
+    case Id::McCr:
+        return "mc_cr";
+    case Id::McTxPower:
+        return "mc_power";
+    case Id::McFloodMax:
+        return "mc_flood_max";
+    case Id::McChannelSlot:
+        return "mc_channel_slot";
+    case Id::McSendProfile:
+        return "mc_send_profile";
+    case Id::McForwardProfile:
+        return "mc_forward_profile";
+    case Id::NetUtil:
+        return "net_channel_util";
+    case Id::PrivacyEncrypt:
+        return "privacy_encrypt";
+    case Id::ScreenBrightness:
+        return "screen_brightness";
+    case Id::SpeakerVolume:
+        return "speaker_volume";
+    default:
+        return nullptr;
+    }
+}
+
+static bool apply_settings_text_patch(const char* key, const char* value)
+{
+    ::ui::settings::SettingsPatchView patch;
+    ::ui::copyText(patch.key, key);
+    if (std::strlen(value) >= sizeof(patch.value.data)) return false;
+    ::ui::copyText(patch.value, value);
+    return settings_model().apply(patch).ok;
+}
+
+static bool apply_settings_numeric_patch(settings::ui::SettingId id, int value)
+{
+    ::ui::settings::SettingsPatchView patch;
+    const char* key = runtime_command_key(id);
+    if (id == settings::ui::SettingId::ScreenBrightness)
+        value = platform::ui::screen_brightness_steps::clampLevel(value, DEVICE_MAX_BRIGHTNESS_LEVEL);
+    ::ui::copyText(patch.key, key ? key : ::settings::ui::spec::key_for_id(id));
+    std::snprintf(patch.value.data, sizeof(patch.value.data), "%d", value);
     return settings_model().apply(patch).ok;
 }
 
@@ -1026,30 +1119,6 @@ static int clamp_screen_brightness(int level)
     return platform::ui::screen_brightness_steps::clampLevel(level, kScreenBrightnessMax);
 }
 
-static void apply_track_recording_runtime(bool enabled)
-{
-    tracker_runtime::set_auto_recording(enabled);
-}
-
-static void apply_track_interval_runtime(uint32_t interval)
-{
-    if (interval == 99)
-    {
-        tracker_runtime::set_distance_only(true);
-        tracker_runtime::set_interval_seconds(0);
-    }
-    else
-    {
-        tracker_runtime::set_distance_only(false);
-        tracker_runtime::set_interval_seconds(interval);
-    }
-}
-
-static void apply_track_format_runtime(uint8_t format)
-{
-    tracker_runtime::set_format(static_cast<tracker_runtime::Format>(format));
-}
-
 static void bytes_to_wrapped_hash(const uint8_t* data, char* out, size_t out_len)
 {
     if (!out || out_len == 0)
@@ -1195,30 +1264,6 @@ static chat::ReticulumInterfacePolicy reticulum_bearer_policy_from_value(int val
 static int reticulum_bearer_policy_to_value(chat::ReticulumInterfacePolicy policy)
 {
     return static_cast<int>(reticulum_bearer_policy_from_value(static_cast<int>(policy)));
-}
-
-static void apply_reticulum_bearer_policy(chat::MeshConfig& config,
-                                          chat::ReticulumInterfacePolicy policy)
-{
-    config.reticulum_interface_policy = reticulum_bearer_policy_from_value(
-        static_cast<int>(policy));
-    switch (config.reticulum_interface_policy)
-    {
-    case chat::ReticulumInterfacePolicy::LoRaOnly:
-        config.reticulum_lora_enabled = true;
-        config.reticulum_wifi_gateway_enabled = false;
-        break;
-    case chat::ReticulumInterfacePolicy::WifiGatewayOnly:
-        config.reticulum_lora_enabled = false;
-        config.reticulum_wifi_gateway_enabled = true;
-        break;
-    case chat::ReticulumInterfacePolicy::All:
-    default:
-        config.reticulum_interface_policy = chat::ReticulumInterfacePolicy::All;
-        config.reticulum_lora_enabled = true;
-        config.reticulum_wifi_gateway_enabled = true;
-        break;
-    }
 }
 
 template <typename Mutator>
@@ -2313,37 +2358,14 @@ static void on_text_save_clicked(lv_event_t* e)
         bool is_short_name = id == settings::ui::SettingId::ChatShort;
         update_item_value(*g_state.editing_widget);
         bool broadcast_nodeinfo = false;
-        if (is_user_name && text_changed)
+        if ((is_user_name || is_short_name) && text_changed)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::identity(),
-                [&](app::AppConfig& config)
-                {
-                    strncpy(config.node_name,
-                            g_state.editing_item->text_value,
-                            sizeof(config.node_name) - 1);
-                    config.node_name[sizeof(config.node_name) - 1] = '\0';
-                });
-            app_ctx.applyUserInfo();
-            broadcast_nodeinfo = true;
-        }
-        if (is_short_name && text_changed)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::identity(),
-                [&](app::AppConfig& config)
-                {
-                    strncpy(config.short_name,
-                            g_state.editing_item->text_value,
-                            sizeof(config.short_name) - 1);
-                    config.short_name[sizeof(config.short_name) - 1] = '\0';
-                });
-            app_ctx.applyUserInfo();
-            broadcast_nodeinfo = true;
+            broadcast_nodeinfo = apply_settings_text_patch(
+                g_state.editing_item->pref_key, g_state.editing_item->text_value);
+            if (!broadcast_nodeinfo)
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+            }
         }
         if (id == settings::ui::SettingId::ChatAutoReplyText)
         {
@@ -2521,83 +2543,41 @@ static void on_text_save_clicked(lv_event_t* e)
         }
         if (id == settings::ui::SettingId::McFreq)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            float value = 0.0f;
-            if (!parse_float_text(g_state.editing_item->text_value, &value))
+            if (!apply_settings_text_patch("mc_frequency", g_state.editing_item->text_value))
             {
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid MeshCore frequency"), 3000);
                 modal_close();
                 return;
             }
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshcore_config.meshcore_freq_mhz = value;
-                    config.meshcore_config.meshcore_region_preset = 0;
-                });
             g_settings.mc_region_preset = 0;
-            app_ctx.applyMeshConfig();
         }
         if (id == settings::ui::SettingId::McBw)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            float value = 0.0f;
-            if (!parse_float_text(g_state.editing_item->text_value, &value))
+            if (!apply_settings_text_patch("mc_bandwidth", g_state.editing_item->text_value))
             {
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid MeshCore bandwidth"), 3000);
                 modal_close();
                 return;
             }
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshcore_config.meshcore_bw_khz = value;
-                    config.meshcore_config.meshcore_region_preset = 0;
-                });
             g_settings.mc_region_preset = 0;
-            app_ctx.applyMeshConfig();
         }
         if (id == settings::ui::SettingId::McRxDelay)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            float value = 0.0f;
-            if (!parse_float_text(g_state.editing_item->text_value, &value))
+            if (!apply_settings_text_patch("mc_rx_delay", g_state.editing_item->text_value))
             {
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid RX delay"), 3000);
                 modal_close();
                 return;
             }
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshcore_config.meshcore_rx_delay_base = value;
-                });
-            app_ctx.applyMeshConfig();
         }
         if (id == settings::ui::SettingId::McAirtime)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            float value = 0.0f;
-            if (!parse_float_text(g_state.editing_item->text_value, &value))
+            if (!apply_settings_text_patch("mc_airtime", g_state.editing_item->text_value))
             {
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid airtime factor"), 3000);
                 modal_close();
                 return;
             }
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshcore_config.meshcore_airtime_factor = value;
-                });
-            app_ctx.applyMeshConfig();
         }
         if (id == settings::ui::SettingId::McChannelName)
         {
@@ -2739,177 +2719,97 @@ static void on_text_save_clicked(lv_event_t* e)
         }
         if (id == settings::ui::SettingId::MtMqttHost)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshtastic_mqtt_host,
-                                 sizeof(config.meshtastic_mqtt_host),
-                                 g_state.editing_item->text_value);
-                });
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                modal_close();
+                return;
+            }
         }
         if (id == settings::ui::SettingId::MtMqttPort)
         {
-            char* end = nullptr;
-            long value = strtol(g_state.editing_item->text_value, &end, 10);
-            if (end == g_state.editing_item->text_value || (end && *end != '\0') ||
-                value <= 0 || value > 65535)
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
             {
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid MQTT port"), 3000);
                 modal_close();
                 return;
             }
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshtastic_mqtt_port = static_cast<uint16_t>(value);
-                });
-            std::snprintf(g_settings.mt_mqtt_port,
-                          sizeof(g_settings.mt_mqtt_port),
-                          "%u",
-                          static_cast<unsigned>(value));
+            std::snprintf(g_settings.mt_mqtt_port, sizeof(g_settings.mt_mqtt_port), "%u", static_cast<unsigned>(app::configFacade().readConfig().meshtastic_mqtt_port));
         }
         if (id == settings::ui::SettingId::MtMqttRoot)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            const char* root =
-                g_state.editing_item->text_value[0] != '\0'
-                    ? g_state.editing_item->text_value
-                    : app::AppConfig::kDefaultMeshtasticMqttRoot;
-            const bool committed = commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [root](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshtastic_mqtt_root,
-                                 sizeof(config.meshtastic_mqtt_root),
-                                 root);
-                });
-            if (!committed)
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
             {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
                 modal_close();
                 return;
             }
-            copy_bounded(g_settings.mt_mqtt_root, sizeof(g_settings.mt_mqtt_root), root);
-            std::printf("[Settings][MQTT] mt root saved root=%s\n", root);
+            copy_bounded(g_settings.mt_mqtt_root, sizeof(g_settings.mt_mqtt_root), app::configFacade().readConfig().meshtastic_mqtt_root);
         }
         if (id == settings::ui::SettingId::MtMqttUser)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshtastic_mqtt_username,
-                                 sizeof(config.meshtastic_mqtt_username),
-                                 g_state.editing_item->text_value);
-                });
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                modal_close();
+                return;
+            }
         }
         if (id == settings::ui::SettingId::MtMqttPass)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshtastic_mqtt_password,
-                                 sizeof(config.meshtastic_mqtt_password),
-                                 g_state.editing_item->text_value);
-                });
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                modal_close();
+                return;
+            }
         }
         if (id == settings::ui::SettingId::McMqttHost)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshcore_config.meshcore_mqtt_host,
-                                 sizeof(config.meshcore_config.meshcore_mqtt_host),
-                                 g_state.editing_item->text_value);
-                });
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                modal_close();
+                return;
+            }
         }
         if (id == settings::ui::SettingId::McMqttPort)
         {
-            char* end = nullptr;
-            long value = strtol(g_state.editing_item->text_value, &end, 10);
-            if (end == g_state.editing_item->text_value || (end && *end != '\0') ||
-                value <= 0 || value > 65535)
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
             {
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid MQTT port"), 3000);
                 modal_close();
                 return;
             }
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshcore_config.meshcore_mqtt_port =
-                        static_cast<uint16_t>(value);
-                });
-            std::snprintf(g_settings.mc_mqtt_port,
-                          sizeof(g_settings.mc_mqtt_port),
-                          "%u",
-                          static_cast<unsigned>(value));
+            std::snprintf(g_settings.mc_mqtt_port, sizeof(g_settings.mc_mqtt_port), "%u", static_cast<unsigned>(app::configFacade().readConfig().meshcore_config.meshcore_mqtt_port));
         }
         if (id == settings::ui::SettingId::McMqttRoot)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            const char* root =
-                g_state.editing_item->text_value[0] != '\0'
-                    ? g_state.editing_item->text_value
-                    : app::AppConfig::kDefaultMeshCoreMqttRoot;
-            const bool committed = commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [root](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshcore_config.meshcore_mqtt_root,
-                                 sizeof(config.meshcore_config.meshcore_mqtt_root),
-                                 root);
-                });
-            if (!committed)
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
             {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
                 modal_close();
                 return;
             }
-            copy_bounded(g_settings.mc_mqtt_root, sizeof(g_settings.mc_mqtt_root), root);
+            copy_bounded(g_settings.mc_mqtt_root, sizeof(g_settings.mc_mqtt_root), app::configFacade().readConfig().meshcore_config.meshcore_mqtt_root);
         }
         if (id == settings::ui::SettingId::McMqttUser)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshcore_config.meshcore_mqtt_username,
-                                 sizeof(config.meshcore_config.meshcore_mqtt_username),
-                                 g_state.editing_item->text_value);
-                });
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                modal_close();
+                return;
+            }
         }
         if (id == settings::ui::SettingId::McMqttPass)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshcore_config.meshcore_mqtt_password,
-                                 sizeof(config.meshcore_config.meshcore_mqtt_password),
-                                 g_state.editing_item->text_value);
-                });
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
+            {
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                modal_close();
+                return;
+            }
         }
         if (g_state.editing_item->pref_key &&
             (id == settings::ui::SettingId::WifiSsid ||
@@ -3546,8 +3446,16 @@ static void on_option_clicked(lv_event_t* e)
     bool refresh_menu_labels = false;
     int previous_value = *payload->item->enum_value;
     const settings::ui::SettingId id = item_id(*payload->item);
+    if (id != settings::ui::SettingId::MeshProtocol &&
+        (is_runtime_position_option(id) || runtime_command_key(id)) &&
+        !apply_settings_numeric_patch(id, payload->value))
+    {
+        ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+        return;
+    }
     *payload->item->enum_value = payload->value;
-    if (::settings::ui::spec::is_settings_store_owned_enum(id))
+    if (::settings::ui::spec::is_settings_store_owned_enum(id) &&
+        id != settings::ui::SettingId::ScreenBrightness && id != settings::ui::SettingId::SpeakerVolume)
     {
         prefs_put_int(payload->item->pref_key, payload->value);
     }
@@ -3600,32 +3508,15 @@ static void on_option_clicked(lv_event_t* e)
     }
     if (id == settings::ui::SettingId::RtBearer)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [&](app::AppConfig& config)
-            {
-                chat::MeshConfig& reticulum = config.reticulumConfig();
-                apply_reticulum_bearer_policy(
-                    reticulum,
-                    reticulum_bearer_policy_from_value(payload->value));
-                g_settings.rt_bearer_policy =
-                    reticulum_bearer_policy_to_value(
-                        reticulum.reticulum_interface_policy);
-                g_settings.rt_lora_enabled = reticulum.reticulum_lora_enabled;
-                g_settings.rt_wifi_gateway_enabled =
-                    reticulum.reticulum_wifi_gateway_enabled;
-            });
-        app_ctx.applyMeshConfig();
+        const auto& config = app::configFacade().readConfig().reticulumConfig();
+        g_settings.rt_bearer_policy = reticulum_bearer_policy_to_value(config.reticulum_interface_policy);
+        g_settings.rt_lora_enabled = config.reticulum_lora_enabled;
+        g_settings.rt_wifi_gateway_enabled = config.reticulum_wifi_gateway_enabled;
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::MeshProtocol)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        chat::MeshProtocol target = chat::infra::normalizeMeshProtocol(
-            static_cast<chat::MeshProtocol>(payload->value));
-        if (!app_ctx.switchMeshProtocol(target, true))
+        if (!apply_settings_numeric_patch(id, payload->value))
         {
             *payload->item->enum_value = previous_value;
             update_item_value(*payload->widget);
@@ -3640,163 +3531,31 @@ static void on_option_clicked(lv_event_t* e)
     }
     if (id == settings::ui::SettingId::ChatRegion)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [&](app::AppConfig& config)
-            {
-                chat::MeshConfig& mt_cfg = config.meshtastic_config;
-                mt_cfg.region = static_cast<uint8_t>(payload->value);
-                const auto* region = chat::meshtastic::findRegion(
-                    static_cast<meshtastic_Config_LoRaConfig_RegionCode>(
-                        mt_cfg.region));
-                if (region && region->power_limit_dbm > 0)
-                {
-                    int8_t limit = static_cast<int8_t>(region->power_limit_dbm);
-                    if (limit > kNetTxPowerMax)
-                    {
-                        limit = static_cast<int8_t>(kNetTxPowerMax);
-                    }
-                    if (mt_cfg.tx_power == 0 || mt_cfg.tx_power > limit)
-                    {
-                        mt_cfg.tx_power = limit;
-                    }
-                    if (g_settings.net_tx_power > limit)
-                    {
-                        g_settings.net_tx_power = limit;
-                    }
-                }
-            });
-        app_ctx.applyMeshConfig();
-        app_ctx.applyNetworkLimits();
+        g_settings.net_tx_power = app::configFacade().readConfig().meshtastic_config.tx_power;
     }
     if (id == settings::ui::SettingId::NetUsePreset)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshtastic_config.use_preset = (payload->value != 0);
-            });
-        app_ctx.applyMeshConfig();
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::NetPreset)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshtastic_config.modem_preset =
-                    static_cast<uint8_t>(payload->value);
-                config.meshtastic_config.use_preset = true;
-            });
         g_settings.net_use_preset = true;
-        app_ctx.applyMeshConfig();
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::NetBw)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                if (chat::infra::isReticulumMeshProtocol(config.mesh_protocol))
-                {
-                    config.reticulumConfig().bandwidth_khz =
-                        static_cast<float>(payload->value);
-                }
-                else
-                {
-                    config.meshtastic_config.bandwidth_khz =
-                        static_cast<float>(payload->value);
-                    config.meshtastic_config.use_preset = false;
-                    g_settings.net_use_preset = false;
-                }
-            });
-        app_ctx.applyMeshConfig();
+        g_settings.net_use_preset = app::configFacade().readConfig().meshtastic_config.use_preset;
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::NetSf)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                if (chat::infra::isReticulumMeshProtocol(config.mesh_protocol))
-                {
-                    config.reticulumConfig().spread_factor =
-                        static_cast<uint8_t>(payload->value);
-                }
-                else
-                {
-                    config.meshtastic_config.spread_factor =
-                        static_cast<uint8_t>(payload->value);
-                    config.meshtastic_config.use_preset = false;
-                    g_settings.net_use_preset = false;
-                }
-            });
-        app_ctx.applyMeshConfig();
+        g_settings.net_use_preset = app::configFacade().readConfig().meshtastic_config.use_preset;
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::NetCr)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                if (chat::infra::isReticulumMeshProtocol(config.mesh_protocol))
-                {
-                    config.reticulumConfig().coding_rate =
-                        static_cast<uint8_t>(payload->value);
-                }
-                else
-                {
-                    config.meshtastic_config.coding_rate =
-                        static_cast<uint8_t>(payload->value);
-                    config.meshtastic_config.use_preset = false;
-                    g_settings.net_use_preset = false;
-                }
-            });
-        app_ctx.applyMeshConfig();
+        g_settings.net_use_preset = app::configFacade().readConfig().meshtastic_config.use_preset;
         rebuild_list = true;
-    }
-    if (id == settings::ui::SettingId::NetHopLimit)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshtastic_config.hop_limit =
-                    static_cast<uint8_t>(payload->value);
-            });
-        app_ctx.applyMeshConfig();
-    }
-    if (id == settings::ui::SettingId::NetChannelNum)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshtastic_config.channel_num =
-                    static_cast<uint16_t>(payload->value);
-            });
-        app_ctx.applyMeshConfig();
     }
     if (id == settings::ui::SettingId::ScreenTimeout)
     {
@@ -3806,452 +3565,46 @@ static void on_option_clicked(lv_event_t* e)
     {
         const uint8_t brightness = static_cast<uint8_t>(clamp_screen_brightness(payload->value));
         g_settings.screen_brightness = brightness;
-        device_runtime::set_screen_brightness(brightness);
     }
     if (id == settings::ui::SettingId::SpeakerVolume)
     {
         const uint8_t volume = static_cast<uint8_t>(payload->value);
-        apply_message_tone_volume(volume);
         if (volume > 0)
         {
             // Immediate audible feedback so user can tune the level interactively.
             play_message_tone_preview();
         }
     }
-    if (id == settings::ui::SettingId::GpsInterval)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        const uint32_t interval_ms =
-            static_cast<uint32_t>(payload->value) * 1000u;
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [interval_ms](app::AppConfig& config)
-            {
-                config.gps_interval_ms = interval_ms;
-            });
-        gps_runtime::set_collection_interval(interval_ms);
-    }
-    if (id == settings::ui::SettingId::GpsInitBaud)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_init_baud = static_cast<uint32_t>(payload->value);
-            });
-        gps_runtime::set_receiver_init_config(make_gps_receiver_init_config(app_ctx.readConfig()));
-    }
-    if (id == settings::ui::SettingId::GpsInitProbeMs)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        int probe_ms = payload->value;
-        if (probe_ms < kGpsInitProbeMinMs)
-        {
-            probe_ms = kGpsInitProbeMinMs;
-        }
-        if (probe_ms > kGpsInitProbeMaxMs)
-        {
-            probe_ms = kGpsInitProbeMaxMs;
-        }
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [probe_ms](app::AppConfig& config)
-            {
-                config.gps_init_probe_ms = static_cast<uint32_t>(probe_ms);
-            });
-        gps_runtime::set_receiver_init_config(make_gps_receiver_init_config(app_ctx.readConfig()));
-    }
-    if (id == settings::ui::SettingId::GpsInitProfile)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_init_profile = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_receiver_init_config(make_gps_receiver_init_config(app_ctx.readConfig()));
-    }
-    if (id == settings::ui::SettingId::GpsInitRxm)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_init_rxm_policy = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_receiver_init_config(make_gps_receiver_init_config(app_ctx.readConfig()));
-    }
-    if (id == settings::ui::SettingId::GpsInitGnss)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_init_gnss_policy = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_receiver_init_config(make_gps_receiver_init_config(app_ctx.readConfig()));
-    }
-    if (id == settings::ui::SettingId::GpsInitNmea)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_init_nmea_policy = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_receiver_init_config(make_gps_receiver_init_config(app_ctx.readConfig()));
-    }
-    if (id == settings::ui::SettingId::GpsMode)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_mode = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_gnss_config(app_ctx.readConfig().gps_mode, app_ctx.readConfig().gps_sat_mask);
-    }
-    if (id == settings::ui::SettingId::GpsSatMask)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_sat_mask = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_gnss_config(app_ctx.readConfig().gps_mode, app_ctx.readConfig().gps_sat_mask);
-    }
-    if (id == settings::ui::SettingId::GpsStrategy)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_strategy = static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_power_strategy(static_cast<uint8_t>(payload->value));
-    }
-    if (id == settings::ui::SettingId::GpsAltRef)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_alt_ref = static_cast<uint8_t>(payload->value);
-            });
-    }
-    if (id == settings::ui::SettingId::GpsCoordFmt)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.gps_coord_format = static_cast<uint8_t>(payload->value);
-            });
-    }
-    if (id == settings::ui::SettingId::MapCoord)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::map(),
-            [payload](app::AppConfig& config)
-            {
-                config.map_coord_system = static_cast<uint8_t>(payload->value);
-            });
-    }
-    if (id == settings::ui::SettingId::MapSource)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        int source = payload->value;
-        if (source < 0 || source > 2)
-        {
-            source = 0;
-        }
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::map(),
-            [source](app::AppConfig& config)
-            {
-                config.map_source = static_cast<uint8_t>(source);
-            });
-    }
-    if (id == settings::ui::SettingId::MapTrackInterval)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::map(),
-            [payload](app::AppConfig& config)
-            {
-                config.map_track_interval =
-                    static_cast<uint8_t>(payload->value);
-            });
-        apply_track_interval_runtime(static_cast<uint32_t>(payload->value));
-    }
-    if (id == settings::ui::SettingId::MapTrackFormat)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::map(),
-            [payload](app::AppConfig& config)
-            {
-                config.map_track_format = static_cast<uint8_t>(payload->value);
-            });
-        apply_track_format_runtime(static_cast<uint8_t>(payload->value));
-    }
-    if (id == settings::ui::SettingId::ChatChannel)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::chatUi(),
-            [payload](app::AppConfig& config)
-            {
-                config.chat_channel = static_cast<uint8_t>(payload->value);
-            });
-        app_ctx.applyChatDefaults();
-    }
-    if (id == settings::ui::SettingId::NetUtil)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::network(),
-            [payload](app::AppConfig& config)
-            {
-                config.net_channel_util = static_cast<uint8_t>(payload->value);
-            });
-        app_ctx.applyNetworkLimits();
-    }
-    if (id == settings::ui::SettingId::NetTxPower)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                if (chat::infra::isReticulumMeshProtocol(config.mesh_protocol))
-                {
-                    config.reticulumConfig().tx_power =
-                        static_cast<int8_t>(payload->value);
-                }
-                else
-                {
-                    config.meshtastic_config.tx_power =
-                        static_cast<int8_t>(payload->value);
-                }
-            });
-        app_ctx.applyMeshConfig();
-    }
     if (id == settings::ui::SettingId::McRegionPreset)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        uint8_t preset_id = static_cast<uint8_t>(payload->value);
-        if (!chat::meshcore::isValidRegionPresetId(preset_id))
+        const auto& config = app::configFacade().readConfig().meshcore_config;
+        g_settings.mc_region_preset = config.meshcore_region_preset;
+        if (config.meshcore_region_preset != 0)
         {
-            preset_id = 0;
+            float_to_text(config.meshcore_freq_mhz, g_settings.mc_freq, sizeof(g_settings.mc_freq), 3);
+            float_to_text(config.meshcore_bw_khz, g_settings.mc_bw, sizeof(g_settings.mc_bw), 3);
+            g_settings.mc_sf = config.meshcore_sf;
+            g_settings.mc_cr = config.meshcore_cr;
+            g_settings.mc_tx_power = config.tx_power;
         }
-        const auto* preset = preset_id > 0
-                                 ? chat::meshcore::findRegionPresetById(preset_id)
-                                 : nullptr;
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [preset_id, preset](app::AppConfig& config)
-            {
-                chat::MeshConfig& mc_cfg = config.meshcore_config;
-                mc_cfg.meshcore_region_preset = preset_id;
-                if (preset)
-                {
-                    mc_cfg.meshcore_freq_mhz = preset->freq_mhz;
-                    mc_cfg.meshcore_bw_khz = preset->bw_khz;
-                    mc_cfg.meshcore_sf = preset->sf;
-                    mc_cfg.meshcore_cr = preset->cr;
-                    mc_cfg.tx_power = preset->tx_power_dbm;
-                }
-            });
-        g_settings.mc_region_preset = preset_id;
-        if (preset)
-        {
-            float_to_text(preset->freq_mhz, g_settings.mc_freq, sizeof(g_settings.mc_freq), 3);
-            float_to_text(preset->bw_khz, g_settings.mc_bw, sizeof(g_settings.mc_bw), 3);
-            g_settings.mc_sf = preset->sf;
-            g_settings.mc_cr = preset->cr;
-            g_settings.mc_tx_power = preset->tx_power_dbm;
-        }
-        app_ctx.applyMeshConfig();
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::McSf)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshcore_config.meshcore_sf =
-                    static_cast<uint8_t>(payload->value);
-                config.meshcore_config.meshcore_region_preset = 0;
-            });
         g_settings.mc_region_preset = 0;
-        app_ctx.applyMeshConfig();
     }
     if (id == settings::ui::SettingId::McCr)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshcore_config.meshcore_cr =
-                    static_cast<uint8_t>(payload->value);
-                config.meshcore_config.meshcore_region_preset = 0;
-            });
         g_settings.mc_region_preset = 0;
-        app_ctx.applyMeshConfig();
     }
     if (id == settings::ui::SettingId::McTxPower)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshcore_config.tx_power =
-                    static_cast<int8_t>(payload->value);
-                config.meshcore_config.meshcore_region_preset = 0;
-            });
         g_settings.mc_region_preset = 0;
-        app_ctx.applyMeshConfig();
-    }
-    if (id == settings::ui::SettingId::McFloodMax)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshcore_config.meshcore_flood_max =
-                    static_cast<uint8_t>(payload->value);
-            });
-        app_ctx.applyMeshConfig();
-    }
-    if (id == settings::ui::SettingId::McSendProfile)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshcore_config.meshcore_send_profile =
-                    static_cast<chat::MeshCorePayloadSendProfile>(
-                        payload->value);
-            });
-        app_ctx.applyMeshConfig();
-    }
-    if (id == settings::ui::SettingId::McForwardProfile)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [payload](app::AppConfig& config)
-            {
-                config.meshcore_config.meshcore_forward_profile =
-                    static_cast<chat::MeshCoreForwardProfile>(
-                        payload->value);
-            });
-        app_ctx.applyMeshConfig();
     }
     if (id == settings::ui::SettingId::McChannelSlot)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::channels(),
-            [payload](app::AppConfig& config)
-            {
-                chat::MeshConfig& mesh = config.meshcore_config;
-                mesh.meshcore_channel_slot =
-                    chat::normalizeMeshCoreChannelSlot(
-                        static_cast<uint8_t>(payload->value));
-                mesh.syncMeshCoreLegacyChannelMirror();
-                ::settings::ui::channel::sync_meshcore_channel_fields(config,
-                                                                      g_settings);
-            });
-        app_ctx.applyMeshConfig();
+        ::settings::ui::channel::sync_meshcore_channel_fields(app::configFacade().readConfig(), g_settings);
         refresh_visible_item_values();
-    }
-    if (id == settings::ui::SettingId::PrivacyEncrypt)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::privacy(),
-            [payload](app::AppConfig& config)
-            {
-                config.privacy_encrypt_mode =
-                    static_cast<uint8_t>(payload->value);
-            });
-        app_ctx.applyPrivacyConfig();
-    }
-    if (id == settings::ui::SettingId::ExternalNmea)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.external_nmea_output_hz =
-                    static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_external_nmea_config(app_ctx.readConfig().external_nmea_output_hz,
-                                              app_ctx.readConfig().external_nmea_sentence_mask);
-    }
-    if (id == settings::ui::SettingId::ExternalNmeaSent)
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::gps(),
-            [payload](app::AppConfig& config)
-            {
-                config.external_nmea_sentence_mask =
-                    static_cast<uint8_t>(payload->value);
-            });
-        gps_runtime::set_external_nmea_config(app_ctx.readConfig().external_nmea_output_hz,
-                                              app_ctx.readConfig().external_nmea_sentence_mask);
     }
     if (id == settings::ui::SettingId::TimezoneProfile)
     {
@@ -5994,177 +5347,68 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
         if (item.bool_value)
         {
             *item.bool_value = !(*item.bool_value);
-            if (::settings::ui::spec::is_settings_store_owned_toggle(id))
+            if (::settings::ui::spec::is_settings_store_owned_toggle(id) &&
+                id != settings::ui::SettingId::VibrationEnabled)
             {
                 prefs_put_bool(item.pref_key, *item.bool_value);
             }
             update_item_value(widget);
             switch (id)
             {
+            case settings::ui::SettingId::MtMqttEnabled:
+            case settings::ui::SettingId::MtMqttUplink:
+            case settings::ui::SettingId::MtMqttDownlink:
+            case settings::ui::SettingId::McMqttEnabled:
+            case settings::ui::SettingId::McMqttUplink:
+            case settings::ui::SettingId::McMqttDownlink:
             case settings::ui::SettingId::NetRelay:
+            case settings::ui::SettingId::NetDutyCycle:
+            case settings::ui::SettingId::NetTxEnabled:
+            case settings::ui::SettingId::RtWifiAuto:
+            case settings::ui::SettingId::RtAnonymousPeer:
+            case settings::ui::SettingId::RtLocationRequests:
+            case settings::ui::SettingId::NetOverrideDuty:
+            case settings::ui::SettingId::McRepeat:
+            case settings::ui::SettingId::McMultiAcks:
+            case settings::ui::SettingId::MtPrimaryEnabled:
+            case settings::ui::SettingId::MtPrimaryUplink:
+            case settings::ui::SettingId::MtPrimaryDownlink:
+            case settings::ui::SettingId::MtSecondaryEnabled:
+            case settings::ui::SettingId::MtSecondaryUplink:
+            case settings::ui::SettingId::MtSecondaryDownlink:
             {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshtastic_config.enable_relay = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::MapTrack:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::map(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.map_track_enabled = value;
-                    });
-                apply_track_recording_runtime(*item.bool_value);
-                break;
-            }
-            case settings::ui::SettingId::MapContour:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::map(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.map_contour_enabled = value;
-                    });
-                break;
-            }
-            case settings::ui::SettingId::GpsEnabled:
-            {
-                if (!apply_settings_bool_patch("gps_enabled", *item.bool_value))
+                const char* key = item.pref_key;
+                if (id == settings::ui::SettingId::NetTxEnabled)
                 {
-                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply GPS setting"), 3000);
+                    const auto protocol = app::configFacade().readConfig().mesh_protocol;
+                    key = protocol == chat::MeshProtocol::MeshCore         ? "mc_tx"
+                          : chat::infra::isReticulumMeshProtocol(protocol) ? "rt_tx"
+                                                                           : "mt_tx";
+                }
+                if (!apply_settings_bool_patch(key, *item.bool_value))
+                {
+                    *item.bool_value = !*item.bool_value;
+                    update_item_value(widget);
+                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                }
+                else if (id == settings::ui::SettingId::MtSecondaryEnabled ||
+                         id == settings::ui::SettingId::MtMqttEnabled ||
+                         id == settings::ui::SettingId::McMqttEnabled)
+                {
+                    build_item_list();
                 }
                 break;
             }
-            case settings::ui::SettingId::NetDutyCycle:
+            case settings::ui::SettingId::MapTrack:
+            case settings::ui::SettingId::MapContour:
+            case settings::ui::SettingId::GpsEnabled:
             {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::network(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.net_duty_cycle = value;
-                    });
-                app_ctx.applyNetworkLimits();
-                break;
-            }
-            case settings::ui::SettingId::NetTxEnabled:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        if (config.mesh_protocol == chat::MeshProtocol::MeshCore)
-                        {
-                            config.meshcore_config.tx_enabled = value;
-                        }
-                        else if (chat::infra::isReticulumMeshProtocol(
-                                     config.mesh_protocol))
-                        {
-                            config.reticulumConfig().tx_enabled = value;
-                        }
-                        else
-                        {
-                            config.meshtastic_config.tx_enabled = value;
-                        }
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::RtWifiAuto:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.reticulumConfig().reticulum_wifi_auto_connect =
-                            value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::RtAnonymousPeer:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.reticulumConfig().reticulum_anonymous_peer =
-                            value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::RtLocationRequests:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.reticulumConfig()
-                            .reticulum_allow_location_requests = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::NetOverrideDuty:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshtastic_config.override_duty_cycle = value;
-                    });
-                app_ctx.applyMeshConfig();
-                app_ctx.applyNetworkLimits();
-                break;
-            }
-            case settings::ui::SettingId::McRepeat:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshcore_config.meshcore_client_repeat = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::McMultiAcks:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshcore_config.meshcore_multi_acks = value;
-                    });
-                app_ctx.applyMeshConfig();
+                if (!apply_settings_bool_patch(::settings::ui::spec::key_for_id(id), *item.bool_value))
+                {
+                    *item.bool_value = !*item.bool_value;
+                    update_item_value(widget);
+                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                }
                 break;
             }
             case settings::ui::SettingId::McChannelEnabled:
@@ -6188,161 +5432,6 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
                     });
                 app_ctx.applyMeshConfig();
                 refresh_visible_item_values();
-                break;
-            }
-            case settings::ui::SettingId::MtPrimaryEnabled:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.primary_enabled = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::MtPrimaryUplink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.primary_uplink_enabled = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::MtPrimaryDownlink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.primary_downlink_enabled = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::MtSecondaryEnabled:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.secondary_enabled = value;
-                    });
-                app_ctx.applyMeshConfig();
-                build_item_list();
-                break;
-            }
-            case settings::ui::SettingId::MtSecondaryUplink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.secondary_uplink_enabled = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::MtSecondaryDownlink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.secondary_downlink_enabled = value;
-                    });
-                app_ctx.applyMeshConfig();
-                break;
-            }
-            case settings::ui::SettingId::MtMqttEnabled:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshtastic_mqtt_enabled = value;
-                    });
-                build_item_list();
-                break;
-            }
-            case settings::ui::SettingId::MtMqttUplink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshtastic_mqtt_uplink_enabled = value;
-                    });
-                break;
-            }
-            case settings::ui::SettingId::MtMqttDownlink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshtastic_mqtt_downlink_enabled = value;
-                    });
-                break;
-            }
-            case settings::ui::SettingId::McMqttEnabled:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshcore_config.meshcore_mqtt_enabled = value;
-                    });
-                build_item_list();
-                break;
-            }
-            case settings::ui::SettingId::McMqttUplink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshcore_config.meshcore_mqtt_uplink_enabled =
-                            value;
-                    });
-                break;
-            }
-            case settings::ui::SettingId::McMqttDownlink:
-            {
-                app::IAppFacade& app_ctx = app::appFacade();
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::mesh(),
-                    [value = *item.bool_value](app::AppConfig& config)
-                    {
-                        config.meshcore_config.meshcore_mqtt_downlink_enabled =
-                            value;
-                    });
                 break;
             }
             case settings::ui::SettingId::WifiEnabled:
@@ -6370,7 +5459,13 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
             }
             case settings::ui::SettingId::VibrationEnabled:
             {
-                if (*item.bool_value)
+                if (!apply_settings_bool_patch("vibration_enabled", *item.bool_value))
+                {
+                    *item.bool_value = !*item.bool_value;
+                    update_item_value(widget);
+                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                }
+                else if (*item.bool_value)
                 {
                     device_runtime::trigger_haptic();
                 }

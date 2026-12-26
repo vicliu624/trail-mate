@@ -84,7 +84,7 @@ jobs:
           emcmake cmake -S tools/web_simulator -B build/web-simulator -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/web-simulator --parallel 4
           node tests/site/native-ui.test.mjs
-          node tests/site/two-pane-layout.test.mjs
+          node tests/site/page-menu-layout.test.mjs
           node tests/site/tracker-page.test.mjs
 
       - name: Retain native preview modules for local verification

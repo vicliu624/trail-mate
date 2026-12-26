@@ -189,7 +189,9 @@ int main(int argc, char** argv)
     assert(contains(gps_runtime, "open_map_help_modal"));
     assert(contains(gps_runtime, "create_map_notice_overlay"));
     assert(contains(gps_runtime, "create_map_context_rail"));
-    assert(contains(gps_runtime, "show_team_overlay_notice"));
+    assert(contains(gps_runtime, "s_map_team_btn = create_map_control_button("));
+    assert(contains(gps_runtime, "const bool team = action == MapControlAction::Team"));
+    assert(contains(gps_runtime, "if (!was_same) open_map_menu(team)"));
     assert(contains(gps_runtime, "route_context_available"));
     assert(contains(gps_runtime, "config.route_enabled && config.route_path[0] != '\\0'"));
     assert(contains(gps_runtime, "void open_map_menu("));

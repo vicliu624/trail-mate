@@ -24,6 +24,11 @@ inline bool pending()
     return restart_pending.load();
 }
 
+inline bool radios_blocked()
+{
+    return active() || pending();
+}
+
 inline bool request(bool enabled)
 {
     if (pending()) return false;

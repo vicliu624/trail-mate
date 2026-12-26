@@ -17,17 +17,17 @@ lv_obj_t* create_root(lv_obj_t* parent);
 lv_obj_t* create_header(lv_obj_t* root, void (*back_callback)(void*), void* user_data);
 
 /**
- * Create the main two-pane content row for the Contacts page.
+ * Create the full-width content row for the Contacts page.
  */
 lv_obj_t* create_content(lv_obj_t* root);
 
 /**
- * Create the left filter column.
+ * Create the category buttons adopted by the popup menu.
  */
 void create_filter_panel(lv_obj_t* parent);
 
 /**
- * Create the main list column.
+ * Create the contact list.
  */
 void create_list_panel(lv_obj_t* parent);
 

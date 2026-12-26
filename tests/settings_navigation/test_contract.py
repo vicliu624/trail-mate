@@ -9,9 +9,10 @@ INPUT = (ROOT / "modules/ui_shared/src/ui/screens/settings/settings_page_input.c
 
 
 class SettingsNavigationContract(unittest.TestCase):
-    def test_top_back_reachable_from_both_columns(self):
-        for column in ("filter", "list"):
-            self.assertIn(f"adapter.{column}_top_back_placement = BackPlacement::Leading;", INPUT)
+    def test_top_back_first_in_menu_and_content(self):
+        self.assertIn("adapter.get_top_back_button = get_top_back_button;", INPUT)
+        self.assertIn("adapter.content_back_first = true;", INPUT)
+        self.assertNotIn("adapter.menu_back_last = true;", INPUT)
 
     def test_all_modal_surfaces_escape_page_flex_layout(self):
         surfaces = list(re.finditer(r"(?:lv_obj_t\* bg|g_state\.modal_root) = lv_obj_create\(g_state\.root\);", COMPONENTS))

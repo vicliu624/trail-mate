@@ -18,7 +18,7 @@
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/chat_voice_runtime.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
@@ -280,14 +280,14 @@ void apply_info_label(lv_obj_t* label, bool muted = false)
     {
         return;
     }
-    ::ui::components::two_pane_styles::init_once();
+    ::ui::components::widget_styles::init_once();
     if (muted)
     {
-        ::ui::components::two_pane_styles::apply_label_muted(label);
+        ::ui::components::widget_styles::apply_label_muted(label);
     }
     else
     {
-        ::ui::components::two_pane_styles::apply_label_primary(label);
+        ::ui::components::widget_styles::apply_label_primary(label);
     }
     ::ui::fonts::apply_localized_font(label,
                                       lv_label_get_text(label),
@@ -301,12 +301,12 @@ void add_info_row(lv_obj_t* parent, const char* label, const char* value)
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_bg_color(row,
-                              lv_color_hex(::ui::components::two_pane_styles::kMainPanelBg),
+                              lv_color_hex(::ui::theme::widgets::kMainPanelBg),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(row,
-                                  lv_color_hex(::ui::components::two_pane_styles::kBorder),
+                                  lv_color_hex(::ui::theme::widgets::kBorder),
                                   LV_PART_MAIN);
     lv_obj_set_style_radius(row, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 4, LV_PART_MAIN);
@@ -338,7 +338,7 @@ lv_obj_t* create_info_modal_root(lv_obj_t* parent, int width, int height)
     lv_obj_set_size(bg, LV_PCT(100), LV_PCT(100));
     lv_obj_set_pos(bg, 0, 0);
     lv_obj_set_style_bg_color(bg,
-                              lv_color_hex(::ui::components::two_pane_styles::kTextPrimary),
+                              lv_color_hex(::ui::theme::widgets::kTextPrimary),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_opa(bg, LV_OPA_50, LV_PART_MAIN);
     lv_obj_set_style_border_width(bg, 0, LV_PART_MAIN);
@@ -358,12 +358,12 @@ lv_obj_t* create_info_modal_root(lv_obj_t* parent, int width, int height)
                           LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_START);
     lv_obj_set_style_bg_color(win,
-                              lv_color_hex(::ui::components::two_pane_styles::kSidePanelBg),
+                              lv_color_hex(::ui::theme::widgets::kSurfaceBg),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_opa(win, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(win, 2, LV_PART_MAIN);
     lv_obj_set_style_border_color(win,
-                                  lv_color_hex(::ui::components::two_pane_styles::kBorder),
+                                  lv_color_hex(::ui::theme::widgets::kBorder),
                                   LV_PART_MAIN);
     lv_obj_set_style_radius(win, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_all(win, ::ui::page_profile::resolve_modal_pad(), LV_PART_MAIN);
@@ -1829,9 +1829,9 @@ void UiController::openConversationInfoModal(const chat::ConversationId& conv)
     lv_obj_set_size(close_btn,
                     ::ui::page_profile::resolve_control_button_min_width(),
                     ::ui::page_profile::resolve_control_button_height());
-    ::ui::components::two_pane_styles::apply_btn_basic(close_btn);
+    ::ui::components::widget_styles::apply_btn_basic(close_btn);
     lv_obj_set_style_bg_color(close_btn,
-                              lv_color_hex(::ui::components::two_pane_styles::kAccent),
+                              lv_color_hex(::ui::theme::widgets::kAccent),
                               LV_PART_MAIN);
     lv_obj_t* close_label = lv_label_create(close_btn);
     ::ui::i18n::set_label_text(close_label, "Close");

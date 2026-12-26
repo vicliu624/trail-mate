@@ -26,8 +26,6 @@ void enter(const shell::Host* host,
            ::ui::map::MapLocationRequest* location = nullptr,
            ::ui::map::MapTargetRequest* target = nullptr);
 void exit(lv_obj_t* parent);
-void remember_gps_view_state();
-bool restore_gps_view_state();
 uint32_t selected_map_member_id();
 bool load_map_track_file(const char* path, bool show_fail_toast);
 

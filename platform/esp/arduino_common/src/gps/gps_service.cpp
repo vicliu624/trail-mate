@@ -5,6 +5,7 @@
 #include "gps/usecase/gps_runtime_policy.h"
 #include "platform/esp/arduino_common/gps/track_recorder.h"
 #include "platform/esp/arduino_common/power_tier.h"
+#include "sys/clock.h"
 #include "sys/epoch_observation.h"
 #include <cstdio>
 #include <cstring>
@@ -166,7 +167,7 @@ GpsState GpsService::getData()
         if (xSemaphoreTake(gps_data_mutex_, pdMS_TO_TICKS(100)) == pdTRUE)
         {
             data = gps_state_;
-            if (data.valid && gps_last_update_time_ > 0)
+            if (data.valid)
             {
                 data.age = millis() - gps_last_update_time_;
             }
@@ -178,6 +179,21 @@ GpsState GpsService::getData()
         }
     }
     return data;
+}
+
+bool GpsService::getLocationFix(LocationFix& out)
+{
+    out = {};
+    if (!gps_data_mutex_ || xSemaphoreTake(gps_data_mutex_, pdMS_TO_TICKS(100)) != pdTRUE)
+        return false;
+    const uint32_t sampled_at = millis();
+    GpsState state = gps_state_;
+    state.age = state.valid ? sampled_at - gps_last_update_time_ : UINT32_MAX;
+    const uint32_t epoch = sys::epoch_seconds_now();
+    out = locationFixFromGpsState(state, sampled_at,
+                                  epoch >= 1577836800U ? epoch : 0U, gnss_status_.hdop);
+    xSemaphoreGive(gps_data_mutex_);
+    return out.valid;
 }
 
 bool GpsService::getGnssSnapshot(GnssSatInfo* out, size_t max, size_t* out_count, GnssStatus* status)

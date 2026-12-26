@@ -23,7 +23,8 @@ bool TeamTrackSourceGps::readTrackPoint(proto::TeamTrackPoint* out_point)
     }
 
     gps::LocationFix fix{};
-    if (!location_source_ || !location_source_->latestFix(fix))
+    if (!location_source_ || !location_source_->latestFix(fix) || !fix.valid ||
+        !gps::validLocationCoordinates(fix.latitude, fix.longitude))
     {
         out_point->lat_e7 = 0;
         out_point->lon_e7 = 0;

@@ -71,7 +71,7 @@ int main()
 
     trailmate::uconsole::GtkScreenHostAdapter screen_host;
     trailmate::uconsole::GtkScreenDescriptor screen;
-    assert(screen_host.resolve(route, screen));
+    assert(screen_host.resolve(route, *root.presentation().screen_bindings, screen));
     assert(screen.available);
     assert(screen.screen_id == ui::menu::MenuScreenId::Map);
     assert(std::strcmp(screen.binding_id, "map") == 0);

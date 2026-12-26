@@ -18,7 +18,7 @@ add_executable(geocaching_page_test test_page.cpp
     "${REPO_ROOT}/modules/ui_shared/src/ui/widgets/ime/pinyin_ime.cpp"
     "${REPO_ROOT}/modules/ui_shared/src/ui/widgets/ime/ime_input_mode_descriptor.cpp"
     "${REPO_ROOT}/modules/ui_shared/src/ui/screens/geocaching/geocaching_page_shell.cpp"
-    "${REPO_ROOT}/modules/ui_shared/src/ui/components/two_pane_styles.cpp"
+    "${REPO_ROOT}/modules/ui_shared/src/ui/components/widget_styles.cpp"
     "${REPO_ROOT}/modules/ui_shared/src/ui/widgets/top_bar.cpp"
     "${REPO_ROOT}/modules/ui_shared/src/ui/page/page_profile.cpp")
 target_include_directories(geocaching_page_test PRIVATE stubs

@@ -7,9 +7,10 @@ Shared LVGL UI building blocks that are reused by multiple screens and should re
 - `ui/app_screen.h`
 - `ui/app_runtime.h`
 - `ui/formatters.h`
-- `ui/components/two_pane_nav.h`
-- `ui/components/two_pane_layout.h`
-- `ui/components/two_pane_styles.h`
+- `ui/components/page_navigation.h` coordinates content and popup focus.
+- `ui/components/page_layout.h` builds page roots, headers, content and menu panels.
+- `ui/components/widget_styles.h` applies shared LVGL styles to widgets.
+- `ui/theme/widget_palette.h` defines warm RGB colors independently of layout.
 - `ui/screens/*` shared screen implementations
 - `ui/assets/*` shared icons/fonts/images
 

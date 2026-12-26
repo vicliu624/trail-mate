@@ -16,8 +16,8 @@
 #include "ui/app_runtime.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/components/info_card.h"
-#include "ui/components/two_pane_layout.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/page_layout.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
@@ -41,8 +41,8 @@ namespace
 
 using Host = extensions::ui::shell::Host;
 namespace info_card = ::ui::components::info_card;
-namespace two_pane_layout = ::ui::components::two_pane_layout;
-namespace two_pane_styles = ::ui::components::two_pane_styles;
+namespace page_layout = ::ui::components::page_layout;
+namespace widget_styles = ::ui::components::widget_styles;
 namespace packs = ::ui::runtime::packs;
 
 constexpr std::size_t kInvalidIndex = static_cast<std::size_t>(-1);
@@ -320,7 +320,7 @@ lv_color_t state_color(const packs::PackageRecord& package)
     {
         return ::ui::theme::status_green();
     }
-    return lv_color_hex(two_pane_styles::kAccent);
+    return lv_color_hex(::ui::theme::widgets::kAccent);
 }
 
 std::string package_counts_text(const packs::PackageRecord& package)
@@ -385,7 +385,7 @@ void apply_root_style(lv_obj_t* obj)
     {
         return;
     }
-    lv_obj_set_style_bg_color(obj, lv_color_hex(two_pane_styles::kSidePanelBg), 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(::ui::theme::widgets::kSurfaceBg), 0);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
 }
 
@@ -400,7 +400,7 @@ void apply_list_item_style(lv_obj_t* item)
         info_card::apply_item_style(item);
         return;
     }
-    two_pane_styles::apply_list_item(item);
+    widget_styles::apply_list_item(item);
 }
 
 void style_detail_card(lv_obj_t* card)
@@ -412,10 +412,10 @@ void style_detail_card(lv_obj_t* card)
 
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(two_pane_styles::kSidePanelBg), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(::ui::theme::widgets::kSurfaceBg), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(two_pane_styles::kBorder), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(::ui::theme::widgets::kBorder), 0);
     lv_obj_set_style_radius(card, 10, 0);
     lv_obj_set_style_pad_all(card, 8, 0);
     lv_obj_set_style_pad_row(card, 5, 0);
@@ -443,7 +443,7 @@ lv_obj_t* create_wrapped_label(lv_obj_t* parent,
 lv_obj_t* create_section_card(lv_obj_t* parent,
                               const char* title,
                               const std::string& body,
-                              lv_color_t body_color = lv_color_hex(two_pane_styles::kTextMuted))
+                              lv_color_t body_color = lv_color_hex(::ui::theme::widgets::kTextMuted))
 {
     lv_obj_t* card = lv_obj_create(parent);
     style_detail_card(card);
@@ -451,7 +451,7 @@ lv_obj_t* create_section_card(lv_obj_t* parent,
     lv_obj_t* title_label = lv_label_create(card);
     lv_obj_set_width(title_label, LV_PCT(100));
     lv_label_set_long_mode(title_label, LV_LABEL_LONG_WRAP);
-    two_pane_styles::apply_label_primary(title_label);
+    widget_styles::apply_label_primary(title_label);
     ::ui::i18n::set_label_text(title_label, title ? title : "");
 
     lv_obj_t* body_label = lv_label_create(card);
@@ -954,8 +954,8 @@ lv_obj_t* create_action_button(lv_obj_t* parent,
     lv_obj_t* button = lv_btn_create(parent);
     lv_obj_set_width(button, LV_PCT(100));
     lv_obj_set_height(button, ::ui::page_profile::resolve_control_button_height());
-    two_pane_layout::make_non_scrollable(button);
-    two_pane_styles::apply_btn_basic(button);
+    page_layout::make_non_scrollable(button);
+    widget_styles::apply_btn_basic(button);
     lv_obj_add_event_cb(button, handler, LV_EVENT_CLICKED, user_data);
     lv_obj_add_event_cb(button, on_focus_scroll, LV_EVENT_FOCUSED, nullptr);
     if (!enabled)
@@ -1039,7 +1039,7 @@ void show_message_body(const char* text)
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(two_pane_styles::kTextMuted), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(::ui::theme::widgets::kTextMuted), 0);
     ::ui::i18n::set_content_label_text_raw(label, text ? text : "");
 }
 
@@ -1083,7 +1083,7 @@ void show_uninstalled_offline_body()
                          s_runtime.catalog_error.empty()
                              ? std::string(text)
                              : s_runtime.catalog_error,
-                         lv_color_hex(two_pane_styles::kTextMuted));
+                         lv_color_hex(::ui::theme::widgets::kTextMuted));
 
     if (wifi.supported)
     {
@@ -1116,13 +1116,13 @@ void create_package_list_item(const packs::PackageRecord& package, std::size_t p
         const auto slots = info_card::create_content(item, options);
 
         ::ui::i18n::set_content_label_text_raw(slots.header_main_label, package.display_name.c_str());
-        two_pane_styles::apply_label_primary(slots.header_main_label);
+        widget_styles::apply_label_primary(slots.header_main_label);
 
         ::ui::i18n::set_content_label_text_raw(slots.header_meta_label, state_badge_text(package).c_str());
-        two_pane_styles::apply_label_primary(slots.header_meta_label);
+        widget_styles::apply_label_primary(slots.header_meta_label);
 
         ::ui::i18n::set_content_label_text_raw(slots.body_main_label, package.summary.c_str());
-        two_pane_styles::apply_label_muted(slots.body_main_label);
+        widget_styles::apply_label_muted(slots.body_main_label);
 
         const std::string detail = package_counts_text(package);
         ::ui::i18n::set_content_label_text_raw(slots.body_meta_label, detail.c_str());
@@ -1138,19 +1138,19 @@ void create_package_list_item(const packs::PackageRecord& package, std::size_t p
 
         create_wrapped_label(item,
                              package.display_name,
-                             lv_color_hex(two_pane_styles::kTextPrimary),
+                             lv_color_hex(::ui::theme::widgets::kTextPrimary),
                              true);
         create_wrapped_label(item, state_badge_text(package), state_color(package));
         create_wrapped_label(item,
                              package.summary,
-                             lv_color_hex(two_pane_styles::kTextMuted));
+                             lv_color_hex(::ui::theme::widgets::kTextMuted));
 
         const std::string detail = package_counts_text(package);
         create_wrapped_label(item,
                              detail,
                              (!package.compatible_firmware || !package.compatible_memory_profile)
                                  ? ::ui::theme::error()
-                                 : lv_color_hex(two_pane_styles::kTextMuted));
+                                 : lv_color_hex(::ui::theme::widgets::kTextMuted));
     }
 
     s_runtime.list_buttons.push_back(item);
@@ -1217,10 +1217,10 @@ void render_detail_view(std::size_t package_index)
                          ::ui::i18n::format("%s  %s",
                                             package.display_name.c_str(),
                                             package.version.c_str()),
-                         lv_color_hex(two_pane_styles::kTextPrimary),
+                         lv_color_hex(::ui::theme::widgets::kTextPrimary),
                          true);
     create_wrapped_label(hero, state_text(package), state_color(package));
-    create_wrapped_label(hero, package.summary, lv_color_hex(two_pane_styles::kTextMuted));
+    create_wrapped_label(hero, package.summary, lv_color_hex(::ui::theme::widgets::kTextMuted));
 
     lv_obj_t* actions = lv_obj_create(s_runtime.body_panel);
     style_detail_card(actions);
@@ -1253,7 +1253,7 @@ void render_detail_view(std::size_t package_index)
         create_section_card(s_runtime.body_panel,
                             "About",
                             package.description,
-                            lv_color_hex(two_pane_styles::kTextMuted));
+                            lv_color_hex(::ui::theme::widgets::kTextMuted));
     }
 
     std::string details = ::ui::i18n::format("Archive: %s\nExtra font RAM: %s\nProfiles: %s\n%s",
@@ -1265,7 +1265,7 @@ void render_detail_view(std::size_t package_index)
                         "Package Info",
                         details,
                         package.compatible_firmware && package.compatible_memory_profile
-                            ? lv_color_hex(two_pane_styles::kTextMuted)
+                            ? lv_color_hex(::ui::theme::widgets::kTextMuted)
                             : ::ui::theme::error());
 
     std::string contents = ::ui::i18n::format("Locales: %s\nFonts: %s\nIME: %s",
@@ -1340,13 +1340,12 @@ void show_list_view()
 void create_filter_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
-    two_pane_layout::SidePanelSpec panel_spec{};
+    page_layout::MenuPanelSpec panel_spec{};
     panel_spec.width = profile.filter_panel_width;
     panel_spec.pad_row = profile.filter_panel_pad_row;
-    panel_spec.margin_right = 0;
 
-    s_runtime.filter_panel = two_pane_layout::create_side_panel(parent, panel_spec);
-    two_pane_styles::apply_panel_side(s_runtime.filter_panel);
+    s_runtime.filter_panel = page_layout::create_menu_panel(parent, panel_spec);
+    widget_styles::apply_menu_panel(s_runtime.filter_panel);
 
     auto create_filter_button = [&](const char* label_text,
                                     PackageFilter filter,
@@ -1359,8 +1358,8 @@ void create_filter_panel(lv_obj_t* parent)
         {
             lv_obj_add_state(button, LV_STATE_CHECKED);
         }
-        two_pane_layout::make_non_scrollable(button);
-        two_pane_styles::apply_btn_filter(button);
+        page_layout::make_non_scrollable(button);
+        widget_styles::apply_btn_filter(button);
         lv_obj_add_event_cb(button,
                             on_filter_clicked,
                             LV_EVENT_CLICKED,
@@ -1370,7 +1369,7 @@ void create_filter_panel(lv_obj_t* parent)
 
         lv_obj_t* label = lv_label_create(button);
         ::ui::i18n::set_label_text(label, label_text);
-        two_pane_styles::apply_label_primary(label);
+        widget_styles::apply_label_primary(label);
         lv_obj_center(label);
         return button;
     };
@@ -1385,7 +1384,7 @@ void create_main_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
 
-    two_pane_layout::MainPanelSpec panel_spec{};
+    page_layout::MainPanelSpec panel_spec{};
     panel_spec.pad_all = 0;
     panel_spec.pad_row = profile.list_panel_pad_row;
     panel_spec.pad_left = profile.list_panel_pad_left;
@@ -1393,8 +1392,8 @@ void create_main_panel(lv_obj_t* parent)
     panel_spec.pad_bottom = profile.list_panel_margin_bottom;
     panel_spec.scrollbar_mode = LV_SCROLLBAR_MODE_OFF;
 
-    s_runtime.main_panel = two_pane_layout::create_main_panel(parent, panel_spec);
-    two_pane_styles::apply_panel_main(s_runtime.main_panel);
+    s_runtime.main_panel = page_layout::create_main_panel(parent, panel_spec);
+    widget_styles::apply_panel_main(s_runtime.main_panel);
 
     s_runtime.header_card = lv_obj_create(s_runtime.main_panel);
     style_detail_card(s_runtime.header_card);
@@ -1404,14 +1403,14 @@ void create_main_panel(lv_obj_t* parent)
     s_runtime.title_label = lv_label_create(s_runtime.header_card);
     lv_obj_set_width(s_runtime.title_label, LV_PCT(100));
     lv_label_set_long_mode(s_runtime.title_label, LV_LABEL_LONG_WRAP);
-    two_pane_styles::apply_label_muted(s_runtime.title_label);
+    widget_styles::apply_label_muted(s_runtime.title_label);
     lv_obj_set_style_text_font(s_runtime.title_label, &lv_font_montserrat_14, 0);
     lv_obj_add_flag(s_runtime.title_label, LV_OBJ_FLAG_HIDDEN);
 
     s_runtime.status_label = lv_label_create(s_runtime.header_card);
     lv_obj_set_width(s_runtime.status_label, LV_PCT(100));
     lv_label_set_long_mode(s_runtime.status_label, LV_LABEL_LONG_WRAP);
-    two_pane_styles::apply_label_muted(s_runtime.status_label);
+    widget_styles::apply_label_muted(s_runtime.status_label);
     ::ui::i18n::set_label_text(s_runtime.status_label, "Loading...");
 
     s_runtime.body_host = lv_obj_create(s_runtime.main_panel);
@@ -1445,9 +1444,9 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     set_default_group(nullptr);
 
     const auto& profile = ::ui::page_profile::current();
-    two_pane_layout::RootSpec root_spec{};
+    page_layout::RootSpec root_spec{};
     root_spec.pad_row = profile.top_content_gap;
-    s_runtime.root = two_pane_layout::create_root(parent, root_spec);
+    s_runtime.root = page_layout::create_root(parent, root_spec);
     apply_root_style(s_runtime.root);
 
     ::ui::widgets::TopBarConfig top_bar_config{};
@@ -1456,12 +1455,12 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     ::ui::widgets::top_bar_set_title(s_runtime.top_bar, ::ui::i18n::tr("Extensions"));
     ::ui::widgets::top_bar_set_back_callback(s_runtime.top_bar, on_back, nullptr);
 
-    two_pane_layout::ContentSpec content_spec{};
+    page_layout::ContentSpec content_spec{};
     content_spec.pad_left = profile.content_pad_left;
     content_spec.pad_right = profile.content_pad_right;
     content_spec.pad_top = profile.content_pad_top;
     content_spec.pad_bottom = profile.content_pad_bottom;
-    s_runtime.content = two_pane_layout::create_content_row(s_runtime.root, content_spec);
+    s_runtime.content = page_layout::create_content_row(s_runtime.root, content_spec);
 
     create_filter_panel(s_runtime.content);
     create_main_panel(s_runtime.content);

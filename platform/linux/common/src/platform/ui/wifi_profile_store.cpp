@@ -1,4 +1,5 @@
 #include "platform/linux/settings_transaction.h"
+#include "platform/ui/wifi_profile_catalog.h"
 #include "platform/ui/wifi_profile_snapshot.h"
 #include "platform/ui/wifi_runtime.h"
 
@@ -39,8 +40,7 @@ bool read_snapshot(Snapshot& output)
 }
 bool valid(const Config& config, bool require_ssid)
 {
-    return std::memchr(config.ssid, 0, sizeof(config.ssid)) &&
-           std::memchr(config.password, 0, sizeof(config.password)) && (!require_ssid || config.ssid[0]);
+    return profile_catalog::validConfig(config, require_ssid);
 }
 bool write_snapshot(const Snapshot& state)
 {
@@ -78,20 +78,7 @@ bool save_config(const Config& config)
     std::lock_guard<std::mutex> lock(profile_mutex);
     Snapshot state;
     if (!read_snapshot(state)) return false;
-    if (config.ssid[0])
-    {
-        size_t existing = 0;
-        while (existing < state.count && std::strcmp(state.profiles[existing].ssid, config.ssid)) ++existing;
-        size_t last = existing;
-        if (existing == state.count)
-        {
-            if (state.count < state.profiles.size()) ++state.count;
-            last = state.count - 1;
-        }
-        for (size_t i = last; i > 0; --i) state.profiles[i] = state.profiles[i - 1];
-        state.profiles[0] = config;
-        state.profiles[0].enabled = true;
-    }
+    if (config.ssid[0]) (void)profile_catalog::upsertFront(state.profiles.data(), state.profiles.size(), state.count, config);
     state.primary = config;
     state.enabled = config.enabled;
     return write_snapshot(state);
@@ -145,13 +132,7 @@ bool read_saved_profiles_into(bool* enabled, size_t* count, Config* profiles, si
 }
 bool replace_saved_profiles(bool enabled, const Config* profiles, size_t count)
 {
-    if (count > kMaxSavedProfileCount || (count && !profiles)) return false;
-    for (size_t i = 0; i < count; ++i)
-    {
-        if (!valid(profiles[i], true)) return false;
-        for (size_t j = 0; j < i; ++j)
-            if (!std::strcmp(profiles[i].ssid, profiles[j].ssid)) return false;
-    }
+    if (!profile_catalog::validSet(profiles, count, kMaxSavedProfileCount)) return false;
     std::lock_guard<std::mutex> lock(profile_mutex);
     Snapshot state;
     state.enabled = enabled;

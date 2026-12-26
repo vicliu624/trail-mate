@@ -5,7 +5,7 @@
 
 #include "ui/screens/settings/settings_page_styles.h"
 #include "ui/components/info_card.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 
 #if defined(ESP_PLATFORM)
 #include "esp_log.h"
@@ -24,7 +24,6 @@ bool s_inited = false;
 lv_style_t s_modal_bg;
 lv_style_t s_modal_panel;
 lv_style_t s_modal_btn_checked;
-lv_style_t s_value_box;
 
 #if defined(ARDUINO_T_DECK_PRO)
 void apply_mono_button(lv_obj_t* button)
@@ -69,7 +68,7 @@ void apply_mono_modal_button(lv_obj_t* button)
 
 void init_once()
 {
-    ::ui::components::two_pane_styles::init_once();
+    ::ui::components::widget_styles::init_once();
     if (s_inited) return;
     s_inited = true;
 
@@ -80,35 +79,26 @@ void init_once()
     lv_style_init(&s_modal_bg);
     lv_style_set_bg_opa(&s_modal_bg, LV_OPA_COVER);
     lv_style_set_bg_color(&s_modal_bg,
-                          lv_color_hex(::ui::components::two_pane_styles::kSidePanelBg));
+                          lv_color_hex(::ui::theme::widgets::kSurfaceBg));
 
     lv_style_init(&s_modal_panel);
     lv_style_set_bg_opa(&s_modal_panel, LV_OPA_COVER);
     lv_style_set_bg_color(&s_modal_panel,
-                          lv_color_hex(::ui::components::two_pane_styles::kMainPanelBg));
+                          lv_color_hex(::ui::theme::widgets::kMainPanelBg));
     lv_style_set_border_width(&s_modal_panel, 2);
     lv_style_set_border_color(&s_modal_panel,
-                              lv_color_hex(::ui::components::two_pane_styles::kBorder));
+                              lv_color_hex(::ui::theme::widgets::kBorder));
     lv_style_set_radius(&s_modal_panel, 8);
 
     lv_style_init(&s_modal_btn_checked);
     lv_style_set_bg_opa(&s_modal_btn_checked, LV_OPA_COVER);
     lv_style_set_bg_color(&s_modal_btn_checked,
-                          lv_color_hex(::ui::components::two_pane_styles::kAccent));
-
-    lv_style_init(&s_value_box);
-    lv_style_set_bg_opa(&s_value_box, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_value_box,
-                          lv_color_hex(::ui::components::two_pane_styles::kSidePanelBg));
-    lv_style_set_border_width(&s_value_box, 1);
-    lv_style_set_border_color(&s_value_box,
-                              lv_color_hex(::ui::components::two_pane_styles::kBorder));
-    lv_style_set_radius(&s_value_box, 8);
+                          lv_color_hex(::ui::theme::widgets::kAccent));
 }
 
-void apply_panel_side(lv_obj_t* obj)
+void apply_menu_panel(lv_obj_t* obj)
 {
-    ::ui::components::two_pane_styles::apply_panel_side(obj);
+    ::ui::components::widget_styles::apply_menu_panel(obj);
 #if defined(ARDUINO_T_DECK_PRO)
     if (!obj) return;
     lv_obj_set_style_bg_color(obj, lv_color_white(), LV_PART_MAIN);
@@ -120,7 +110,7 @@ void apply_panel_side(lv_obj_t* obj)
 
 void apply_panel_main(lv_obj_t* obj)
 {
-    ::ui::components::two_pane_styles::apply_panel_main(obj);
+    ::ui::components::widget_styles::apply_panel_main(obj);
 #if defined(ARDUINO_T_DECK_PRO)
     if (!obj) return;
     lv_obj_set_style_bg_color(obj, lv_color_white(), LV_PART_MAIN);
@@ -130,7 +120,7 @@ void apply_panel_main(lv_obj_t* obj)
 
 void apply_btn_basic(lv_obj_t* btn)
 {
-    ::ui::components::two_pane_styles::apply_btn_basic(btn);
+    ::ui::components::widget_styles::apply_btn_basic(btn);
 #if defined(ARDUINO_T_DECK_PRO)
     apply_mono_button(btn);
 #endif
@@ -138,7 +128,7 @@ void apply_btn_basic(lv_obj_t* btn)
 
 void apply_btn_filter(lv_obj_t* btn)
 {
-    ::ui::components::two_pane_styles::apply_btn_filter(btn);
+    ::ui::components::widget_styles::apply_btn_filter(btn);
 #if defined(ARDUINO_T_DECK_PRO)
     apply_mono_button(btn);
 #endif
@@ -154,7 +144,7 @@ void apply_list_item(lv_obj_t* item)
 #endif
         return;
     }
-    ::ui::components::two_pane_styles::apply_list_item(item);
+    ::ui::components::widget_styles::apply_list_item(item);
 #if defined(ARDUINO_T_DECK_PRO)
     apply_mono_button(item);
 #endif
@@ -163,7 +153,7 @@ void apply_list_item(lv_obj_t* item)
 void apply_label_primary(lv_obj_t* label)
 {
 #if !defined(ARDUINO_T_DECK_PRO)
-    ::ui::components::two_pane_styles::apply_label_primary(label);
+    ::ui::components::widget_styles::apply_label_primary(label);
 #else
     (void)label;
 #endif
@@ -172,21 +162,9 @@ void apply_label_primary(lv_obj_t* label)
 void apply_label_muted(lv_obj_t* label)
 {
 #if !defined(ARDUINO_T_DECK_PRO)
-    ::ui::components::two_pane_styles::apply_label_muted(label);
+    ::ui::components::widget_styles::apply_label_muted(label);
 #else
     (void)label;
-#endif
-}
-
-void apply_value_box(lv_obj_t* obj)
-{
-    init_once();
-    lv_obj_add_style(obj, &s_value_box, 0);
-#if defined(ARDUINO_T_DECK_PRO)
-    if (!obj) return;
-    lv_obj_set_style_bg_color(obj, lv_color_white(), LV_PART_MAIN);
-    lv_obj_set_style_border_color(obj, lv_color_black(), LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
 #endif
 }
 
@@ -215,7 +193,7 @@ void apply_modal_panel(lv_obj_t* obj)
 void apply_btn_modal(lv_obj_t* btn)
 {
     init_once();
-    ::ui::components::two_pane_styles::apply_btn_basic(btn);
+    ::ui::components::widget_styles::apply_btn_basic(btn);
     lv_obj_add_style(btn, &s_modal_btn_checked, LV_PART_MAIN | LV_STATE_CHECKED);
 #if defined(ARDUINO_T_DECK_PRO)
     apply_mono_modal_button(btn);

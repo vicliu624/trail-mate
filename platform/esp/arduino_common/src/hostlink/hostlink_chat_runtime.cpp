@@ -9,7 +9,7 @@
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 #include "platform/esp/common/mbedtls_sha256_compat.h"
 #include "platform/ui/team_ui_store_runtime.h"
-#include "ui/presentation_sources/team_chat_action_sink.h"
+#include "ui/team_actions/team_chat_command_runtime.h"
 #include "ui/team_actions/team_runtime_adapters.h"
 #include <esp_heap_caps.h>
 #include <esp_random.h>
@@ -127,21 +127,14 @@ class Runtime final : public JournalIo, public SubmissionPort
                 return;
             }
             uint32_t message_id = 0;
-            do
-            {
-                esp_fill_random(&message_id, sizeof(message_id));
-            } while (message_id == 0);
             ui::team_actions::TeamControllerChatCommandPort port(*controller);
-            ui::presentation_sources::TeamChatActionSink sink(team::ui::team_ui_snapshot_store(),
-                                                              team::ui::team_ui_chat_log_store(), &port, target.channel, message_id);
-            ui::chat::SendMessageView message;
-            message.conversation.kind = ui::chat::ConversationKind::Team;
-            message.conversation.protocol = ui::chat::ChatProtocolKind::TrailMate;
-            message.text = reinterpret_cast<const char*>(text);
-            message.text_len = length;
-            const auto result = sink.sendMessage(message);
+            ui::team_actions::TeamChatCommandRuntime commands(team::ui::team_ui_snapshot_store(),
+                                                              team::ui::team_ui_chat_log_store(), &port, target.channel);
+            const auto result = commands.sendText(reinterpret_cast<const char*>(text), length, &message_id);
             record.state = result.ok ? SubmissionState::Submitted : SubmissionState::Rejected;
-            record.failure = result.ok ? 0 : uint16_t(0x4000U | uint16_t(result.failure));
+            record.failure = result.failure == ui::UiActionFailure::None
+                                 ? 0
+                                 : uint16_t(0x4000U | uint16_t(result.failure));
             record.delivery_state = result.ok ? 1 : 4;
             if (result.ok)
             {

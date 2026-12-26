@@ -1,16 +1,14 @@
 #include "ui/screens/tracker/tracker_page_input.h"
 
-#include "ui/components/two_pane_nav.h"
+#include "ui/components/page_navigation.h"
 #include "ui/screens/tracker/tracker_state.h"
 
 namespace
 {
 
-using Adapter = ::ui::components::two_pane_nav::Adapter;
-using BackPlacement = ::ui::components::two_pane_nav::BackPlacement;
-using NavFocusColumn = ::ui::components::two_pane_nav::FocusColumn;
+using Adapter = ::ui::components::page_navigation::Adapter;
 
-static ::ui::components::two_pane_nav::Controller s_controller{};
+static ::ui::components::page_navigation::Controller s_controller{};
 static constexpr intptr_t kBackListItemUserData = -2;
 static constexpr intptr_t kListUserDataOffset = 1;
 
@@ -181,14 +179,6 @@ static bool handle_list_enter(void* /*ctx*/, lv_obj_t* focused)
     return false;
 }
 
-static void on_column_changed(void* /*ctx*/, NavFocusColumn column)
-{
-    tracker::ui::g_tracker_state.focus_col =
-        (column == NavFocusColumn::Filter)
-            ? tracker::ui::TrackerPageState::FocusColumn::Mode
-            : tracker::ui::TrackerPageState::FocusColumn::Main;
-}
-
 static Adapter make_adapter()
 {
     Adapter adapter{};
@@ -205,8 +195,7 @@ static Adapter make_adapter()
     adapter.get_preferred_list_index = get_preferred_list_index;
     adapter.get_list_back_button = get_list_back_button;
     adapter.handle_list_enter = handle_list_enter;
-    adapter.on_column_changed = on_column_changed;
-    adapter.filter_top_back_placement = BackPlacement::Trailing;
+    adapter.menu_back_last = true;
     return adapter;
 }
 
@@ -236,17 +225,22 @@ void tracker_input_on_ui_refreshed()
 
 void tracker_focus_to_filter()
 {
-    s_controller.focus_filter();
+    s_controller.open_menu();
 }
 
 void tracker_focus_to_list()
 {
-    s_controller.focus_list();
+    s_controller.focus_content();
+}
+
+bool tracker_content_active()
+{
+    return s_controller.content_active();
 }
 
 void tracker_show_submenu(lv_obj_t* content)
 {
-    ::ui::components::two_pane_nav::show_submenu(s_controller.raw_binding(), content);
+    s_controller.show_submenu(content);
 }
 
 lv_group_t* tracker_input_get_group()

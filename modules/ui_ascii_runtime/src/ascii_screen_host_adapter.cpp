@@ -1,7 +1,5 @@
 #include "ui_ascii_runtime/ascii_screen_host_adapter.h"
 
-#include "ui_lvgl_ux_packs/runtime/compatibility_screen_factory.h"
-
 namespace trailmate::linux_sim
 {
 namespace
@@ -17,6 +15,7 @@ void clearDescriptor(AsciiScreenDescriptor& out)
 } // namespace
 
 bool AsciiScreenHostAdapter::resolve(const ui::screen::ScreenRoute& route,
+                                     const ui::screen::ScreenBindingRegistry& bindings,
                                      AsciiScreenDescriptor& out) const
 {
     if (!route.valid)
@@ -25,17 +24,16 @@ bool AsciiScreenHostAdapter::resolve(const ui::screen::ScreenRoute& route,
         return false;
     }
 
-    ui_lvgl_ux::CompatibilityScreenFactory factory;
-    ui_lvgl_ux::CompatibilityScreenDescriptor descriptor;
-    if (!factory.describe(route.screen_id, descriptor))
+    const auto* binding = bindings.find(route.screen_id);
+    if (!binding || !binding->available || !binding->binding_id || !binding->binding_id[0])
     {
         clearDescriptor(out);
         return false;
     }
 
-    out.screen_id = descriptor.screen_id;
-    out.binding_id = descriptor.binding_id;
-    out.available = descriptor.available;
+    out.screen_id = binding->screen_id;
+    out.binding_id = binding->binding_id;
+    out.available = binding->available;
     return true;
 }
 

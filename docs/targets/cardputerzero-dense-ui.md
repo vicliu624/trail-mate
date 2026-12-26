@@ -145,7 +145,7 @@ Implemented first:
   `TRAIL_MATE_CARDPUTER_ZERO_LINUX`.
 - `PageLayoutProfile::dense` and `ui::page_profile::is_dense()` as the shared
   semantic switch for 320 x 170 page density.
-- Shared top bar, footer/status strip, and two-pane style consumption of dense
+- Shared top bar, footer/status strip, and shared widget style consumption of dense
   metrics.
 - Contacts dense three-column row layout for protocol, name, and status.
 - Chat list side-panel width, conversation bubble spacing, reply bar sizing,

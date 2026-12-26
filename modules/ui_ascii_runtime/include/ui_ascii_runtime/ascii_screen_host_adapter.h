@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui_presentation/screen/screen_binding_registry.h"
 #include "ui_presentation/screen/screen_route.h"
 
 namespace trailmate::linux_sim
@@ -16,6 +17,7 @@ class AsciiScreenHostAdapter
 {
   public:
     bool resolve(const ui::screen::ScreenRoute& route,
+                 const ui::screen::ScreenBindingRegistry& bindings,
                  AsciiScreenDescriptor& out) const;
 };
 

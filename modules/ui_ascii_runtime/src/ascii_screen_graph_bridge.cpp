@@ -36,7 +36,9 @@ bool AsciiScreenGraphBridge::load(
         return false;
     }
 
-    for (std::size_t index = 0; index < graph_.menu_count; ++index)
+    const std::size_t input_count = graph_.menu_count;
+    graph_.menu_count = 0;
+    for (std::size_t index = 0; index < input_count; ++index)
     {
         const AsciiMenuLine& line = graph_.menu_lines[index];
         if (!line.route.valid)
@@ -45,15 +47,13 @@ bool AsciiScreenGraphBridge::load(
         }
 
         AsciiScreenDescriptor screen;
-        if (!screen_host_.resolve(line.route, screen))
+        if (!screen_host_.resolve(line.route, *presentation.screen_bindings, screen))
         {
             continue;
         }
 
-        if (presentation.screen_bindings->find(screen.screen_id) == nullptr)
-        {
-            continue;
-        }
+        graph_.menu_lines[graph_.menu_count] = line;
+        ++graph_.menu_count;
 
         graph_.screens[graph_.screen_count] = screen;
         ++graph_.screen_count;

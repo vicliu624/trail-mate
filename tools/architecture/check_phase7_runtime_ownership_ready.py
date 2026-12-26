@@ -1250,6 +1250,8 @@ def check_team_action_runtime_sink_boundary() -> int:
     sink_files = [
         "modules/ui_shared/include/ui/team_actions/team_action_runtime_sink.h",
         "modules/ui_shared/src/ui/team_actions/team_action_runtime_sink.cpp",
+        "modules/ui_shared/include/ui/team_actions/team_chat_command_runtime.h",
+        "modules/ui_shared/src/ui/team_actions/team_chat_command_runtime.cpp",
     ]
 
     for path in sink_files:
@@ -1287,16 +1289,17 @@ def check_team_action_runtime_sink_boundary() -> int:
             "ITeamLocationSource",
             "currentTeamLocation",
             "sendLocationShare",
-            "encodeTeamChatLocation",
-            "encodeTeamChatCommand",
             "ITeamUiSnapshotStore",
             "ITeamUiChatLogStore",
-            "appendStructured",
-            "sendTeamChat",
+            "commands_.sendText",
+            "commands_.sendLocation",
+            "commands_.sendCommand",
         ]:
             if token not in text:
                 failures += fail(f"TeamActionRuntimeSink source missing token: {token}")
-        for token in ["team_ui_chatlog_append_structured", "team_ui_get_store"]:
+        for token in ["team_ui_chatlog_append_structured", "team_ui_get_store",
+                      "appendStructured", "sendTeamChat", "next_message_id_",
+                      "encodeTeamChatLocation", "encodeTeamChatCommand"]:
             if token in strip_cpp_comments(text):
                 failures += fail(
                     f"TeamActionRuntimeSink source still uses legacy Team store token: {token}"

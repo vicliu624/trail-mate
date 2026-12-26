@@ -99,6 +99,7 @@ const Config& config();
 const Status& status();
 
 bool save_config(const Config& next);
+bool set_user_enabled(bool enabled);
 bool set_enabled(bool enabled);
 bool set_data_enabled(bool enabled);
 bool request_time_sync();

@@ -20,7 +20,7 @@ add_executable(navigation_dialog_contract test_dialog.cpp host_ui_ports.cpp
     ${REPO}/modules/ui_shared/src/ui/components/bottom_bar.cpp
     ${REPO}/modules/ui_shared/src/ui/widgets/top_bar.cpp
     ${REPO}/modules/ui_shared/src/ui/screens/tracker/tracker_navigation_dialog.cpp
-    ${REPO}/modules/ui_shared/src/ui/components/two_pane_styles.cpp)
+    ${REPO}/modules/ui_shared/src/ui/components/widget_styles.cpp)
 target_include_directories(navigation_dialog_contract PRIVATE
     ${REPO}/modules/ui_shared/include ${REPO}/modules/core_sys/include ${REPO}/modules/core_gps/include)
 # Select the device port declarations while exercising UI with host port fakes.
@@ -62,6 +62,17 @@ else()
     target_compile_options(native_navigation_session PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 endif()
 add_test(NAME native_navigation_session COMMAND native_navigation_session)
+
+add_executable(route_following_session test_following.cpp)
+target_include_directories(route_following_session PRIVATE "${REPO}/modules/ui_shared/include"
+    "${REPO}/modules/core_sys/include" "${REPO}/modules/core_gps/include")
+target_compile_definitions(route_following_session PRIVATE ARDUINO_ARCH_ESP32)
+if(MSVC)
+    target_compile_options(route_following_session PRIVATE /W4 /UNDEBUG)
+else()
+    target_compile_options(route_following_session PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+endif()
+add_test(NAME route_following_session COMMAND route_following_session)
 
 add_executable(native_navigation_controls test_controls.cpp host_ui_ports.cpp
     ${REPO}/modules/ui_shared/src/ui/components/dialog_frame.cpp

@@ -1,4 +1,5 @@
 #include "ui/support/native_navigation_session.h"
+#include "ui/support/route_following_session.h"
 #include <cassert>
 #include <cstring>
 #include <memory>
@@ -53,6 +54,13 @@ void release_power_lease(const char*)
 } // namespace platform::ui::gps
 int main()
 {
+    ui::support::RouteFollowingSession following;
+    ui::support::RouteFollowingSession::Input input;
+    input.format = ui::support::RouteFollowingSession::Format::Native;
+    input.loaded = input.ready = input.active = input.visible = input.storage = true;
+    gps::GpsState fix;
+    fix.valid = true;
+    following.update(input, fix);
     auto session = std::make_unique<Session>();
     assert(leases == 1);
     session->destination({0, 20000});
@@ -104,15 +112,18 @@ int main()
     assert(session->tick(guide, {0, 20000}, true, 0, 96000) == Session::Action::None); // stale guide
     guide.observed_at = 97000;
     assert(session->tick(guide, {0, 20000}, true, 0, 97000) == Session::Action::Finish);
+    following.arrived();
     assert(session->phase() == Session::Phase::Arrived && leases == 0);
     assert(session->tick(guide, {0, 20000}, true, 0, 97000) == Session::Action::None);
     session.reset();
     assert(leases == 0);
+    following.update(input, fix);
     session = std::make_unique<Session>();
     session->destination({0, 20000});
     submit_allowed = false;
     assert(!session->replan({0, 0}, true, 0, 100000));
     assert(session->phase() == Session::Phase::Failed);
     session->stop();
+    following.stop();
     assert(leases == 0 && session->phase() == Session::Phase::Stopped);
 }

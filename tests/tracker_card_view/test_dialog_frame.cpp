@@ -17,10 +17,12 @@ void install_row(lv_obj_t*) {}
 void bind_button(lv_obj_t*, lv_obj_t*, int) {}
 } // namespace ui::input::cardputer::softkeys
 #endif
+#if defined(ARDUINO_T_LORA_PAGER) || defined(__linux__)
 namespace ui::input::pager
 {
 bool open_help(lv_obj_t*, lv_group_t*) { return false; }
 } // namespace ui::input::pager
+#endif
 
 // Keep the real LVGL layout, shared frame, TopBar and button code; replace only
 // app services that are irrelevant to the component's geometry and lifetime.

@@ -1,5 +1,6 @@
 #include "ui/support/kml_navigation_match.h"
 #include "ui/support/kml_route_projection.h"
+#include "ui/support/route_following_session.h"
 #include "ui/support/route_image_memory.h"
 #include "ui/widgets/route_elevation_profile.h"
 #include <cassert>
@@ -31,8 +32,9 @@ void* s_root = reinterpret_cast<void*>(1);
 void* s_location_request = nullptr;
 void* s_map_target = nullptr;
 Projection s_projection = Projection::Map;
-bool s_route_deviation_active = false, fix_valid = true, route_active = true;
-double s_route_deviation_distance_m = 0, fix_lat = 0, fix_lon = 0;
+bool fix_valid = true, route_active = true;
+double fix_lat = 0, fix_lon = 0;
+ui::support::RouteFollowingSession s_route_following;
 std::string s_track_file = "/route.kml";
 ui::support::KmlNavigationMatch* s_route_navigation = nullptr;
 constexpr double kRouteDeviationThresholdM = 10, kRouteDeviationClearThresholdM = 7;
@@ -55,15 +57,29 @@ struct GeoPoint
 } // namespace tmap
 namespace platform::ui::gps
 {
-struct Fix
+void acquire_power_lease(const char*) {}
+void release_power_lease(const char*) {}
+GpsState get_data()
 {
-    bool valid = true;
-    double lat = 0, lng = 0;
-    uint32_t age = 0;
-};
-Fix data;
-Fix get_data() { return data; }
+    GpsState fix;
+    fix.valid = fix_valid;
+    fix.lat = fix_lat;
+    fix.lng = fix_lon;
+    return fix;
+}
 } // namespace platform::ui::gps
+namespace ui::support
+{
+struct NativeNavigationSession
+{
+    enum class Phase
+    {
+        Arrived
+    };
+    Phase phase() const { return Phase::Arrived; }
+};
+} // namespace ui::support
+ui::support::NativeNavigationSession* s_native_session = nullptr;
 namespace app
 {
 struct Config
@@ -223,7 +239,7 @@ int main()
     complete(.001, .00005);
     assert(s_route_navigation->result() && s_route_navigation->result()->distance_m < .001);
     update_route_deviation_state();
-    assert(!s_route_deviation_active);
+    assert(!s_route_following.view().deviation_active);
     assert(s_route_navigation->navigation(.001, .00005, sys::time).status == RouteNavigationStatus::Position);
     assert(s_route_navigation->navigation(.002, .00005, sys::time).status == RouteNavigationStatus::Unavailable);
     assert(image_fake::internal_allocations == 0 && kml_reader_fake::open_handles == 0);
@@ -240,15 +256,15 @@ int main()
     assert(prepare("<k:MultiGeometry><k:LineString><k:coordinates>0,0 .001,0</k:coordinates></k:LineString><k:LineString><k:coordinates>1,0 1.001,0</k:coordinates></k:LineString></k:MultiGeometry>"));
     complete(0, .5);
     update_route_deviation_state();
-    assert(s_route_navigation->result()->distance_m > 50000 && s_route_navigation->result()->total_m < 223 && s_route_deviation_active);
+    assert(s_route_navigation->result()->distance_m > 50000 && s_route_navigation->result()->total_m < 223 && s_route_following.view().deviation_active);
     // An uncertain interval cannot falsely clear a previous off-route alert.
     fix_lon = .001;
     update_route_deviation_state();
-    assert(s_route_deviation_active);
+    assert(s_route_following.view().deviation_active);
     sys::time += 6000;
     complete(0, .001);
     update_route_deviation_state();
-    assert(!s_route_deviation_active);
+    assert(!s_route_following.view().deviation_active);
 
     assert(prepare("<k:LineString><k:coordinates>0,0 180,0</k:coordinates></k:LineString><g:Track><g:coord>1 0 0</g:coord><g:coord/><g:coord>2 0 0</g:coord></g:Track>"));
     complete(0, 1.5);
@@ -304,7 +320,7 @@ int main()
     fix_valid = false;
     advance_route_navigation();
     update_route_deviation_state();
-    assert(!s_route_deviation_active);
+    assert(!s_route_following.view().deviation_active);
     ui::support::KmlNavigationMatch::destroy(s_route_navigation);
     image_fake::allocation_fail = true;
     assert(!ui::support::KmlNavigationMatch::create());

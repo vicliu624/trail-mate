@@ -9,7 +9,7 @@
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/info_card.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/chat/chat_message_list_input.h"
@@ -238,22 +238,22 @@ static lv_style_selector_t selector_for_state(lv_state_t state)
 
 static uint32_t color_panel_bg()
 {
-    return ::ui::components::two_pane_styles::kMainPanelBg;
+    return ::ui::theme::widgets::kMainPanelBg;
 }
 
 static uint32_t color_line()
 {
-    return ::ui::components::two_pane_styles::kBorder;
+    return ::ui::theme::widgets::kBorder;
 }
 
 static uint32_t color_accent()
 {
-    return ::ui::components::two_pane_styles::kAccent;
+    return ::ui::theme::widgets::kAccent;
 }
 
 static uint32_t color_text()
 {
-    return ::ui::components::two_pane_styles::kTextPrimary;
+    return ::ui::theme::widgets::kTextPrimary;
 }
 
 static lv_coord_t action_button_height()
@@ -319,7 +319,7 @@ static lv_obj_t* create_action_button(lv_obj_t* parent, const char* text)
 {
     lv_obj_t* btn = lv_btn_create(parent);
     lv_obj_set_size(btn, LV_PCT(100), action_button_height());
-    ::ui::components::two_pane_styles::apply_btn_basic(btn);
+    ::ui::components::widget_styles::apply_btn_basic(btn);
     lv_obj_set_style_bg_color(btn, lv_color_hex(color_panel_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_color(btn, lv_color_hex(color_accent()), selector_for_state(LV_STATE_FOCUSED));
     lv_obj_set_style_bg_color(btn, lv_color_hex(color_accent()), selector_for_state(LV_STATE_FOCUS_KEY));

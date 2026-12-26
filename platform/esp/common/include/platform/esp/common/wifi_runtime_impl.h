@@ -4,6 +4,7 @@
 #include "platform/esp/boards/board_runtime.h"
 #include "platform/esp/common/memory_budget.h"
 #include "platform/esp/common/wifi_profile_snapshot.h"
+#include "platform/esp/common/wifi_profile_store.h"
 #include "platform/memory/psram_ptr.h"
 #include "platform/ui/settings_store.h"
 #include "platform/ui/wifi_access_runtime.h"
@@ -52,9 +53,6 @@ namespace
 
 constexpr const char* kSettingsNs = "settings";
 constexpr const char* kWifiEnabledKey = "wifi_enabled";
-constexpr const char* kWifiSsidKey = "wifi_ssid";
-constexpr const char* kWifiPasswordKey = "wifi_password";
-constexpr const char* kWifiProfileCountKey = "wifi_prof_count";
 constexpr std::size_t kWifiProfileCapacity = ::platform::ui::wifi::kMaxSavedProfileCount;
 constexpr uint16_t kWifiAutoScanMaxRecords = 16;
 constexpr uint32_t kBleRetryDelayMs = 180;
@@ -492,28 +490,9 @@ void cache_config(const Config& config)
 
 bool has_saved_credentials(const Config& config);
 
-void profile_key(char* out, std::size_t out_len, const char* field, std::size_t index)
-{
-    if (!out || out_len == 0)
-    {
-        return;
-    }
-    std::snprintf(out, out_len, "wifi_%s_%u", field ? field : "profile", static_cast<unsigned>(index));
-}
-
 bool same_ssid(const Config& lhs, const Config& rhs)
 {
-    return std::strncmp(lhs.ssid, rhs.ssid, sizeof(lhs.ssid)) == 0;
-}
-
-void clear_profiles()
-{
-    for (Config& profile : s_runtime.profiles)
-    {
-        profile = Config{};
-    }
-    s_runtime.profile_count = 0;
-    s_runtime.profiles_cached = true;
+    return ::platform::ui::wifi::profile_catalog::sameSsid(lhs, rhs);
 }
 
 void clamp_next_profile_index()
@@ -526,193 +505,37 @@ void clamp_next_profile_index()
     s_runtime.next_profile_index %= s_runtime.profile_count;
 }
 
-void append_profile_unique(const Config& profile)
-{
-    if (!has_saved_credentials(profile))
-    {
-        return;
-    }
-    for (std::size_t i = 0; i < s_runtime.profile_count; ++i)
-    {
-        if (same_ssid(s_runtime.profiles[i], profile))
-        {
-            return;
-        }
-    }
-    if (s_runtime.profile_count >= kWifiProfileCapacity)
-    {
-        return;
-    }
-    s_runtime.profiles[s_runtime.profile_count] = profile;
-    s_runtime.profiles[s_runtime.profile_count].enabled = true;
-    ++s_runtime.profile_count;
-}
-
 void upsert_profile_front(const Config& profile)
 {
-    if (!has_saved_credentials(profile))
+    if (::platform::ui::wifi::profile_catalog::upsertFront(s_runtime.profiles, kWifiProfileCapacity, s_runtime.profile_count, profile))
     {
-        return;
+        s_runtime.next_profile_index = 0;
+        s_runtime.profiles_cached = true;
     }
-
-    std::size_t existing = s_runtime.profile_count;
-    for (std::size_t i = 0; i < s_runtime.profile_count; ++i)
-    {
-        if (same_ssid(s_runtime.profiles[i], profile))
-        {
-            existing = i;
-            break;
-        }
-    }
-
-    std::size_t last = s_runtime.profile_count;
-    if (existing < s_runtime.profile_count)
-    {
-        last = existing;
-    }
-    else if (s_runtime.profile_count < kWifiProfileCapacity)
-    {
-        last = s_runtime.profile_count;
-        ++s_runtime.profile_count;
-    }
-    else
-    {
-        last = kWifiProfileCapacity - 1U;
-    }
-
-    for (std::size_t i = last; i > 0; --i)
-    {
-        s_runtime.profiles[i] = s_runtime.profiles[i - 1U];
-    }
-    s_runtime.profiles[0] = profile;
-    s_runtime.profiles[0].enabled = true;
-    s_runtime.next_profile_index = 0;
-    s_runtime.profiles_cached = true;
 }
 
 bool persist_profiles()
 {
-    for (std::size_t i = 0; i < kWifiProfileCapacity; ++i)
-    {
-        char ssid_key[24] = {};
-        char password_key[24] = {};
-        profile_key(ssid_key, sizeof(ssid_key), "ssid", i);
-        profile_key(password_key, sizeof(password_key), "password", i);
-        const Config& profile = s_runtime.profiles[i];
-        if (!::platform::ui::settings_store::put_string(
-                kSettingsNs,
-                ssid_key,
-                i < s_runtime.profile_count ? profile.ssid : "") ||
-            !::platform::ui::settings_store::put_string(
-                kSettingsNs,
-                password_key,
-                i < s_runtime.profile_count ? profile.password : "")) return false;
-    }
-    // Publish the count only after all slots were committed. The SD working
-    // document remains the recovery authority if a multi-key write is partial.
-    ::platform::ui::settings_store::put_int(kSettingsNs, kWifiProfileCountKey,
-                                            static_cast<int>(s_runtime.profile_count));
-    return ::platform::ui::settings_store::get_int(kSettingsNs, kWifiProfileCountKey, -1) ==
-           static_cast<int>(s_runtime.profile_count);
+    return ::platform::esp::common::wifi_profiles::persistSlots(s_runtime.profiles, s_runtime.profile_count, kWifiProfileCapacity);
 }
 
 bool read_profile_from_store(std::size_t index, Config& profile)
 {
-    profile = Config{};
-    profile.enabled = true;
-
-    char ssid_key[24] = {};
-    char password_key[24] = {};
-    profile_key(ssid_key, sizeof(ssid_key), "ssid", index);
-    profile_key(password_key, sizeof(password_key), "password", index);
-
-    std::string value;
-    if (!::platform::ui::settings_store::get_string(kSettingsNs, ssid_key, value))
-    {
-        return false;
-    }
-    copy_bounded(profile.ssid, sizeof(profile.ssid), value.c_str());
-    if (!has_saved_credentials(profile))
-    {
-        return false;
-    }
-
-    value.clear();
-    if (::platform::ui::settings_store::get_string(kSettingsNs, password_key, value))
-    {
-        copy_bounded(profile.password, sizeof(profile.password), value.c_str());
-    }
-    else
-    {
-        char legacy_password_key[24] = {};
-        profile_key(legacy_password_key, sizeof(legacy_password_key), "pass", index);
-        value.clear();
-        if (::platform::ui::settings_store::get_string(kSettingsNs, legacy_password_key, value))
-        {
-            copy_bounded(profile.password, sizeof(profile.password), value.c_str());
-            const bool migrated = ::platform::ui::settings_store::put_string(
-                kSettingsNs,
-                password_key,
-                profile.password);
-            const char* legacy_keys[] = {legacy_password_key};
-            if (migrated) ::platform::ui::settings_store::remove_keys(kSettingsNs, legacy_keys, 1);
-        }
-    }
-
-    return true;
+    return ::platform::esp::common::wifi_profiles::readProfile(index, profile);
 }
 
 bool read_config_from_store(Config& out)
 {
-    out = Config{};
-    out.enabled = ::platform::ui::settings_store::get_bool(kSettingsNs, kWifiEnabledKey, false);
-
-    std::string value;
-    if (::platform::ui::settings_store::get_string(kSettingsNs, kWifiSsidKey, value))
-    {
-        copy_bounded(out.ssid, sizeof(out.ssid), value.c_str());
-    }
-
-    value.clear();
-    if (::platform::ui::settings_store::get_string(kSettingsNs, kWifiPasswordKey, value))
-    {
-        copy_bounded(out.password, sizeof(out.password), value.c_str());
-    }
-    const bool has_primary_credentials = has_saved_credentials(out);
-
-    const std::size_t next_profile_index = s_runtime.next_profile_index;
-    clear_profiles();
-    s_runtime.next_profile_index = next_profile_index;
-    const int stored_count = std::clamp(
-        ::platform::ui::settings_store::get_int(kSettingsNs, kWifiProfileCountKey, 0),
-        0,
-        static_cast<int>(kWifiProfileCapacity));
-    const int profile_read_count =
-        stored_count > 0 ? stored_count : static_cast<int>(kWifiProfileCapacity);
-    std::size_t loaded_profile_count = 0;
-    for (int i = 0; i < profile_read_count; ++i)
-    {
-        Config profile{};
-        if (read_profile_from_store(static_cast<std::size_t>(i), profile))
-        {
-            append_profile_unique(profile);
-            ++loaded_profile_count;
-        }
-    }
-    append_profile_unique(out);
-    if (stored_count == 0 && loaded_profile_count > 0)
+    const bool recovered = ::platform::esp::common::wifi_profiles::loadRuntimeProfiles(
+        out, s_runtime.profiles, kWifiProfileCapacity, s_runtime.profile_count, read_profile_from_store);
+    s_runtime.profiles_cached = true;
+    if (recovered)
     {
         std::printf("[WiFi] recovered saved profile count=%u from profile keys\n",
                     static_cast<unsigned>(s_runtime.profile_count));
         (void)persist_profiles();
     }
     clamp_next_profile_index();
-    if (!has_primary_credentials && s_runtime.profile_count > 0)
-    {
-        copy_bounded(out.ssid, sizeof(out.ssid), s_runtime.profiles[0].ssid);
-        copy_bounded(out.password, sizeof(out.password), s_runtime.profiles[0].password);
-    }
-
     cache_config(out);
     return true;
 }
@@ -1368,7 +1191,7 @@ bool ensure_wifi_initialized()
 bool ensure_wifi_started()
 {
 #if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
-    if (::platform::ui::airplane_mode::active())
+    if (::platform::ui::airplane_mode::radios_blocked())
     {
         set_status_message("Airplane mode");
         return false;
@@ -1478,6 +1301,7 @@ bool load_config(Config& out)
 
 bool save_config(const Config& config)
 {
+    if (!::platform::ui::wifi::profile_catalog::validConfig(config, false)) return false;
     ::platform::ui::settings_store::ScopedChangeBatch changes;
     if (!s_runtime.profiles_cached)
     {
@@ -1486,14 +1310,8 @@ bool save_config(const Config& config)
     }
     upsert_profile_front(config);
     const bool profiles_ok = persist_profiles();
-    const bool ssid_ok =
-        ::platform::ui::settings_store::put_string(kSettingsNs, kWifiSsidKey, config.ssid);
-    const bool password_ok =
-        ::platform::ui::settings_store::put_string(kSettingsNs, kWifiPasswordKey, config.password);
-    ::platform::ui::settings_store::put_bool(kSettingsNs, kWifiEnabledKey, config.enabled);
-    const bool enabled_ok = ::platform::ui::settings_store::get_bool(
-                                kSettingsNs, kWifiEnabledKey, !config.enabled) == config.enabled;
-    if (!profiles_ok || !ssid_ok || !password_ok || !enabled_ok)
+    const bool primary_ok = ::platform::esp::common::wifi_profiles::persistPrimary(config);
+    if (!profiles_ok || !primary_ok)
     {
         s_runtime.profiles_cached = false;
         s_runtime.config_cached = false;
@@ -1563,34 +1381,8 @@ bool read_saved_profiles_into(bool* enabled, std::size_t* count,
 bool replace_saved_profiles(bool enabled, const Config* profiles, std::size_t count)
 {
     ::platform::ui::settings_store::ScopedChangeBatch changes;
-    if (count > kWifiProfileCapacity || (count != 0U && !profiles))
-    {
-        return false;
-    }
-    for (std::size_t index = 0U; index < count; ++index)
-    {
-        if (!std::memchr(profiles[index].ssid, '\0', sizeof(profiles[index].ssid)) ||
-            !std::memchr(profiles[index].password, '\0', sizeof(profiles[index].password)) ||
-            !has_saved_credentials(profiles[index]))
-        {
-            return false;
-        }
-        for (std::size_t previous = 0U; previous < index; ++previous)
-        {
-            if (same_ssid(profiles[index], profiles[previous]))
-            {
-                return false;
-            }
-        }
-    }
-
-    clear_profiles();
-    for (std::size_t index = 0U; index < count; ++index)
-    {
-        s_runtime.profiles[index] = profiles[index];
-        s_runtime.profiles[index].enabled = true;
-    }
-    s_runtime.profile_count = count;
+    if (!::platform::ui::wifi::profile_catalog::replace(s_runtime.profiles, kWifiProfileCapacity,
+                                                        s_runtime.profile_count, profiles, count)) return false;
     s_runtime.next_profile_index = 0U;
     s_runtime.profiles_cached = true;
 
@@ -1602,14 +1394,8 @@ bool replace_saved_profiles(bool enabled, const Config* profiles, std::size_t co
         primary.enabled = enabled;
     }
     const bool profiles_ok = persist_profiles();
-    const bool ssid_ok =
-        ::platform::ui::settings_store::put_string(kSettingsNs, kWifiSsidKey, primary.ssid);
-    const bool password_ok =
-        ::platform::ui::settings_store::put_string(kSettingsNs, kWifiPasswordKey, primary.password);
-    ::platform::ui::settings_store::put_bool(kSettingsNs, kWifiEnabledKey, enabled);
-    const bool enabled_ok = ::platform::ui::settings_store::get_bool(
-                                kSettingsNs, kWifiEnabledKey, !enabled) == enabled;
-    if (!profiles_ok || !ssid_ok || !password_ok || !enabled_ok)
+    const bool primary_ok = ::platform::esp::common::wifi_profiles::persistPrimary(primary);
+    if (!profiles_ok || !primary_ok)
     {
         s_runtime.profiles_cached = false;
         s_runtime.config_cached = false;
@@ -1664,7 +1450,7 @@ bool apply_enabled(bool enabled)
 bool set_user_enabled(bool enabled)
 {
 #if defined(ARDUINO_T_DECK_PRO) && defined(TRAIL_MATE_TDECK_PRO_A7682E)
-    if (::platform::ui::airplane_mode::active()) return false;
+    if (::platform::ui::airplane_mode::radios_blocked()) return false;
 #endif
     const auto access = ::platform::ui::wifi_access::status();
     if (!is_supported() || s_runtime.externally_suspended || access.non_preemptible_active ||

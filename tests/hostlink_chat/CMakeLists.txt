@@ -16,9 +16,13 @@ target_compile_features(chat_journal PRIVATE cxx_std_17)
 target_compile_options(chat_journal PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_include_directories(chat_journal PRIVATE ../../modules/core_hostlink/include ../../modules/core_geocaching/include)
 add_test(NAME chat_journal COMMAND chat_journal)
-add_executable(chat_runtime test_runtime.cpp ../../modules/ui_shared/src/ui/presentation_sources/team_chat_action_sink.cpp)
+add_executable(chat_runtime test_runtime.cpp
+    ../../modules/ui_shared/src/ui/team_actions/team_chat_command_runtime.cpp
+    ../../modules/ui_shared/tests/support/ui_feedback_capture.cpp
+    ../../modules/core_team/src/protocol/team_chat.cpp)
 target_compile_features(chat_runtime PRIVATE cxx_std_17)
 target_compile_options(chat_runtime PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_compile_definitions(chat_runtime PRIVATE TRAIL_MATE_USB_HOSTLINK_AUTOSTART=1)
+target_include_directories(chat_runtime PRIVATE ../../modules/ui_shared/tests/support)
 target_include_directories(chat_runtime PRIVATE fakes ../../modules/core_hostlink/include ../../modules/core_chat/include ../../modules/core_team/include ../../modules/core_sys/include ../../modules/ui_shared/include ../../modules/ui_presentation/include ../../modules/core_geocaching/include ../../platform/esp/arduino_common/include)
 add_test(NAME chat_runtime COMMAND chat_runtime)

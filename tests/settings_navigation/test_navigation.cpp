@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -55,6 +56,7 @@ struct ImeFixture
     void detach() {}
 };
 std::unique_ptr<ImeFixture> s_text_modal_ime;
+bool s_text_modal_edited = false;
 lv_group_t* s_modal_prev_group = nullptr;
 lv_group_t* page_group = nullptr;
 lv_obj_t* page_root = nullptr;

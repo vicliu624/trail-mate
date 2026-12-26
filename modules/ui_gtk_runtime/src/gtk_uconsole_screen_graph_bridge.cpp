@@ -31,7 +31,9 @@ bool GtkUConsoleScreenGraphBridge::load(
         return false;
     }
 
-    for (std::size_t index = 0; index < menu_count_; ++index)
+    const std::size_t input_count = menu_count_;
+    menu_count_ = 0;
+    for (std::size_t index = 0; index < input_count; ++index)
     {
         const trailmate::uconsole::GtkMenuDescriptor& menu_item =
             menu_items_[index];
@@ -41,15 +43,13 @@ bool GtkUConsoleScreenGraphBridge::load(
         }
 
         trailmate::uconsole::GtkScreenDescriptor screen_item;
-        if (!screen_host_.resolve(menu_item.route, screen_item))
+        if (!screen_host_.resolve(menu_item.route, *presentation.screen_bindings, screen_item))
         {
             continue;
         }
 
-        if (presentation.screen_bindings->find(screen_item.screen_id) == nullptr)
-        {
-            continue;
-        }
+        menu_items_[menu_count_] = menu_item;
+        ++menu_count_;
 
         screen_items_[screen_binding_count_] = screen_item;
         ++screen_binding_count_;

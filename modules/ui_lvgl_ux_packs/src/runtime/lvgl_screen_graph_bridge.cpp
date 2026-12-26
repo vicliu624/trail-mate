@@ -31,7 +31,9 @@ bool LvglScreenGraphBridge::load(
         return false;
     }
 
-    for (std::size_t index = 0; index < menu_count_; ++index)
+    const std::size_t input_count = menu_count_;
+    menu_count_ = 0;
+    for (std::size_t index = 0; index < input_count; ++index)
     {
         const LvglMenuEntry& menu_entry = menu_items_[index];
         if (!menu_entry.route.valid)
@@ -40,15 +42,13 @@ bool LvglScreenGraphBridge::load(
         }
 
         LvglScreenHostEntry screen_entry;
-        if (!screen_host_.resolve(menu_entry.screen_id, screen_entry))
+        if (!screen_host_.resolve(menu_entry.screen_id, *presentation.screen_bindings, screen_entry))
         {
             continue;
         }
 
-        if (presentation.screen_bindings->find(screen_entry.screen_id) == nullptr)
-        {
-            continue;
-        }
+        menu_items_[menu_count_] = menu_entry;
+        ++menu_count_;
 
         screen_items_[screen_count_] = screen_entry;
         ++screen_count_;

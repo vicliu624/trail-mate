@@ -1,7 +1,7 @@
 #include "ui/components/floating_search_box.h"
 
 #include "ui/app_runtime.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
@@ -36,25 +36,25 @@ lv_obj_t* create_button(lv_obj_t* parent,
     lv_obj_set_size(btn,
                     ::ui::page_profile::resolve_control_button_min_width(),
                     ::ui::page_profile::resolve_control_button_height());
-    ::ui::components::two_pane_styles::apply_btn_basic(btn);
+    ::ui::components::widget_styles::apply_btn_basic(btn);
     lv_obj_set_style_bg_color(btn,
-                              lv_color_hex(::ui::components::two_pane_styles::kMainPanelBg),
+                              lv_color_hex(::ui::theme::widgets::kMainPanelBg),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_color(btn,
-                              lv_color_hex(::ui::components::two_pane_styles::kAccent),
+                              lv_color_hex(::ui::theme::widgets::kAccent),
                               LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(btn,
-                              lv_color_hex(::ui::components::two_pane_styles::kAccent),
+                              lv_color_hex(::ui::theme::widgets::kAccent),
                               LV_STATE_FOCUS_KEY);
     lv_obj_set_style_border_color(btn,
-                                  lv_color_hex(::ui::components::two_pane_styles::kBorder),
+                                  lv_color_hex(::ui::theme::widgets::kBorder),
                                   LV_PART_MAIN);
     lv_obj_set_style_outline_width(btn, 0, LV_STATE_FOCUSED);
     lv_obj_set_style_outline_width(btn, 0, LV_STATE_FOCUS_KEY);
 
     lv_obj_t* label = lv_label_create(btn);
     ::ui::i18n::set_label_text(label, text);
-    ::ui::components::two_pane_styles::apply_label_primary(label);
+    ::ui::components::widget_styles::apply_label_primary(label);
     lv_obj_center(label);
 
     lv_obj_add_event_cb(btn, callback, LV_EVENT_CLICKED, state);
@@ -220,10 +220,10 @@ bool open(State& state, lv_obj_t* parent, const Config& config)
     lv_obj_t* panel = lv_obj_create(state.overlay);
     lv_obj_set_size(panel, panel_w, panel_h);
     lv_obj_center(panel);
-    ::ui::components::two_pane_styles::apply_panel_main(panel);
+    ::ui::components::widget_styles::apply_panel_main(panel);
     lv_obj_set_style_border_width(panel, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(panel,
-                                  lv_color_hex(::ui::components::two_pane_styles::kBorder),
+                                  lv_color_hex(::ui::theme::widgets::kBorder),
                                   LV_PART_MAIN);
     lv_obj_set_style_radius(panel, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_all(panel, compact ? 6 : 8, LV_PART_MAIN);
@@ -231,7 +231,7 @@ bool open(State& state, lv_obj_t* parent, const Config& config)
 
     lv_obj_t* title = lv_label_create(panel);
     ::ui::i18n::set_label_text(title, config.title ? config.title : "Search");
-    ::ui::components::two_pane_styles::apply_label_primary(title);
+    ::ui::components::widget_styles::apply_label_primary(title);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
 
     state.textarea = lv_textarea_create(panel);

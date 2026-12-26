@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "ui/components/two_pane_nav.h"
+#include "ui/components/page_navigation.h"
 
 namespace chat
 {
@@ -19,8 +19,7 @@ namespace message_list
 namespace input
 {
 
-using FocusColumn = ::ui::components::two_pane_nav::FocusColumn;
-using Controller = ::ui::components::two_pane_nav::Controller;
+using Controller = ::ui::components::page_navigation::Controller;
 
 void init(ChatMessageListScreen* screen, Controller* controller);
 void cleanup(Controller* controller);

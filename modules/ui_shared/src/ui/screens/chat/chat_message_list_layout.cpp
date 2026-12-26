@@ -7,7 +7,7 @@
 #include "ui/screens/chat/chat_message_list_layout.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/info_card.h"
-#include "ui/components/two_pane_layout.h"
+#include "ui/components/page_layout.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/ui_common.h"
@@ -200,12 +200,12 @@ void apply_single_line(lv_obj_t* label)
 
 lv_obj_t* create_root(lv_obj_t* parent)
 {
-    return ::ui::components::two_pane_layout::create_root(parent);
+    return ::ui::components::page_layout::create_root(parent);
 }
 
 lv_obj_t* create_content(lv_obj_t* parent)
 {
-    return ::ui::components::two_pane_layout::create_content_row(parent);
+    return ::ui::components::page_layout::create_content_row(parent);
 }
 
 lv_obj_t* create_filter_panel(lv_obj_t* parent,
@@ -216,16 +216,14 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
     const auto& profile = ::ui::page_profile::current();
     const Metrics metrics = current_metrics();
 
-    ::ui::components::two_pane_layout::SidePanelSpec panel_spec;
+    ::ui::components::page_layout::MenuPanelSpec panel_spec;
     panel_spec.width = metrics.filter_panel_width;
     panel_spec.pad_row = profile.filter_panel_pad_row;
-    panel_spec.margin_left = 0;
-    panel_spec.margin_right = 0;
-    lv_obj_t* panel = ::ui::components::two_pane_layout::create_side_panel(parent, panel_spec);
+    lv_obj_t* panel = ::ui::components::page_layout::create_menu_panel(parent, panel_spec);
 
     lv_obj_t* direct = lv_btn_create(panel);
     lv_obj_set_size(direct, LV_PCT(100), metrics.filter_button_height);
-    ::ui::components::two_pane_layout::make_non_scrollable(direct);
+    ::ui::components::page_layout::make_non_scrollable(direct);
     lv_obj_t* direct_label = lv_label_create(direct);
     ::ui::i18n::set_label_text(direct_label, "Direct");
     style_filter_label(direct_label);
@@ -233,7 +231,7 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
 
     lv_obj_t* broadcast = lv_btn_create(panel);
     lv_obj_set_size(broadcast, LV_PCT(100), metrics.filter_button_height);
-    ::ui::components::two_pane_layout::make_non_scrollable(broadcast);
+    ::ui::components::page_layout::make_non_scrollable(broadcast);
     lv_obj_t* broadcast_label = lv_label_create(broadcast);
     ::ui::i18n::set_label_text(broadcast_label, broadcast_filter_text());
     style_filter_label(broadcast_label);
@@ -241,7 +239,7 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
 
     lv_obj_t* team = lv_btn_create(panel);
     lv_obj_set_size(team, LV_PCT(100), metrics.filter_button_height);
-    ::ui::components::two_pane_layout::make_non_scrollable(team);
+    ::ui::components::page_layout::make_non_scrollable(team);
     lv_obj_t* team_label = lv_label_create(team);
     ::ui::i18n::set_label_text(team_label, "Team");
     style_filter_label(team_label);
@@ -258,13 +256,13 @@ lv_obj_t* create_list_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
 
-    ::ui::components::two_pane_layout::MainPanelSpec panel_spec;
+    ::ui::components::page_layout::MainPanelSpec panel_spec;
     panel_spec.pad_all = profile.large_touch_hitbox ? 6 : 3;
     panel_spec.pad_row = profile.list_panel_pad_row;
     panel_spec.pad_left = profile.list_panel_pad_left;
     panel_spec.pad_right = profile.list_panel_pad_right;
     panel_spec.scrollbar_mode = LV_SCROLLBAR_MODE_AUTO;
-    return ::ui::components::two_pane_layout::create_main_panel(parent, panel_spec);
+    return ::ui::components::page_layout::create_main_panel(parent, panel_spec);
 }
 
 } // namespace
@@ -305,7 +303,7 @@ MessageItemWidgets create_message_item(lv_obj_t* parent)
     else
     {
         lv_obj_set_size(w.btn, LV_PCT(100), metrics.list_item_height);
-        ::ui::components::two_pane_layout::make_non_scrollable(w.btn);
+        ::ui::components::page_layout::make_non_scrollable(w.btn);
         lv_obj_set_flex_flow(w.btn, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(w.btn,
                               LV_FLEX_ALIGN_START,

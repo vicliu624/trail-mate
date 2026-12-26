@@ -1,6 +1,6 @@
 /**
  * @file contacts_page_input.h
- * @brief Contacts page input handling for the shared two-pane navigator
+ * @brief Contacts input for the shared content and popup menu controller
  */
 
 #pragma once
@@ -16,9 +16,7 @@ void cleanup_contacts_input();
 void contacts_input_on_ui_refreshed();
 
 /**
- * Move focus to the filter column or the list column.
- * The filter column contains the visible mode buttons plus the top back button.
- * The list column contains list items, the inline list Back item, and optional pager buttons.
+ * Open the category menu or return focus to the contact list.
  */
 void contacts_focus_to_filter();
 void contacts_focus_to_list();

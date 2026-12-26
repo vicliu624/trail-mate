@@ -157,29 +157,16 @@ void render_chat_compose_page(ChatFlowState& flow, const char* title_prefix)
 
         s_compose_page.textarea = lv_textarea_create(s_compose_page.body);
         lv_obj_set_pos(s_compose_page.textarea, kMargin, 30);
-#if TRAIL_MATE_PHONE_UI
-        lv_obj_set_size(s_compose_page.textarea, kContentWidth, 128);
+        lv_obj_set_size(s_compose_page.textarea, kContentWidth, TRAIL_MATE_PHONE_UI ? 128 : 112);
         style_compose_textarea(s_compose_page.textarea);
         lv_textarea_set_max_length(s_compose_page.textarea, 120);
-        lv_textarea_set_placeholder_text(s_compose_page.textarea, "Write a message");
+        lv_textarea_set_placeholder_text(s_compose_page.textarea, TRAIL_MATE_PHONE_UI ? "Write a message" : "TYPE MESSAGE");
         lv_textarea_set_text(s_compose_page.textarea, flow.draft);
         lv_obj_add_event_cb(s_compose_page.textarea, on_compose_key, LV_EVENT_KEY, nullptr);
 
         s_compose_page.help = create_text(s_compose_page.body, kContentWidth);
-        lv_obj_set_pos(s_compose_page.help, kMargin, 170);
-        set_text(s_compose_page.help, "Cancel keeps your draft.");
-#else
-        lv_obj_set_size(s_compose_page.textarea, kContentWidth, 112);
-        style_compose_textarea(s_compose_page.textarea);
-        lv_textarea_set_max_length(s_compose_page.textarea, 120);
-        lv_textarea_set_placeholder_text(s_compose_page.textarea, "TYPE MESSAGE");
-        lv_textarea_set_text(s_compose_page.textarea, flow.draft);
-        lv_obj_add_event_cb(s_compose_page.textarea, on_compose_key, LV_EVENT_KEY, nullptr);
-
-        s_compose_page.help = create_text(s_compose_page.body, kContentWidth);
-        lv_obj_set_pos(s_compose_page.help, kMargin, 150);
-        set_text(s_compose_page.help, "TAP CANCEL TO SAVE DRAFT");
-#endif
+        lv_obj_set_pos(s_compose_page.help, kMargin, TRAIL_MATE_PHONE_UI ? 170 : 150);
+        set_text(s_compose_page.help, TRAIL_MATE_PHONE_UI ? "Cancel keeps your draft." : "TAP CANCEL TO SAVE DRAFT");
 
         if (app_g != nullptr)
         {
@@ -237,7 +224,8 @@ bool handle_chat_compose_action(Action action,
             set_notice("TYPE A MESSAGE FIRST");
             return true;
         }
-        if (!model->sendMessage(text).ok)
+        const auto result = model->sendMessage(text);
+        if (!result.ok)
         {
             set_notice("SEND REJECTED");
             return true;
@@ -245,7 +233,9 @@ bool handle_chat_compose_action(Action action,
 
         leave_chat_compose_page(flow, false);
         flow.route = ChatRoute::Conversation;
-        set_notice(return_notice ? return_notice : "MESSAGE QUEUED");
+        set_notice(result.failure == ::ui::UiActionFailure::StorageError
+                       ? "SENT; HISTORY NOT SAVED"
+                       : (return_notice ? return_notice : "MESSAGE QUEUED"));
         return true;
     }
     default:

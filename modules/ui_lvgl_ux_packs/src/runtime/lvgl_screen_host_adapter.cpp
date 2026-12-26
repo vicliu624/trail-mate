@@ -1,7 +1,5 @@
 #include "ui_lvgl_ux_packs/runtime/lvgl_screen_host_adapter.h"
 
-#include "ui_lvgl_ux_packs/runtime/compatibility_screen_factory.h"
-
 namespace ui_lvgl_ux
 {
 namespace
@@ -17,19 +15,19 @@ void clearEntry(LvglScreenHostEntry& out)
 } // namespace
 
 bool LvglScreenHostAdapter::resolve(ui::menu::MenuScreenId screen_id,
+                                    const ui::screen::ScreenBindingRegistry& bindings,
                                     LvglScreenHostEntry& out) const
 {
-    CompatibilityScreenFactory factory;
-    CompatibilityScreenDescriptor descriptor;
-    if (!factory.describe(screen_id, descriptor))
+    const auto* binding = bindings.find(screen_id);
+    if (!binding || !binding->available || !binding->binding_id || !binding->binding_id[0])
     {
         clearEntry(out);
         return false;
     }
 
-    out.screen_id = descriptor.screen_id;
-    out.binding_id = descriptor.binding_id;
-    out.available = descriptor.available;
+    out.screen_id = binding->screen_id;
+    out.binding_id = binding->binding_id;
+    out.available = binding->available;
     return true;
 }
 

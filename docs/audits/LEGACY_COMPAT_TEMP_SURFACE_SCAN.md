@@ -473,7 +473,7 @@ must be interpreted through `LEGACY_COMPAT_TEMP_SURFACE_INVENTORY.md`.
 | `modules/ui_shared/README.md` | `legacy` |
 | `modules/ui_shared/include/ui/assets/fonts/font_utils.h` | `fallback` |
 | `modules/ui_shared/include/ui/assets/fonts/fonts.h` | `compat`, `compatibility`, `legacy` |
-| `modules/ui_shared/include/ui/components/two_pane_nav.h` | `adapter` |
+| `modules/ui_shared/include/ui/components/page_navigation.h` | `adapter` |
 | `modules/ui_shared/include/ui/localization.h` | `fallback` |
 | `modules/ui_shared/include/ui/map_tiles/legacy_filesystem_map_tile_source.h` | `legacy` |
 | `modules/ui_shared/include/ui/presentation_sources/chat_presentation_source.h` | `adapter` |
@@ -507,7 +507,7 @@ must be interpreted through `LEGACY_COMPAT_TEMP_SURFACE_INVENTORY.md`.
 | `modules/ui_shared/include/ui/team_actions/team_runtime_adapters.h` | `adapter` |
 | `modules/ui_shared/include/ui/team_presence/team_presence_model.h` | `fallback` |
 | `modules/ui_shared/library.json` | `adapter`, `legacy` |
-| `modules/ui_shared/src/ui/components/two_pane_nav.cpp` | `adapter` |
+| `modules/ui_shared/src/ui/components/page_navigation.cpp` | `adapter` |
 | `modules/ui_shared/src/ui/i18n/resource_pack_registry.cpp` | `fallback`, `legacy`, `probe`, `shim` |
 | `modules/ui_shared/src/ui/page/page_profile.cpp` | `fallback` |
 | `modules/ui_shared/src/ui/presentation_sources/chat_presentation_source.cpp` | `adapter` |

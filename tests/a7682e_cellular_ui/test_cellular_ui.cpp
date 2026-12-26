@@ -53,6 +53,13 @@ struct TestPort final : CellularPort
         if (!status.enabled) status.data_ready = false;
         return true;
     }
+    bool setCellularEnabled(bool enabled) override
+    {
+        settings.enabled = enabled;
+        status.enabled = enabled && !status.airplane_mode;
+        if (!status.enabled) status.data_ready = false;
+        return true;
+    }
     bool setMobileData(bool enabled) override
     {
         ++data_requests;
@@ -682,7 +689,12 @@ void wireless()
     refresh();
     CHECK(label(focused(), "Synced"));
     capture("time-synced");
+    // Simulate a separate settings writer after the page captured its draft.
+    const auto previous_port = port.settings.smtp_port;
+    port.settings.smtp_port = 2525;
     select("Mobile network");
+    CHECK(port.settings.smtp_port == 2525);
+    port.settings.smtp_port = previous_port;
     CHECK(!port.settings.enabled && !port.flight_requests && port.status.data_enabled);
     capture("wireless-off");
     select("Mobile network");

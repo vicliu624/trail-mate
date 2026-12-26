@@ -22,11 +22,6 @@ struct TrackerPageState
         Route = 1,
         Navigation = 2
     };
-    enum class FocusColumn : uint8_t
-    {
-        Mode = 0,
-        Main = 1
-    };
 
     lv_obj_t* root = nullptr;
     lv_obj_t* header = nullptr;
@@ -79,7 +74,6 @@ struct TrackerPageState
 
     ::ui::widgets::TopBar top_bar{};
     Mode mode = Mode::Record;
-    FocusColumn focus_col = FocusColumn::Mode;
     int selected_record_idx = -1;
     std::string selected_record{};
     int selected_route_idx = -1;

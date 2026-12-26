@@ -674,21 +674,6 @@ bool extract_tag_text(const std::string& line, const char* tag, std::string& out
     return true;
 }
 
-void append_preview_route_point(double lat, double lon, double altitude_m, bool has_altitude, bool break_before)
-{
-    if (!std::isfinite(lat) || !std::isfinite(lon))
-    {
-        return;
-    }
-    RoutePreviewPoint point{};
-    point.lat = lat;
-    point.lon = lon;
-    point.altitude_m = altitude_m;
-    point.has_altitude = has_altitude && std::isfinite(altitude_m);
-    point.break_before = break_before;
-    s_preview_route_points.push_back(point);
-}
-
 bool append_pending_images(std::string url,
                            double lat,
                            double lon,
@@ -722,62 +707,6 @@ double preview_distance_m(const RoutePreviewPoint& a, const RoutePreviewPoint& b
     const double h = (sin_lat * sin_lat) +
                      std::cos(lat1) * std::cos(lat2) * (sin_lon * sin_lon);
     return 2.0 * kEarthRadiusM * std::atan2(std::sqrt(h), std::sqrt(std::max(0.0, 1.0 - h)));
-}
-
-void refresh_preview_metrics()
-{
-    s_preview_metrics = RoutePreviewMetrics{};
-    bool have_altitude = false;
-    double previous_altitude = 0.0;
-    bool have_previous = false;
-    const RoutePreviewPoint* previous_point = nullptr;
-    for (const auto& point : s_preview_route_points)
-    {
-        if (point.break_before) previous_point = nullptr, have_previous = false;
-        if (previous_point)
-        {
-            const double distance = preview_distance_m(*previous_point, point);
-            if (std::isfinite(distance))
-            {
-                s_preview_metrics.distance_m += distance;
-            }
-        }
-        previous_point = &point;
-
-        if (!point.has_altitude || !std::isfinite(point.altitude_m))
-        {
-            have_previous = false;
-            continue;
-        }
-        if (!have_altitude)
-        {
-            s_preview_metrics.min_altitude_m = point.altitude_m;
-            s_preview_metrics.max_altitude_m = point.altitude_m;
-            have_altitude = true;
-        }
-        else
-        {
-            s_preview_metrics.min_altitude_m =
-                std::min(s_preview_metrics.min_altitude_m, point.altitude_m);
-            s_preview_metrics.max_altitude_m =
-                std::max(s_preview_metrics.max_altitude_m, point.altitude_m);
-        }
-        if (have_previous)
-        {
-            const double delta = point.altitude_m - previous_altitude;
-            if (delta > 0.0)
-            {
-                s_preview_metrics.ascent_m += delta;
-            }
-            else
-            {
-                s_preview_metrics.descent_m += -delta;
-            }
-        }
-        previous_altitude = point.altitude_m;
-        have_previous = true;
-        ++s_preview_metrics.altitude_count;
-    }
 }
 
 void assign_preview_image_paths()
@@ -3026,7 +2955,7 @@ void set_mode(TrackerPageState::Mode mode)
         update_route_status();
         update_route_page();
     }
-    if (state.focus_col == TrackerPageState::FocusColumn::Main)
+    if (tracker::ui::input::tracker_content_active())
     {
         tracker::ui::input::tracker_input_on_ui_refreshed();
     }
@@ -3298,7 +3227,7 @@ void update_item_card()
     if (index < 0) lv_obj_add_state(state.card_actions, LV_STATE_DISABLED);
     else lv_obj_clear_state(state.card_actions, LV_STATE_DISABLED);
     if (!recording) update_route_status();
-    if (state.focus_col == TrackerPageState::FocusColumn::Main && !is_any_modal_open())
+    if (tracker::ui::input::tracker_content_active() && !is_any_modal_open())
     {
         tracker::ui::input::tracker_input_on_ui_refreshed();
     }

@@ -20,11 +20,12 @@ struct SnapshotStore final : team::ui::ITeamUiSnapshotStore
 struct LogStore final : team::ui::ITeamUiChatLogStore
 {
     unsigned appends = 0;
+    bool saved = true;
     bool appendText(const team::TeamId&, uint32_t, bool, uint32_t, const std::string&) override { return false; }
     bool appendStructured(const team::TeamId&, uint32_t, bool, uint32_t, team::proto::TeamChatType, const std::vector<uint8_t>&) override
     {
         ++appends;
-        return true;
+        return saved;
     }
     bool loadRecent(const team::TeamId&, size_t, std::vector<team::ui::TeamChatLogEntry>&) override { return true; }
 } log_store;
@@ -151,8 +152,27 @@ int main()
            writer.binary({operation, 16}) && writer.array(4) && writer.unsignedInteger(1) && writer.unsignedInteger(2) &&
            writer.unsignedInteger(2) && writer.binary({team_store.value.team_id.data(), 8}) && writer.text("Team common path"));
     body.assign(output, output + writer.size());
+    log_store.saved = false;
     assert(command(Operation::ChatSend, deferred) == Status::Ok);
     pump(true);
     assert(team_sends == 1 && team_message_id != 0 && log_store.appends == 1);
+    bool found = false;
+    for (const auto& item : fake_nvs::durable)
+    {
+        SubmissionRecord record;
+        if (decodeRecord({item.second.data(), item.second.size()}, record) && record.operation[0] == 4)
+        {
+            found = true;
+            assert(record.state == SubmissionState::Submitted);
+            assert(record.failure == (0x4000U | uint16_t(ui::UiActionFailure::StorageError)));
+            uint32_t recorded_id = 0;
+            for (unsigned i = 0; i < 4; ++i) recorded_id |= uint32_t(record.message[i]) << (i * 8);
+            assert(recorded_id == team_message_id);
+        }
+    }
+    assert(found);
+    assert(command(Operation::ChatSend, deferred) == Status::Ok);
+    pump(true);
+    assert(team_sends == 1 && log_store.appends == 1); // Partial success must not resend.
     reboot();
 }

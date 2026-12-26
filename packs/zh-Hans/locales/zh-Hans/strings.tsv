@@ -720,13 +720,17 @@ Requesting download mode	正在请求下载模式
 Resetting mesh...	正在重置网状网络...
 Resetting nodes...	正在重置节点...
 Restoring settings...	正在恢复设置...
+Delete group and shared key %s?	删除群组及共享密钥 %s？
+Reticulum Group	Reticulum 群组
 Reticulum Peer	Reticulum 对等节点
+Shared key: 64 or 128 hex digits	共享密钥：64 或 128 位十六进制数
 Route Preview	路线预览
 Scanning Wi-Fi...	正在扫描 Wi-Fi...
 Settings restored	设置已恢复
 Settings saved to SD	设置已保存到 SD 卡
 Start failed	启动失败
 Unable to apply GPS setting	无法应用 GPS 设置
+Unable to apply setting	无法应用设置
 Updating chat storage	正在更新聊天存储
 Updating network list	正在更新网络列表
 Wi-Fi connect failed	Wi-Fi 连接失败

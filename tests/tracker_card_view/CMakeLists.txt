@@ -23,7 +23,7 @@ enable_testing()
 add_test(NAME tracker_card_view_contract COMMAND tracker_card_view_contract)
 add_executable(bottom_bar_contract test_bottom_bar.cpp
     ${REPO}/modules/ui_shared/src/ui/components/bottom_bar.cpp
-    ${REPO}/modules/ui_shared/src/ui/components/two_pane_nav.cpp)
+    ${REPO}/modules/ui_shared/src/ui/components/page_navigation.cpp)
 target_include_directories(bottom_bar_contract PRIVATE ${REPO}/modules/ui_shared/include ${LVGL_DIR} ${REPO}/tests/contacts_card_view)
 target_compile_definitions(bottom_bar_contract PRIVATE LV_CONF_INCLUDE_SIMPLE)
 target_link_libraries(bottom_bar_contract PRIVATE ${LVGL_LIBRARY})

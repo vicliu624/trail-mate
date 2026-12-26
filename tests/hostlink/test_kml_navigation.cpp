@@ -12,26 +12,12 @@ namespace platform::ui::device
 bool sd_ready() { return true; }
 } // namespace platform::ui::device
 constexpr size_t kMaxTrackOverlayPoints = 96;
-constexpr double kEarthRadiusM = 6371000;
 // clang-format off
 #include "image_ui_navigation_route_structs_actual.inc"
 TrackPointBuffer s_track_points;
 enum class TrackOverlayFileKind { Route, Track };
 bool s_track_overlay_active = true;
 TrackOverlayFileKind s_track_overlay_kind = TrackOverlayFileKind::Route;
-bool route_deviation_mode_active() { return s_track_overlay_active && !s_track_points.empty(); }
-double degrees_to_radians(double d) { return d * 0.017453292519943295; }
-#include "image_ui_navigation_route_projection_actual.inc"
-double route_point_distance_m(const TrackOverlayPoint& a, const TrackOverlayPoint& b)
-{
-    const auto la = degrees_to_radians(a.lat), lb = degrees_to_radians(b.lat);
-    const auto x = std::sin((lb-la)/2), y = std::sin(degrees_to_radians(b.lon-a.lon)/2);
-    const auto h = std::clamp(x*x+std::cos(la)*std::cos(lb)*y*y,0.0,1.0);
-    return 2*kEarthRadiusM*std::atan2(std::sqrt(h),std::sqrt(1-h));
-}
-#include "image_ui_navigation_route_load_actual.inc"
-#include "image_ui_navigation_route_samples_actual.inc"
-#include "image_ui_navigation_route_nearest_actual.inc"
 #include "image_ui_navigation_route_overlay_actual.inc"
 // clang-format on
 static std::string document(const std::string& body)
@@ -41,7 +27,7 @@ static std::string document(const std::string& body)
 static bool load(const std::string& text, TrackPointBuffer& points, ElevationSampleBuffer& samples, TrackElevationMetrics& metrics)
 {
     kml_reader_fake::files["A:/route.kml"] = text;
-    return load_kml_track_points("/route.kml", points, metrics, samples);
+    return ui::support::projectKmlRoute("/route.kml", points, samples, metrics, kMaxTrackOverlayPoints) && !points.empty();
 }
 int main()
 {
@@ -53,8 +39,7 @@ int main()
     assert(points.size() == 4 && samples.size() == 4 && points[2].break_before && samples[2].break_before);
     assert(metrics.ascent_m == 20 && metrics.altitude_count == 4 && samples.back().distance_m < 225 && samples.back().distance_m > 220);
     s_track_points = std::move(points);
-    double distance = 0;
-    assert(nearest_route_distance_m(0, 0.5, distance) && distance > 50000); // gap is not a nearest segment
+    // The same gap is checked against the live matcher in test_kml_navigation_match.
     ui::map::MapOverlaySnapshot overlay;
     append_track_overlay(overlay);
     assert(overlay.item_count == 4 && (overlay.items[2].path_flags & 2));

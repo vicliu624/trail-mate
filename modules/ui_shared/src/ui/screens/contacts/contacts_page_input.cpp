@@ -6,7 +6,7 @@
 #include "ui/screens/contacts/contacts_page_input.h"
 
 #include "ui/components/air_status_footer.h"
-#include "ui/components/two_pane_nav.h"
+#include "ui/components/page_navigation.h"
 #include "ui/screens/contacts/contacts_filter_profile.h"
 #include "ui/screens/contacts/contacts_page_components.h"
 #include "ui/screens/contacts/contacts_state.h"
@@ -14,10 +14,9 @@
 namespace
 {
 
-using Adapter = ::ui::components::two_pane_nav::Adapter;
-using BackPlacement = ::ui::components::two_pane_nav::BackPlacement;
+using Adapter = ::ui::components::page_navigation::Adapter;
 
-static ::ui::components::two_pane_nav::Controller s_controller{};
+static ::ui::components::page_navigation::Controller s_controller{};
 
 static int mode_to_index(contacts::ui::ContactsMode mode)
 {
@@ -183,15 +182,10 @@ static bool handle_filter_activate(void* /*ctx*/, lv_obj_t* focused)
     return activate_contacts_filter(focused);
 }
 
-static void handle_column_changed(void* /*ctx*/,
-                                  ::ui::components::two_pane_nav::FocusColumn column)
+static void handle_menu_changed(void* /*ctx*/, bool open)
 {
-    lv_group_set_editing(s_controller.group(), contacts::ui::uses_node_card() &&
-                                                   column == ::ui::components::two_pane_nav::FocusColumn::List);
-    if (column == ::ui::components::two_pane_nav::FocusColumn::List)
-    {
-        contacts::ui::g_contacts_state.focused_filter_mode_valid = false;
-    }
+    lv_group_set_editing(s_controller.group(), contacts::ui::uses_node_card() && !open);
+    if (!open) contacts::ui::g_contacts_state.focused_filter_mode_valid = false;
 }
 
 static bool handle_list_enter(void* /*ctx*/, lv_obj_t* focused)
@@ -236,8 +230,8 @@ static Adapter make_adapter()
     adapter.get_list_back_button = get_list_back_button;
     adapter.handle_filter_activate = handle_filter_activate;
     adapter.handle_list_enter = handle_list_enter;
-    adapter.on_column_changed = handle_column_changed;
-    adapter.filter_top_back_placement = BackPlacement::Trailing;
+    adapter.on_menu_changed = handle_menu_changed;
+    adapter.menu_back_last = true;
     return adapter;
 }
 
@@ -260,12 +254,12 @@ void contacts_input_on_ui_refreshed()
 
 void contacts_focus_to_filter()
 {
-    s_controller.focus_filter();
+    s_controller.open_menu();
 }
 
 void contacts_focus_to_list()
 {
-    s_controller.focus_list();
+    s_controller.focus_content();
 }
 
 lv_group_t* contacts_input_get_group()

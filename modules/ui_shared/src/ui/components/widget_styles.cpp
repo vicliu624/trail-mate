@@ -1,4 +1,4 @@
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 
 #include "ui/page/page_profile.h"
 
@@ -6,24 +6,23 @@
 #include "esp_log.h"
 #endif
 
-namespace ui::components::two_pane_styles
+namespace ui::components::widget_styles
 {
+using namespace ::ui::theme::widgets;
 namespace
 {
 
 #if defined(ESP_PLATFORM)
-constexpr const char* kLogTag = "two-pane-style";
+constexpr const char* kLogTag = "widget-styles";
 #endif
 
 bool s_inited = false;
 
-lv_style_t s_panel_side;
 lv_style_t s_panel_main;
 lv_style_t s_container_main;
 
 lv_style_t s_btn_basic;
 lv_style_t s_btn_filter_checked;
-lv_style_t s_btn_filter_focused;
 
 lv_style_t s_item_base;
 lv_style_t s_item_focused;
@@ -48,13 +47,6 @@ void init_once()
 #if defined(ESP_PLATFORM)
     ESP_LOGI(kLogTag, "init_once");
 #endif
-
-    lv_style_init(&s_panel_side);
-    lv_style_set_bg_opa(&s_panel_side, LV_OPA_TRANSP);
-    lv_style_set_border_width(&s_panel_side, 0);
-    lv_style_set_pad_all(&s_panel_side, 3);
-    lv_style_set_radius(&s_panel_side, 0);
-    lv_style_set_shadow_width(&s_panel_side, 0);
 
     lv_style_init(&s_panel_main);
     lv_style_set_bg_opa(&s_panel_main, LV_OPA_TRANSP);
@@ -82,10 +74,6 @@ void init_once()
     lv_style_set_bg_opa(&s_btn_filter_checked, LV_OPA_COVER);
     lv_style_set_bg_color(&s_btn_filter_checked, lv_color_hex(kAccent));
 
-    lv_style_init(&s_btn_filter_focused);
-    lv_style_set_bg_opa(&s_btn_filter_focused, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_btn_filter_focused, lv_color_hex(kAccent));
-
     lv_style_init(&s_item_base);
     lv_style_set_bg_opa(&s_item_base, LV_OPA_COVER);
     lv_style_set_bg_color(&s_item_base, lv_color_hex(kMainPanelBg));
@@ -108,10 +96,9 @@ void init_once()
     lv_style_set_text_color(&s_label_accent, lv_color_hex(kAccent));
 }
 
-void apply_panel_side(lv_obj_t* obj)
+void apply_menu_panel(lv_obj_t* obj)
 {
-    init_once();
-    lv_obj_add_style(obj, &s_panel_side, 0);
+    apply_panel_main(obj);
 }
 
 void apply_panel_main(lv_obj_t* obj)
@@ -137,8 +124,8 @@ void apply_btn_filter(lv_obj_t* btn)
     init_once();
     lv_obj_add_style(btn, &s_btn_basic, LV_PART_MAIN);
     lv_obj_add_style(btn, &s_btn_filter_checked, selector_for_state(LV_STATE_CHECKED));
-    lv_obj_add_style(btn, &s_btn_filter_focused, selector_for_state(LV_STATE_FOCUSED));
-    lv_obj_add_style(btn, &s_btn_filter_focused, selector_for_state(LV_STATE_FOCUS_KEY));
+    lv_obj_add_style(btn, &s_btn_filter_checked, selector_for_state(LV_STATE_FOCUSED));
+    lv_obj_add_style(btn, &s_btn_filter_checked, selector_for_state(LV_STATE_FOCUS_KEY));
 }
 
 void apply_list_item(lv_obj_t* item)
@@ -167,4 +154,4 @@ void apply_label_accent(lv_obj_t* label)
     lv_obj_add_style(label, &s_label_accent, 0);
 }
 
-} // namespace ui::components::two_pane_styles
+} // namespace ui::components::widget_styles

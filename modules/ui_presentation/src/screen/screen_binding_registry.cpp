@@ -12,7 +12,8 @@ void ScreenBindingRegistry::clear()
 
 bool ScreenBindingRegistry::add(const ScreenBinding& binding)
 {
-    if (size_ >= kMaxBindings)
+    if (size_ >= kMaxBindings || find(binding.screen_id) != nullptr ||
+        (binding.available && (!binding.binding_id || !binding.binding_id[0])))
     {
         return false;
     }

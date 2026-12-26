@@ -15,20 +15,7 @@ class GpsServiceLocationSource final : public ILocationSource
   public:
     bool latestFix(LocationFix& out) const override
     {
-        const GpsState state = gps_get_data();
-        if (!state.valid)
-        {
-            out = {};
-            return false;
-        }
-        uint64_t epoch = 0;
-        const uint32_t now_epoch = sys::epoch_seconds_now();
-        if (now_epoch >= kMinValidEpochSeconds)
-        {
-            epoch = now_epoch;
-        }
-        out = locationFixFromGpsState(state, sys::millis_now(), epoch);
-        return true;
+        return GpsService::getInstance().getLocationFix(out);
     }
 };
 

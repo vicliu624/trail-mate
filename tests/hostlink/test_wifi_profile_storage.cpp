@@ -1,3 +1,4 @@
+#include "platform/esp/common/wifi_profile_store.h"
 #include "platform/ui/wifi_runtime.h"
 #include <cassert>
 #include <cstdio>
@@ -15,10 +16,8 @@ std::map<std::string, int> scalar;
 std::vector<std::string> writes;
 std::string failed_write, failed_read;
 bool uncertain_string_write = false;
-struct ScopedChangeBatch
-{
-    ~ScopedChangeBatch() {}
-};
+void begin_change_batch() {}
+void end_change_batch() {}
 bool put_string(const char*, const char* key, const char* value)
 {
     writes.emplace_back(key);
@@ -30,6 +29,17 @@ bool get_string(const char*, const char* key, std::string& value)
     const auto found = text.find(key);
     if (key == failed_read || found == text.end()) return false;
     value = found->second;
+    return true;
+}
+bool get_string_into(const char* ns, const char* key, char* out, std::size_t capacity, std::size_t* length)
+{
+    if (length) *length = 0;
+    if (!out || !capacity) return false;
+    out[0] = 0;
+    std::string value;
+    if (!get_string(ns, key, value) || value.size() >= capacity) return false;
+    std::memcpy(out, value.c_str(), value.size() + 1);
+    if (length) *length = value.size();
     return true;
 }
 void put_int(const char*, const char* key, int value)
@@ -65,19 +75,7 @@ struct RuntimeFixture
     std::size_t profile_count = 0, next_profile_index = 0, automatic_profile_attempts = 0;
     bool profiles_cached = true, config_cached = true;
 } s_runtime;
-void profile_key(char* out, std::size_t size, const char* field, std::size_t index)
-{
-    std::snprintf(out, size, "wifi_%s_%u", field, static_cast<unsigned>(index));
-}
 void copy_bounded(char* out, std::size_t size, const char* value) { std::snprintf(out, size, "%s", value); }
-void copy_text(char* out, std::size_t size, const char* value) { copy_bounded(out, size, value); }
-bool has_saved_credentials(const Config& value) { return value.ssid[0] != '\0'; }
-bool same_ssid(const Config& lhs, const Config& rhs) { return !std::strcmp(lhs.ssid, rhs.ssid); }
-void clear_profiles()
-{
-    for (auto& profile : s_runtime.profiles) profile = {};
-    s_runtime.profile_count = 0;
-}
 void upsert_profile_front(const Config& config)
 {
     s_runtime.profiles[0] = config;
@@ -209,8 +207,42 @@ void testWifiLegacyMigration()
     assert(store::text.at("wifi_pass_0") == "old-password"); // Existing new key wins.
 }
 
+void testWifiRuntimeRecovery()
+{
+    namespace profiles = platform::esp::common::wifi_profiles;
+    s_runtime = {};
+    store::text.clear();
+    store::scalar.clear();
+    store::failed_write.clear();
+    store::failed_read.clear();
+    store::text["wifi_ssid_0"] = "first";
+    store::text["wifi_pass_0"] = "legacy";
+    store::text["wifi_ssid_1"] = "first";
+    store::text["wifi_password_1"] = "ignored-duplicate";
+    store::text["wifi_ssid_2"] = "second";
+    store::text["wifi_ssid"] = "primary";
+    Config primary;
+    assert(profiles::loadRuntimeProfiles(primary, s_runtime.profiles, kWifiProfileCapacity,
+                                         s_runtime.profile_count, read_profile_from_store));
+    assert(s_runtime.profile_count == 3 && !std::strcmp(s_runtime.profiles[0].ssid, "first"));
+    assert(!std::strcmp(s_runtime.profiles[0].password, "legacy"));
+    assert(!std::strcmp(s_runtime.profiles[1].ssid, "second"));
+    assert(!std::strcmp(s_runtime.profiles[2].ssid, "primary"));
+    assert(!std::strcmp(primary.ssid, "primary"));
+    // Advertised counts retain the old boot policy; strict export is separately checked.
+    store::scalar["wifi_prof_count"] = 1;
+    store::text.erase("wifi_ssid");
+    assert(!profiles::loadRuntimeProfiles(primary, s_runtime.profiles, kWifiProfileCapacity,
+                                          s_runtime.profile_count, read_profile_from_store));
+    assert(s_runtime.profile_count == 1 && !std::strcmp(primary.ssid, "first"));
+    store::text["wifi_ssid_0"] = std::string(10000, 'x');
+    Config bounded;
+    assert(!read_profile_from_store(0, bounded));
+}
+
 int main()
 {
     testWifiStorageFailures();
     testWifiLegacyMigration();
+    testWifiRuntimeRecovery();
 }

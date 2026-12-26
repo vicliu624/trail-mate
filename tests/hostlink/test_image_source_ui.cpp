@@ -199,11 +199,8 @@ std::string route_asset_root_for_id(const std::string& id) { return "/routes/.tr
 #include "image_ui_preview_paths_actual.inc"
 
 #include "image_ui_preview_hint_actual.inc"
-#include "image_ui_preview_point_append_actual.inc"
 #include "image_ui_preview_refresh_actual.inc"
 #include "image_ui_preview_status_actual.inc"
-
-#include "image_ui_preview_metrics_actual.inc"
 
 #include "image_ui_preview_draw_points_actual.inc"
 #include "image_ui_preview_samples_actual.inc"
@@ -430,11 +427,11 @@ int main()
     assert(!preview::build_preview_map_line_points() && preview::s_preview_map_line_points.empty());
     assert(image_fake::last_caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     image_fake::allocation_fail = false;
-    preview::s_preview_route_points.clear();
-    assert(preview::s_preview_route_points.push_back({0, 0, 0, true, true}));
-    assert(preview::s_preview_route_points.push_back({0, 0.001, 0, false, false}));
-    assert(preview::s_preview_route_points.push_back({0, 0.002, 100, true, false}));
-    preview::refresh_preview_metrics();
+    kml_reader_fake::files["A:/routes/missing-altitude.kml"] =
+        "<kml><Placemark><LineString><altitudeMode>absolute</altitudeMode>"
+        "<coordinates>0,0,0 0.001,0 0.002,0,100</coordinates></LineString></Placemark></kml>";
+    assert(preview::load_route_preview_model("missing-altitude.kml"));
+    assert(preview::s_preview_metrics.altitude_count == 2);
     assert(preview::s_preview_metrics.ascent_m == 0);
     navigation::s_route_images.clear();
     preview::s_preview_images.clear();

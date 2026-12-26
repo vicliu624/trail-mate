@@ -1,7 +1,7 @@
 #include "ui/components/map_poi_search.h"
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/widgets/ime/ime_widget.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
@@ -182,7 +182,7 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uin
 {
     auto* object = lv_btn_create(parent);
     lv_obj_add_flag(object, LV_OBJ_FLAG_EVENT_BUBBLE);
-    two_pane_styles::apply_btn_basic(object);
+    widget_styles::apply_btn_basic(object);
     lv_obj_set_style_bg_color(object, lv_color_hex(0xffd59a), LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_color(object, lv_color_hex(0xd47a12), LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_width(object, 2, LV_STATE_FOCUS_KEY);
@@ -229,7 +229,7 @@ bool open(lv_obj_t* parent, double latitude, double longitude, Selection selecti
     lv_obj_set_size(state.overlay, LV_PCT(100), LV_PCT(100));
     lv_obj_add_flag(state.overlay, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_align(state.overlay, LV_ALIGN_CENTER, 0, 0);
-    two_pane_styles::apply_container_main(state.overlay);
+    widget_styles::apply_container_main(state.overlay);
     lv_obj_set_style_bg_opa(state.overlay, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(state.overlay, lv_color_hex(0xfff8ee), LV_PART_MAIN);
     lv_obj_set_style_text_color(state.overlay, lv_color_hex(0x30261c), LV_PART_MAIN);

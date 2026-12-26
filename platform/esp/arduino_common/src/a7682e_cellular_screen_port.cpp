@@ -131,6 +131,7 @@ class A7682eCellularScreenPort final : public CellularPort
     bool answer() override { return ::platform::ui::a7682e::answer(); }
     bool hangUp() override { return ::platform::ui::a7682e::hang_up(); }
     bool setAirplaneMode(bool enabled) override { return airplane_mode::request(enabled); }
+    bool setCellularEnabled(bool enabled) override { return set_user_enabled(enabled); }
     bool setMobileData(bool enabled) override { return set_data_enabled(enabled); }
     bool syncTime() override { return request_time_sync(); }
     bool setMuted(bool muted) override { return set_muted(muted); }

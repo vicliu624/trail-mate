@@ -1,5 +1,5 @@
 #include "ui/components/bottom_bar.h"
-#include "ui/components/two_pane_nav.h"
+#include "ui/components/page_navigation.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include <cassert>
@@ -78,7 +78,7 @@ int main()
         page.item = lv_btn_create(main);
         page.back = lv_btn_create(page.root);
         lv_obj_add_flag(page.back, LV_OBJ_FLAG_HIDDEN);
-        ui::components::two_pane_nav::Adapter adapter{};
+        ui::components::page_navigation::Adapter adapter{};
         adapter.ctx = &page;
         adapter.filter_panel = filters;
         adapter.build_info = info;
@@ -102,15 +102,17 @@ int main()
             ++page.activations;
             return true;
         };
-        ui::components::two_pane_nav::Controller controller;
+        ui::components::page_navigation::Controller controller;
         controller.init(adapter);
-        auto& menu = controller.raw_binding()->menu;
+        const auto& menu = controller.menu();
         lv_obj_update_layout(page.root);
         assert(lv_obj_get_width(main) == width);
         assert(!menu.is_open() && lv_obj_has_flag(filters, LV_OBJ_FLAG_HIDDEN));
+        assert(controller.content_active() && lv_group_get_focused(controller.group()) == page.item);
         const auto retained = lv_obj_get_child_count(page.root);
         lv_obj_send_event(menu.button(), LV_EVENT_CLICKED, nullptr);
         assert(menu.is_open() && lv_obj_get_width(filters) < 180);
+        assert(!controller.content_active());
         lv_area_t area{}, bar{};
         lv_obj_get_coords(filters, &area);
         lv_obj_get_coords(menu.button(), &bar);
@@ -125,26 +127,52 @@ int main()
         lv_obj_send_event(page.filters[1], LV_EVENT_CLICKED, nullptr);
         assert(page.activations == 1 && page.selected == 1 && !menu.is_open());
         assert(lv_obj_get_width(main) == width);
-        controller.focus_filter();
+        controller.open_menu();
         assert(menu.is_open() && lv_group_get_focused(controller.group()) == page.filters[1]);
         // Long translations grow within the viewport instead of clipping offscreen.
         lv_label_set_text(lv_obj_get_child(page.filters[0], 0), "Navigation auf der Karte laden und anzeigen");
-        menu.close();
-        menu.open();
+        controller.focus_content();
+        controller.open_menu();
         lv_obj_update_layout(filters);
         assert(lv_obj_get_width(filters) <= width - 8);
         const auto previous_info_builds = info_builds;
-        lv_obj_send_event(controller.raw_binding()->info_button, LV_EVENT_CLICKED, nullptr);
+        lv_obj_send_event(lv_obj_get_child(filters, -1), LV_EVENT_CLICKED, nullptr);
         assert(menu.in_submenu() && info_builds == previous_info_builds + 1);
         controller.on_ui_refreshed();
         assert(menu.in_submenu());
-        assert(menu.back() && !menu.in_submenu() && menu.is_open());
+        uint32_t back = LV_KEY_BACKSPACE;
+        lv_obj_send_event(lv_group_get_focused(controller.group()), LV_EVENT_KEY, &back);
+        assert(!menu.in_submenu() && menu.is_open());
         uint32_t escape = LV_KEY_ESC;
         lv_obj_send_event(page.filters[1], LV_EVENT_KEY, &escape);
         assert(!menu.is_open());
         assert(lv_obj_get_child_count(page.root) == retained);
         assert(page.activations == 1);
+        uint32_t shortcut = 'm';
+        lv_obj_send_event(page.item, LV_EVENT_KEY, &shortcut);
+        assert(menu.is_open() && lv_group_get_focused(controller.group()) == page.filters[1]);
+        uint32_t enter = LV_KEY_ENTER;
+        lv_obj_send_event(page.filters[1], LV_EVENT_KEY, &enter);
+        assert(page.activations == 2 && controller.content_active());
+        assert(lv_group_get_focused(controller.group()) == page.item);
+        controller.init(adapter);
+        controller.open_menu();
+        lv_obj_send_event(page.filters[2], LV_EVENT_CLICKED, nullptr);
+        assert(page.activations == 3 && page.selected == 2 && controller.content_active());
+        // Settings puts the top Back control before both content and menu items.
+        lv_obj_clear_flag(page.back, LV_OBJ_FLAG_HIDDEN);
+        adapter.get_top_back_button = [](void* p)
+        { return static_cast<Page*>(p)->back; };
+        adapter.content_back_first = true;
+        controller.init(adapter);
+        lv_group_focus_prev(controller.group());
+        assert(lv_group_get_focused(controller.group()) == page.back);
+        controller.open_menu();
+        lv_group_focus_obj(page.filters[0]);
+        lv_group_focus_prev(controller.group());
+        assert(lv_group_get_focused(controller.group()) == page.back);
         controller.cleanup();
+        assert(!controller.content_active() && !controller.group());
         lv_obj_del(page.root);
         lv_display_delete(display);
         std::printf("%dpx: full-width content, touch filter, focus, Info/back, close and object reuse passed.\n", width);

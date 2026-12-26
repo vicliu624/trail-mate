@@ -559,10 +559,20 @@ def check_team_chat_presentation_context() -> int:
     sink = "modules/ui_shared/src/ui/presentation_sources/team_chat_action_sink.cpp"
     if exists(sink):
         text = read_text(sink)
-        if "ITeamChatCommandPort" not in text:
-            failures += fail("TeamChatActionSink does not use ITeamChatCommandPort")
-        if "team_ui_chatlog_append_structured" not in text:
-            failures += fail("TeamChatActionSink does not append outgoing Team text projection")
+        if "commands_.sendText" not in text:
+            failures += fail("TeamChatActionSink must delegate sends to the shared Team command runtime")
+        for token in ["appendStructured", "sendTeamChat", "next_message_id_"]:
+            if token in strip_cpp_comments(text):
+                failures += fail(f"TeamChatActionSink duplicates shared send ownership: {token}")
+
+    command_runtime = "modules/ui_shared/src/ui/team_actions/team_chat_command_runtime.cpp"
+    if not exists(command_runtime):
+        failures += fail("missing shared Team command runtime")
+    else:
+        text = read_text(command_runtime)
+        for token in ["appendStructured", "sendTeamChat", "StorageError", "allocateMessageId"]:
+            if token not in text:
+                failures += fail(f"shared Team command runtime missing send policy: {token}")
 
     audit = "docs/audits/TEAM_CHAT_PRESENTATION_AUDIT.md"
     if exists(audit):

@@ -91,6 +91,7 @@ class CellularPort
     virtual void readSettings(CellularSettings& out) const = 0;
     virtual void readStatus(CellularStatus& out) const = 0;
     virtual bool saveSettings(const CellularSettings& settings) = 0;
+    virtual bool setCellularEnabled(bool enabled) = 0;
     virtual bool dial(const char* number) = 0;
     virtual bool answer() = 0;
     virtual bool hangUp() = 0;

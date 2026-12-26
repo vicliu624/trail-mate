@@ -19,7 +19,7 @@ using any of these older differences as a remediation requirement.
 | Surface | Cardputer Zero evidence | Difference from P4 |
 | --- | --- | --- |
 | Top-level pages | Ten routes in `cardputer_compact_manifest` and `CardputerCompactUxPack::buildScreens()` | P4 additionally declares GPS, Protocol Probe and SSTV. Cardputer tests explicitly exclude those three routes; this is an existing product restriction, not a missing menu widget. |
-| Chat, Contacts, Settings, Tracker | Shared bottom-bar menu navigation; current captures show full-width content and expandable menus | The legacy `two_pane_nav` identifier remains in source, but its menu initialization parks the former side panel. The identifier does not prove visible two-column navigation. |
+| Chat, Contacts, Settings, Tracker | Shared bottom-bar menu navigation; current captures show full-width content and expandable menus | The shared page navigation controller derives focus from the bottom menu and reuses the existing filter widgets. |
 | Keyboard menu selection | Shared menu now handles Up/Down and scrolls focused entries into view | Linux keypad events previously did not move between menu entries. Settings Radio and Extensions Uninstalled selection were reproduced after the fix. |
 | Extensions shortcut | `M` toggles the existing menu | Previously absent from the page key handler. |
 | Walkie Talkie | Reachable shared page, but `platform/linux/common/src/platform/ui/walkie_runtime.cpp` reports `CapabilityState::Simulated` and synthesizes levels | A rendered page does not establish a real audio/radio path. Product functionality remains incomplete. |

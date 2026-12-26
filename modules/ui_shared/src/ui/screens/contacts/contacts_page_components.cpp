@@ -1051,7 +1051,7 @@ void create_filter_panel(lv_obj_t* parent)
     g_contacts_state.filter_panel_visible = true;
 
     // Bind focus-only events here. Actual filter activation is routed through
-    // two_pane_nav so focus movement stays cheap on low-power targets.
+    // page_navigation so focus movement stays cheap on low-power targets.
     if (g_contacts_state.contacts_btn)
     {
         lv_obj_add_event_cb(g_contacts_state.contacts_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);

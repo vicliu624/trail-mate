@@ -5,7 +5,7 @@
 
 #include "ui/screens/settings/settings_page_input.h"
 
-#include "ui/components/two_pane_nav.h"
+#include "ui/components/page_navigation.h"
 #include "ui/screens/settings/settings_page_components.h"
 #include "ui/screens/settings/settings_state.h"
 
@@ -18,10 +18,9 @@ namespace input
 namespace
 {
 
-using Adapter = ::ui::components::two_pane_nav::Adapter;
-using BackPlacement = ::ui::components::two_pane_nav::BackPlacement;
+using Adapter = ::ui::components::page_navigation::Adapter;
 
-static ::ui::components::two_pane_nav::Controller s_controller{};
+static ::ui::components::page_navigation::Controller s_controller{};
 
 static constexpr bool use_touch_first_settings_mode()
 {
@@ -111,8 +110,7 @@ static Adapter make_adapter()
         adapter.handle_list_activate = handle_list_activate;
         adapter.handle_list_back_activate = handle_list_back_activate;
     }
-    adapter.filter_top_back_placement = BackPlacement::Leading;
-    adapter.list_top_back_placement = BackPlacement::Leading;
+    adapter.content_back_first = true;
     return adapter;
 }
 
@@ -135,12 +133,12 @@ void on_ui_refreshed()
 
 void focus_to_filter()
 {
-    s_controller.focus_filter();
+    s_controller.open_menu();
 }
 
 void focus_to_list()
 {
-    s_controller.focus_list();
+    s_controller.focus_content();
 }
 
 lv_group_t* get_group()

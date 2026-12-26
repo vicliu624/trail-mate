@@ -146,7 +146,7 @@ Do not:
 
 The first real code migration after the directory skeleton is `TwoPane` UI infrastructure:
 
-- `src/ui/components/two_pane_*` moved into `modules/ui_shared`
+- Shared page layout, navigation and widget styles moved into `modules/ui_shared`
 - PlatformIO now sees `modules/*` as a library root
 - IDF now includes `modules/ui_shared/include` and compiles `modules/ui_shared/src`
 

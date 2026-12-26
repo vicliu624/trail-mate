@@ -6,7 +6,7 @@
  */
 
 #include "ui/screens/tracker/tracker_page_layout.h"
-#include "ui/components/two_pane_layout.h"
+#include "ui/components/page_layout.h"
 #include "ui/page/page_profile.h"
 #include "ui/widgets/top_bar.h"
 
@@ -76,12 +76,12 @@ lv_obj_t* create_header(lv_obj_t* root)
 lv_obj_t* create_content(lv_obj_t* root)
 {
     const auto& profile = page_profile();
-    ::ui::components::two_pane_layout::ContentSpec spec;
+    ::ui::components::page_layout::ContentSpec spec;
     spec.pad_left = profile.content_pad_left;
     spec.pad_right = profile.content_pad_right;
     spec.pad_top = profile.content_pad_top;
     spec.pad_bottom = profile.content_pad_bottom;
-    return ::ui::components::two_pane_layout::create_content_row(root, spec);
+    return ::ui::components::page_layout::create_content_row(root, spec);
 }
 
 lv_obj_t* create_filter_panel(lv_obj_t* content, int width)

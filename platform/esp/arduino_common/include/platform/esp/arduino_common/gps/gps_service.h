@@ -10,6 +10,7 @@
 #include "gps/domain/gnss_satellite.h"
 #include "gps/domain/gps_diagnostics.h"
 #include "gps/domain/gps_state.h"
+#include "gps/domain/location_fix.h"
 #include "gps/domain/motion_config.h"
 #include "gps/motion_policy.h"
 #include "gps/usecase/gps_jitter_filter.h"
@@ -30,6 +31,7 @@ class GpsService
                uint32_t gps_interval_ms, const MotionConfig& motion_config,
                const GpsReceiverInitConfig& receiver_init_config = GpsReceiverInitConfig{});
     GpsState getData();
+    bool getLocationFix(LocationFix& out);
     bool getGnssSnapshot(GnssSatInfo* out, size_t max, size_t* out_count, GnssStatus* status);
     GpsDiagnosticsSnapshot getDiagnostics();
     uint32_t getCollectionInterval() const;

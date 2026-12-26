@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_presentation/menu/menu_model.h"
+#include "ui_presentation/screen/screen_binding_registry.h"
 
 namespace ui_lvgl_ux
 {
@@ -16,6 +17,7 @@ class LvglScreenHostAdapter
 {
   public:
     bool resolve(ui::menu::MenuScreenId screen_id,
+                 const ui::screen::ScreenBindingRegistry& bindings,
                  LvglScreenHostEntry& out) const;
 };
 

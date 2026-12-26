@@ -61,7 +61,7 @@ those pages. Other pages use a shared help popup with navigation instructions
 and the relevant app shortcuts. The popup owns keyboard/encoder input and
 restores the previous focus on close. Page teardown releases its PSRAM state,
 including when an input group was already destroyed. Map preserves the exact
-control that opened its help. Two-pane pages retain their selected control on
+control that opened its help. Pages with popup menus retain their selected control on
 background refresh and provide Menu/Back even with an empty list.
 
 All Pager Help dialogs, including launcher Help, use the shared dialog frame

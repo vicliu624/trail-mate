@@ -41,7 +41,7 @@ int main()
 
     trailmate::linux_sim::AsciiScreenHostAdapter screen_host;
     trailmate::linux_sim::AsciiScreenDescriptor screen;
-    assert(screen_host.resolve(route, screen));
+    assert(screen_host.resolve(route, *root.presentation().screen_bindings, screen));
     assert(screen.available);
     assert(screen.screen_id == ui::menu::MenuScreenId::Chat);
     assert(std::strcmp(screen.binding_id, "chat") == 0);

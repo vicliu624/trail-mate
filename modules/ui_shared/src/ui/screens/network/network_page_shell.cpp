@@ -10,9 +10,9 @@
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/components/floating_search_box.h"
+#include "ui/components/page_layout.h"
 #include "ui/components/shortcut_help_modal.h"
-#include "ui/components/two_pane_layout.h"
-#include "ui/components/two_pane_styles.h"
+#include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
@@ -270,8 +270,6 @@ struct NetworkPageState
     std::size_t history_pos = 0;
     DirectoryMode directory_mode = DirectoryMode::Announces;
     bool immersive = false;
-    bool directory_collapsed = true;
-    bool browser_collapsed = false;
     bool viewport_scroll_locked = false;
     bool suppress_history = false;
     bool cached_page_body_valid = false;
@@ -295,13 +293,13 @@ NetworkPageState* s_page_state = nullptr;
 
 #define g_state (*s_page_state)
 
-constexpr uint32_t kAmber = ::ui::components::two_pane_styles::kAccent;
+constexpr uint32_t kAmber = ::ui::theme::widgets::kAccent;
 constexpr uint32_t kAmberDark = 0xC98118;
-constexpr uint32_t kWarmBg = ::ui::components::two_pane_styles::kSidePanelBg;
-constexpr uint32_t kPanelBg = ::ui::components::two_pane_styles::kMainPanelBg;
-constexpr uint32_t kLine = ::ui::components::two_pane_styles::kBorder;
-constexpr uint32_t kText = ::ui::components::two_pane_styles::kTextPrimary;
-constexpr uint32_t kTextDim = ::ui::components::two_pane_styles::kTextMuted;
+constexpr uint32_t kWarmBg = ::ui::theme::widgets::kSurfaceBg;
+constexpr uint32_t kPanelBg = ::ui::theme::widgets::kMainPanelBg;
+constexpr uint32_t kLine = ::ui::theme::widgets::kBorder;
+constexpr uint32_t kText = ::ui::theme::widgets::kTextPrimary;
+constexpr uint32_t kTextDim = ::ui::theme::widgets::kTextMuted;
 constexpr uint32_t kTerminalBg = 0x050505;
 constexpr uint32_t kTerminalText = 0xE8E0CC;
 constexpr uint32_t kTerminalDim = 0x9A917F;
@@ -906,7 +904,7 @@ void style_chrome_button(lv_obj_t* btn, bool compact = true)
     {
         return;
     }
-    ::ui::components::two_pane_styles::apply_btn_basic(btn);
+    ::ui::components::widget_styles::apply_btn_basic(btn);
     lv_obj_set_style_radius(btn, 8, LV_PART_MAIN);
     lv_obj_set_style_bg_color(btn, lv_color_hex(kPanelBg), LV_PART_MAIN);
     lv_obj_set_style_bg_color(btn, lv_color_hex(kAmber), LV_STATE_FOCUSED);
@@ -1458,7 +1456,6 @@ void page_shortcut_event_cb(lv_event_t* event);
 void page_load_timer_cb(lv_timer_t* timer);
 void rebuild_focus_group(lv_obj_t* preferred = nullptr);
 void focus_browser_viewport();
-void focus_directory_panel();
 void focus_locked_viewport();
 void apply_layout_state();
 void open_node_list_page();
@@ -1514,8 +1511,6 @@ void reset_state_after_destroy()
     g_state.history_pos = 0;
     g_state.directory_mode = DirectoryMode::Announces;
     g_state.immersive = false;
-    g_state.directory_collapsed = true;
-    g_state.browser_collapsed = false;
     g_state.viewport_scroll_locked = false;
     g_state.suppress_history = false;
     g_state.cached_page_body_valid = false;
@@ -1575,7 +1570,7 @@ void add_visible_to_group(lv_obj_t* obj)
 
 void add_directory_focusables()
 {
-    if (g_state.immersive || g_state.directory_collapsed)
+    if (g_state.immersive)
     {
         return;
     }
@@ -1630,10 +1625,6 @@ void add_viewport_links_to_group()
 
 void add_browser_focusables()
 {
-    if (g_state.browser_collapsed && !g_state.immersive)
-    {
-        return;
-    }
     if (!g_state.immersive)
     {
         add_visible_to_group(g_state.address_area);
@@ -1701,7 +1692,6 @@ void rebuild_focus_group(lv_obj_t* preferred)
     {
         add_visible_to_group(g_state.top_bar.back_btn);
     }
-    add_directory_focusables();
     add_browser_focusables();
     add_visible_to_group(g_state.menu.button());
     set_default_group(app_g);
@@ -1712,40 +1702,6 @@ void focus_browser_viewport()
 {
     g_state.menu.close();
     rebuild_focus_group(g_state.viewport);
-}
-
-void focus_directory_panel()
-{
-    if (g_state.menu.button() && !g_state.menu.is_open())
-    {
-        g_state.menu.open();
-        return;
-    }
-    if (g_state.directory_collapsed)
-    {
-        return;
-    }
-    lv_obj_t* target = nullptr;
-    if (g_state.directory_list && lv_obj_is_valid(g_state.directory_list))
-    {
-        const uint32_t child_count = lv_obj_get_child_count(g_state.directory_list);
-        for (uint32_t index = 0; index < child_count; ++index)
-        {
-            lv_obj_t* child = lv_obj_get_child(g_state.directory_list, index);
-            if (child && lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE))
-            {
-                target = child;
-                break;
-            }
-        }
-    }
-    if (!target)
-    {
-        target = g_state.directory_mode == DirectoryMode::Favourites
-                     ? g_state.favourites_tab
-                     : g_state.announces_tab;
-    }
-    rebuild_focus_group(target);
 }
 
 void navigate_to_address(const char* address, bool push)
@@ -2069,7 +2025,7 @@ void add_terminal_spacer(lv_coord_t height = 3)
     lv_obj_t* spacer = lv_obj_create(g_state.viewport);
     lv_obj_set_size(spacer, LV_PCT(100), height);
     style_plain_container(spacer, kTerminalBg, LV_OPA_TRANSP);
-    ::ui::components::two_pane_layout::make_non_scrollable(spacer);
+    ::ui::components::page_layout::make_non_scrollable(spacer);
 }
 
 void add_terminal_link_text(const char* target, const char* label)
@@ -2349,7 +2305,7 @@ lv_obj_t* create_micron_row(MicronRenderState& state,
     lv_obj_set_style_pad_column(row, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
     apply_micron_row_align(row, micron_align_from_state(state));
-    ::ui::components::two_pane_layout::make_non_scrollable(row);
+    ::ui::components::page_layout::make_non_scrollable(row);
     return row;
 }
 
@@ -3197,7 +3153,7 @@ void render_micron_empty_line(MicronRenderState& state)
                                                              : state.default_bg,
                           state.style.bg != state.default_bg ? LV_OPA_COVER
                                                              : LV_OPA_TRANSP);
-    ::ui::components::two_pane_layout::make_non_scrollable(spacer);
+    ::ui::components::page_layout::make_non_scrollable(spacer);
 }
 
 void render_micron_line(const char* line, MicronRenderState& state)
@@ -4424,7 +4380,7 @@ lv_obj_t* create_directory_row(const char* title,
     lv_obj_set_style_pad_all(texts, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(texts, 1, LV_PART_MAIN);
     style_plain_container(texts, kPanelBg, LV_OPA_TRANSP);
-    ::ui::components::two_pane_layout::make_non_scrollable(texts);
+    ::ui::components::page_layout::make_non_scrollable(texts);
 
     lv_obj_t* title_label = lv_label_create(texts);
     set_label(title_label, title ? title : "--", kText, caption_font());
@@ -4751,25 +4707,10 @@ void search_button_event_cb(lv_event_t* event)
 void apply_layout_state()
 {
     const bool immersive = g_state.immersive;
-    const bool hide_directory = immersive || g_state.directory_collapsed;
-    const bool hide_browser = !g_state.menu.button() && !immersive && g_state.browser_collapsed;
     if (g_state.header)
     {
         immersive ? lv_obj_add_flag(g_state.header, LV_OBJ_FLAG_HIDDEN)
                   : lv_obj_clear_flag(g_state.header, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (g_state.directory_panel && !g_state.menu.button())
-    {
-        hide_directory ? lv_obj_add_flag(g_state.directory_panel, LV_OBJ_FLAG_HIDDEN)
-                       : lv_obj_clear_flag(g_state.directory_panel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_width(g_state.directory_panel,
-                         hide_browser ? LV_PCT(100) : resolve_directory_width());
-        lv_obj_set_flex_grow(g_state.directory_panel, hide_browser ? 1 : 0);
-    }
-    if (g_state.browser_panel)
-    {
-        hide_browser ? lv_obj_add_flag(g_state.browser_panel, LV_OBJ_FLAG_HIDDEN)
-                     : lv_obj_clear_flag(g_state.browser_panel, LV_OBJ_FLAG_HIDDEN);
     }
     if (g_state.bottom_bar)
     {
@@ -4793,9 +4734,6 @@ void apply_layout_state()
         lv_obj_set_style_pad_right(g_state.content, immersive ? 0 : 2, LV_PART_MAIN);
         lv_obj_set_style_pad_top(g_state.content, immersive ? 0 : 2, LV_PART_MAIN);
         lv_obj_set_style_pad_bottom(g_state.content, immersive ? 0 : 2, LV_PART_MAIN);
-        lv_obj_set_style_pad_column(g_state.content,
-                                    (hide_directory || hide_browser) ? 0 : 4,
-                                    LV_PART_MAIN);
     }
     if (g_state.browser_panel)
     {
@@ -4811,12 +4749,12 @@ void apply_layout_state()
     {
         lv_obj_set_style_radius(g_state.viewport, immersive ? 0 : 8, LV_PART_MAIN);
         lv_obj_set_style_border_width(g_state.viewport, immersive ? 0 : 1, LV_PART_MAIN);
-        if (app_g && !hide_browser)
+        if (app_g)
         {
             lv_group_focus_obj(g_state.viewport);
         }
     }
-    rebuild_focus_group(hide_browser ? g_state.directory_list : g_state.viewport);
+    rebuild_focus_group(g_state.viewport);
 }
 
 void toggle_immersive()
@@ -4831,41 +4769,8 @@ void open_node_list_page()
     {
         g_state.immersive = false;
     }
-    g_state.directory_collapsed = true;
-    g_state.browser_collapsed = false;
     apply_layout_state();
     navigate_to_address("home:/announces", true);
-}
-
-void toggle_browser_panel()
-{
-    if (g_state.menu.button())
-    {
-        g_state.menu.toggle();
-        return;
-    }
-    if (g_state.immersive)
-    {
-        g_state.immersive = false;
-    }
-    const bool hide_browser = !g_state.browser_collapsed;
-    g_state.browser_collapsed = hide_browser;
-    if (hide_browser)
-    {
-        g_state.directory_collapsed = false;
-    }
-    apply_layout_state();
-    ::ui::feedback::show_notice(g_state.browser_collapsed ? safe_tr("Browser hidden")
-                                                          : safe_tr("Browser shown"),
-                                1200);
-    if (g_state.browser_collapsed)
-    {
-        focus_directory_panel();
-    }
-    else
-    {
-        focus_browser_viewport();
-    }
 }
 
 bool is_help_shortcut_key(uint32_t key)
@@ -5243,26 +5148,21 @@ void page_shortcut_event_cb(lv_event_t* event)
     }
     if (is_browser_toggle_shortcut_key(key))
     {
-        toggle_browser_panel();
+        g_state.menu.toggle();
         lv_event_stop_processing(event);
         return;
     }
     if (key == LV_KEY_RIGHT && object_in_subtree(g_state.directory_panel, target))
     {
-        if (g_state.browser_collapsed)
-        {
-            g_state.browser_collapsed = false;
-            apply_layout_state();
-        }
         focus_browser_viewport();
         lv_event_stop_processing(event);
         return;
     }
     if (key == LV_KEY_LEFT && object_in_subtree(g_state.browser_panel, target))
     {
-        if (!g_state.directory_collapsed)
+        if (g_state.menu.is_open())
         {
-            focus_directory_panel();
+            rebuild_focus_group();
             lv_event_stop_processing(event);
         }
         return;
@@ -5411,12 +5311,8 @@ lv_coord_t resolve_directory_width()
 void create_directory_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::SidePanelSpec side_spec;
-    side_spec.width = resolve_directory_width();
-    side_spec.pad_row = profile.dense ? 3 : 5;
-    side_spec.scrollbar_mode = LV_SCROLLBAR_MODE_OFF;
     g_state.directory_panel =
-        ::ui::components::two_pane_layout::create_side_panel(parent, side_spec);
+        ::ui::components::page_layout::create_menu_panel(parent, {resolve_directory_width(), profile.dense ? 3 : 5, LV_SCROLLBAR_MODE_OFF});
     style_panel(g_state.directory_panel, kWarmBg);
     lv_obj_set_style_pad_all(g_state.directory_panel, profile.dense ? 3 : 5, LV_PART_MAIN);
     lv_obj_set_style_pad_row(g_state.directory_panel, profile.dense ? 3 : 5, LV_PART_MAIN);
@@ -5427,7 +5323,7 @@ void create_directory_panel(lv_obj_t* parent)
     lv_obj_set_flex_flow(g_state.directory_tabs, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(g_state.directory_tabs, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(g_state.directory_tabs, 3, LV_PART_MAIN);
-    ::ui::components::two_pane_layout::make_non_scrollable(g_state.directory_tabs);
+    ::ui::components::page_layout::make_non_scrollable(g_state.directory_tabs);
 
     g_state.favourites_tab = create_tab_button(g_state.directory_tabs,
                                                "Fav",
@@ -5474,12 +5370,12 @@ void create_directory_panel(lv_obj_t* parent)
 void create_browser_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::MainPanelSpec main_spec;
+    ::ui::components::page_layout::MainPanelSpec main_spec;
     main_spec.pad_all = profile.dense ? 2 : 3;
     main_spec.pad_row = profile.dense ? 3 : 5;
     main_spec.scrollbar_mode = LV_SCROLLBAR_MODE_OFF;
     g_state.browser_panel =
-        ::ui::components::two_pane_layout::create_main_panel(parent, main_spec);
+        ::ui::components::page_layout::create_main_panel(parent, main_spec);
     style_panel(g_state.browser_panel, kPanelBg);
 
     g_state.browser_toolbar = lv_obj_create(g_state.browser_panel);
@@ -5493,7 +5389,7 @@ void create_browser_panel(lv_obj_t* parent)
                           LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    ::ui::components::two_pane_layout::make_non_scrollable(g_state.browser_toolbar);
+    ::ui::components::page_layout::make_non_scrollable(g_state.browser_toolbar);
 
     const lv_coord_t button_size = profile.dense ? 22 : 26;
     const lv_coord_t rail_button_size = profile.dense ? 20 : 22;
@@ -5538,7 +5434,7 @@ void create_browser_panel(lv_obj_t* parent)
                           LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    ::ui::components::two_pane_layout::make_non_scrollable(g_state.browser_body);
+    ::ui::components::page_layout::make_non_scrollable(g_state.browser_body);
 
     g_state.viewport = lv_obj_create(g_state.browser_body);
     lv_obj_set_width(g_state.viewport, 0);
@@ -5576,7 +5472,7 @@ void create_browser_panel(lv_obj_t* parent)
                           LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    ::ui::components::two_pane_layout::make_non_scrollable(g_state.browser_rail);
+    ::ui::components::page_layout::make_non_scrollable(g_state.browser_rail);
 
     g_state.browser_back_btn = create_icon_button(g_state.browser_rail,
                                                   LV_SYMBOL_LEFT,
@@ -5623,19 +5519,19 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
     }
 
     const auto& profile = ::ui::page_profile::current();
-    ::ui::components::two_pane_layout::RootSpec root_spec;
+    ::ui::components::page_layout::RootSpec root_spec;
     root_spec.pad_row = profile.dense ? 1 : profile.top_content_gap;
-    g_state.root = ::ui::components::two_pane_layout::create_root(parent, root_spec);
+    g_state.root = ::ui::components::page_layout::create_root(parent, root_spec);
     lv_obj_set_style_bg_color(g_state.root, lv_color_hex(kWarmBg), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(g_state.root, LV_OPA_COVER, LV_PART_MAIN);
 
-    ::ui::components::two_pane_layout::HeaderSpec header_spec;
+    ::ui::components::page_layout::HeaderSpec header_spec;
     header_spec.height = profile.top_bar_height;
     header_spec.bg_hex = kWarmBg;
     header_spec.pad_all = 0;
     g_state.header =
-        ::ui::components::two_pane_layout::create_header_container(g_state.root,
-                                                                   header_spec);
+        ::ui::components::page_layout::create_header_container(g_state.root,
+                                                               header_spec);
 
     ::ui::widgets::TopBarConfig top_bar_config;
     top_bar_config.height = profile.top_bar_height;
@@ -5646,15 +5542,15 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
                                              nullptr);
     ui_update_top_bar_battery(g_state.top_bar);
 
-    ::ui::components::two_pane_layout::ContentSpec content_spec;
+    ::ui::components::page_layout::ContentSpec content_spec;
     content_spec.pad_left = 2;
     content_spec.pad_right = 2;
     content_spec.pad_top = 2;
     content_spec.pad_bottom = 2;
     g_state.content =
-        ::ui::components::two_pane_layout::create_content_row(g_state.root,
-                                                              content_spec);
-    lv_obj_set_style_pad_column(g_state.content, 4, LV_PART_MAIN);
+        ::ui::components::page_layout::create_content_row(g_state.root,
+                                                          content_spec);
+    lv_obj_set_style_pad_column(g_state.content, 0, LV_PART_MAIN);
 
     create_directory_panel(g_state.content);
     create_browser_panel(g_state.content);
@@ -5664,11 +5560,8 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
     lv_obj_set_style_min_width(g_state.directory_panel, 180, LV_PART_MAIN);
     lv_obj_set_style_min_height(g_state.directory_panel, 160, LV_PART_MAIN);
     g_state.menu.init(g_state.root, menu_button, g_state.directory_panel,
-                      [](void*, bool open)
-                      {
-                          g_state.directory_collapsed = !open;
-                          rebuild_focus_group(g_state.viewport);
-                      });
+                      [](void*, bool)
+                      { rebuild_focus_group(g_state.viewport); });
 
     lv_obj_add_event_cb(g_state.root, back_event_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(g_state.root, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);

@@ -5,6 +5,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 get_filename_component(TEAM_HISTORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 find_package(SQLite3 REQUIRED)
+find_package(Threads REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(team_controller_source "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/screens/chat/chat_ui_controller.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${team_controller_source}")
@@ -25,6 +26,8 @@ add_library(trailmate_team_history_test_core STATIC
     "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/presentation_sources/team_chat_presentation_source.cpp"
     "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/team_presentation/team_rich_payload_projector.cpp"
     "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/presentation_sources/team_chat_action_sink.cpp"
+    "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/team_actions/team_chat_command_runtime.cpp"
+    "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/team_actions/team_action_runtime_sink.cpp"
     "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/screens/team/team_page_activity_sink.cpp"
     "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/screens/team/team_page_activity_adapters.cpp"
     "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/screens/chat/chat_team_workflow.cpp"
@@ -59,8 +62,11 @@ target_link_libraries(trailmate_team_history PRIVATE trailmate_team_history_test
 add_test(NAME trailmate_team_history_failures COMMAND trailmate_team_history suite)
 add_test(NAME trailmate_team_history_cold_process
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/cold_process.py" "$<TARGET_FILE:trailmate_team_history>")
-foreach(smoke IN ITEMS team_chat_action_sink team_chat_presentation_source team_page_activity_sink chat_team_workflow)
+foreach(smoke IN ITEMS team_chat_action_sink team_chat_command_runtime team_action_runtime_sink team_chat_presentation_source team_page_activity_sink chat_team_workflow)
     add_executable(team_history_${smoke} "${TEAM_HISTORY_ROOT}/modules/ui_shared/tests/test_${smoke}.cpp")
     target_link_libraries(team_history_${smoke} PRIVATE trailmate_team_history_test_core)
+    if(smoke STREQUAL "team_chat_command_runtime")
+        target_link_libraries(team_history_${smoke} PRIVATE Threads::Threads)
+    endif()
     add_test(NAME team_history_${smoke} COMMAND team_history_${smoke})
 endforeach()

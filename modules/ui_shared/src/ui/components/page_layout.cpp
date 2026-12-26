@@ -1,6 +1,6 @@
-#include "ui/components/two_pane_layout.h"
+#include "ui/components/page_layout.h"
 
-namespace ui::components::two_pane_layout
+namespace ui::components::page_layout
 {
 namespace
 {
@@ -66,14 +66,14 @@ lv_obj_t* create_content_row(lv_obj_t* parent, const ContentSpec& spec)
     lv_obj_set_height(content, 0);
     lv_obj_set_flex_grow(content, 1);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
-    // Do not inherit the theme's column gap between the two panes.
+    // Keep the content flush when the menu is outside the flex layout.
     lv_obj_set_style_pad_column(content, 0, 0);
     lv_obj_set_flex_align(content,
                           LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
     lv_obj_set_style_bg_opa(content, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(content, lv_color_hex(two_pane_styles::kMainPanelBg), 0);
+    lv_obj_set_style_bg_color(content, lv_color_hex(::ui::theme::widgets::kMainPanelBg), 0);
     lv_obj_set_style_pad_left(content, spec.pad_left, 0);
     lv_obj_set_style_pad_right(content, spec.pad_right, 0);
     lv_obj_set_style_pad_top(content, spec.pad_top, 0);
@@ -83,15 +83,14 @@ lv_obj_t* create_content_row(lv_obj_t* parent, const ContentSpec& spec)
     return content;
 }
 
-lv_obj_t* create_side_panel(lv_obj_t* parent, const SidePanelSpec& spec)
+lv_obj_t* create_menu_panel(lv_obj_t* parent, const MenuPanelSpec& spec)
 {
     lv_obj_t* panel = lv_obj_create(parent);
     lv_obj_set_width(panel, spec.width);
     lv_obj_set_height(panel, LV_PCT(100));
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(panel, spec.pad_row, LV_PART_MAIN);
-    lv_obj_set_style_margin_left(panel, spec.margin_left, LV_PART_MAIN);
-    lv_obj_set_style_margin_right(panel, spec.margin_right, LV_PART_MAIN);
+    lv_obj_set_style_margin_hor(panel, 0, LV_PART_MAIN);
     apply_base_container_style(panel);
     apply_scroll_behavior(panel, spec.scrollbar_mode);
     return panel;
@@ -122,4 +121,4 @@ lv_obj_t* create_main_panel(lv_obj_t* parent, const MainPanelSpec& spec)
     return panel;
 }
 
-} // namespace ui::components::two_pane_layout
+} // namespace ui::components::page_layout

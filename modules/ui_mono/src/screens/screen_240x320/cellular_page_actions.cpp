@@ -109,8 +109,12 @@ void runAction(ButtonAction action)
             setNotice("Turn off airplane mode first");
             break;
         }
-        current.settings.enabled = !current.settings.enabled;
-        saveSettings();
+        if (hasPort())
+        {
+            const bool saved = current.port->setCellularEnabled(!current.settings.enabled);
+            current.port->readSettings(current.settings);
+            setNotice(saved ? "Saved" : "Could not save settings");
+        }
         break;
     case ButtonAction::ToggleData:
         if (!current.status.enabled || current.status.airplane_mode) setNotice("Enable 4G first");

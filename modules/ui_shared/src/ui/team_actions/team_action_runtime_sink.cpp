@@ -1,30 +1,16 @@
 #include "ui/team_actions/team_action_runtime_sink.h"
 
-#include "sys/clock.h"
 #include "team/protocol/team_chat.h"
 #include "team/protocol/team_location_marker.h"
 
 #include <cmath>
+#include <cstring>
 #include <string>
-#include <vector>
 
 namespace ui::team_actions
 {
 namespace
 {
-
-constexpr uint32_t kMinValidEpochSeconds = 1577836800U; // 2020-01-01
-constexpr uint32_t kTeamComposeMsgIdStart = 1U;
-
-uint32_t currentTimestamp()
-{
-    uint32_t ts = sys::epoch_seconds_now();
-    if (ts < kMinValidEpochSeconds)
-    {
-        ts = static_cast<uint32_t>(sys::millis_now() / 1000U);
-    }
-    return ts;
-}
 
 bool validCoordinate(double lat, double lon)
 {
@@ -89,11 +75,8 @@ TeamActionRuntimeSink::TeamActionRuntimeSink(
     ::ui::presentation_sources::ITeamChatCommandPort* command_port,
     ITeamLocationSource* location_source,
     uint8_t team_channel_raw)
-    : snapshot_store_(snapshot_store),
-      chat_log_store_(chat_log_store),
-      command_port_(command_port),
-      location_source_(location_source),
-      team_channel_raw_(team_channel_raw)
+    : commands_(snapshot_store, chat_log_store, command_port, team_channel_raw),
+      location_source_(location_source)
 {
 }
 
@@ -103,7 +86,7 @@ ui::UiActionResult TeamActionRuntimeSink::sendTeamAction(
     switch (request.kind)
     {
     case TeamActionKind::Text:
-        return sendText(request);
+        return commands_.sendText(request.text, request.text ? std::strlen(request.text) : 0);
     case TeamActionKind::LocationShare:
         return sendLocationShare(request);
     case TeamActionKind::LocationMarker:
@@ -112,56 +95,6 @@ ui::UiActionResult TeamActionRuntimeSink::sendTeamAction(
         return sendCommand(request);
     }
     return ui::UiActionResult::fail(ui::UiActionFailure::Unsupported);
-}
-
-ui::UiActionResult TeamActionRuntimeSink::sendText(
-    const TeamActionRequest& request)
-{
-    if (request.text == nullptr || request.text[0] == '\0')
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
-    }
-
-    ::team::ui::TeamUiSnapshot snap;
-    if (!snapshot_store_.load(snap) || !snap.has_team_id || !snap.has_team_psk ||
-        command_port_ == nullptr)
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-    if (!command_port_->setKeysFromPsk(snap.team_id,
-                                       snap.security_round,
-                                       snap.team_psk.data(),
-                                       snap.team_psk.size()))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-
-    const uint32_t ts = currentTimestamp();
-    const std::string text(request.text);
-
-    team::proto::TeamChatMessage message;
-    message.header.type = team::proto::TeamChatType::Text;
-    message.header.ts = ts;
-    message.header.msg_id = next_message_id_++;
-    if (next_message_id_ == 0)
-    {
-        next_message_id_ = kTeamComposeMsgIdStart;
-    }
-    message.payload.assign(text.begin(), text.end());
-
-    if (!command_port_->sendTeamChat(message, team_channel_raw_))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    (void)chat_log_store_.appendStructured(
-        snap.team_id,
-        0,
-        false,
-        ts,
-        team::proto::TeamChatType::Text,
-        message.payload);
-    return ui::UiActionResult::success();
 }
 
 ui::UiActionResult TeamActionRuntimeSink::sendLocationShare(
@@ -196,24 +129,10 @@ ui::UiActionResult TeamActionRuntimeSink::sendLocationShare(
         return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
     }
 
-    ::team::ui::TeamUiSnapshot snap;
-    if (!snapshot_store_.load(snap) || !snap.has_team_id || !snap.has_team_psk ||
-        command_port_ == nullptr)
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-    if (!command_port_->setKeysFromPsk(snap.team_id,
-                                       snap.security_round,
-                                       snap.team_psk.data(),
-                                       snap.team_psk.size()))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-
     uint32_t ts = location.timestamp;
     if (ts == 0)
     {
-        ts = currentTimestamp();
+        ts = TeamChatCommandRuntime::timestamp();
     }
 
     team::proto::TeamChatLocation loc;
@@ -226,35 +145,7 @@ ui::UiActionResult TeamActionRuntimeSink::sendLocationShare(
         loc.label = location.label;
     }
 
-    std::vector<uint8_t> payload;
-    if (!team::proto::encodeTeamChatLocation(loc, payload))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    team::proto::TeamChatMessage message;
-    message.header.type = team::proto::TeamChatType::Location;
-    message.header.ts = ts;
-    message.header.msg_id = next_message_id_++;
-    if (next_message_id_ == 0)
-    {
-        next_message_id_ = kTeamComposeMsgIdStart;
-    }
-    message.payload = payload;
-
-    if (!command_port_->sendTeamChat(message, team_channel_raw_))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    (void)chat_log_store_.appendStructured(
-        snap.team_id,
-        0,
-        false,
-        ts,
-        team::proto::TeamChatType::Location,
-        payload);
-    return ui::UiActionResult::success();
+    return commands_.sendLocation(loc);
 }
 
 ui::UiActionResult TeamActionRuntimeSink::sendLocationMarker(
@@ -298,24 +189,10 @@ ui::UiActionResult TeamActionRuntimeSink::sendLocationMarker(
         return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
     }
 
-    ::team::ui::TeamUiSnapshot snap;
-    if (!snapshot_store_.load(snap) || !snap.has_team_id || !snap.has_team_psk ||
-        command_port_ == nullptr)
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-    if (!command_port_->setKeysFromPsk(snap.team_id,
-                                       snap.security_round,
-                                       snap.team_psk.data(),
-                                       snap.team_psk.size()))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-
     uint32_t ts = location.timestamp;
     if (ts == 0)
     {
-        ts = currentTimestamp();
+        ts = TeamChatCommandRuntime::timestamp();
     }
 
     team::proto::TeamChatLocation loc;
@@ -330,35 +207,7 @@ ui::UiActionResult TeamActionRuntimeSink::sendLocationMarker(
                     : std::string(team::proto::team_location_marker_icon_name(
                           location.marker_icon));
 
-    std::vector<uint8_t> payload;
-    if (!team::proto::encodeTeamChatLocation(loc, payload))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    team::proto::TeamChatMessage message;
-    message.header.type = team::proto::TeamChatType::Location;
-    message.header.ts = ts;
-    message.header.msg_id = next_message_id_++;
-    if (next_message_id_ == 0)
-    {
-        next_message_id_ = kTeamComposeMsgIdStart;
-    }
-    message.payload = payload;
-
-    if (!command_port_->sendTeamChat(message, team_channel_raw_))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    (void)chat_log_store_.appendStructured(
-        snap.team_id,
-        0,
-        false,
-        ts,
-        team::proto::TeamChatType::Location,
-        payload);
-    return ui::UiActionResult::success();
+    return commands_.sendLocation(loc);
 }
 
 ui::UiActionResult TeamActionRuntimeSink::sendCommand(
@@ -378,22 +227,6 @@ ui::UiActionResult TeamActionRuntimeSink::sendCommand(
         return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
     }
 
-    ::team::ui::TeamUiSnapshot snap;
-    if (!snapshot_store_.load(snap) || !snap.has_team_id || !snap.has_team_psk ||
-        command_port_ == nullptr)
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-    if (!command_port_->setKeysFromPsk(snap.team_id,
-                                       snap.security_round,
-                                       snap.team_psk.data(),
-                                       snap.team_psk.size()))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-
-    const uint32_t ts = currentTimestamp();
-
     team::proto::TeamChatCommand cmd;
     cmd.cmd_type = toProtoCommand(command.kind);
     cmd.lat_e7 = coordinateToE7(command.lat);
@@ -405,35 +238,7 @@ ui::UiActionResult TeamActionRuntimeSink::sendCommand(
         cmd.note = command.payload;
     }
 
-    std::vector<uint8_t> payload;
-    if (!team::proto::encodeTeamChatCommand(cmd, payload))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    team::proto::TeamChatMessage message;
-    message.header.type = team::proto::TeamChatType::Command;
-    message.header.ts = ts;
-    message.header.msg_id = next_message_id_++;
-    if (next_message_id_ == 0)
-    {
-        next_message_id_ = kTeamComposeMsgIdStart;
-    }
-    message.payload = payload;
-
-    if (!command_port_->sendTeamChat(message, team_channel_raw_))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
-
-    (void)chat_log_store_.appendStructured(
-        snap.team_id,
-        0,
-        false,
-        ts,
-        team::proto::TeamChatType::Command,
-        payload);
-    return ui::UiActionResult::success();
+    return commands_.sendCommand(cmd);
 }
 
 } // namespace ui::team_actions

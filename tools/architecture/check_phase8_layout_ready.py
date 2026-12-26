@@ -1328,7 +1328,8 @@ def check_ux_pack_runtime_binding() -> int:
         ],
         "modules/ui_lvgl_ux_packs/src/runtime/lvgl_screen_host_adapter.cpp": [
             "LvglScreenHostAdapter",
-            "CompatibilityScreenFactory",
+            "ScreenBindingRegistry",
+            "bindings.find",
             "resolve",
             "binding_id",
         ],
@@ -1878,6 +1879,16 @@ def check_screen_factory_host_binding() -> int:
     }
     for path, tokens in screen_runtime_contracts.items():
         failures += check_tokens(path, tokens, "screen factory host binding")
+
+    for path in (
+        "modules/ui_lvgl_ux_packs/src/runtime/lvgl_screen_host_adapter.cpp",
+        "modules/ui_ascii_runtime/src/ascii_screen_host_adapter.cpp",
+        "modules/ui_gtk_runtime/src/gtk_screen_host_adapter.cpp",
+    ):
+        text = read_text(path)
+        if "CompatibilityScreenFactory" in text:
+            failures += fail(f"{path} bypasses the supplied screen binding registry")
+        failures += check_tokens(path, ["bindings.find", "binding->available"], "binding authority")
 
     bridge_source_contracts = {
         "modules/ui_lvgl_ux_packs/src/runtime/lvgl_screen_graph_bridge.cpp": [
