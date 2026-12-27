@@ -1,5 +1,6 @@
 #if !defined(ARDUINO_T_WATCH_S3)
 #include "ui/screens/chat/chat_conversation_styles.h"
+#include "chat_interaction.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/page/page_profile.h"
 #include "ui/theme/design_style.h"
@@ -166,6 +167,12 @@ void apply_msg_list(lv_obj_t* msg_list)
         ::ui::skin::mark_data_color(msg_list);
         lv_obj_set_style_bg_color(msg_list, ::ui::skin::pigment(0), 0);
         lv_obj_set_style_pad_row(msg_list, style->chat.gap, 0);
+    }
+    const auto mode = interaction::conversation();
+    if (mode == interaction::Conversation::Cards || mode == interaction::Conversation::Log)
+    {
+        lv_obj_set_style_pad_row(msg_list, 0, 0);
+        lv_obj_set_style_pad_ver(msg_list, 0, 0);
     }
 }
 

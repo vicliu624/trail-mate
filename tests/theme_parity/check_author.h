@@ -9,13 +9,22 @@ void check_directory_packing()
     const auto round_trip = [&directory](Route route, Layout value)
     {
         directory.put(route, value);
+        directory.put(Route::Invalid, Layout::flow(2, true));
+        assert(directory.get(Route::Invalid).native());
         const auto out = directory.get(route);
         assert(!std::memcmp(&out, &value, sizeof(out)));
     };
-    for (unsigned columns = 1; columns <= 6; ++columns)
-        for (unsigned rows = 2; rows <= 6; ++rows)
-            for (unsigned gap = 0; gap <= 6; ++gap)
+    for (uint8_t columns = 1; columns <= 8; ++columns)
+        for (uint8_t gap = 0; gap <= 6; ++gap)
+            round_trip(Route::Dashboard, {columns, 1, gap, 16});
+    for (uint8_t columns = 1; columns <= 6; ++columns)
+        for (uint8_t gap = 0; gap <= 6; ++gap)
+            for (uint8_t rows = 2; rows <= 6; ++rows)
+            {
                 round_trip(Route::Dashboard, Layout::grid(columns, rows, gap));
+                round_trip(Route::Dashboard, {columns, rows, gap, 32});
+                if (columns == 1) round_trip(Route::Dashboard, {1, rows, gap, 24});
+            }
     for (unsigned columns = 1; columns <= 2; ++columns)
         for (unsigned flags = 0; flags < 4; ++flags)
             for (unsigned gap = 0; gap <= 8; ++gap)
@@ -24,12 +33,40 @@ void check_directory_packing()
     round_trip(Route::Dashboard, {});
 }
 
+void check_dashboard(const ThemePreview& view, bool second)
+{
+    std::ifstream source(std::string("sd") + library::provider.prefix + "/theme.tmb", std::ios::binary);
+    Record header{};
+    wire::Entry entry{};
+    source.read(reinterpret_cast<char*>(&header), sizeof(header));
+    source.read(reinterpret_cast<char*>(&entry), sizeof(entry));
+    assert(source && header.console == 1 && entry.id == unsigned(Route::Dashboard));
+    const auto extended = [](Layout l)
+    { return l.rail() || l.list() || l.pages(); };
+    assert(header.version == (extended(entry.primary) || extended(entry.alternate) ? 4 : 3));
+    const auto expected = second ? entry.alternate : entry.primary;
+    const auto active = layout(Route::Dashboard);
+    assert(!std::memcmp(&active, &expected, sizeof(active)));
+    assert(view.routes == header.count && view.columns == active.columns() && view.rows == active.rows());
+
+    source.seekg(sizeof(header) + sizeof(entry) * header.count + 4);
+    Design visual{};
+    source.read(reinterpret_cast<char*>(&visual), sizeof(visual));
+    if (second) source.read(reinterpret_cast<char*>(&visual.launcher), sizeof(visual.launcher));
+    assert(source && !std::memcmp(design(), &visual, sizeof(visual)));
+}
+
 void check_author(const std::string& mode)
 {
     initialize(true);
     browse(0);
     const auto* view = preview();
     assert(view && !rescue() && !console());
+    const auto suffix = [](const char* text, const char* expected)
+    {
+        const auto* last = std::strrchr(text, ' ');
+        return last && !std::strcmp(last + 1, expected);
+    };
     if (mode == "author-broken")
     {
         assert(!next_console() && !design() && !std::strcmp(view->active, "Default"));
@@ -60,11 +97,16 @@ void check_author(const std::string& mode)
         if (install)
         {
             assert(!std::strcmp(selection_label(), "Use theme"));
+            assert(!std::strcmp(layout_label(), "Layout B"));
             assert(!std::strcmp(toggle(), "Theme saved for restart") && next_console());
+            assert(suffix(view->next, "A"));
         }
         return;
     }
     assert(next_console() && view->valid && view->selected && view->locked && !view->offered);
+    const auto* expected = mode == "author-grid" ? "B" : "A";
+    assert(suffix(view->active, expected) && suffix(view->next, expected));
+    assert(!std::strcmp(layout_label(), mode == "author-grid" ? "Layout A" : "Layout B"));
     assert(!view->removable() && !std::strcmp(manage(), "Check theme files and SD"));
     assert(std::strlen(library::provider.prefix) > std::strlen(library::root));
     if (mode == "author-palette")
@@ -112,6 +154,7 @@ void check_author(const std::string& mode)
     {
         const bool grid = mode == "author-grid";
         assert(!library::provider.native && design() && alternate() == grid);
+        check_dashboard(*view, grid);
         const auto* img = launcher_art();
         if (design()->hero)
         {
@@ -133,8 +176,10 @@ void check_author(const std::string& mode)
         }
         if (!grid)
         {
-            assert(!std::strcmp(toggle_layout(), "Grid saved for restart"));
+            assert(!std::strcmp(toggle_layout(), "Theme saved for restart"));
             assert(next_alternate() && !alternate());
+            assert(suffix(view->active, "A") && suffix(view->next, "B"));
+            assert(!std::strcmp(layout_label(), "Layout A"));
             return;
         }
     }

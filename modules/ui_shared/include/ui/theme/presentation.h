@@ -35,16 +35,22 @@ static_assert(sizeof(Record) == 80, "TMTB v2 header");
 #undef TM_LAYOUT_HASH
 #undef TM_ROUTE
 
+// Only the six standard color renderers implement the TMD1 launcher.
+inline constexpr bool custom_profile(unsigned profile)
+{
+    return profile == 1 || profile == 3 || profile == 4 || (profile >= 7 && profile <= 9);
+}
+
 inline bool valid(const Record& record, unsigned profile, bool external)
 {
-    const bool author = record.version == 3;
+    const bool author = record.version == 3 || record.version == 4;
     const unsigned base = sizeof(Record) + record.count * 12u;
     const unsigned size = record.length[0] | (unsigned(record.length[1]) << 8);
     if (author)
     {
-        if (!external || record.console > 1) return false;
+        if (!external || record.console > 1 || (record.version == 4 && !record.console)) return false;
         if (!record.console && size != base) return false;
-        if (record.console && (profile == 2 || profile == 5 || profile == 6 ||
+        if (record.console && (!custom_profile(profile) ||
                                (size != base + kDesignBytes && size != base + kDesignBytes + kHeroBytes))) return false;
     }
     else if (record.version != 2 || record.console != external || size != base)

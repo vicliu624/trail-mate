@@ -226,6 +226,7 @@ int main(int argc, char** argv)
         browse(0);
         assert(preview() && preview()->valid && !preview()->multiple && preview()->selected == active);
         assert(!std::strncmp(preview()->release, "1/1 trailmate.term ", 19));
+        assert(!std::strcmp(layout_label(), "Use Grid"));
         if (!active)
         {
             assert(!std::strcmp(toggle(), "Theme saved for restart"));
@@ -234,7 +235,9 @@ int main(int argc, char** argv)
         else
         {
             assert(!layout(Route::Dashboard).native());
+            assert(std::strstr(preview()->active, " List"));
         }
+        assert(std::strstr(preview()->next, " List"));
         verify_files();
     }
     else if (mode == "one-visible" || mode == "none-visible")

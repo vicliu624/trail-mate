@@ -12,7 +12,7 @@ from the repository root. Use a fresh path for the generated test releases.
 
 ```sh
 proof="$PWD/.codex-build/color-proof"
-python3 tests/theme_parity/prepare.py "$proof/media"
+python3 tests/theme_parity/color/launcher.py prepare "$proof/media"
 cmake -G Ninja -S tests/theme_parity/color -B "$proof/build" \
   -DPARITY_MEDIA="$proof/media"
 cmake --build "$proof/build" --parallel 5 --target \
@@ -22,12 +22,45 @@ python3 tests/theme_parity/color/compare.py --build "$proof/build" \
   --media "$proof/media" --out "$proof/frames"
 python3 tests/theme_parity/color/lifecycle.py --build "$proof/build" \
   --media "$proof/media" --out "$proof/lifecycle"
+python3 tests/theme_parity/color/launcher.py run --build "$proof/build" \
+  --media "$proof/media" --out "$proof/launcher"
 ```
 
 For local source dependencies, set `LVGL_SOURCE_DIR`, `NANOPB_SOURCE_DIR`
 and `FETCHCONTENT_SOURCE_DIR_TRAILMATE_TMAP` at configuration time. The host
 simulator uses LVGL 9.4. To narrow reproduction, build just the corresponding
 target and add e.g. `--profiles tdeck_full --only 1 2 4` to `compare.py`.
+
+The launcher preparation command calls the shared `prepare.py` and signs four
+additional test packages with the same disposable key. It writes no private
+key to disk. The launcher tests need only the `tdeck_full_proof` build target.
+Use the same media directory when configuring the build and running the tests
+so the firmware trust header matches all four releases.
+
+## Same-palette regression
+
+Use a fresh disposable media directory and build directory. The test issues
+three signed packages with the same palette, launcher and icons. In the second
+slot each package selects the next package's interactions. This isolates the
+effect of the five `interaction` settings from artwork and package identity.
+
+```sh
+python3 tests/theme_parity/color/interactions.py prepare "$proof/flow-media"
+cmake -S tests/theme_parity/color -B "$proof/flow-build" -G Ninja \
+  -DPARITY_MEDIA="$proof/flow-media"
+cmake --build "$proof/flow-build" --target tdeck_full_proof
+python3 tests/theme_parity/color/interactions.py run --build "$proof/flow-build" \
+  --media "$proof/flow-media" --out "$proof/flow-frames"
+```
+
+Use an absolute path for `proof`. A build pinned to other media rejects these
+packages. Each run needs a fresh output directory. The 30 cases cover T-Deck
+keypad and pointer events, a populated inbox, long and failed messages,
+settings movement, map tools and Sky Plot selection. The sky test also clears
+and reorders the receiver snapshot. Check `interactions.json` and the per-step
+PNGs. The same mode must match across both packages and slots, and each page
+must have three distinct first frames. The input checks additionally assert
+focus moves, scroll offsets and view restoration on their respective paths.
 
 ## Results
 
@@ -51,6 +84,18 @@ target and add e.g. `--profiles tdeck_full --only 1 2 4` to `compare.py`.
   cancellation, activation after restart, returning to Default and removing
   the installed entry. It verifies persisted state and retained release files,
   and writes transition PNGs and a `lifecycle.json` receipt.
+- `launcher.py run` checks primary rail and pages layouts and an alternate
+  list layout on fresh signed cards. The LVGL keypad moves through all 15
+  controls, exercises edge jumps and wraps, and checks the partial last page.
+  Three- and four-column pages exercise vertical wrapping in every column,
+  including the shorter rightmost column in the four-column case.
+  Enter opens Sky Plot and Escape returns to the selected launcher item.
+  A touch on Sky Plot while Map is selected must open Sky Plot. After Escape
+  restores focus, repeated swipes must expose the final control in full.
+  Each case writes nine PNGs and an `events.log`. The combined `launcher.json`
+  includes package names, slots and frame hashes.
+  Linux keypad dispatch includes the Pager focus preparation hook. This also
+  checks that the hook leaves launcher scroll positions under menu control.
 
 These tests cover the named simulator states. They use demo services,
 including demo location and radio observations. They do not measure device

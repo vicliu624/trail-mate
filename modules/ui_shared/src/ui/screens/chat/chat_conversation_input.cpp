@@ -1,5 +1,6 @@
 #if !defined(ARDUINO_T_WATCH_S3)
 #include "ui/screens/chat/chat_conversation_input.h"
+#include "chat_interaction.h"
 #include "ui/screens/chat/chat_conversation_components.h"
 
 #include <algorithm>
@@ -41,6 +42,73 @@ static lv_coord_t page_scroll_step(ChatConversationScreen* screen)
     return std::max<lv_coord_t>(kScrollStep, height - kPageScrollPadding);
 }
 
+static lv_coord_t log_step(lv_obj_t* list, bool forward)
+{
+    // Metadata and localized content can use different fonts. Find the next
+    // displayed line in the live rows, including lines inside a long label.
+    lv_area_t viewport;
+    lv_obj_get_content_coords(list, &viewport);
+    lv_coord_t nearest = LV_COORD_MAX;
+    const auto count = lv_obj_get_child_count(list);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        auto* row = lv_obj_get_child(list, i);
+        if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+        lv_area_t box;
+        lv_obj_get_coords(row, &box);
+        if (!forward && box.y1 >= viewport.y1) break;
+        if (forward && box.y2 <= viewport.y1) continue;
+        auto* bubble = lv_obj_get_child(row, 0);
+        if (!bubble) continue;
+        const auto parts = lv_obj_get_child_count(bubble);
+        for (uint32_t j = 0; j < parts; ++j)
+        {
+            auto* part = lv_obj_get_child(bubble, j);
+            if (lv_obj_has_flag(part, LV_OBJ_FLAG_HIDDEN)) continue;
+            lv_obj_get_coords(part, &box);
+            lv_coord_t offset = box.y1 - viewport.y1;
+            if (offset <= 0 && lv_obj_check_type(part, &lv_label_class))
+            {
+                const auto* font = lv_obj_get_style_text_font(part, LV_PART_MAIN);
+                const auto pitch = std::max<lv_coord_t>(1, lv_font_get_line_height(font) +
+                                                               lv_obj_get_style_text_line_space(part, LV_PART_MAIN));
+                const auto last = (box.y2 - box.y1) / pitch;
+                const auto line = forward ? -offset / pitch + 1 : (-offset - 1) / pitch;
+                offset += std::min(last, line) * pitch;
+            }
+            const auto distance = forward ? offset : -offset;
+            if (distance > 0) nearest = std::min(nearest, distance);
+        }
+        if (forward && nearest != LV_COORD_MAX) break;
+    }
+    if (nearest == LV_COORD_MAX) nearest = kScrollStep;
+    return forward ? nearest : -nearest;
+}
+
+static lv_coord_t reading_step(lv_obj_t* list, lv_coord_t current, lv_coord_t delta)
+{
+    const auto mode = interaction::conversation();
+    if (mode == interaction::Conversation::Default || (delta != kScrollStep && delta != -kScrollStep))
+        return delta;
+    const bool forward = delta > 0;
+    if (mode == interaction::Conversation::Log) return log_step(list, forward);
+    // Stop at the next message boundary. A taller message can be read in
+    // viewport-sized steps without jumping over the remaining lines.
+    const auto height = std::max<lv_coord_t>(1, lv_obj_get_content_height(list));
+    lv_coord_t step = height;
+    const auto count = lv_obj_get_child_count(list);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto* row = lv_obj_get_child(list, i);
+        if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+        const auto offset = lv_obj_get_y(row) - current;
+        if (forward && offset > 0) return std::min(step, offset);
+        if (!forward && offset < 0) step = std::min(step, -offset);
+        if (!forward && offset >= 0) break;
+    }
+    return forward ? step : -step;
+}
+
 static bool scroll_messages(ChatConversationScreen* screen,
                             lv_event_t* e,
                             lv_coord_t delta)
@@ -50,7 +118,9 @@ static bool scroll_messages(ChatConversationScreen* screen,
     {
         return false;
     }
+    if (interaction::conversation() != interaction::Conversation::Default) lv_obj_update_layout(msg_list);
     const lv_coord_t current = lv_obj_get_scroll_y(msg_list);
+    delta = reading_step(msg_list, current, delta);
     const lv_coord_t maximum = current + lv_obj_get_scroll_bottom(msg_list);
     const lv_coord_t target = std::max<lv_coord_t>(0, std::min<lv_coord_t>(maximum, current + delta));
     lv_obj_scroll_to_y(msg_list, target, LV_ANIM_OFF);

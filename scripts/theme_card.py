@@ -62,7 +62,8 @@ class Record:
         identity, version = ascii_field(row[0]), ascii_field(row[1])
         release.validate_name(identity, version)
         if (row[2] == ZERO or row[5] != b.PROFILES.index(profile) + 1
-                or row[6] not in (b.VERIFIED, b.OFFERED) or row[7] != 3 or row[8] not in (0, 1)
+                or row[6] not in (b.VERIFIED, b.OFFERED) or row[7] != 3 or row[8] not in (0, 1, 2)
+                or (row[8] == 2 and row[5] not in release.design.PROFILE_IDS)
                 or not 0 < row[9] <= 768 * 1024 or not 0 < row[10] <= b.ARCHIVE_LIMIT
                 or row[11] != b.contract(profile) or not row[13]):
             raise ValueError("Incompatible installed release")

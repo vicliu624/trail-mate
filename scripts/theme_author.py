@@ -13,8 +13,10 @@ else:
     import theme_profiles
 
 
-def template(profile, appearance, identity, version):
+def template(profile, appearance, identity, version, menu=None):
     bundle.release.validate_name(identity, version)
+    if menu is not None and (appearance != "custom" or menu not in theme_profiles.layout.DASHBOARD):
+        raise ValueError("A launcher mode requires custom appearance and a supported menu")
     source = theme_profiles.source(profile, appearance == "console")
     source.update(theme=identity, version=version, appearance=appearance)
     if appearance == "custom":
@@ -23,15 +25,26 @@ def template(profile, appearance, identity, version):
         source["palette"] = dict(zip(theme_profiles.TOKENS, (
             "#0A1725", "#132D3B", "#254962", "#7398A4", "#FFFFFF",
             "#B8D3DA", "#92F3C3", "#FFDB72", "#FF9898", "#86DAFF"), strict=True))
-        grid = {"type": "grid", "columns": 1, "rows": 3, "gap": 3,
+        # Starter geometry is editable data. Never infer interaction from an ID.
+        mode = menu or "grid"
+        columns, rows, gap, icon = {
+            "grid": (3, 2, 4, 48), "pages": (3, 2, 4, 52),
+            "rail": (3, 1, 6, 64), "list": (1, 4, 0, 28),
+        }[mode]
+        grid = {"type": mode, "columns": columns, "rows": rows, "gap": gap,
                 "fixed": ["shell.status", "shell.notification"],
                 "children": [{"slot": "shell.menu.items"}]}
         source["layouts"]["shell.dashboard"] = grid
-        source["alternate"] = {"shell.dashboard": dict(grid, columns=3, rows=2)}
+        alternate = dict(grid, rows=3) if mode == "list" else dict(grid, columns=4)
+        source["alternate"] = {"shell.dashboard": alternate}
         source["design"] = {
-            "launcher": {"panel": "left", "art": "icon", "meter": True, "orientation": "row"},
-            "alternate_launcher": {"panel": "none", "orientation": "column"},
-            "surfaces": {"focus": {"radius": 10, "width": 2},
+            "launcher": {"panel": "none", "orientation": "row" if mode == "list" else "column",
+                         "meter": mode != "grid",
+                         "decoration": "pointer" if mode == "list" else "plain", "icon": icon},
+            "alternate_launcher": {"icon": 36 if mode == "list" else 40},
+            "surfaces": {"card": {"fill": "panel", "width": 0},
+                         "focus": {"fill": "selected", "radius": 10, "width": 0},
+                         "pressed": {"fill": "accent", "radius": 8, "width": 0},
                          "map": {"fill": "panel", "stroke": "accent", "radius": 6}},
             "chat": {"shape": "tail", "sender": "accent", "avatar": "initial"},
         }
@@ -39,10 +52,10 @@ def template(profile, appearance, identity, version):
     return source
 
 
-def initialize(directory, profiles, appearance, identity, version):
+def initialize(directory, profiles, appearance, identity, version, menu=None):
     if len(set(profiles)) != len(profiles):
         raise ValueError("Duplicate profile")
-    sources = [template(p, appearance, identity, version) for p in profiles]
+    sources = [template(p, appearance, identity, version, menu) for p in profiles]
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "images").mkdir()
     for data in sources:
@@ -130,6 +143,7 @@ def check(directory, images=None, require_all=False):
             if bundle.card.Card(sd, name).rows:
                 raise ValueError(f"Uninstall did not clear {name}")
             report.append({"profile": name, "appearance": data["appearance"],
+                           "theme_api": "3." + str(bundle.release.api_minor({"theme.tmb": tmb})),
                            "routes": len(data["layouts"]), "alternate_overrides": len(data["alternate"]),
                            "archive_bytes": archive.stat().st_size, "layout_bytes": len(tmb),
                            "layout_sha256": bundle.sha(tmb).hex(),
@@ -147,6 +161,8 @@ def main():
     init.add_argument("--profile", action="append", choices=bundle.PROFILES, required=True)
     init.add_argument("--id", required=True)
     init.add_argument("--version", default="1.0.0")
+    init.add_argument("--menu", choices=tuple(theme_profiles.layout.DASHBOARD),
+                      help="Custom launcher. Rail, list, pages and page interactions require API 3.2.")
     png = commands.add_parser("png", help="Convert exact-size numbered PNGs with Pillow")
     png.add_argument("--input", type=Path, required=True)
     for command in (init, png):
@@ -159,7 +175,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == "init":
-            initialize(args.out, args.profile, args.appearance, args.id, args.version)
+            initialize(args.out, args.profile, args.appearance, args.id, args.version, args.menu)
         elif args.action == "png":
             import_png(args.input, args.out, args.appearance)
         else:

@@ -107,7 +107,8 @@ struct Entry
     {
         return spelling(id, sizeof(id), false) && spelling(version, sizeof(version), true) &&
                !same(archive, zero) && word(profile) == kPins.profile && (word(flags) == 1 || (browsing && offered())) &&
-               word(major) == 3 && word(minor) <= 1 && load(installed) && load(installed) <= 768 * 1024 &&
+               word(major) == 3 && word(minor) <= (custom_profile(kPins.profile) ? 2u : 1u) &&
+               load(installed) && load(installed) <= 768 * 1024 &&
                load(size) && load(size) <= 512 * 1024 && same(contract, kSdkContract) &&
                load(generation) && load(checksum) == crc(this, 252);
     }

@@ -4,6 +4,8 @@
 
 ## Create a theme with an AI assistant
 
+Start by choosing how the user will navigate the launcher. For a custom theme, `init --menu rail` gives a horizontal strip, `--menu pages` gives a paged inventory and `--menu list` gives a command list. All three require API 3.2. Omit `--menu` for a 3.1 grid. See the [interaction reference](DESIGN.md#choose-how-the-user-finds-an-application) and [route-by-route review](../docs/engineering/theme-interaction-audit.md).
+
 Use Python 3.10+ and install `cryptography`. PNG import also requires Pillow. Run from the checkout root. Use fresh output paths.
 
 ```sh
@@ -95,7 +97,7 @@ For direct host installation without the available step, use the following alter
 python -B scripts/theme_bundle.py install --profile tdeck_full --public-key $PublicPem --archive $archive --sd $CardRoot
 ```
 
-Installation preserves the current selection. Run `python -B scripts/theme_bundle.py list --profile tdeck_full --sd $CardRoot` to inspect this device's library. On color devices open **Extensions → Menu → Theme**. Use **Menu → Previous / Next**, then **Use theme**. On Pro use **Theme**, **Prev / Next** and **Apply**. Check the active and next choices before restarting. **Use Grid** or **Use List** schedules a variant directly. **Use Default** selects the factory tree. A single installed theme can still offer two layouts.
+Installation preserves the current selection. Run `python -B scripts/theme_bundle.py list --profile tdeck_full --sd $CardRoot` to inspect this device's library. On color devices open **Extensions → Menu → Theme**. Use **Menu → Previous / Next**, then **Use theme**. On Pro use **Theme**, **Prev / Next** and **Apply**. Check the active and next choices before restarting. For API 3.1 and 3.2 select **Layout A** for primary or **Layout B** for alternate. Console retains **Use List** and **Use Grid**. **Use Default** selects the factory tree. A single installed theme can still offer two layouts.
 
 Use `update` for a strictly newer release of an installed ID. It remains inactive. The same arguments as `install` work with `activate`, `activate-grid`, `rollback` (supply the previous archive), `repair` and `uninstall`. The previous committed release is retained while a new choice awaits verification. Use `restore --profile tdeck_full --sd $CardRoot` for a local factory selection. Confirm that a backup exists before servicing a card. Repair refuses unrelated entries or modified payloads and can restore missing files whose ownership is verifiable.
 

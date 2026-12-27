@@ -39,7 +39,261 @@ def design_source(profile=DECK):
     return source
 
 
+def dashboard_source(kind, columns, rows, profile=DECK, *, alternate=False):
+    source = profiles.source(profile, True)
+    source.update(theme="sample." + kind, version="1.0.0", appearance="custom", design={})
+    key = "alternate" if alternate else "layouts"
+    source[key]["shell.dashboard"].update(type=kind, columns=columns, rows=rows, gap=6)
+    return source
+
+
 class DesignTests(unittest.TestCase):
+    def test_interactions_are_independent_of_dashboard_and_other_variant(self):
+        for n in COLOR_PROFILES:
+            profile = profiles.PROFILES[n-1]
+            routes = profiles.layout.registry(n)
+            source = design_source(profile)
+            original = profiles.compile_profile(profile, True, source, external=True)
+            self.assertEqual(original[4], 3)
+            for offset, variant in ((5, "layouts"), (9, "alternate")):
+                for i, route in enumerate(routes):
+                    key = route["route"]
+                    for code, choice in enumerate(profiles.layout.INTERACTIONS.get(key, ()), 1):
+                        with self.subTest(profile=profile, variant=variant, route=key, mode=choice):
+                            page = source[variant][key]
+                            page["interaction"] = choice
+                            raw = profiles.compile_profile(profile, True, source, external=True)
+                            self.assertEqual(release.validate_layout(profile, raw), "custom")
+                            expected = bytearray(original)
+                            expected[4] = 4
+                            expected[:80] = bundle.with_crc(expected[:76])
+                            expected[80 + i*12 + offset] = code
+                            self.assertEqual(raw, bytes(expected))
+                            del page["interaction"]
+            source["alternate"] = {}
+            source["layouts"]["shell.dashboard"] = "native"
+            source["layouts"]["map.workspace"]["interaction"] = "palette"
+            raw = profiles.compile_profile(profile, True, source, external=True)
+            self.assertEqual(release.validate_layout(profile, raw), "custom")
+            self.assertEqual((raw[4], raw[97], raw[101]), (4, 2, 2))
+
+    def test_interactions_reject_mismatched_route_type_or_appearance(self):
+        for key, value in (("shell.dashboard", "rail"), ("chat.compose", "thread"),
+                           ("themes.activate", "tiles"), ("settings.filters", "inspect"),
+                           ("extensions.list", "preview"), ("gps.sky_plot", "rail"),
+                           ("chat.inbox", "thread"), ("settings.option_list", "preview"),
+                           ("chat.conversation", "ledger"), ("map.workspace", "Rail"),
+                           ("map.workspace", None), ("map.workspace", True),
+                           ("map.workspace", 1), ("map.workspace", {}), ("map.workspace", [])):
+            source = design_source()
+            source["alternate"][key]["interaction"] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                profiles.compile_profile(DECK, True, source, external=True)
+        source = design_source()
+        source["layouts"]["map.workspace"]["interaction"] = "floating"
+        del source["design"]
+        for mode in ("console", "native"):
+            with self.assertRaises(ValueError):
+                profiles.compile_profile(DECK, True, dict(source, appearance=mode), external=True)
+        for n in (2, 5, 6):
+            profile = profiles.PROFILES[n - 1]
+            source = design_source(profile)
+            key = "map.workspace" if n == 2 else "mono.map"
+            source["layouts"][key]["interaction"] = "rail"
+            with self.assertRaises(ValueError):
+                profiles.compile_profile(profile, True, source, external=True)
+
+    def test_interactions_recheck_flow_bytes_and_strict_version(self):
+        source = design_source()
+        source["alternate"]["map.workspace"]["interaction"] = "rail"
+        raw = profiles.compile_profile(DECK, True, source, external=True)
+        for offset, value in ((4, 3), (4, 5), (6, 0), (101, 0), (101, 4), (101, 255),
+                              (100, 2), (103, 0), (103, 5), (133, 1), (157, 2), (193, 3)):
+            damaged = bytearray(raw)
+            damaged[offset] = value
+            damaged[:80] = bundle.with_crc(damaged[:76])
+            with self.subTest(offset=offset, value=value), self.assertRaises(ValueError):
+                release.validate_layout(DECK, bytes(damaged))
+        del source["design"]
+        del source["alternate"]["map.workspace"]["interaction"]
+        for mode in ("native", "console"):
+            damaged = bytearray(profiles.compile_profile(DECK, True, dict(source, appearance=mode), external=True))
+            damaged[101] = 1
+            with self.assertRaises(ValueError):
+                release.validate_layout(DECK, bytes(damaged))
+
+    def test_only_interaction_requires_new_receipt_and_catalog_minor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            key = Ed25519PrivateKey.generate()
+            source = design_source()
+            source["alternate"]["settings.option_list"]["interaction"] = "inspect"
+            path = root / "theme.json"
+            path.write_text(json.dumps(source), encoding="utf-8")
+            archive = release.pack_source(path, DECK, key, root)
+            name, version, data, raw = release.load(archive, DECK, key.public_key())
+            self.assertEqual(release.AUTH.unpack(data[release.RECEIPT][:256])[1], 3)
+            self.assertIn(b"theme_api=3.2\n", data["package.ini"])
+            for command in ("offer", "install", "activate"):
+                card.operate(root / "sd", DECK, data, raw, command, name, version)
+                db = card.Card(root / "sd", DECK)
+                self.assertEqual(bundle.ENTRY.unpack(db.rows[0].raw[:-4])[7:9], (3, 2))
+            self.assertEqual(db.current, db.rows[0].reference)
+
+    def test_only_pager_rails_allow_eight_icons(self):
+        for number in COLOR_PROFILES:
+            profile = profiles.PROFILES[number - 1]
+            columns = profiles.layout.GRID_MAX[number - 1][0]
+            maximum = 8 if number in (3, 4) else columns
+            with self.subTest(profile=profile):
+                if number in (3, 4):
+                    self.assertEqual(columns, 6)
+                source = dashboard_source("rail", maximum, 1, profile)
+                source["alternate"] = {}
+                source["design"] = {"launcher": {"panel": "top"}, "alternate_launcher": {"panel": "bottom"}}
+                raw = profiles.compile_profile(profile, True, source, external=True)
+                self.assertEqual(release.validate_layout(profile, raw), "custom")
+                self.assertEqual(raw[84:92], bytes([maximum, 1, 6, 16]) * 2)
+                for offset in (84, 88):
+                    broken = bytearray(raw)
+                    broken[offset] = maximum + 1
+                    with self.assertRaises(ValueError):
+                        release.validate_layout(profile, bytes(broken))
+                for mode, width, rows in (("rail", maximum + 1, 1), ("grid", columns + 1, 2),
+                                          ("pages", columns + 1, 2)):
+                    invalid = dashboard_source(mode, width, rows, profile)
+                    with self.assertRaises(ValueError):
+                        profiles.compile_profile(profile, True, invalid, external=True)
+
+    def test_rail_bands_preserve_wire_size_and_validate_each_slot(self):
+        for n in COLOR_PROFILES:
+            profile = profiles.PROFILES[n - 1]
+            source = dashboard_source("rail", 3, 1, profile)
+            source["alternate"] = {}
+            source["design"] = {"launcher": {"panel": "top", "percent": 24},
+                                "alternate_launcher": {"panel": "bottom", "percent": 48}}
+            with self.subTest(profile=profile):
+                raw = profiles.compile_profile(profile, True, source, external=True)
+                self.assertEqual(release.validate_layout(profile, raw), "custom")
+                self.assertEqual(raw[4], 4)
+                self.assertEqual(len(raw), len(profiles.records(profile)[1]) + 110)
+                self.assertEqual(raw[-18:-15], bytes([3, 24, 0]))
+                self.assertEqual(raw[-9:-6], bytes([4, 48, 0]))
+                self.assertEqual(raw[-12], 0)
+                self.assertEqual(raw[-3], 0)
+                for slot in (-18, -9):
+                    for field, value in ((0, 5), (1, 23), (1, 49), (2, 1), (2, 2), (2, 3), (6, 1)):
+                        broken = bytearray(raw)
+                        broken[slot + field] = value
+                        with self.subTest(slot=slot, field=field, value=value), self.assertRaises(ValueError):
+                            release.validate_layout(profile, bytes(broken))
+
+    def test_rail_bands_reject_other_layouts_and_inherited_art_or_meter(self):
+        for panel in ("top", "bottom"):
+            source = dashboard_source("rail", 3, 1, alternate=True)
+            source["design"] = {"launcher": {"panel": "left", "art": "icon", "meter": True},
+                                "alternate_launcher": {"panel": panel, "art": "none", "meter": False}}
+            raw = profiles.compile_profile(DECK, True, source, external=True)
+            self.assertEqual(raw[-8], 36)
+            for field in ("art", "meter"):
+                override = source["design"]["alternate_launcher"]
+                value = override.pop(field)
+                with self.subTest(panel=panel, inherited=field), self.assertRaisesRegex(ValueError, "alternate_launcher"):
+                    profiles.compile_profile(DECK, True, source, external=True)
+                override[field] = value
+            for kind, width, height in (("grid", 3, 2), ("pages", 3, 2), ("list", 1, 3), ("native", 1, 2)):
+                source = dashboard_source(kind, width, height)
+                if kind == "native":
+                    source["layouts"]["shell.dashboard"] = "native"
+                source["design"] = {"launcher": {"panel": panel}}
+                with self.subTest(panel=panel, kind=kind), self.assertRaisesRegex(ValueError, "requires rail"):
+                    profiles.compile_profile(DECK, True, source, external=True)
+                source["design"] = {}
+                broken = bytearray(profiles.compile_profile(DECK, True, source, external=True))
+                broken[-18] = 3 if panel == "top" else 4
+                with self.assertRaisesRegex(ValueError, "requires rail"):
+                    release.validate_layout(DECK, bytes(broken))
+
+    def test_input_modes_are_opt_in_and_bounded_per_profile(self):
+        for n, profile in enumerate(profiles.PROFILES, 1):
+            cols, rows = profiles.layout.GRID_MAX[n - 1]
+            for kind, width, height, flag in (("rail", cols, 1, 16), ("list", 1, rows, 24),
+                                               ("pages", cols, rows, 32)):
+                for alt in (False, True):
+                    source = dashboard_source(kind, width, height, profile, alternate=alt)
+                    with self.subTest(profile=profile, kind=kind, alternate=alt):
+                        if n not in COLOR_PROFILES:
+                            with self.assertRaises(ValueError):
+                                profiles.compile_profile(profile, True, source, external=True)
+                            continue
+                        # A grid on the other variant may still use a detail panel.
+                        source["design"] = {"launcher": {"panel": "left" if alt else "none"},
+                                            "alternate_launcher": {"panel": "none" if alt else "left"}}
+                        raw = profiles.compile_profile(profile, True, source, external=True, hero=HERO)
+                        self.assertEqual(release.validate_layout(profile, raw), "custom")
+                        self.assertEqual(raw[4:7], bytes([4, n, 1]))
+                        self.assertEqual(raw[84+4*alt:88+4*alt], bytes([width, height, 6, flag]))
+                        suffix = raw[-110-len(HERO):]
+                        self.assertEqual(suffix[:5], b"TMD1\x01")
+                        self.assertEqual(suffix[110:], HERO)
+                        self.assertEqual(raw[44:76], profiles.layout.CONTRACT)
+                        self.assertEqual(len(raw), len(profiles.records(profile)[1]) + 110 + len(HERO))
+                        self.assertLessEqual(len(raw), 16384)
+                        for mode in ("native", "console"):
+                            legacy = dict(source, appearance=mode)
+                            legacy.pop("design")
+                            with self.assertRaises(ValueError):
+                                profiles.compile_profile(profile, True, legacy, external=True)
+
+    def test_input_mode_combinations_and_inheritance(self):
+        for kind, width, height in (("rail", 2, 2), ("rail", 5, 1), ("rail", 0, 1),
+                                    ("list", 2, 3), ("list", 1, 1), ("list", 1, 5),
+                                    ("pages", 1, 1), ("pages", 5, 2), ("pages", True, 2),
+                                    ("strip", 2, 2)):
+            source = dashboard_source(kind, width, height)
+            with self.subTest(mode=kind, size=(width, height)), self.assertRaises(ValueError):
+                profiles.compile_profile(DECK, True, source, external=True)
+        for kind in ("list", "rail", "pages"):
+            for alt in (False, True):
+                source = dashboard_source(kind, 1, 1 if kind == "rail" else 2, alternate=alt)
+                # An alternate inherits the primary launcher settings, including forbidden ones.
+                source["design"] = {"launcher": {"panel": "right"}}
+                with self.assertRaises(ValueError):
+                    profiles.compile_profile(DECK, True, source, external=True)
+                source["design"] = {"launcher": {"decoration": "book"}}
+                if kind == "pages":
+                    self.assertEqual(profiles.compile_profile(DECK, True, source, external=True)[4], 4)
+                else:
+                    with self.assertRaises(ValueError):
+                        profiles.compile_profile(DECK, True, source, external=True)
+        source = dashboard_source("rail", 1, 1)
+        source["alternate"] = {}
+        source["design"] = {"alternate_launcher": {"panel": "left"}}
+        with self.assertRaises(ValueError):
+            profiles.compile_profile(DECK, True, source, external=True)
+        source["design"] = {}
+        raw = profiles.compile_profile(DECK, True, source, external=True)
+        self.assertEqual(raw[84:88], raw[88:92])
+        self.assertEqual(raw[4], 4)
+
+    def test_input_modes_revalidate_signed_directory_and_recipe(self):
+        raw = profiles.compile_profile(DECK, True, dashboard_source("rail", 3, 1), external=True)
+        for offset, replacement in (
+            (4, b"\x03"), (6, b"\0"), (84, bytes([2, 2, 6, 8])), (84, bytes([3, 2, 6, 16])),
+            (84, bytes([2, 2, 6, 24])), (84, bytes([2, 1, 6, 32])), (86, b"\x07"),
+            (91, b"\x28"), (99, b"\x10"), (-18, b"\x01"), (-13, b"\x02"),
+        ):
+            damaged = bytearray(raw)
+            damaged[offset:offset+len(replacement)] = replacement
+            damaged[:80] = bundle.with_crc(damaged[:76])
+            with self.subTest(offset=offset, replacement=replacement), self.assertRaises(ValueError):
+                release.validate_layout(DECK, bytes(damaged))
+        alt = bytearray(profiles.compile_profile(
+            DECK, True, dashboard_source("list", 1, 2, alternate=True), external=True))
+        alt[-9] = 1
+        with self.assertRaises(ValueError):
+            release.validate_layout(DECK, bytes(alt))
+
     def test_profile_matrix_and_legacy(self):
         caps = json.loads(sdk.sdk_files()["capabilities.json"])["design"]
         self.assertEqual(caps["supported_profile_ids"], COLOR_PROFILES)
@@ -164,25 +418,27 @@ class DesignTests(unittest.TestCase):
             sd.mkdir()
             key = Ed25519PrivateKey.generate()
             src = root / "theme.json"
-            for i, appearance in enumerate(("console", "custom", "native")):
-                source = design_source()
-                source.update(theme="sample." + appearance, appearance=appearance)
+            for i, appearance in enumerate(("console", "custom", "native", "custom")):
+                source = dashboard_source("pages", 2, 3, alternate=True) if i == 3 else design_source()
+                source.update(theme="sample." + appearance + str(i), appearance=appearance)
                 if appearance != "custom":
                     source.pop("design")
                 src.write_text(json.dumps(source), encoding="utf-8")
                 archive = release.pack_source(src, DECK, key, root)
                 name, version, data, raw = release.load(archive, DECK, key.public_key())
-                minor = int(i > 0)
+                minor = (0, 1, 1, 2)[i]
                 self.assertEqual(release.AUTH.unpack(data[release.RECEIPT][:256])[1], 1 + minor)
                 self.assertIn(f"theme_api=3.{minor}\n".encode(), data["package.ini"])
+                self.assertIn(f"theme_api=3.{minor}\n".encode(), data["theme.ini"])
+                self.assertIn(b"capability_contract=3.0\n", data["theme.ini"])
                 card.operate(sd, DECK, data, raw, "install", name, version)
                 card.operate(sd, DECK, data, raw, "activate", name, version)
                 db = card.Card(sd, DECK)
                 self.assertEqual(db.current, db.rows[i].reference)
             self.assertEqual([bundle.ENTRY.unpack(row.raw[:-4])[7:9] for row in db.rows],
-                             [(3, 0), (3, 1), (3, 1)])
+                             [(3, 0), (3, 1), (3, 1), (3, 2)])
             fields = list(bundle.ENTRY.unpack(db.rows[-1].raw[:-4]))
-            fields[8] = 2
+            fields[8] = 3
             with self.assertRaises(ValueError):
                 card.Record.parse(bundle.with_crc(bundle.ENTRY.pack(*fields)), DECK)
 

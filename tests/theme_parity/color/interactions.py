@@ -1,0 +1,91 @@
+"""Drive five production views from locally signed packages with identical colors."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tests/theme_parity"))
+from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
+
+PROFILE = "tdeck_full"
+# Route, simulator page, required interactions in wire order.
+SCENARIOS = {
+    "gps.sky_plot": (50, 1, ("inspect", "scope", "signals")),
+    "map.workspace": (2, 15, ("floating", "palette", "rail")),
+    "chat.inbox": (3, 5, ("preview", "tiles", "ledger")),
+    "chat.conversation": (4, 6, ("thread", "cards", "log")),
+    "settings.option_list": (6, 11, ("inspect", "tiles", "ledger")),
+}
+
+
+def provision(media):
+    key = Ed25519PrivateKey.generate()
+    prepare(media, key)
+    folder = media / PROFILE / "interactions"
+    folder.mkdir()
+    for variant in range(3):
+        theme = theme_profiles.source(PROFILE, False)
+        # The dashboard, palette, fonts and art are deliberately identical.
+        theme.update(theme=f"fixture.pages{variant}", version="1.0.0", appearance="custom",
+                     design={"launcher": {"panel": "none"}})
+        flows = theme_profiles.source(PROFILE, True)["layouts"]
+        for route, (_, _, names) in SCENARIOS.items():
+            theme["layouts"][route] = dict(flows[route], interaction=names[variant])
+            theme["alternate"][route] = dict(flows[route], interaction=names[(variant + 1) % 3])
+        path = folder / f"{variant}.json"
+        path.write_text(json.dumps(theme, indent=2), encoding="utf-8")
+        bundle.release.pack_source(path, PROFILE, key, folder / str(variant))
+
+
+def exercise(media, build, out):
+    profile = media / PROFILE
+    results = []
+    frames = {}
+    for variant in range(3):
+        archive, = (profile / "interactions" / str(variant)).glob("*.tmt")
+        for slot, operation in enumerate(("activate", "activate-grid")):
+            mode = (variant + slot) % 3
+            for route, (uid, page, names) in SCENARIOS.items():
+                target = out / route / names[mode] / str(slot)
+                target.mkdir(parents=True)
+                with tempfile.TemporaryDirectory(dir=target) as work:
+                    cwd = Path(work)
+                    (cwd / "data").symlink_to(ROOT / "tools/web_simulator/data", target_is_directory=True)
+                    shutil.copytree(profile / "ffat", cwd / "ffat")
+                    for action in ("install", operation):
+                        bundle.verify_bundle(archive, PROFILE, media / "test.pem", cwd / "sd", operation=action)
+                    shutil.copytree(cwd / "data/sd", cwd / "sd", dirs_exist_ok=True)
+                    with (target / "events.log").open("wb") as log:
+                        subprocess.run([build / PROFILE, "design", str(page), target, str(uid), f"probe-{mode + 1}"],
+                                       cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=40)
+                hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.glob("*.png")}
+                assert len(hashes) == (5 if uid == 4 else 6)
+                assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]
+                # The same interaction selected by a different package and slot must match.
+                fingerprint = frames.setdefault((route, mode), hashes)
+                assert fingerprint == hashes, (route, names[mode], operation)
+                results.append(dict(route=route, interaction=names[mode], slot=slot, package=archive.name,
+                                    frames=hashes))
+                print(route, names[mode], operation, "OK", flush=True)
+    for name, (uid, _, _) in SCENARIOS.items():
+        assert len({frames[name, i][f"{uid}-start"] for i in range(3)}) == 3, name
+    (out / "interactions.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("prepare").add_argument("media", type=Path)
+    run = commands.add_parser("run")
+    for field in ("media", "build", "out"):
+        run.add_argument(f"--{field}", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "prepare":
+        provision(args.media.resolve())
+    else:
+        exercise(args.media.resolve(), args.build.resolve(), args.out.resolve())

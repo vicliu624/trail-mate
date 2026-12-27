@@ -1,6 +1,7 @@
 // Each invocation starts a fresh LVGL instance and reads a real signed theme.
 #include "native_runtime.cpp"
 #include "ui/screens/chat/chat_compose_components.h"
+#include "ui/screens/gnss/gnss_skyplot_page_runtime.h"
 #include "ui/screens/gps/gps_page_runtime.h"
 #include "ui/screens/node_info/node_info_page_components.h"
 #include "ui/theme/design.h"
@@ -27,6 +28,9 @@ void schedule_preview();
 void header_bounds();
 void set_control_title();
 void delivery_fixture(const std::string&);
+void populate_chat(int);
+int chat_inbox_focus();
+int chat_scroll_y();
 void team_fixture(int);
 void settings_fixture(int);
 void extensions_fixture(int);
@@ -145,6 +149,343 @@ static void settle()
     for (int i = 0; i < 12; ++i) native_tick(32);
     lv_obj_invalidate(lv_screen_active());
     lv_refr_now(display);
+}
+
+// Drive actual LVGL devices on the production pages. Never change focus
+// or scroll offsets here. Record a frame and the active control after each step.
+static void page_input(int route, int mode, const std::string& out)
+{
+    assert(mode > 0 && mode < 4);
+    assert(ui::skin::layout(Route(route)).interaction() == mode);
+    const int original = native_page_value();
+    if (route == 3 || route == 4) populate_chat(route);
+    settle();
+    auto* first = lv_group_get_focused(input_group());
+    const auto y_start = route == 4 ? chat_scroll_y() : 0;
+    const auto image = []()
+    {
+        return std::vector<uint16_t>(pixels, pixels + 320 * 240);
+    };
+    const auto start = image();
+    const auto save = [&](const char* name)
+    {
+        assert(!ui::skin::rescue() && ui::skin::design());
+        auto* group = input_group();
+        auto* obj = group ? lv_group_get_focused(group) : nullptr;
+        lv_area_t area{};
+        if (obj) lv_obj_get_coords(obj, &area);
+        std::printf("step=%s page=%d focus=%d,%d,%d,%d %s\n", name, native_page_value(),
+                    area.x1, area.y1, area.x2, area.y2, native_snapshot());
+        write_png(out + "/" + std::to_string(route) + "-" + name + ".png", pixels);
+    };
+    const auto key = [&](int code, const char* name)
+    {
+        native_keyboard_input(code, 1);
+        native_tick(48);
+        native_keyboard_input(code, 0);
+        settle();
+        save(name);
+    };
+    const auto touch = [&](int x, int y, const char* name)
+    {
+        native_pointer(x, y, 1);
+        native_tick(60);
+        native_pointer(x, y, 0);
+        settle();
+        save(name);
+    };
+    save("start");
+    if (route == 50)
+    {
+        key(LV_KEY_RIGHT, "move");
+        const auto chosen = image();
+        assert(chosen != start);
+        key(LV_KEY_ENTER, "detail");
+        assert(image() != chosen);
+        key(LV_KEY_ESC, "return");
+        assert(native_page_value() == original && chosen == image());
+        touch(mode == 1 ? 57 : mode == 2 ? 125
+                                         : 55,
+              mode == 1 ? 88 : mode == 2 ? 72
+                                         : 87,
+              "touch");
+        assert(image() != chosen);
+        // The same satellite can move between rows on successive receiver
+        // refreshes. Losing the snapshot must also discard the detail cursor.
+        SatInfo sample[3]{};
+        for (int i = 0; i < 3; ++i)
+        {
+            sample[i].id = 11 + i;
+            sample[i].snr = i == 1 ? -1 : 30;
+            sample[i].elevation = 20.0f + i * 20;
+            sample[i].azimuth = i * 90.0f;
+        }
+        const auto refresh = [&](const SatInfo* data, int count)
+        {
+            ui_gnss_skyplot_set_sats(data, count);
+            lv_refr_now(display);
+            return image();
+        };
+        const auto empty = refresh(nullptr, 0);
+        const auto reference = refresh(sample, 3);
+        assert(empty != reference);
+        std::swap(sample[0], sample[2]);
+        const auto reordered = refresh(sample, 3);
+        assert(reordered != reference);
+        refresh(nullptr, 0);
+        assert(refresh(sample, 3) != reordered);
+        key(LV_KEY_ESC, "exit");
+        assert(native_page_value() != original);
+        return;
+    }
+    if (route == 2)
+    {
+        key('u', "open");
+        auto* tool = lv_group_get_focused(input_group());
+        assert(tool && first != tool && image() != start);
+        key(mode == 3 ? LV_KEY_DOWN : LV_KEY_RIGHT, "move");
+        auto* next = lv_group_get_focused(input_group());
+        assert(next && tool != next);
+        if (mode == 3) assert(lv_obj_get_y(next) > lv_obj_get_y(tool));
+        else assert(lv_obj_get_x(next) > lv_obj_get_x(tool));
+        key(LV_KEY_ESC, "return");
+        key('m', "menu");
+        key(LV_KEY_ESC, "back");
+    }
+    else if (route == 3 || route == 6)
+    {
+        key(LV_KEY_DOWN, "move");
+        if (route == 3) assert(chat_inbox_focus() == 0);
+        key(LV_KEY_DOWN, "next");
+        auto* current = lv_group_get_focused(input_group());
+        assert(current && first != current);
+        if (route == 3) assert(chat_inbox_focus() == (mode == 2 ? 2 : 1));
+        const bool preview = route == 3 && mode == 1;
+        key(preview ? LV_KEY_LEFT : LV_KEY_RIGHT, "jump");
+        if (route == 3)
+        {
+            const int index = chat_inbox_focus();
+            if (mode == 1) assert(index == 1);
+            if (mode == 2) assert(index == 3);
+            if (mode == 3) assert(index > 3);
+        }
+        else assert(lv_group_get_focused(input_group()) != current);
+        key(preview ? LV_KEY_RIGHT : LV_KEY_LEFT, "return");
+        if (route == 3) assert(chat_inbox_focus() == (mode == 2 ? 2 : 1));
+        key(LV_KEY_DOWN, "advance");
+        if (route == 3) assert(chat_inbox_focus() == (mode == 2 ? 4 : 2));
+    }
+    else if (route == 4)
+    {
+        key(LV_KEY_UP, "move");
+        const auto y_move = chat_scroll_y();
+        std::printf("scroll initial=%d moved=%d\n", y_start, y_move);
+        assert(y_move >= 0 && y_move < y_start);
+        key(LV_KEY_UP, "next");
+        assert(chat_scroll_y() < y_move);
+        key(LV_KEY_UP, "long");
+        const auto y_long = chat_scroll_y();
+        key(LV_KEY_DOWN, "return");
+        assert(chat_scroll_y() > y_long);
+    }
+    else assert(false);
+    assert(native_page_value() == original);
+}
+
+// Only input devices may change launcher focus, pages or scroll position here.
+static void launcher_input(const std::string& mode, const std::string& out)
+{
+    settle();
+    assert(menu_g && native_page_value() == 10 && seen[unsigned(Route::Dashboard)]);
+    const auto plan = ui::skin::layout(Route::Dashboard);
+    assert((plan.rail() && mode == "rail") || (plan.list() && mode == "list") || (plan.pages() && mode == "pages"));
+    const int count = lv_group_get_obj_count(menu_g);
+    assert(count == 15);
+    const int span = plan.rows() * plan.columns();
+    assert(span > 1 && span < count); // The fixtures all require scrolling.
+    const int stride = plan.list() ? plan.rows() : plan.columns();
+    const int next = plan.list() ? LV_KEY_DOWN : LV_KEY_RIGHT;
+    const int prev = plan.list() ? LV_KEY_UP : LV_KEY_LEFT;
+    const int jump = plan.list() ? LV_KEY_RIGHT : LV_KEY_DOWN;
+    const int back = plan.list() ? LV_KEY_LEFT : LV_KEY_UP;
+    const auto item = [](int index)
+    { return lv_group_get_obj_by_index(menu_g, index); };
+    auto* grid = lv_obj_get_parent(item(0));
+    lv_area_t viewport;
+    lv_obj_get_coords(grid, &viewport);
+    const auto visible = [&](int i)
+    {
+        auto* button = item(i);
+        lv_area_t area;
+        lv_obj_get_coords(button, &area);
+        return lv_obj_is_visible(button) && area.x1 >= viewport.x1 && area.x2 <= viewport.x2 &&
+               area.y1 >= viewport.y1 && area.y2 <= viewport.y2;
+    };
+    const auto focus = [&]()
+    {
+        for (int i = 0; i < count; ++i)
+            if (item(i) == lv_group_get_focused(menu_g)) return i;
+        return -1;
+    };
+    const auto check = [&](int index)
+    {
+        std::printf("focus=%d expected=%d scroll=%d,%d page=%d\n", focus(), index,
+                    lv_obj_get_scroll_x(grid), lv_obj_get_scroll_y(grid), native_page_value());
+        assert(native_page_value() == 10 && input_group() == menu_g);
+        assert(focus() == index && visible(index) && lv_obj_has_state(item(index), LV_STATE_FOCUSED));
+        assert(!ui::skin::rescue() && ui::skin::design());
+        if (plan.pages())
+        {
+            const int first = index / span * span;
+            for (int i = first; i < first + span && i < count; ++i) assert(visible(i));
+        }
+    };
+    const auto save = [&](const char* name)
+    {
+        std::printf("%s %s\n", name, native_snapshot());
+        write_png(out + "/" + name + ".png", pixels);
+    };
+    const auto key = [](int code)
+    {
+        // The host keypad runs Pager's prepare_group() before dispatch.
+        // A second automatic scroll there must never skip the requested page.
+        native_keyboard_input(code, 1);
+        native_tick(48);
+        native_keyboard_input(code, 0);
+        settle();
+    };
+    check(0);
+    for (int i = 0; i < span; ++i) assert(visible(i));
+    assert(!visible(span));
+    save("01-start");
+    key(next);
+    check(1);
+    save("02-next");
+    key(LV_KEY_ENTER);
+    assert(native_page_value() == 1); // Sky Plot
+    key(LV_KEY_ESC);
+    check(1);
+    key(prev);
+    check(0);
+    const int jumps = plan.pages() ? plan.rows() : 1;
+    for (int row = 1; row <= jumps; ++row)
+    {
+        key(jump);
+        check(row * stride);
+        if (plan.pages()) assert((lv_obj_get_scroll_y(grid) > 0) == (row == jumps));
+    }
+    if (plan.list())
+    {
+        assert(lv_obj_get_scroll_y(grid) == lv_obj_get_y(item(stride)));
+        assert(!visible(stride - 1) && visible(2 * stride - 1));
+    }
+    save("03-jump");
+    for (int row = jumps - 1; row >= 0; --row)
+    {
+        key(back);
+        check(row * stride);
+    }
+    assert(lv_obj_get_scroll_x(grid) == 0 && lv_obj_get_scroll_y(grid) == 0);
+    for (int i = 1; i < count; ++i)
+    {
+        key(next);
+        check(i);
+    }
+    save("04-last");
+    key(next);
+    check(0);
+    if (plan.pages())
+    {
+        // Each column wraps independently. A short final row leaves the
+        // rightmost column's last control on the preceding row.
+        for (int col = 0; col < stride; ++col)
+        {
+            if (col) key(LV_KEY_RIGHT);
+            check(col);
+            key(LV_KEY_UP);
+            const int last = col + (count - col - 1) / stride * stride;
+            check(last);
+            key(LV_KEY_DOWN);
+            check(col);
+            for (int index = col + stride; index <= last; index += stride)
+            {
+                key(LV_KEY_DOWN);
+                check(index);
+            }
+            key(LV_KEY_DOWN);
+            check(col);
+        }
+        for (int col = stride - 2; col >= 0; --col)
+        {
+            key(LV_KEY_LEFT);
+            check(col);
+        }
+    }
+    else
+    {
+        key(next);
+        check(1);
+        key(back);
+        check(0); // A short jump stops at the edge before wrapping.
+        key(prev);
+        if (ui::menu::dashboard::isFeedOpen())
+        {
+            key(LV_KEY_ESC);
+            check(0);
+            key(back);
+        }
+        check(count - 1);
+        key(prev);
+        check(count - 2);
+        key(jump);
+        check(count - 1);
+        key(jump);
+        check(0);
+    }
+
+    lv_area_t area;
+    lv_obj_get_coords(item(1), &area);
+    const int x = (area.x1 + area.x2) / 2;
+    const int y = (area.y1 + area.y2) / 2;
+    native_pointer(x, y, 1);
+    native_tick(60);
+    assert(lv_obj_has_state(item(1), LV_STATE_PRESSED));
+    lv_refr_now(display);
+    save("05-pressed");
+    native_pointer(x, y, 0);
+    settle();
+    assert(native_page_value() == 1); // Tapping Sky Plot while Map held keyboard focus
+    save("06-open");
+    key(LV_KEY_ESC);
+    check(1);
+    save("07-back");
+    key(prev);
+    check(0);
+
+    // A continuous drag starts and ends inside the menu, clear of both bars.
+    const int length = plan.rail() ? lv_area_get_width(&viewport) : lv_area_get_height(&viewport);
+    const auto swipe = [&]()
+    {
+        for (int i = 0; i <= 12; ++i)
+        {
+            const int position = length * (15 - i) / 18;
+            native_pointer(plan.rail() ? viewport.x1 + position : x, plan.rail() ? y : viewport.y1 + position, 1);
+            native_tick(24);
+        }
+        native_pointer(plan.rail() ? viewport.x1 + length / 6 : x, plan.rail() ? y : viewport.y1 + length / 6, 0);
+        for (int i = 0; i < 4; ++i) settle();
+        assert(focus() >= 0);
+        check(focus());
+    };
+    swipe();
+    save("08-swipe");
+    assert(focus() > 0);
+    assert((plan.rail() ? lv_obj_get_scroll_x(grid) : lv_obj_get_scroll_y(grid)) > 0);
+    assert((plan.rail() ? lv_obj_get_scroll_y(grid) : lv_obj_get_scroll_x(grid)) == 0);
+    if (plan.pages()) assert(focus() == span);
+    for (int i = 0; i < count && !visible(count - 1); ++i) swipe();
+    save("09-swipe-last");
+    assert(visible(count - 1));
 }
 
 static void tap(const char* name)
@@ -276,6 +617,18 @@ int main(int argc, char** argv)
     std::memset(seen, 0, sizeof(seen));
     native_open_page(std::atoi(argv[2]));
     native_tick(64);
+#if defined(ARDUINO_T_DECK)
+    if (custom && std::string(argv[5]).rfind("probe-", 0) == 0)
+    {
+        page_input(route, std::atoi(argv[5] + 6), argv[3]);
+        return 0;
+    }
+    if (custom && route == 1 && std::string(argv[5]).rfind("input-", 0) == 0)
+    {
+        launcher_input(argv[5] + 6, argv[3]);
+        return 0;
+    }
+#endif
     subpage(route, argv[5]);
     for (int i = 0; i < 12; ++i) native_tick(32);
     lv_obj_invalidate(lv_screen_active());

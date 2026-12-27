@@ -1,4 +1,4 @@
-"""Export or verify the Trail Mate 3.0 layout and 3.0/3.1 appearance contracts."""
+"""Export or verify the Trail Mate 3.0 layout and 3.0 through 3.2 appearance contracts."""
 
 from __future__ import annotations
 
@@ -160,6 +160,39 @@ def targets():
     return items, bytes(fixtures)
 
 
+def dashboard_capabilities():
+    """Opt-in controls on the existing dashboard route."""
+    return {
+        "route": "shell.dashboard", "flags": layout.DASHBOARD,
+        "required_fields": ["type", "columns", "rows", "gap", "fixed", "children"],
+        "gap": [0, 6],
+        "firmware_input_modes": list(layout.INPUT_MODES),
+        "mode_source": "Firmware controls input, focus and activation. No custom handlers.",
+        "extension": {
+            "theme_api": "3.2", "tmtb_version": design.INPUT_VERSION, "receipt_version": 3,
+            "index_minor": 2, "appearance": "custom", "supported_profile_ids": design.PROFILE_IDS,
+            "selection": "Required when either resolved variant uses a dashboard input mode or a page interaction.",
+            "launcher_constraints": "Applied separately to the resolved launcher of each variant.",
+            "panel": {"rail": ["none", *design.RAIL_BANDS], "list": ["none"], "pages": ["none"]},
+            "rail_band": {
+                "panels": design.RAIL_BANDS, "art": "none", "meter": False,
+                "focused_title_relative_to_icons": {"top": "above", "bottom": "below"},
+                "percent": design.LAUNCHER["percent"], "percent_target": "upper_clock_area_height",
+                "clock_area": ["date", "time"], "status_position": "top",
+            },
+            "forbid_book": ["rail", "list"],
+            "limits_by_profile": {
+                profiles.PROFILES[i - 1]: {
+                    "rail": {"columns": [1, layout.rail_columns(i)], "rows": [1, 1]},
+                    "list": {"columns": [1, 1], "rows": [2, rows]},
+                    "pages": {"columns": [1, cols], "rows": [2, rows]},
+                }
+                for i, (cols, rows) in enumerate(layout.GRID_MAX, 1) if i in design.PROFILE_IDS
+            },
+        },
+    }
+
+
 def sdk_files():
     header = ROOT / "modules/ui_shared/include/ui/theme/layout_routes.inc"
     registry = ROOT / "themes/layouts/routes.json"
@@ -173,7 +206,7 @@ def sdk_files():
     matrix, fixtures = targets()
     capabilities = {
         "capability_contract": CONTRACT, "theme_api": CONTRACT, "formats": FORMATS,
-        "supported_theme_apis": ["3.0", "3.1"],
+        "supported_theme_apis": ["3.0", "3.1", "3.2"],
         "appearance": {"console": {"tmtb_version": 2, "images": "sd",
                                    "theme_api": "3.0", "receipt_version": 1},
                        "native": {"tmtb_version": 3, "images": "factory",
@@ -192,6 +225,7 @@ def sdk_files():
                                                             + 3 + len(release.native.EXTRA)},
                        "custom": {"tmtb_version": 3, "images": "sd", "required": ["design"],
                                   "theme_api": "3.1", "receipt_version": 2,
+                                  "supported_theme_apis": ["3.1", "3.2"],
                                   "supported_profile_ids": design.PROFILE_IDS}},
         "design": design.capabilities(),
         "layout_sha256": layout.CONTRACT.hex(), "profile_masks": layout.MASKS, "coverage": "full",
@@ -199,6 +233,18 @@ def sdk_files():
         "fixture_format": "Concatenated TMTB records in profile order. Use targets.json offsets and lengths.",
         "catalog_scope": "Build descriptors before feature gating. Actual availability is decided by the device.",
         "layout": {"header_bytes": layout.HEADER_SIZE, "entry_bytes": layout.DIRECTORY.size,
+                   "dashboard": dashboard_capabilities(),
+                   "interaction": {
+                       "theme_api": "3.2", "tmtb_version": design.INPUT_VERSION,
+                       "receipt_version": 3, "index_minor": 2, "appearance": "custom",
+                       "supported_profile_ids": design.PROFILE_IDS,
+                       "routes": layout.INTERACTIONS, "kinds": ["Row", "Column"],
+                       "variants": ["layouts", "alternate"],
+                       "field": "interaction", "required": False,
+                       "source": "Firmware-defined modes only. No custom handlers.",
+                       "encoding": "Flow height byte. One-based route enum, zero when omitted.",
+                       "selection": "Any interaction in either resolved variant requires 3.2.",
+                   },
                    "max_slots_per_route": 8, "grid_gap": [0, 6], "grid_min_rows": 2,
                    "flow_gap": [0, 8], "kinds": sorted({r["kind"] for r in layout.ROUTES})},
         "offline_release": {
@@ -275,7 +321,7 @@ def main():
             verify_sdk(args.verify)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print(f"Theme SDK (layout {CONTRACT}, appearance APIs 3.0/3.1), "
+    print(f"Theme SDK (layout {CONTRACT}, appearance APIs 3.0/3.1/3.2), "
           f"{len(profiles.PROFILES)} profiles, {len(layout.ROUTES)} routes, "
           f"layout {layout.CONTRACT.hex()}")
 

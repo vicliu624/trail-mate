@@ -39,9 +39,13 @@ def validate_name(identity, version):
         raise ValueError("Invalid external theme ID or version")
 
 
-def metadata(profile, identity, version, appearance="console"):
+def metadata(profile, identity, version, appearance="console", *, minor=None):
     validate_name(identity, version)
-    api = "3.0" if appearance == "console" else "3.1"
+    if minor is None:
+        minor = int(appearance != "console")
+    if minor not in {"console": (0,), "native": (1,), "custom": (1, 2)}.get(appearance, ()):
+        raise ValueError("Theme API and appearance mismatch")
+    api = f"3.{minor}"
     common = (f"target_profile_id={profile}\ntheme_api={api}\ncapability_contract=3.0\n"
               f"contract_sha256={b.contract(profile).hex()}\n")
     package = (f"kind=package\nid={identity}\nsource_theme_id={identity}\nversion={version}\n"
@@ -61,12 +65,13 @@ def validate_layout(profile, raw):
             or raw[38:44] != struct.pack("<BBHH", len(routes), 12, 80, len(raw))
             or raw[44:76] != sdk.CONTRACT or raw[:80] != b.with_crc(raw[:76])):
         raise ValueError("Invalid layout header")
+    modes = sdk.dashboard_modes(raw)
     if raw[4] == 2 and raw[6] == 1 and len(raw) == end:
         appearance = "console"
     elif raw[4] == design.VERSION and raw[6] == 0 and len(raw) == end:
         appearance = "native"
-    elif raw[4] == design.VERSION and raw[6] == 1:
-        design.validate(number, raw[8:38], raw[end:])
+    elif raw[4] == design.required_version(modes, raw) and raw[6] == 1:
+        design.validate(number, raw[8:38], raw[end:], modes)
         appearance = "custom"
     else:
         raise ValueError("Invalid layout appearance or version")
@@ -84,13 +89,11 @@ def validate_layout(profile, raw):
             width, height, gap, flags = value
             kind = route["kind"]
             if kind == "Grid":
-                cols, rows = sdk.GRID_MAX[number - 1]
-                if number in (5, 6) and width > 1:
-                    rows = 4
-                if flags == 8 and 1 <= width <= cols and 2 <= height <= rows and gap <= 6:
-                    continue
+                sdk.dashboard(number, width, height, gap, flags, custom=appearance == "custom")
+                continue
             elif (kind != "Fixed" and flags & 1 and flags <= (7 if kind in ("Actions", "Editor") else 3)
-                  and 1 <= width <= (2 if kind == "Actions" else 1) and height == 0 and gap <= 8):
+                  and 1 <= width <= (2 if kind == "Actions" else 1) and gap <= 8
+                  and height <= len(sdk.interaction_options(number, route, custom=appearance == "custom"))):
                 continue
             raise ValueError("Invalid layout operands for " + route["route"])
     return appearance
@@ -111,9 +114,9 @@ def asset_index(data):
 def api_minor(data):
     # Both the mutable catalog and the signed receipt declare the required reader.
     version = data["theme.tmb"][4]
-    if version not in (2, design.VERSION):
+    if version not in (2, design.VERSION, design.INPUT_VERSION):
         raise ValueError("Unsupported presentation format")
-    return int(version == design.VERSION)
+    return version - 2
 
 
 def receipt(profile, identity, version, data):
@@ -125,7 +128,7 @@ def receipt(profile, identity, version, data):
 def package(data, profile, identity, version, key):
     data = dict(data)
     appearance = validate_layout(profile, data["theme.tmb"])
-    data.update(metadata(profile, identity, version, appearance))
+    data.update(metadata(profile, identity, version, appearance, minor=api_minor(data)))
     index = native.asset_index if appearance == "native" else asset_index
     if index(data) != data["assets.index"]:
         raise ValueError("Asset index mismatch")
@@ -208,13 +211,13 @@ def load(archive: Path, profile: str, key):
     validate_name(identity, version)
     prefix = "payload/themes/" + identity + "/"
     appearance = validate_layout(profile, members.get(prefix + "theme.tmb", b""))
-    expected = metadata(profile, identity, version, appearance)
     required = set(b.CORE[1:]) | {RECEIPT} | {f"assets/{i}.bin" for i in range(1, 41)}
     if appearance == "native":
         required.update(native.EXTRA)
     if set(members) != {"package.ini"} | {prefix+n for n in required}:
         raise ValueError("Unknown or missing archive members")
     data = {"package.ini": members["package.ini"], **{n: members[prefix+n] for n in required}}
+    expected = metadata(profile, identity, version, appearance, minor=api_minor(data))
     if any(data[n] != value for n, value in expected.items()):
         raise ValueError("Contract or identity mismatch")
     index = native.asset_index if appearance == "native" else asset_index

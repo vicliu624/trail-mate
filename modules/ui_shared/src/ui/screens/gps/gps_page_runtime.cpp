@@ -188,6 +188,15 @@ enum class MapControlAction : uint8_t
     LayerOsm,
     LayerTerrain,
     LayerSatellite,
+    Tools,
+};
+
+enum class MapTools : uint8_t
+{
+    Default,
+    Floating,
+    Palette,
+    Rail,
 };
 
 const Host* s_host = nullptr;
@@ -781,6 +790,42 @@ bool map_control_visible(lv_obj_t* obj)
     return obj && lv_obj_is_valid(obj) && !lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
 }
 
+MapTools map_tools()
+{
+    // The picker owns a separate action set and must keep its confirmation row.
+    return s_location_request ? MapTools::Default : static_cast<MapTools>(::ui::skin::layout(::ui::skin::Route::Map).interaction());
+}
+
+bool map_tools_foldable(MapTools mode)
+{
+    return mode == MapTools::Floating || mode == MapTools::Palette;
+}
+
+bool map_tools_open()
+{
+    return map_control_visible(s_map_center_btn);
+}
+
+bool map_team_visible(bool available)
+{
+    return available && (map_tools() != MapTools::Palette || map_tools_open());
+}
+
+lv_coord_t map_control_bottom_inset()
+{
+    return map_tools() == MapTools::Floating && s_map_control_bar
+               ? lv_obj_get_height(s_map_control_bar) + 4
+               : kMapControlBarHeight;
+}
+
+lv_coord_t map_control_side_inset()
+{
+    const auto mode = map_tools();
+    return (mode == MapTools::Rail || mode == MapTools::Palette) && s_map_control_bar
+               ? lv_obj_get_width(s_map_control_bar) + 4
+               : 0;
+}
+
 void resize_map_runtime_to_viewport()
 {
     if (!s_root || !s_map_viewport || !lv_obj_is_valid(s_map_viewport))
@@ -881,12 +926,12 @@ void sync_map_altitude_overlay()
                               s_track_overlay_kind == TrackOverlayFileKind::Route;
     const auto detail = ::ui::skin::layout(::ui::skin::Route::RouteDetail);
     const lv_coord_t bottom_offset =
-        -(kMapControlBarHeight + 4 + (profile_open ? kRouteElevationPanelHeight + 4 : 0));
+        -(map_control_bottom_inset() + 4 + (profile_open ? kRouteElevationPanelHeight + 4 : 0));
     if (detail.native() || !profile_open)
         lv_obj_align(s_map_altitude_panel, LV_ALIGN_BOTTOM_LEFT, 4, bottom_offset);
     else
         lv_obj_align(s_map_altitude_panel, detail.reverse() ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_TOP_RIGHT,
-                     -4, detail.reverse() ? bottom_offset : kRouteElevationPanelHeight + 8);
+                     -4 - map_control_side_inset(), detail.reverse() ? bottom_offset : kRouteElevationPanelHeight + 8);
     set_hidden(s_map_altitude_panel, false);
     lv_obj_move_foreground(s_map_altitude_panel);
 }
@@ -939,12 +984,14 @@ void rebuild_map_control_group()
         return;
     }
 
+    auto* focused = map_tools() != MapTools::Default ? lv_group_get_focused(app_g) : nullptr;
     lv_group_remove_all_objs(app_g);
     if (s_top_bar.back_btn)
     {
         lv_group_add_obj(app_g, s_top_bar.back_btn);
     }
     add_map_controls_to_group(app_g);
+    if (map_control_visible(focused) && lv_obj_get_group(focused) == app_g) lv_group_focus_obj(focused);
 }
 
 bool route_context_available()
@@ -1320,16 +1367,26 @@ void sync_route_elevation_profile()
     }
 
     const auto metrics = route_elevation_profile_metrics(distance_m);
+    const auto detail = ::ui::skin::layout(::ui::skin::Route::RouteDetail);
+    const bool top = !detail.native() && !detail.reverse();
+    const auto bottom = map_control_bottom_inset() + kRouteElevationPanelInset;
+    auto config = route_elevation_profile_config();
+    // The profile computes its plot width from two equal margins. Place the
+    // resulting narrower plot against the left edge, clear of the tools.
+    const auto side = map_control_side_inset();
+    config.inset += (side + 1) / 2;
     const bool visible = ::ui::widgets::route_elevation_profile::update(
         s_route_elevation_profile,
-        route_elevation_profile_config(),
+        config,
         samples->data(),
         samples->size(),
         metrics,
         true,
-        kMapControlBarHeight + kRouteElevationPanelInset);
-    const auto detail = ::ui::skin::layout(::ui::skin::Route::RouteDetail);
-    if (visible && !detail.native() && !detail.reverse())
+        bottom);
+    if (visible && side)
+        lv_obj_align(s_route_elevation_profile.panel, top ? LV_ALIGN_TOP_LEFT : LV_ALIGN_BOTTOM_LEFT,
+                     kRouteElevationPanelInset, top ? kRouteElevationPanelInset : -bottom);
+    else if (visible && top)
         lv_obj_align(s_route_elevation_profile.panel, LV_ALIGN_TOP_MID, 0, kRouteElevationPanelInset);
 }
 
@@ -1547,7 +1604,7 @@ void sync_map_route_image_strip()
         lv_obj_update_layout(s_map_viewport);
         reserve = kRouteElevationPanelHeight + kRouteElevationPanelInset + detail.gap();
         viewport_height = std::max<lv_coord_t>(
-            1, lv_obj_get_content_height(s_map_viewport) - reserve - kMapControlBarHeight);
+            1, lv_obj_get_content_height(s_map_viewport) - reserve - map_control_bottom_inset());
         config.item_height = std::min<lv_coord_t>(config.item_height,
                                                   std::max<lv_coord_t>(54, viewport_height - 2 * config.inset - 2));
     }
@@ -1995,6 +2052,17 @@ void sync_map_context_buttons(const ::ui::map::MapWorkspaceSnapshot& snapshot)
     (void)snapshot;
 }
 
+void sync_map_zoom_label()
+{
+    const auto mode = map_tools();
+    const char* arrow = "";
+    if (mode == MapTools::Floating) arrow = map_tools_open() ? " " LV_SYMBOL_LEFT : " " LV_SYMBOL_RIGHT;
+    if (mode == MapTools::Palette) arrow = map_tools_open() ? " " LV_SYMBOL_DOWN : " " LV_SYMBOL_UP;
+    char zoom_buf[12]{};
+    std::snprintf(zoom_buf, sizeof(zoom_buf), "Z%d%s", static_cast<int>(current_map_zoom()), arrow);
+    set_compact_label(s_map_zoom_label, zoom_buf);
+}
+
 void sync_map_control_labels(const ::ui::map::MapWorkspaceSnapshot& snapshot)
 {
     if (!s_map_control_bar || !lv_obj_is_valid(s_map_control_bar))
@@ -2004,9 +2072,7 @@ void sync_map_control_labels(const ::ui::map::MapWorkspaceSnapshot& snapshot)
 
     if (s_location_request)
     {
-        char zoom_buf[8]{};
-        std::snprintf(zoom_buf, sizeof(zoom_buf), "Z%d", static_cast<int>(current_map_zoom()));
-        set_compact_label(s_map_zoom_label, zoom_buf);
+        sync_map_zoom_label();
         return;
     }
 
@@ -2020,11 +2086,12 @@ void sync_map_control_labels(const ::ui::map::MapWorkspaceSnapshot& snapshot)
         return;
     }
 
-    set_hidden(s_map_control_bar, false);
+    set_hidden(s_map_control_bar, s_map_menu && map_tools() == MapTools::Palette);
     const bool team_was_visible = map_control_visible(s_map_team_btn);
-    set_hidden(s_map_team_btn, !snapshot.team.available);
+    const bool team_visible = map_team_visible(snapshot.team.available);
+    set_hidden(s_map_team_btn, !team_visible);
     if (!snapshot.team.available && s_team_panel_visible) close_map_menu();
-    else if (team_was_visible != snapshot.team.available) rebuild_map_control_group();
+    else if (team_was_visible != team_visible) rebuild_map_control_group();
     sync_route_elevation_profile();
     sync_map_altitude_overlay();
 
@@ -2033,9 +2100,7 @@ void sync_map_control_labels(const ::ui::map::MapWorkspaceSnapshot& snapshot)
     refresh_map_menu_labels();
     sync_map_context_buttons(snapshot);
 
-    char zoom_buf[8]{};
-    std::snprintf(zoom_buf, sizeof(zoom_buf), "Z%d", static_cast<int>(current_map_zoom()));
-    set_compact_label(s_map_zoom_label, zoom_buf);
+    sync_map_zoom_label();
 
     uint8_t missing_source = 0;
     if (::ui::widgets::map::take_missing_tile_notice(s_map_runtime, &missing_source))
@@ -3239,7 +3304,10 @@ void close_map_help_modal()
         }
         else if (s_map_help_btn)
         {
-            lv_group_focus_obj(s_map_help_btn);
+            auto* fallback = map_tools_foldable(map_tools()) && !map_tools_open()
+                                 ? lv_obj_get_parent(s_map_zoom_label)
+                                 : s_map_help_btn;
+            lv_group_focus_obj(fallback);
         }
     }
     s_map_help_previous_focus = nullptr;
@@ -3361,7 +3429,11 @@ void open_map_help_modal()
         lv_label_set_text(text, description ? description : "");
     };
 
-    add_help_row("WASD", nullptr, "Move map");
+    const auto mode = map_tools();
+    if (mode == MapTools::Default) add_help_row("WASD", nullptr, "Move map");
+    else if (mode == MapTools::Rail) add_help_row("WASD / U", nullptr, "Move map / focus tool rail");
+    else if (mode == MapTools::Palette) add_help_row("WASD / U", nullptr, "Move map / toggle tool grid");
+    else add_help_row("WASD / U", nullptr, "Move map / toggle tool row");
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     add_help_row("FZXC", nullptr, "Up / left / down / right");
     add_help_row("4/5", "6", "Zoom out / in / current position");
@@ -3813,6 +3885,84 @@ void selected_search_location(const platform::ui::map_search::Result& result, vo
     request_refresh_view();
 }
 
+void show_map_tools(MapTools mode, bool open)
+{
+    set_hidden(s_map_center_btn, !open);
+    set_hidden(s_map_help_btn, !open);
+    if (mode == MapTools::Palette)
+    {
+        set_hidden(s_map_zoom_out_btn, !open);
+        set_hidden(s_map_zoom_in_btn, !open);
+        set_hidden(s_map_team_btn, !map_team_visible(map_workspace_model().snapshot().team.available));
+    }
+    sync_map_zoom_label();
+}
+
+void toggle_map_tools(MapTools mode)
+{
+    const bool open = !map_tools_open();
+    show_map_tools(mode, open);
+    rebuild_map_control_group();
+    if (!app_g) return;
+    auto* first = mode == MapTools::Floating ? s_map_center_btn : s_map_zoom_out_btn;
+    lv_group_focus_obj(open ? first : lv_obj_get_parent(s_map_zoom_label));
+}
+
+bool map_tool_button(lv_obj_t* obj)
+{
+    return map_control_visible(obj) && lv_obj_has_class(obj, &lv_button_class) &&
+           lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_has_state(obj, LV_STATE_DISABLED);
+}
+
+bool handle_map_tool_key(uint32_t key)
+{
+    const auto mode = map_tools();
+    if (mode == MapTools::Default || !s_map_info_visible || !s_map_control_bar) return false;
+    auto* focused = app_g ? lv_group_get_focused(app_g) : nullptr;
+    const bool inside = focused && lv_obj_get_parent(focused) == s_map_control_bar;
+    const bool back = key == LV_KEY_ESC || key == LV_KEY_BACKSPACE;
+    const bool toggle = key == 'u' || key == 'U';
+    if (mode == MapTools::Rail)
+    {
+        if (app_g && s_top_bar.back_btn && (toggle || (inside && (back || key == LV_KEY_LEFT))))
+        {
+            lv_group_focus_obj(inside ? s_top_bar.back_btn : s_map_center_btn);
+            return true;
+        }
+    }
+    else if (toggle || (back && map_tools_open()))
+    {
+        toggle_map_tools(mode);
+        return true;
+    }
+
+    // Arrows retain map panning until focus enters an active tool surface.
+    // WASD always pans. The palette has two columns, the rail a single column.
+    if (!inside || !map_tools_open()) return false;
+    int stride = 0;
+    if (mode != MapTools::Rail && (key == LV_KEY_LEFT || key == LV_KEY_RIGHT))
+        stride = key == LV_KEY_LEFT ? -1 : 1;
+    if (mode != MapTools::Floating && (key == LV_KEY_UP || key == LV_KEY_DOWN))
+        stride = (key == LV_KEY_UP ? -1 : 1) * (mode == MapTools::Palette ? 2 : 1);
+    if (!stride) return false;
+    const int step = stride < 0 ? -1 : 1;
+    const int count = static_cast<int>(lv_obj_get_child_count(s_map_control_bar));
+    const int index = lv_obj_get_index(focused);
+    if (mode == MapTools::Palette && ((stride == -1 && index % 2 == 0) || (stride == 1 && index % 2 == 1))) return true;
+    for (int i = index + step; i >= 0 && i < count; i += step)
+    {
+        auto* child = lv_obj_get_child(s_map_control_bar, i);
+        if (!map_tool_button(child)) continue;
+        stride -= step;
+        if (stride == 0)
+        {
+            lv_group_focus_obj(child);
+            break;
+        }
+    }
+    return true;
+}
+
 void on_map_control_clicked(lv_event_t* e)
 {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED)
@@ -3838,8 +3988,18 @@ void on_map_control_clicked(lv_event_t* e)
         return;
     }
     close_map_menu();
+    const auto mode = map_tools();
+    // Floating tools stay out for repeated adjustments. The palette is a
+    // one-shot chooser and returns focus to its launcher after a command.
+    if (mode == MapTools::Palette && map_tools_open() &&
+        (action == MapControlAction::ZoomOut || action == MapControlAction::ZoomIn ||
+         action == MapControlAction::Center || action == MapControlAction::Help))
+        toggle_map_tools(mode);
     switch (action)
     {
+    case MapControlAction::Tools:
+        toggle_map_tools(mode);
+        break;
     case MapControlAction::ZoomOut:
         adjust_map_zoom(-1);
         break;
@@ -4015,6 +4175,11 @@ bool handle_map_key(uint32_t key, lv_event_t* e)
         return true;
     }
 
+    if (handle_map_tool_key(key))
+    {
+        consume_key_event(e);
+        return true;
+    }
     switch (key)
     {
     case kLvglFunctionKeyF1:
@@ -4188,23 +4353,39 @@ void add_map_controls_to_group(lv_group_t* group)
                 !lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_state(child, LV_STATE_DISABLED))
                 lv_group_add_obj(group, child);
         }
-        if (map_control_visible(s_map_team_btn)) lv_group_add_obj(group, s_map_team_btn);
-        if (s_map_menu_btn) lv_group_add_obj(group, s_map_menu_btn);
+        if (map_control_visible(s_map_control_bar))
+        {
+            if (map_control_visible(s_map_team_btn)) lv_group_add_obj(group, s_map_team_btn);
+            if (s_map_menu_btn) lv_group_add_obj(group, s_map_menu_btn);
+        }
         return;
     }
-    if (s_map_pick_btn) lv_group_add_obj(group, s_map_pick_btn);
-    if (s_map_cancel_btn) lv_group_add_obj(group, s_map_cancel_btn);
-    if (s_map_zoom_out_btn) lv_group_add_obj(group, s_map_zoom_out_btn);
-    if (s_map_zoom_in_btn) lv_group_add_obj(group, s_map_zoom_in_btn);
-    if (s_map_center_btn) lv_group_add_obj(group, s_map_center_btn);
-    if (s_map_search_btn) lv_group_add_obj(group, s_map_search_btn);
-    if (s_map_layer_btn) lv_group_add_obj(group, s_map_layer_btn);
-    if (s_map_contour_btn) lv_group_add_obj(group, s_map_contour_btn);
-    if (s_map_tracker_btn) lv_group_add_obj(group, s_map_tracker_btn);
-    if (s_map_help_btn) lv_group_add_obj(group, s_map_help_btn);
-    if (map_control_visible(s_map_team_btn)) lv_group_add_obj(group, s_map_team_btn);
-    if (s_map_menu_btn) lv_group_add_obj(group, s_map_menu_btn);
-    if (s_map_navigation_btn) lv_group_add_obj(group, s_map_navigation_btn);
+    if (map_tools() != MapTools::Default && s_map_control_bar)
+    {
+        const auto count = lv_obj_get_child_count(s_map_control_bar);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            auto* child = lv_obj_get_child(s_map_control_bar, i);
+            if (map_tool_button(child)) lv_group_add_obj(group, child);
+            else if (lv_obj_get_group(child) == group) lv_group_remove_obj(child);
+        }
+    }
+    else
+    {
+        if (s_map_pick_btn) lv_group_add_obj(group, s_map_pick_btn);
+        if (s_map_cancel_btn) lv_group_add_obj(group, s_map_cancel_btn);
+        if (s_map_zoom_out_btn) lv_group_add_obj(group, s_map_zoom_out_btn);
+        if (s_map_zoom_in_btn) lv_group_add_obj(group, s_map_zoom_in_btn);
+        if (s_map_center_btn) lv_group_add_obj(group, s_map_center_btn);
+        if (s_map_search_btn) lv_group_add_obj(group, s_map_search_btn);
+        if (s_map_layer_btn) lv_group_add_obj(group, s_map_layer_btn);
+        if (s_map_contour_btn) lv_group_add_obj(group, s_map_contour_btn);
+        if (s_map_tracker_btn) lv_group_add_obj(group, s_map_tracker_btn);
+        if (s_map_help_btn) lv_group_add_obj(group, s_map_help_btn);
+        if (map_control_visible(s_map_team_btn)) lv_group_add_obj(group, s_map_team_btn);
+        if (s_map_menu_btn) lv_group_add_obj(group, s_map_menu_btn);
+        if (s_map_navigation_btn) lv_group_add_obj(group, s_map_navigation_btn);
+    }
     if (map_control_visible(s_map_route_btn)) lv_group_add_obj(group, s_map_route_btn);
     for (lv_obj_t* member_btn : s_member_buttons)
     {
@@ -4219,6 +4400,8 @@ void close_map_menu()
 {
     if (!s_map_menu) return;
     auto* menu = s_map_menu;
+    const bool palette = map_tools() == MapTools::Palette;
+    auto* previous = palette && lv_obj_is_valid(menu) ? static_cast<lv_obj_t*>(lv_obj_get_user_data(menu)) : nullptr;
     s_map_menu = nullptr;
     const bool team = s_team_panel_visible;
     s_team_panel_visible = false;
@@ -4226,8 +4409,19 @@ void close_map_menu()
     s_map_search_btn = s_map_layer_btn = s_map_contour_btn = s_map_tracker_btn = s_map_navigation_btn = nullptr;
     s_map_popup.reset();
     if (lv_obj_is_valid(menu)) lv_obj_del(menu);
+    if (palette)
+    {
+        if (!s_map_info_visible)
+        {
+            sync_map_chrome_visibility();
+            return;
+        }
+        set_hidden(s_map_control_bar, false);
+    }
     rebuild_map_control_group();
-    if (app_g && map_control_visible(team ? s_map_team_btn : s_map_menu_btn)) lv_group_focus_obj(team ? s_map_team_btn : s_map_menu_btn);
+    if (!app_g) return;
+    if (map_control_visible(previous) && lv_obj_get_group(previous) == app_g) lv_group_focus_obj(previous);
+    else if (map_control_visible(team ? s_map_team_btn : s_map_menu_btn)) lv_group_focus_obj(team ? s_map_team_btn : s_map_menu_btn);
 }
 
 void refresh_map_menu_labels()
@@ -4242,6 +4436,8 @@ void open_map_menu(bool team, bool layers)
     if (s_map_menu || s_location_request || !s_map_viewport || !lv_obj_is_valid(s_map_viewport)) return;
     if (team && !map_workspace_model().snapshot().team.available) return;
     auto* panel = s_map_menu = lv_obj_create(s_map_viewport);
+    const auto mode = map_tools();
+    if (mode == MapTools::Palette && app_g) lv_obj_set_user_data(panel, lv_group_get_focused(app_g));
     s_team_panel_visible = team;
     s_layer_menu_visible = layers;
     const auto width = lv_obj_get_width(s_map_viewport) - 8;
@@ -4304,16 +4500,71 @@ void open_map_menu(bool team, bool layers)
                      { if (!open) close_map_menu(); },
                      nullptr, {false, false});
     s_map_popup.open();
-    // Keep the taskbar above the transparent dismiss surface so Menu can
-    // toggle the popup and Pos/Help remain directly accessible.
-    lv_obj_move_foreground(s_map_control_bar);
+    if (mode != MapTools::Default)
+    {
+        // Replace the palette in its corner without changing which tools were
+        // expanded. Other layouts keep a clear gutter around the entire bar.
+        if (mode == MapTools::Palette) set_hidden(s_map_control_bar, true);
+        const auto right = mode == MapTools::Rail ? lv_obj_get_width(s_map_control_bar) + 12 : 4;
+        const auto bottom = mode == MapTools::Floating ? map_control_bottom_inset() + 8 : 4;
+        lv_obj_set_style_max_width(panel, lv_obj_get_width(s_map_viewport) - right - 4, 0);
+        lv_obj_set_style_max_height(panel, lv_obj_get_height(s_map_viewport) - bottom - 4, 0);
+        lv_obj_align(panel, LV_ALIGN_BOTTOM_RIGHT, -right, -bottom);
+    }
+    // Visible bars keep their direct actions above the dismiss surface.
+    if (mode != MapTools::Palette) lv_obj_move_foreground(s_map_control_bar);
     rebuild_map_control_group();
     if (app_g && first) lv_group_focus_obj(first);
+}
+
+void arrange_map_tools(MapTools mode, const ::ui::skin::Layout& plan, lv_coord_t width)
+{
+    auto* bar = s_map_control_bar;
+    const bool large = ::ui::page_profile::current().large_touch_hitbox;
+    const int cell = large ? 64 : kMapControlButtonWideWidth;
+    const int gap = std::clamp<int>(plan.gap(), 1, 4);
+    lv_obj_set_style_pad_all(bar, 2, 0);
+    lv_obj_set_style_pad_column(bar, gap, 0);
+    lv_obj_set_style_pad_row(bar, gap, 0);
+    lv_obj_set_style_radius(bar, 5, 0);
+    lv_obj_set_size(bar, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_RIGHT, -4, -4);
+    if (mode == MapTools::Palette)
+    {
+        lv_obj_move_to_index(lv_obj_get_parent(s_map_zoom_label), 0);
+        lv_obj_move_to_index(s_map_menu_btn, 1);
+        lv_obj_move_foreground(s_map_team_btn);
+        lv_obj_set_width(bar, 2 * cell + gap + 4);
+        lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW_WRAP);
+    }
+    else if (mode == MapTools::Rail)
+    {
+        lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
+    }
+    else
+    {
+        // Reserve all seven cells even if the team is temporarily unavailable.
+        const auto limit = (width - 12 - 4 * cell - kMapControlButtonMediumWidth - 2 * kMapControlButtonSmallWidth) / 6;
+        lv_obj_set_style_pad_column(bar, std::clamp<int>(gap, 0, std::max<int>(0, limit)), 0);
+    }
+    const int rows = mode == MapTools::Rail ? 7 : (mode == MapTools::Palette ? 4 : 1);
+    const int height = std::min<int>(large ? 44 : kMapControlButtonHeight,
+                                     (lv_obj_get_height(s_map_viewport) - 12 - (rows - 1) * gap) / rows);
+    const auto count = lv_obj_get_child_count(bar);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        auto* child = lv_obj_get_child(bar, i);
+        if (mode != MapTools::Floating || large) lv_obj_set_width(child, cell);
+        lv_obj_set_height(child, height);
+    }
+    if (map_tools_foldable(mode)) show_map_tools(mode, false);
+    lv_obj_update_layout(bar);
 }
 
 void create_map_control_bar(lv_obj_t* viewport)
 {
     const auto plan = ::ui::skin::layout(::ui::skin::Route::Map);
+    const auto mode = map_tools();
     const lv_coord_t width = lv_obj_get_width(viewport);
     const bool narrow = width < 300;
     const lv_coord_t small = narrow ? 20 : kMapControlButtonSmallWidth;
@@ -4347,25 +4598,39 @@ void create_map_control_bar(lv_obj_t* viewport)
         small,
         "-",
         MapControlAction::ZoomOut);
-    s_map_zoom_label = lv_label_create(s_map_control_bar);
-    lv_label_set_text(s_map_zoom_label, "Z7");
-    lv_obj_set_width(s_map_zoom_label, zoom_width);
-    lv_obj_set_style_text_font(s_map_zoom_label, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(s_map_zoom_label, lv_color_hex(0x3E2B18), 0);
-    lv_obj_set_style_text_align(s_map_zoom_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(s_map_zoom_label, LV_LABEL_LONG_CLIP);
+    lv_obj_t* zoom = nullptr;
+    if (map_tools_foldable(mode))
+    {
+        // Reuse the spacer's object budget for an interactive zoom readout.
+        zoom = create_map_control_button(s_map_control_bar, wide, "", MapControlAction::Tools);
+        s_map_zoom_label = lv_obj_get_child(zoom, 0);
+    }
+    else
+    {
+        zoom = s_map_zoom_label = lv_label_create(s_map_control_bar);
+        lv_label_set_text(s_map_zoom_label, "Z7");
+        lv_obj_set_width(s_map_zoom_label, zoom_width);
+        lv_obj_set_style_text_font(s_map_zoom_label, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_color(s_map_zoom_label, lv_color_hex(0x3E2B18), 0);
+        lv_obj_set_style_text_align(s_map_zoom_label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(s_map_zoom_label, LV_LABEL_LONG_CLIP);
+    }
 
     s_map_zoom_in_btn = create_map_control_button(
         s_map_control_bar,
         small,
         "+",
         MapControlAction::ZoomIn);
-    auto* spacer = lv_obj_create(s_map_control_bar);
-    lv_obj_remove_style_all(spacer);
-    lv_obj_set_size(spacer, 0, 1);
-    lv_obj_set_flex_grow(spacer, 1);
-    lv_obj_clear_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* spacer = nullptr;
+    if (mode == MapTools::Default)
+    {
+        spacer = lv_obj_create(s_map_control_bar);
+        lv_obj_remove_style_all(spacer);
+        lv_obj_set_size(spacer, 0, 1);
+        lv_obj_set_flex_grow(spacer, 1);
+        lv_obj_clear_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
+    }
     s_map_center_btn = create_map_control_button(
         s_map_control_bar,
         medium,
@@ -4396,11 +4661,12 @@ void create_map_control_bar(lv_obj_t* viewport)
     if (plan.reverse())
     {
         // Move the group as a unit. Minus/plus and the picker keep their polarity.
-        lv_obj_move_foreground(spacer);
+        if (spacer) lv_obj_move_foreground(spacer);
         lv_obj_move_foreground(s_map_zoom_out_btn);
-        lv_obj_move_foreground(s_map_zoom_label);
+        lv_obj_move_foreground(zoom);
         lv_obj_move_foreground(s_map_zoom_in_btn);
     }
+    if (mode != MapTools::Default) arrange_map_tools(mode, plan, width);
     lv_obj_move_foreground(s_map_control_bar);
 }
 
@@ -4482,7 +4748,8 @@ void create_map_context_rail(lv_obj_t* viewport)
 {
     s_map_context_rail = lv_obj_create(viewport);
     lv_obj_set_size(s_map_context_rail, kMapSideRailWidth + 4, LV_SIZE_CONTENT);
-    lv_obj_align(s_map_context_rail, LV_ALIGN_TOP_RIGHT, -3, 4);
+    const auto inset = map_tools() == MapTools::Rail ? lv_obj_get_width(s_map_control_bar) + 8 : 3;
+    lv_obj_align(s_map_context_rail, LV_ALIGN_TOP_RIGHT, -inset, 4);
     lv_obj_set_flex_flow(s_map_context_rail, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_map_context_rail,
                           LV_FLEX_ALIGN_CENTER,

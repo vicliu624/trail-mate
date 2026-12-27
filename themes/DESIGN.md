@@ -36,7 +36,7 @@ Use one UTF-8 JSON object per target. Duplicate keys, extra keys and misspelled 
 | --- | --- | --- | --- |
 | `console` | Omit both optional keys or specify `"appearance":"console"` alone. | Term | 3.0 |
 | `native` | Specify `"appearance":"native"` alone. | Factory | 3.1 |
-| `custom` | Specify `"design":{…}`. An explicit `"appearance":"custom"` is optional. | Term plus optional hero | 3.1 |
+| `custom` | Specify `"design":{…}`. An explicit `"appearance":"custom"` is optional. | Term plus optional hero | 3.1, or 3.2 for interactive launchers or page interactions |
 
 Appearance, layout and art are independent choices. For example, `appearance` set to `native` preserves the factory drawing style and still permits a custom launcher grid or another map toolbar order. A page value of `"native"` in `layouts` preserves the firmware arrangement of that one page. A custom appearance can still style it. The two variants share the same colors, artwork and chat settings. They can have different page layouts and launcher settings.
 
@@ -68,7 +68,14 @@ theme = {
         "accent": "#92F3C3", "warning": "#FFDB72", "error": "#FF9898", "link": "#86DAFF"
     },
     "layouts": layouts, "alternate": {},
-    "design": {"launcher": {"panel": "left", "art": "icon", "decoration": "book"}}
+    "design": {
+        "launcher": {"panel": "none", "decoration": "plain"},
+        "surfaces": {
+            "card": {"fill": "panel", "width": 0},
+            "focus": {"fill": "selected", "width": 0},
+            "pressed": {"fill": "accent", "width": 0}
+        }
+    }
 }
 out = Path(".codex-build/ridge/theme.json")
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -202,19 +209,67 @@ Each surface accepts exactly these optional fields.
 
 Reference tokens by name, never by numeric index or inline hex inside a surface. The renderer preserves transparent areas and semantic feedback. States such as warnings can retain special foreground colors. Review focus, warnings and edge contrast on the intended background in addition to the compiler checks.
 
+## Page interaction
+
+API 3.2 accepts one optional `interaction` string inside each of the five flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
+
+| Route | Choice 1 | Choice 2 | Choice 3 |
+| --- | --- | --- | --- |
+| `gps.sky_plot` | `inspect` selects a marker and updates a side readout | `scope` moves a reticle spatially | `signals` opens a signal table, up/down by row and left/right by page |
+| `map.workspace` | `floating` expands a strip that stays open for repeated use | `palette` exposes a two-column tool grid | `rail` keeps a vertical control strip on the right |
+| `chat.inbox` | `preview` expands the focused row, left collapses and right expands | `tiles` moves by column and page | `ledger` uses one-line summaries and horizontal page jumps |
+| `chat.conversation` | `thread` steps between messages | `cards` centers one message with a page count | `log` scrolls by text line |
+| `settings.option_list` | `inspect` expands the focused value | `tiles` uses two columns and vertical steps of two items | `ledger` uses dense rows with horizontal page jumps |
+
+For example, this is one complete Sky Plot entry inside `layouts` on T-Deck.
+
+```json
+"gps.sky_plot": {
+  "type": "row", "interaction": "scope", "gap": 3,
+  "fixed": ["gps.sky_plot.back"],
+  "children": [
+    {"group": ["gps.sky_plot.canvas", "gps.sky_plot.legend"]},
+    {"slot": "gps.sky_plot.summary"}
+  ]
+}
+```
+
+Enter or press the wheel to switch between a plot and a table. Back closes the secondary view first. Wheel rotation moves one satellite per tick even in the table. A used satellite has a filled marker or a small mark before its table row. Missing signal strength is shown as `--`. Selection follows constellation and satellite ID across refreshes. U selects map tools. Escape dismisses them or leaves the fixed rail. Existing emergency, maintenance, message delivery and navigation handlers retain ownership of their actions.
+
+Run the [same-palette regression](../tests/theme_parity/color/README.md) before describing any new interaction. Use `theme_author.py check` to inspect the reported `theme_api` per profile. The package must pass both slots, even on devices where only one is normally used.
+
 ## `design.launcher` and `design.alternate_launcher`
+
+### Choose how the user finds an application
+
+Run `python3 -B scripts/theme_author.py init --appearance custom --menu rail --profile tdeck_full --id example.strip --out .codex-build/strip`. Replace `rail` with any mode below. Omitting `--menu` keeps a 3.1 grid. For existing projects edit `layouts["shell.dashboard"]` and its optional full replacement in `alternate`. Keep `fixed`, `children` and `gap` as in the example above. Each mode uses the same app catalog, launch action, focus group and recovery path.
+
+| Type | Example columns × rows | Interaction | Optional `meter` |
+| --- | --- | --- | --- |
+| `rail` | 3 × 1 | Slide horizontally or move left/right by one app. Up/down moves by the visible column count. A rightward drag from the leftmost 16 px can open the widget feed on supported boards. | Horizontal strip with the selected app marked |
+| `pages` | 3 × 2 | Move left/right through the catalog. Up/down cycles within a column, skipping absent cells on the last page. Crossing the last visible row or swiping vertically moves a whole page. | One vertical mark per page |
+| `list` | 1 × 4 | Scroll vertically or move up/down by one command. Left/right jumps by the number of visible rows. | The selected row shows its position and total |
+| `grid` | 4 × 2 | Existing board navigation and scrolling, with an optional details pane. | Ten segments in the pane |
+
+The three new modes use API 3.2 on custom color profiles only. Both `list` and `pages` require `panel: "none"`. A rail has exactly one row. Only the two Pager profiles allow up to eight columns on a rail. See `layout.dashboard.extension.limits_by_profile` in `capabilities.json` for board limits. The `book` decoration requires a grid or pages. Page jumps stop at the first or last item before wrapping. Firmware retains the widget shortcut at the left edge where supported. An encoder can still advance item by item. Themes cannot supply key handlers.
+
+For a rail, keep `panel: "none"` for individual labels or set `"launcher":{"panel":"bottom","percent":48,"art":"none","meter":false}` in `design` for an icon strip with a single focused title below it. Use `top` to place the title above the icons. Both caption placements reserve an upper clock area, show the local date when available, suppress the diagnostics footer and indicate further scrolling with edge arrows. They require `art: "none"` and `meter: false` after inheritance. Check both variants. Keep focus and press feedback distinguishable without relying on individual labels.
+
+Treat grid tracks as hit areas. For an uninterrupted surface set `surfaces.card.fill` to the same pigment as `surfaces.panel.fill`. Use `width: 0` on `card`, `focus` and `pressed` independently to remove their strokes. The launcher suppresses an inherited shadow and keyboard outline for a frameless state. A contrasting fill can still reveal every gap. Plain decoration removes corners, arrows and the book seam. Keep visible focus and press feedback. Shared focus and press recipes also affect controls on other pages. A design that uses frames can set each width to 1–4 and select sides as before.
+
+For every route, describe the task, how focus enters, the primary control, the return destination and any action that must stay fixed. Compare the two variants with the same data. Record a change in grouping separately from a change in key behavior. Test a long label, an empty result, the last item, opening and returning, and loss of a required resource. The signed [launcher test](../tests/theme_parity/color/README.md) drives actual LVGL inputs.
 
 Each launcher object supports the same nine optional fields. The primary launcher uses the defaults below. The alternate inherits each omitted field from the primary. To remove a primary focus panel on the alternate, set `"alternate_launcher":{"panel":"none"}`. The separate top-level `alternate` table changes page arrangements.
 
 | Field | Default | Choices and effects |
 | --- | --- | --- |
-| `panel` | `none` | `none` uses the full grid. `left` and `right` reserve space on the respective side for the current app's title, index and optional art. The panel stays fixed during grid scrolling. |
-| `percent` | 36 | 24–48 percent of the available grid width for the details panel, subject to fit rules below. |
+| `panel` | `none` | `none` uses the full area. On a grid, `left` and `right` reserve a fixed side panel for the app title, index and optional art. On a rail, `top` and `bottom` place the single focused title above or below the icons. |
+| `percent` | 36 | 24–48 percent of the available width for the grid details panel or of the available height for the rail clock area (at least 64 px). |
 | `art` | `none` | `none` displays text, `icon` follows the focused app, `logo` uses ID 18, `hero` uses the shared `hero.bin` or falls back to the logo if absent. Requires a visible panel. |
 | `orientation` | `auto` | `auto` follows the card layout, `row` places the icon beside the caption and `column` stacks them. |
 | `padding` | 3 | 0–8 px inside the card. The renderer may reduce padding to fit text and icon. |
 | `decoration` | `plain` | `plain` leaves the focus surface undecorated, `brackets` draws four corners, `book` draws a bookmark and can add a gutter, `pointer` adds a leading arrow. |
-| `meter` | `false` | JSON `true` adds a ten-segment position meter to the focus panel. It tracks visible app order. |
+| `meter` | `false` | JSON `true` enables the mode-specific indicator above. Only visible applications count. |
 | `dashboard` | `auto` | Controls the right widget dock on wide displays. `auto` follows board defaults, `hide` removes the dock and `show` requests it if supported with at least 304 px available. T-Deck and Pager retain their swipe-in feed. |
 | `icon` | 0 | 0 chooses the card's automatic icon size. 16–64 specifies a maximum size in pixels. The original binary image geometry stays unchanged. |
 
@@ -276,7 +331,7 @@ for name, color in [("hero.bin", (255, 219, 114)), ("8.bin", (146, 243, 195))]:
     (images / name).write_bytes(rgb565a8(64, 64, diamond))
 ```
 
-To use the illustration, set `design.launcher.art` in the generated Ridge source to `"hero"`. A hero included with `"art":"icon"` still consumes its full storage budget. Omit it if neither variant uses it.
+To use the illustration, select a grid and set `design.launcher.panel` to `"left"` or `"right"` and `design.launcher.art` to `"hero"`. A hero included with `"art":"icon"` still consumes its full storage budget. Omit it if neither variant uses it.
 
 ```sh
 python3 -B scripts/theme_bundle.py pack --profile tdeck_full \
@@ -308,9 +363,9 @@ To uninstall an active, pending or previous version, restore the factory selecti
 
 Without `appearance` or `design`, external sources retain the previous console path and TMTB v2 bytes. `appearance: "console"` selects this explicitly. Supplying `design` implies `custom`, and `custom` requires a design object. Native and console exclude the design block and hero.
 
-The SDK keeps `capability_contract=3.0` and the route digest for all three modes. Read `supported_theme_apis` and `appearance` in `capabilities.json` for the per-mode versions. The top-level `theme_api` and `formats` describe the baseline. Native and custom SD releases require firmware with API 3.1 support. In a mixed TMIX v2 catalog the entry API is 3.0 for console or 3.1 for native and custom. The signed TMRA receipt version is 1 or 2 respectively. Older readers skip unsupported entries. The firmware factory records retain their original TMTB v2 encoding.
+The SDK keeps `capability_contract=3.0` and the route digest. Read `supported_theme_apis`, `appearance`, `layout.dashboard` and `layout.interaction` in `capabilities.json`. The top-level `theme_api` and `formats` describe the baseline. TMIX v2 stores each entry's API version. Console uses 3.0 with TMRA 1. Native and classic custom use 3.1 with TMRA 2. When either resolved dashboard selects rail, list or pages, or any supported page specifies an interaction, custom uses 3.2 with TMRA 3 and TMTB v4. Both variants are validated. Older readers skip unsupported entries. The firmware factory records retain their original TMTB v2 encoding.
 
-Native and custom records have an 80-byte TMTB v3 header and one 12-byte entry per target route. Byte 6 is 0 for native and 1 for custom. Only custom records append TMD1 after the complete route directory. The signed receipt covers the whole file. Integers below occupy one byte each unless specified. Enum values start at zero in the order published in the SDK. Use `design.wire_order` and the `surfaces` list for encoding order, independent of JSON key sorting.
+Native and custom records have an 80-byte TMTB v3 or v4 header and one 12-byte entry per target route. Byte 6 is 0 for native and 1 for custom. The dashboard layout stores columns, rows, gap and flags in four bytes per variant. Flags are 8 for grid, 16 for rail, 24 for list and 32 for pages. Native layout uses four zero bytes. Only custom records append TMD1 after the complete route directory. The signed receipt covers the whole file. Integers below occupy one byte each unless specified. Enum values start at zero in the order published in the SDK. Use `design.wire_order` and the `surfaces` list for encoding order, independent of JSON key sorting.
 
 | Offset from TMD1 | Length | Contents |
 | --- | --- | --- |

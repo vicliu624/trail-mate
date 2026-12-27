@@ -431,7 +431,7 @@ const Palette* native_palette()
 {
     return !rescue() && !active.console && !active.paper ? &active.colors : nullptr;
 }
-const Design* design() { return external() && active.version == 3 && active.console ? page_layouts.visual : nullptr; }
+const Design* design() { return external() && active.version >= 3 && active.console ? page_layouts.visual : nullptr; }
 const void* launcher_logo() { return rescue() ? nullptr : paths[17]; }
 const void* launcher_art() { return design() && design()->hero ? paths[40] : launcher_logo(); }
 const char* image_path(unsigned id) { return rescue() || !id || id > 40 ? nullptr : paths[id - 1]; }
@@ -445,14 +445,24 @@ struct Review
 {
     ThemePreview text;
     Digest chosen;
+    bool authored = false;
     unsigned row = 0;
     uint32_t session = 0;
 };
+static_assert(sizeof(Review) <= 152, "Keep the review state within its original budget");
 Review review;
 
-void format_choice(char (&dest)[30], const char* name, int length, const char* version, int digits, const char* tag, unsigned mode)
+// The 3.0 console names its variants List and Grid. Author packages can
+// assign either layout to either slot or vary other pages independently.
+const char* variant_label(bool authored, bool second)
 {
-    const char* layout = mode == 2 ? "Grid" : "List";
+    if (authored) return second ? "B" : "A";
+    return second ? "Grid" : "List";
+}
+
+void format_choice(char (&dest)[30], const char* name, int length, const char* version, int digits, const char* tag, const char* layout)
+{
+    // Reserve four label bytes, two spaces and a terminator in both forms.
     if (length + digits <= 23)
         std::snprintf(dest, sizeof(dest), "%.*s %.*s %s", length, name, digits, version, layout);
     else
@@ -496,7 +506,7 @@ void browse(int direction)
         // release of the same theme is pending for the next boot.
         const auto* version = std::strrchr(id, '/');
         const auto* tag = version ? std::strrchr(version, '-') : nullptr;
-        if (sep && tag) format_choice(text.active, id, int(sep - id), version + 1, int(tag - version - 1), tag + 1, alternate() ? 2 : 1);
+        if (sep && tag) format_choice(text.active, id, int(sep - id), version + 1, int(tag - version - 1), tag + 1, variant_label(active.version >= 3, alternate()));
     }
     ThemeIO io;
     review.session = io.current() ? io.session() : 0;
@@ -515,7 +525,7 @@ void browse(int direction)
     if (s->state.mode && s->find(&s->state.current, 0, true))
     {
         short_tag(s->selected, tag);
-        format_choice(text.next, s->selected.id, std::strlen(s->selected.id), s->selected.version, std::strlen(s->selected.version), tag, s->state.mode);
+        format_choice(text.next, s->selected.id, std::strlen(s->selected.id), s->selected.version, std::strlen(s->selected.version), tag, variant_label(library::word(s->selected.minor) != 0, s->state.mode == 2));
     }
     else if (io.busy() || !s->find(nullptr, 0, true))
     {
@@ -556,6 +566,7 @@ void browse(int direction)
         return;
     }
     const auto menu = plans->get(Route::Dashboard);
+    review.authored = trial.version >= 3;
     text.valid = true;
     text.previous = !text.selected && library::same(s->state.previous, review.chosen);
     text.columns = menu.columns();
@@ -571,6 +582,9 @@ const char* layout_label()
     if (const auto* view = preview())
     {
         if (!view->can_change_layout()) return view->confirming ? "Cancel" : "Recheck";
+#if TM_SIGNED_LIBRARY
+        if (review.authored) return view->selected && next_alternate() ? "Layout A" : "Layout B";
+#endif
         return view->selected && next_alternate() ? "Use List" : "Use Grid";
     }
     return next_alternate() ? "Use Term List" : "Use Term Grid";
@@ -657,7 +671,9 @@ const char* toggle_layout()
             return "Check theme files and SD";
         pending = true;
         pending_alternate = use_grid;
+        const bool authored = review.authored;
         browse(2);
+        if (authored) return "Theme saved for restart";
         return use_grid ? "Grid saved for restart" : "List saved for restart";
     }
     if (!library::select(io, grid ? 2 : 1)) return "Check theme files and SD";

@@ -10,6 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MASKS = dict(all=0x1ff, color=0x1cf, standard=0x1cd, paper=0x030, cell=0x020,
              watch=0x002, tools=0x18d, idf=0x1c0)
 GRID_MAX = [(4, 4), (3, 4), (6, 4), (6, 4), (3, 6), (3, 6), (6, 6), (6, 6), (6, 6)]
+DASHBOARD = {"grid": 8, "rail": 16, "list": 24, "pages": 32}
+INPUT_MODES = ("rail", "list", "pages")
+# One-based wire values in flow byte 1. Zero preserves the existing interaction.
+INTERACTIONS = {
+    "gps.sky_plot": ("inspect", "scope", "signals"),
+    "map.workspace": ("floating", "palette", "rail"),
+    "chat.inbox": ("preview", "tiles", "ledger"),
+    "chat.conversation": ("thread", "cards", "log"),
+    "settings.option_list": ("inspect", "tiles", "ledger"),
+}
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")
 HEADER_SIZE = 80
@@ -67,7 +77,48 @@ def node(band):
     return {"slot": band[0]} if len(band) == 1 else {"group": band}
 
 
-def compile_page(number, route, page):
+def rail_columns(number):
+    """Both Pager profiles fit eight icons. GRID_MAX stays in the original layout contract."""
+    return 8 if number in (3, 4) else GRID_MAX[number - 1][0]
+
+
+def dashboard(number, columns, rows, gap, flags, *, custom):
+    """One geometry contract for the compiler and the signed release reader."""
+    max_col, max_row = GRID_MAX[number - 1]
+    if flags not in DASHBOARD.values():
+        raise ValueError("Unknown dashboard type")
+    if flags != DASHBOARD["grid"] and not (custom and MASKS["standard"] & (1 << (number - 1))):
+        raise ValueError("Additional dashboard input modes require a standard color custom theme")
+    if flags == DASHBOARD["list"]:
+        max_col = 1
+    elif flags == DASHBOARD["rail"]:
+        max_col = rail_columns(number)
+    integer(columns, 1, max_col)
+    if flags == DASHBOARD["rail"]:
+        integer(rows, 1, 1)
+    else:
+        if number in (5, 6) and columns > 1:
+            max_row = 4
+        integer(rows, 2, max_row)
+    return bytes((columns, rows, integer(gap, 0, 6), flags))
+
+
+def dashboard_modes(record):
+    # Stable route ID 1 is the dashboard on all nine targets.
+    uid, _, _, primary, alternate = DIRECTORY.unpack_from(record, HEADER_SIZE)
+    if uid != 1:
+        raise ValueError("Missing dashboard entry")
+    return primary[3], alternate[3]
+
+
+def interaction_options(number, route, *, custom):
+    if (custom and route["kind"] in ("Row", "Column")
+            and MASKS["standard"] & (1 << (number - 1))):
+        return INTERACTIONS.get(route["route"], ())
+    return ()
+
+
+def compile_page(number, route, page, *, custom=False):
     """Only action order and authored bands can move. A group is an atomic widget."""
     kind = route["kind"]
     if page == "native":
@@ -79,13 +130,18 @@ def compile_page(number, route, page):
     keys = {"type", "gap", "children"} | ({"fixed"} if fixed else set())
     if kind == "Grid":
         fields(page, keys | {"columns", "rows"})
-        if page["type"] != "grid" or page["children"] != [node(bands[0])] or page["fixed"] != fixed:
+        if (type(page["type"]) is not str or page["children"] != [node(bands[0])]
+                or page["fixed"] != fixed):
             raise ValueError("Dashboard requires the app list, status and notifications")
-        max_col, max_row = GRID_MAX[number - 1]
-        cols = integer(page["columns"], 1, max_col)
-        if number in (5, 6) and cols > 1:
-            max_row = 4
-        return bytes([cols, integer(page["rows"], 2, max_row), integer(page["gap"], 0, 6), 8])
+        return dashboard(number, page["columns"], page["rows"], page["gap"],
+                         DASHBOARD.get(page["type"]), custom=custom)
+    interaction = 0
+    if type(page) is dict and "interaction" in page:
+        choices = interaction_options(number, route, custom=custom)
+        if page["interaction"] not in choices:
+            raise ValueError(f"Unsupported interaction. Allowed values: {choices}")
+        keys.add("interaction")
+        interaction = choices.index(page["interaction"]) + 1
     fields(page, keys)
     axis = "row" if kind == "Row" else "column"
     if page["type"] != axis or page.get("fixed", []) != fixed:
@@ -110,10 +166,10 @@ def compile_page(number, route, page):
         order[1] = action
     if children not in (order, order[::-1]):
         raise ValueError(f"Missing, duplicate, misplaced or unknown slot. Expected {order}")
-    return bytes([cols, 0, gap, 1 | (2 if children != order else 0) | (4 if swap else 0)])
+    return bytes([cols, interaction, gap, 1 | (2 if children != order else 0) | (4 if swap else 0)])
 
 
-def compile_layouts(number, pages, alternate):
+def compile_layouts(number, pages, alternate, *, custom=False):
     routes = registry(number)
     expected = {r["route"] for r in routes}
     if type(pages) is not dict or set(pages) != expected:
@@ -125,8 +181,8 @@ def compile_layouts(number, pages, alternate):
     for r in routes:
         key = r["route"]
         try:
-            a = compile_page(number, r, pages[key])
-            b = compile_page(number, r, alternate.get(key, pages[key]))
+            a = compile_page(number, r, pages[key], custom=custom)
+            b = compile_page(number, r, alternate.get(key, pages[key]), custom=custom)
         except ValueError as error:
             raise ValueError(f"{key}: {error}") from error
         tag = int.from_bytes(wire_hash(r)[:2], "big")
@@ -134,8 +190,8 @@ def compile_layouts(number, pages, alternate):
     return bytes(result)
 
 
-def binary(number, term, paper, palette, pages, alternate):
-    table = compile_layouts(number, pages, alternate)
+def binary(number, term, paper, palette, pages, alternate, *, custom=False):
+    table = compile_layouts(number, pages, alternate, custom=custom)
     size = HEADER_SIZE + len(table)
     head = struct.pack("<4sBBBB30sBBHH32s", b"TMTB", 2, number, term, paper, palette,
                        len(table) // DIRECTORY.size, DIRECTORY.size, HEADER_SIZE, size, CONTRACT)

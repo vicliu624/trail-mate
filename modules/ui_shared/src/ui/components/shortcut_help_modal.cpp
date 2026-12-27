@@ -1,6 +1,9 @@
 #include "ui/components/shortcut_help_modal.h"
 
 #include "ui/app_runtime.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/theme/design_style.h"
+#endif
 #if defined(ARDUINO_T_LORA_PAGER) || defined(TRAIL_MATE_PLATFORM_LINUX) || defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
 #include "platform/ui/psram_ui_lease.h"
 #include "ui/components/dialog_frame.h"
@@ -390,6 +393,10 @@ bool open(State& state, lv_obj_t* parent, const Config& config)
     lv_obj_add_event_cb(state.body, on_key, LV_EVENT_KEY, &state);
 #endif
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(state.panel);
+    ::ui::skin::mark_input_panel(state.body);
+#endif
     for (std::size_t index = 0; index < config.row_count; ++index)
     {
         add_row(state.body, config.rows[index]);

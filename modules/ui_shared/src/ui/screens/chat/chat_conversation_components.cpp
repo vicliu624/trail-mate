@@ -4,6 +4,7 @@
  * @brief Chat conversation screen implementation
  */
 #include "ui/screens/chat/chat_conversation_components.h"
+#include "chat_interaction.h"
 #include "ui/support/queued_chat_action.h"
 
 #include "ui/assets/fonts/font_utils.h"
@@ -81,11 +82,20 @@ lv_coord_t authored_width(lv_obj_t* list, lv_coord_t fallback)
     const auto width = lv_obj_get_content_width(list);
     const auto inset = style->chat.shape == 2 ? 2 * conversation::styles::kTailWidth : 0;
     if (width <= inset) return fallback;
+    if (interaction::conversation() == interaction::Conversation::Log) return width - inset;
     return std::min<lv_coord_t>(width - inset, width * style->chat.width / 100);
 }
 
 void arrange_content(lv_obj_t* bubble, lv_obj_t* metadata)
 {
+    if (interaction::conversation() == interaction::Conversation::Log)
+    {
+        lv_obj_set_style_pad_ver(bubble, 0, 0);
+        lv_obj_set_style_pad_row(bubble, 0, 0);
+        lv_obj_set_flex_align(metadata, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+        lv_obj_move_to_index(metadata, 0);
+        return;
+    }
     if (const auto* style = ::ui::skin::design())
     {
         if (style->chat.meta == 2) lv_obj_move_to_index(metadata, -1);

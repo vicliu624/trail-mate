@@ -76,7 +76,7 @@ void load_theme(const std::string& root, const std::string& variant)
     directory.visual = &style;
     Count count;
     assert(ui::skin::wire::decode(reader, count, length, length, header.profile, true, active, &directory, variant == "grid"));
-    assert(active.version == 3 && active.console);
+    assert((active.version == 3 || active.version == 4) && active.console);
     plan = directory.get(ui::skin::Route::Dashboard);
     for (unsigned i = 1; i < std::size(assets); ++i)
     {
@@ -113,7 +113,7 @@ Layout layout(Route route)
     return plan;
 }
 const Record* active_console() { return active.console ? &active : nullptr; }
-const Design* design() { return active.version == 3 && active.console ? &style : nullptr; }
+const Design* design() { return (active.version == 3 || active.version == 4) && active.console ? &style : nullptr; }
 const void* launcher_logo() { return &assets[18].dsc; }
 const void* launcher_art() { return &hero.dsc; }
 } // namespace ui::skin
@@ -151,7 +151,7 @@ void focus(unsigned id)
 {
     auto* button = s_menu_apps[id].button;
     lv_group_focus_obj(button);
-    lv_obj_scroll_to_view(button, LV_ANIM_OFF);
+    if (!plan.pages()) lv_obj_scroll_to_view(button, LV_ANIM_OFF);
     lv_refr_now(display);
     assert(lv_group_get_focused(menu_g) == button);
     assert(std::strcmp(lv_label_get_text(s_desc_label), s_menu_apps[id].name) == 0);
@@ -180,7 +180,7 @@ void render(const std::string& output, bool fixture)
     const bool split = appearance::panel_area(s_grid_panel, style.launcher, panel);
     if (fixture)
     {
-        assert(split == (style.launcher.panel != 0));
+        assert(split == (style.launcher.panel == 1 || style.launcher.panel == 2));
         assert(lv_obj_get_width(s_grid_panel) == width);
     }
     for (const auto& item : s_menu_apps)
@@ -188,14 +188,44 @@ void render(const std::string& output, bool fixture)
         lv_area_t bounds{}, image{}, title{};
         lv_obj_get_coords(item.button, &bounds);
         lv_obj_get_coords(item.icon, &image);
-        lv_obj_get_coords(item.label, &title);
         assert(image.x1 >= bounds.x1 && image.x2 <= bounds.x2 && image.y1 >= bounds.y1 && image.y2 <= bounds.y2);
+        if (style.launcher.panel >= 3)
+        {
+            assert(!item.label && !split);
+            continue;
+        }
+        lv_obj_get_coords(item.label, &title);
         assert(title.x1 >= bounds.x1 && title.x2 <= bounds.x2 && title.y1 >= bounds.y1 && title.y2 <= bounds.y2);
         if (split) assert(bounds.x1 > panel.x2 || bounds.x2 < panel.x1);
         if (fixture && style.launcher.orientation == 1) assert(image.x2 < title.x1);
         if (fixture && style.launcher.orientation == 2) assert(image.y2 < title.y1);
     }
     if (!output.empty()) save(output + "-first.ppm");
+    if (fixture && (plan.rail() || plan.list() || plan.pages()))
+    {
+        auto* first = s_menu_apps[0].button;
+        assert(lv_obj_get_scroll_dir(s_grid_panel) == (plan.rail() ? LV_DIR_HOR : LV_DIR_VER));
+        assert(appearance::key_step(plan, first, LV_KEY_LEFT, kMaxMenuApps) == 0);
+        assert(appearance::key_step(plan, first, LV_KEY_RIGHT, kMaxMenuApps) == (plan.list() ? plan.rows() : 1));
+        assert(appearance::key_step(plan, first, LV_KEY_DOWN, kMaxMenuApps) == plan.columns());
+        const int span = plan.columns() * plan.rows();
+        focus(span - 1);
+        assert(!lv_obj_get_scroll_x(s_grid_panel) && !lv_obj_get_scroll_y(s_grid_panel));
+        focus(span);
+        assert(plan.rail() ? lv_obj_get_scroll_x(s_grid_panel) > 0 : lv_obj_get_scroll_y(s_grid_panel) > 0);
+        if (plan.pages())
+        {
+            assert(lv_obj_get_scroll_y(s_grid_panel) == plan.rows() * (lv_obj_get_height(first) + plan.gap()));
+            for (int i = 0; i < int(kMaxMenuApps); ++i)
+            {
+                const int step = appearance::key_step(plan, s_menu_apps[i].button, LV_KEY_DOWN, kMaxMenuApps);
+                const int j = i + step;
+                assert(j >= 0 && j < int(kMaxMenuApps) && j % plan.columns() == i % plan.columns());
+                assert(appearance::key_step(plan, s_menu_apps[j].button, LV_KEY_UP, kMaxMenuApps) == -step);
+            }
+        }
+        focus(0);
+    }
     const auto before = pixels;
     focus(1);
     if (split)
@@ -221,14 +251,20 @@ void render(const std::string& output, bool fixture)
         lv_draw_rect_dsc_init(&rect);
         lv_obj_init_draw_rect_dsc(s_menu_apps[0].button, LV_PART_MAIN, &rect);
         assert(rect.bg_opa == LV_OPA_COVER && lv_color_eq(rect.bg_color, skin::pigment(style.card.fill)));
+        assert(rect.border_width == style.card.width);
         if (plan.native()) assert(lv_obj_get_height(s_menu_apps[0].icon) <= style.launcher.icon);
         lv_draw_rect_dsc_init(&rect);
         lv_obj_init_draw_rect_dsc(item.button, LV_PART_MAIN, &rect);
         assert(lv_color_eq(rect.bg_color, skin::pigment(style.focus.fill)) && rect.radius == style.focus.radius);
+        assert(rect.border_width == style.focus.width);
+        if (!style.focus.width) assert(!rect.outline_width && !rect.shadow_width);
         lv_obj_add_state(item.button, LV_STATE_PRESSED);
         lv_draw_rect_dsc_init(&rect);
         lv_obj_init_draw_rect_dsc(item.button, LV_PART_MAIN, &rect);
         assert(lv_color_eq(rect.bg_color, skin::pigment(style.pressed.fill)));
+        assert(rect.border_width == style.pressed.width);
+        if (!style.pressed.width) assert(!rect.outline_width && !rect.shadow_width);
+        if (style.launcher.panel >= 3) return;
         lv_draw_label_dsc_t label;
         lv_draw_label_dsc_init(&label);
         lv_obj_init_draw_label_dsc(item.label, LV_PART_MAIN, &label);
@@ -289,6 +325,30 @@ int main(int argc, char** argv)
     assert(!appearance::reserve({1, 48, 0, 0, 0, 0, 0, 0, 0}, 180, 4));
     plan = {};
     style.launcher = {0, 36, 0, 2, 2, 0, 0, 1, 24};
+    render({}, true);
+    active.version = 4;
+    auto* viewport = lv_obj_create(s_menu_panel);
+    ui::skin::mark_input_panel(viewport);
+    lv_obj_add_state(viewport, LV_STATE_FOCUSED);
+    auto* line = lv_label_create(lv_obj_create(viewport));
+    auto* action = lv_button_create(viewport);
+    lv_obj_add_state(action, LV_STATE_FOCUS_KEY);
+    assert(ui::skin::role_surface(style, viewport) == &style.panel);
+    assert(ui::skin::role_surface(style, line) == &style.panel);
+    assert(ui::skin::role_surface(style, action) == &style.focus);
+    lv_obj_delete(viewport);
+    style.launcher.meter = 1;
+    style.card.width = style.focus.width = style.pressed.width = 0;
+    for (const auto mode : {ui::skin::Layout{3, 1, 6, 16}, ui::skin::Layout{1, 4, 0, 24}, ui::skin::Layout{3, 2, 4, 32}})
+    {
+        plan = mode;
+        style.launcher.orientation = plan.list() ? 1 : 2;
+        render({}, true);
+    }
+    plan = {uint8_t(width == 480 ? 8 : 4), 1, 0, 16};
+    style.launcher = {3, 48, 0, 2, 1, 0, 0, 1, 48};
+    render({}, true);
+    style.launcher.panel = 4;
     render({}, true);
     lv_obj_clean(s_menu_panel);
     lv_group_delete(menu_g);

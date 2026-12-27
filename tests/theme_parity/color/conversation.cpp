@@ -1,5 +1,116 @@
 #include "native_chat.cpp"
+#include "sys/clock.h"
 #include <cassert>
+#include <iterator>
+
+// Inspect the actual keypad binding even when LVGL's auto-add group is unset.
+static lv_obj_t* chat_keypad_focus()
+{
+    for (auto* device = lv_indev_get_next(nullptr); device; device = lv_indev_get_next(device))
+    {
+        if (lv_indev_get_type(device) != LV_INDEV_TYPE_KEYPAD) continue;
+        auto* group = lv_indev_get_group(device);
+        if (group) return lv_group_get_focused(group);
+    }
+    return nullptr;
+}
+
+int chat_inbox_focus()
+{
+    if (!message_list) return -1;
+    const auto* focused = chat_keypad_focus();
+    if (!focused) return -1;
+    for (size_t i = 0; i < message_list->getItemCount(); ++i)
+    {
+        if (message_list->getItemButton(i) != focused) continue;
+        assert(lv_obj_is_visible(focused));
+        return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int chat_scroll_y()
+{
+    if (!conversation || chat_keypad_focus() != conversation->getMsgList()) return -1;
+    return lv_obj_get_scroll_y(conversation->getMsgList());
+}
+
+// Populate the real page after native_open_page(5/6). All subsequent focus,
+// scrolling, action menus and navigation belong to the production controls.
+void populate_chat(int route)
+{
+    if (route == 3)
+    {
+        assert(message_list);
+        static constexpr struct
+        {
+            const char* name;
+            const char* text;
+            int unread;
+        } contacts[] = {
+            {"Alex", "Meet at the ridge shelter?", 2},
+            {"Maya", "South pass is open", 0},
+            {"Theo", "At the blue trail marker", 12},
+            {"Nina", "I have the spare radio", 0},
+            {"Kai", "On my way", 1},
+            {"Riley", "Weather report at 10:15", 0},
+            {"Sam", "At the water stop", 3},
+            {"Jordan", "Route saved", 0},
+            {"Robin", "Arrived at camp", 0},
+        };
+        std::vector<chat::ConversationMeta> rows(std::size(contacts));
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            rows[i].id = chat::ConversationId(chat::ChannelId::PRIMARY, 0x12345678u + i);
+            rows[i].name = contacts[i].name;
+            rows[i].preview = contacts[i].text;
+            rows[i].unread = contacts[i].unread;
+            rows[i].last_timestamp = 1789110000 - i * 60;
+        }
+        message_list->setConversations(rows);
+        assert(message_list->getItemCount() == rows.size());
+        lv_obj_update_layout(message_list->getObj());
+        return;
+    }
+
+    using State = ui::chat::MessageDeliveryState;
+    assert(route == 4 && conversation);
+    static constexpr struct
+    {
+        const char* text;
+        State state;
+        bool unverified;
+    } replies[] = {
+        {"Yes. I have the map.", State::Delivered, false},
+        {"Which route are you taking?", State::Received, false},
+        {"South pass, then the ridge.", State::Sent, false},
+        {"Follow the blue markers past the lookout. The lower path ends at the stream. "
+         "Climb to the ridge and take the left fork for the shelter.",
+         State::Received, false},
+        {"The lookout is busy today.", State::Received, true},
+        {"Can you see the red pack?", State::Received, false},
+        {"At the shelter now.", State::Failed, false},
+    };
+    uint32_t id = 1; // Alex's first message is created by preview_chat_enter().
+    const auto now = sys::epoch_seconds_now();
+    const auto epoch = now >= 1577836800u ? now : 1789110000u;
+    for (const auto& reply : replies)
+    {
+        ui::chat::MessageRow row{};
+        row.ref.protocol_id = ++id;
+        row.outgoing = reply.state != State::Received;
+        row.sender_node_id = row.outgoing ? 0x01020304 : 0x12345678;
+        row.delivery = reply.state;
+        row.source_unverified = reply.unverified;
+        ui::copyText(row.text, reply.text);
+        assert(row.text.c_str() == std::string(reply.text));
+        ui::copyText(row.time_label, std::to_string(epoch - (std::size(replies) + 1 - id) * 60).c_str());
+        ui::copyText(row.sender_label, row.outgoing ? "You" : "Alex");
+        conversation->addMessage(row);
+    }
+    lv_obj_update_layout(conversation->getMsgList());
+    conversation->scrollToBottom();
+}
 
 void delivery_fixture(const std::string& state)
 {

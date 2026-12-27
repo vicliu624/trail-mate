@@ -16,6 +16,9 @@
 #include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/network/micron_markup_contract.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
@@ -5420,6 +5423,9 @@ void create_browser_panel(lv_obj_t* parent)
     ::ui::components::page_layout::make_non_scrollable(g_state.browser_body);
 
     g_state.viewport = lv_obj_create(g_state.browser_body);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(g_state.viewport);
+#endif
     lv_obj_set_width(g_state.viewport, 0);
     lv_obj_set_height(g_state.viewport, LV_PCT(100));
     lv_obj_set_flex_grow(g_state.viewport, 1);

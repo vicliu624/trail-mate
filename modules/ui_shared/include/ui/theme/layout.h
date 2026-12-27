@@ -31,10 +31,16 @@ struct Layout
         return {columns, 0, gap, static_cast<uint8_t>(1 | (reverse ? 2 : 0) | (swap_actions ? 4 : 0))};
     }
     constexpr bool native() const { return flags == 0; }
+    constexpr bool rail() const { return flags == 16; }
+    constexpr bool list() const { return flags == 24; }
+    constexpr bool pages() const { return flags == 32; }
     constexpr uint8_t columns() const { return width; }
     constexpr uint8_t rows() const { return height; }
     constexpr uint8_t gap() const { return spacing; }
     constexpr bool reverse() const { return (flags & 2) != 0; }
+    // Only a validated row or column can own an interaction mode. The
+    // dashboard uses the same wire byte for its visible row count.
+    constexpr uint8_t interaction() const { return (flags == 1 || flags == 3) ? height : 0; }
     // The editor and activation contracts reserve positions 2 and 3 for
     // their action pair. Only visual order changes, never action ownership.
     constexpr uint8_t rank(uint8_t slot) const

@@ -5,6 +5,7 @@
  */
 
 #include "ui/screens/chat/chat_message_list_components.h"
+#include "chat_interaction.h"
 #include "ui/support/queued_chat_action.h"
 
 #include "ui/app_runtime.h"
@@ -1199,9 +1200,10 @@ void ChatMessageListScreen::rebuildList()
                           selected_index_,
                           had_previous_selected ? 1 : 0,
                           static_cast<unsigned long>(previous_selected.peer));
-    // Same behavior: clear and rebuild
-    lv_obj_clean(list_panel_);
+    // Deleting a focused group member can synchronously focus a sibling.
+    // Retire row references before any focus callbacks during teardown.
     items_.clear();
+    lv_obj_clean(list_panel_);
     list_back_btn_ = nullptr;
     selected_index_ = -1;
 
@@ -1450,6 +1452,14 @@ void ChatMessageListScreen::item_event_cb(lv_event_t* e)
     {
         if (screen->items_[i].btn == item)
         {
+            if (interaction::inbox() == interaction::Inbox::Preview && event_input_is_pointer(e) &&
+                lv_obj_has_flag(screen->items_[i].preview_label, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_group(item))
+            {
+                lv_group_focus_obj(item);
+                lv_obj_remove_flag(screen->items_[i].preview_label, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_scroll_to_view(item, LV_ANIM_OFF);
+                return;
+            }
             screen->setSelected(static_cast<int>(i));
 #if defined(TRAIL_MATE_LINUX_APRS)
             if (screen->items_[i].aprs)
@@ -1495,6 +1505,33 @@ void ChatMessageListScreen::item_focused_cb(lv_event_t* e)
     lv_obj_t* item = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
     if (item && lv_obj_is_valid(item))
     {
+        const auto mode = interaction::inbox();
+        if (mode != interaction::Inbox::Default && item != screen->list_back_btn_)
+        {
+            for (size_t i = 0; i < screen->items_.size(); ++i)
+            {
+                if (screen->items_[i].btn != item) continue;
+                screen->setSelected(static_cast<int>(i));
+                if (mode == interaction::Inbox::Preview)
+                {
+                    for (auto& entry : screen->items_)
+                    {
+                        if (entry.btn == item) lv_obj_remove_flag(entry.preview_label, LV_OBJ_FLAG_HIDDEN);
+                        else if (!lv_obj_has_flag(entry.preview_label, LV_OBJ_FLAG_HIDDEN))
+                            lv_obj_add_flag(entry.preview_label, LV_OBJ_FLAG_HIDDEN);
+                    }
+                    lv_obj_update_layout(screen->list_panel_);
+                }
+                if (mode == interaction::Inbox::Tiles)
+                {
+                    lv_obj_update_layout(screen->list_panel_);
+                    const auto* first = screen->items_[i - i % 4].btn;
+                    lv_obj_scroll_to_y(screen->list_panel_, lv_obj_get_y(first), LV_ANIM_OFF);
+                    return;
+                }
+                break;
+            }
+        }
         lv_obj_scroll_to_view(item, LV_ANIM_OFF);
     }
 }
@@ -1633,6 +1670,50 @@ void ChatMessageListScreen::page_shortcut_cb(lv_event_t* e)
     }
 
     const uint32_t key = lv_event_get_key(e);
+    const auto mode = interaction::inbox();
+    const bool horizontal = key == LV_KEY_LEFT || key == LV_KEY_RIGHT;
+    if (mode != interaction::Inbox::Default)
+    {
+        const int index = screen->selected_index_;
+        const int count = static_cast<int>(screen->items_.size());
+        auto* target = lv_event_get_target_obj(e);
+        const bool row = index >= 0 && index < count && screen->items_[index].btn == target;
+        // A remembered row must not hijack Back/Menu or delete by stale focus.
+        if (!row && (key == LV_KEY_ENTER || key == ' ' || key == 'd' || key == 'D' ||
+                     key == 'c' || key == 'C' || key == 'i' || key == 'I' || key == 'p' || key == 'P'))
+            return;
+        if (row && mode == interaction::Inbox::Preview && horizontal)
+        {
+            auto* preview = screen->items_[index].preview_label;
+            if (key == LV_KEY_LEFT) lv_obj_add_flag(preview, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(preview, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_scroll_to_view(target, LV_ANIM_OFF);
+            lv_event_stop_bubbling(e);
+            lv_event_stop_processing(e);
+            return;
+        }
+        if (row && (horizontal || (mode == interaction::Inbox::Tiles && (key == LV_KEY_UP || key == LV_KEY_DOWN))))
+        {
+            int stride = horizontal ? 1 : 2;
+            if (mode == interaction::Inbox::Ledger)
+            {
+                // A badge can stretch its own row. Derive a stable page stride
+                // from the configured row height so a reverse jump retraces it.
+                const auto height = std::max<lv_coord_t>(1, lv_obj_get_style_min_height(target, LV_PART_MAIN));
+                stride = std::max<lv_coord_t>(1, lv_obj_get_content_height(screen->list_panel_) / height);
+            }
+            const bool previous = key == LV_KEY_LEFT || key == LV_KEY_UP;
+            const int next = std::clamp(index + (previous ? -stride : stride), 0, count - 1);
+            // Leave the outer edges to the page controller for Back and Menu.
+            if (next != index)
+            {
+                lv_event_stop_bubbling(e);
+                lv_event_stop_processing(e);
+                lv_group_focus_obj(screen->items_[next].btn);
+                return;
+            }
+        }
+    }
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (auto* group = screen->input_controller_.group())
         if (auto* focused = lv_group_get_focused(group))

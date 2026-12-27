@@ -13,6 +13,7 @@ else:
 
 
 VERSION = 3
+INPUT_VERSION = 4
 PROFILE_IDS = (1, 3, 4, 7, 8, 9)
 MAGIC = b"TMD1"
 FIXED_BYTES = 110
@@ -59,8 +60,9 @@ CHAT = {
     "sender": _enum("normal", "inverted", "accent"),
     "avatar": _enum("none", "initial"), "width": _number(55, 94, 80),
 }
+RAIL_BANDS = ("top", "bottom")
 LAUNCHER = {
-    "panel": _enum("none", "left", "right"), "percent": _number(24, 48, 36),
+    "panel": _enum("none", "left", "right", *RAIL_BANDS), "percent": _number(24, 48, 36),
     "art": _enum("none", "icon", "logo", "hero"), "orientation": _enum("auto", "row", "column"),
     "padding": _number(0, 8, 3), "decoration": _enum("plain", "brackets", "book", "pointer"),
     "meter": _enum(False, True), "dashboard": _enum("auto", "hide", "show"),
@@ -127,7 +129,17 @@ def _levels(rgb):
     return [profiles.luminance(rgb[k:k+3]) for k in range(0, len(rgb), 3)]
 
 
-def validate(number, palette, suffix):
+def required_version(modes, record):
+    sdk = profiles.layout
+    if any(sdk.DASHBOARD[k] in modes for k in sdk.INPUT_MODES):
+        return INPUT_VERSION
+    # The first entry is always the dashboard. Nonzero flow height is an interaction.
+    end = sdk.HEADER_SIZE + record[38] * sdk.DIRECTORY.size
+    entries = sdk.DIRECTORY.iter_unpack(record[sdk.HEADER_SIZE + sdk.DIRECTORY.size:end])
+    return INPUT_VERSION if any(a[1] or b[1] for _, _, _, a, b in entries) else VERSION
+
+
+def validate(number, palette, suffix, modes=(0, 0)):
     """Recheck installed data independently of the authoring JSON."""
     if (number not in PROFILE_IDS or len(suffix) < FIXED_BYTES or suffix[:4] != MAGIC
             or suffix[4] > 1 or len(suffix) != FIXED_BYTES + suffix[4] * HERO_BYTES):
@@ -142,9 +154,25 @@ def validate(number, palette, suffix):
         if _contrast(levels[row[0]], levels[row[1]]) < 4.5:
             raise ValueError(f"Illegible {name} fill/ink pair")
         offset += len(SURFACE)
-    for name, rules in (("chat", CHAT), ("launcher", LAUNCHER), ("alternate_launcher", LAUNCHER)):
-        _validate_fields(suffix[offset:offset+len(rules)], rules, name)
-        offset += len(rules)
+    _validate_fields(suffix[offset:offset+len(CHAT)], CHAT, "chat")
+    offset += len(CHAT)
+    dashboard = profiles.layout.DASHBOARD
+    book = LAUNCHER["decoration"]["enum"].index("book")
+    for name, mode in zip(("launcher", "alternate_launcher"), modes, strict=True):
+        row = suffix[offset:offset+len(LAUNCHER)]
+        _validate_fields(row, LAUNCHER, name)
+        settings = dict(zip(LAUNCHER, row, strict=True))
+        panel = LAUNCHER["panel"]["enum"][settings["panel"]]
+        if panel in RAIL_BANDS:
+            if mode != dashboard["rail"]:
+                raise ValueError(f"{name}.panel {panel} requires rail")
+            if settings["art"] or settings["meter"]:
+                raise ValueError(f"{name}.panel {panel} requires art=none and meter=false")
+        elif mode not in (0, dashboard["grid"]) and panel != "none":
+            raise ValueError(f"{name}.panel {panel} is unavailable for rail, list and pages")
+        if mode in (dashboard["rail"], dashboard["list"]) and settings["decoration"] == book:
+            raise ValueError(f"{name}.decoration book requires grid or pages")
+        offset += len(LAUNCHER)
     assert offset == FIXED_BYTES
 
 
@@ -180,16 +208,17 @@ def encode(record, design, hero=None):
     suffix.extend(_encode("alternate_launcher", launcher | alternate, LAUNCHER))
     if hero is not None:
         suffix.extend(hero)
-    validate(record[5], palette, bytes(suffix))
-    return upgrade(record, suffix)
+    modes = profiles.layout.dashboard_modes(record)
+    validate(record[5], palette, bytes(suffix), modes)
+    return upgrade(record, suffix, version=required_version(modes, record))
 
 
-def upgrade(record, suffix=b""):
+def upgrade(record, suffix=b"", *, version=VERSION):
     """Native SD presentations use v3 without a design suffix."""
     if len(record) + len(suffix) > 16384:
         raise ValueError("Design exceeds the signed file budget")
     result = bytearray(record)
-    result[4] = VERSION
+    result[4] = version
     result[6] = int(bool(suffix))
     struct.pack_into("<H", result, 42, len(record) + len(suffix))
     struct.pack_into("<I", result, 76, zlib.crc32(result[:76]))

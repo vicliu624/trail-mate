@@ -5,6 +5,7 @@
 #include "ui/menu/menu_layout.h"
 #if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
 #include "ui/theme/design.h"
+#include "ui/theme/layout.h"
 #endif
 #include "ui/ux_build_config.h"
 
@@ -368,6 +369,13 @@ void update_menu_pointer(lv_indev_t* input, lv_event_code_t code)
         lv_area_t area;
         lv_obj_get_coords(ui::menu_layout::menuPanel(), &area);
         if (point.x < area.x1 || point.x > area.x2 || point.y < area.y1 || point.y > area.y2) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        // A horizontal launcher owns the body drag. Keep a left-edge
+        // gesture for widgets, and let an open feed handle its own closing.
+        if (!state->dock_right && !state->feed_open && point.x >= area.x1 + 16 &&
+            ui::skin::layout(ui::skin::Route::Dashboard).rail())
+            return;
+#endif
         lv_obj_get_coords(state->panel, &area);
         state->inside_dashboard = point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2;
         state->pointer = input;

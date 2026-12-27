@@ -59,11 +59,11 @@ def compile_profile(profile, term, data, *, external=False, hero=None):
             (not term and data["alternate"] != {})):
         raise ValueError(f"invalid identity or layout for {profile}")
     colors = validate_colors(data["palette"], paper)
+    appearance = data.get("appearance", "custom" if "design" in data else "console")
     record = layout.binary(PROFILES.index(profile) + 1, term, paper, colors,
-                           data["layouts"], data["alternate"])
+                           data["layouts"], data["alternate"], custom=removable and appearance == "custom")
     if not removable:
         return record
-    appearance = data.get("appearance", "custom" if "design" in data else "console")
     if appearance == "console" and "design" not in data and hero is None:
         return record
     if __package__:

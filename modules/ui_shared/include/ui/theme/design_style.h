@@ -53,6 +53,11 @@ constexpr auto kCard = LV_OBJ_FLAG_USER_2;
 constexpr auto kBar = LV_OBJ_FLAG_USER_1;
 constexpr auto kMap = static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_USER_2);
 constexpr auto kHeader = static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_USER_1 | LV_OBJ_FLAG_USER_3);
+constexpr auto kInputPanel = static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_USER_2 | LV_OBJ_FLAG_USER_3);
+inline void mark_input_panel(lv_obj_t* obj)
+{
+    if (obj && design()) lv_obj_add_flag(obj, kInputPanel);
+}
 inline void mark_card(lv_obj_t* obj)
 {
     if (design()) lv_obj_add_flag(obj, kCard);
@@ -76,6 +81,9 @@ inline const Surface* role_surface(const Design& d, lv_obj_t* obj)
     for (unsigned level = 0; obj && level < 3; ++level, obj = lv_obj_get_parent(obj))
     {
         if (lv_obj_has_flag(obj, kDataColor)) return nullptr;
+        // Modal and viewport roots receive keys on behalf of their content.
+        // Their focus must never invert an entire page behind nested labels.
+        if (lv_obj_has_flag(obj, kInputPanel)) return &d.panel;
         if (lv_obj_has_flag(obj, kHeader)) return &d.header;
         if (lv_obj_has_flag(obj, kMap)) return &d.map;
         if (lv_obj_has_flag(obj, kBar)) return &d.bar;
@@ -106,6 +114,13 @@ inline void design_rect(const Design& d, lv_obj_t* obj, lv_part_t part, lv_draw_
     if (rect.bg_opa <= LV_OPA_MIN && !rect.border_width) return;
     const auto* role = role_surface(d, obj);
     const auto& s = role ? *role : d.panel;
+    // A keyboard outline or pressed shadow must not restore a frame that
+    // the author removed. Keep unrelated controls' focus affordances intact.
+    if ((!s.width || !s.sides) && lv_obj_has_flag(obj, kCard) && lv_obj_check_type(obj, &lv_button_class))
+    {
+        rect.outline_width = rect.shadow_width = 0;
+        rect.outline_opa = rect.shadow_opa = LV_OPA_TRANSP;
+    }
     if (rect.bg_opa > LV_OPA_MIN)
     {
         rect.bg_grad.dir = LV_GRAD_DIR_NONE;

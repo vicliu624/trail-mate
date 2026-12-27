@@ -25,6 +25,20 @@ class AuthorWorkflow(unittest.TestCase):
                 source = author.template(name, appearance, "ridge.test", "1.0.0")
                 self.assertEqual(source["layouts"], profiles.source(name, appearance == "console")["layouts"])
         supported = [profiles.PROFILES[n-1] for n in author.theme_design.PROFILE_IDS]
+        for appearance in ("native", "console"):
+            with self.assertRaises(ValueError):
+                author.template("tdeck_full", appearance, "ridge.test", "1.0.0", menu="rail")
+        for name in supported:
+            for menu in (None, "grid", "rail", "list", "pages"):
+                data = author.template(name, "custom", "ridge.test", "1.0.0", menu)
+                wire = profiles.compile_profile(name, True, data, external=True)
+                self.assertEqual(wire[4], 3 if menu in (None, "grid") else 4)
+                design = data["design"]
+                self.assertEqual(design["launcher"]["panel"], "none")
+                for variant in ("layouts", "alternate"):
+                    self.assertEqual(data[variant]["shell.dashboard"]["type"], menu or "grid")
+                for key in ("card", "focus", "pressed"):
+                    self.assertEqual(design["surfaces"][key]["width"], 0)
         author.initialize(self.path, supported, "custom", "ridge.test", "1.0.0")
         with self.assertRaises(FileExistsError):
             author.initialize(self.path, supported, "custom", "ridge.test", "1.0.1")

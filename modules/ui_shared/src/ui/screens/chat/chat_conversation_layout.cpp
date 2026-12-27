@@ -38,11 +38,16 @@
  */
 
 #include "ui/screens/chat/chat_conversation_layout.h"
+#include "chat_interaction.h"
+#include "ui/assets/fonts/font_utils.h"
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/input/pager_navigation.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/design.h"
 #include "ui/theme/layout.h"
 #include "ui/theme/selection.h"
+#include <cstdio>
+#include <cstring>
 
 namespace chat::ui::layout
 {
@@ -102,6 +107,60 @@ static void style_help_chip(lv_obj_t* chip,
     lv_obj_clear_flag(chip, LV_OBJ_FLAG_CLICKABLE);
 }
 
+static void fit_log_viewport(lv_event_t* event)
+{
+    auto* column = lv_event_get_current_target_obj(event);
+    auto* list = lv_obj_get_child(column, 0);
+    auto* bar = lv_obj_get_child(column, 1);
+    if (!list || !bar) return;
+    const auto line = lv_font_get_line_height(::ui::fonts::ui_chrome_font());
+    const auto available = lv_obj_get_content_height(column) - lv_obj_get_height(bar) -
+                           lv_obj_get_style_pad_row(column, LV_PART_MAIN);
+    if (!line || available < line) return;
+    const auto height = available - available % line;
+    if (height != lv_obj_get_style_max_height(list, LV_PART_MAIN))
+        lv_obj_set_style_max_height(list, height, 0);
+}
+
+static void settle_card(lv_event_t* event)
+{
+    auto* list = lv_event_get_current_target_obj(event);
+    if (lv_event_get_target_obj(event) != list) return;
+    const auto* device = lv_indev_active();
+    if (device && lv_indev_get_type(device) != LV_INDEV_TYPE_POINTER) return;
+    const auto current = lv_obj_get_scroll_y(list);
+    const auto height = lv_obj_get_content_height(list);
+    if (current <= 0 || height <= 0 || lv_obj_get_scroll_bottom(list) <= 0) return;
+
+    // Snap only a viewport straddling two cards. Never snap away the
+    // middle of a long, wrapped message while the reader is scrolling it.
+    const auto count = lv_obj_get_child_count(list);
+    for (uint32_t i = 1; i < count; ++i)
+    {
+        const auto top = lv_obj_get_y(lv_obj_get_child(list, i));
+        if (top <= current) continue;
+        if (top - current < height)
+            lv_obj_scroll_to_y(list, top - current > height / 2 ? top - height : top, LV_ANIM_OFF);
+        return;
+    }
+}
+
+static void update_card_position(lv_event_t* event)
+{
+    auto* list = lv_event_get_current_target_obj(event);
+    auto* position = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
+    const auto count = lv_obj_get_child_count(list);
+    const auto y = lv_obj_get_scroll_y(list);
+    const auto center = y + lv_obj_get_content_height(list) / 2;
+    unsigned page = count;
+    while (page > 1 && lv_obj_get_y(lv_obj_get_child(list, page - 1)) > center) --page;
+    char text[36]{};
+    if (count)
+        std::snprintf(text, sizeof(text), "%s %u/%u %s", y > 0 ? LV_SYMBOL_UP : "",
+                      page, static_cast<unsigned>(count), lv_obj_get_scroll_bottom(list) > 0 ? LV_SYMBOL_DOWN : "");
+    if (std::strcmp(lv_label_get_text(position), text)) lv_label_set_text(position, text);
+}
+
 ConversationWidgets create_conversation_base(lv_obj_t* parent)
 {
     ConversationWidgets w{};
@@ -141,6 +200,9 @@ ConversationWidgets create_conversation_base(lv_obj_t* parent)
     // Allow vertical scroll only
     lv_obj_set_scroll_dir(w.msg_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(w.msg_list, LV_SCROLLBAR_MODE_OFF);
+    if (plan.interaction()) lv_obj_remove_flag(w.msg_list, LV_OBJ_FLAG_SCROLL_WITH_ARROW);
+    if (interaction::conversation() == interaction::Conversation::Cards)
+        lv_obj_add_event_cb(w.msg_list, settle_card, LV_EVENT_SCROLL_END, nullptr);
 
     // Action bar (fixed height)
     w.action_bar = lv_obj_create(w.right_column);
@@ -158,6 +220,8 @@ ConversationWidgets create_conversation_base(lv_obj_t* parent)
                           LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     make_non_scrollable(w.action_bar);
+    if (interaction::conversation() == interaction::Conversation::Log)
+        lv_obj_add_event_cb(w.right_column, fit_log_viewport, LV_EVENT_LAYOUT_CHANGED, nullptr);
 
     w.help_chip = lv_obj_create(w.action_bar);
     style_help_chip(w.help_chip, profile);
@@ -175,11 +239,28 @@ ConversationWidgets create_conversation_base(lv_obj_t* parent)
     lv_label_set_text(w.help_label, "Help");
 #else
     // Inline recolor spans bypass the display's label color mapping.
-    lv_label_set_text(w.help_label, ::ui::skin::console() ? "#FFC766 H#elp" : "#D00000 H#elp");
+    lv_label_set_text(w.help_label, ::ui::skin::design() ? "Help" : ::ui::skin::console() ? "#FFC766 H#elp"
+                                                                                          : "#D00000 H#elp");
 #endif
     lv_obj_center(w.help_label);
 
-    create_action_bar_spacer(w.action_bar);
+    if (interaction::conversation() == interaction::Conversation::Cards)
+    {
+        // Reuse the spacer's slot, keeping one indicator for the whole list.
+        auto* position = lv_label_create(w.action_bar);
+        lv_obj_set_width(position, 0);
+        lv_obj_set_flex_grow(position, 1);
+        lv_obj_set_style_text_align(position, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_font(position, LV_FONT_DEFAULT, 0);
+        lv_label_set_long_mode(position, LV_LABEL_LONG_CLIP);
+        lv_label_set_text(position, "");
+        lv_obj_add_event_cb(w.msg_list, update_card_position, LV_EVENT_LAYOUT_CHANGED, position);
+        lv_obj_add_event_cb(w.msg_list, update_card_position, LV_EVENT_SCROLL_END, position);
+    }
+    else
+    {
+        create_action_bar_spacer(w.action_bar);
+    }
 
     // Primary compose button
     w.reply_btn = lv_btn_create(w.action_bar);
@@ -217,7 +298,12 @@ lv_obj_t* create_message_row(lv_obj_t* msg_list_parent)
 {
     lv_obj_t* row = lv_obj_create(msg_list_parent);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    // A card occupies a viewport, but can grow to keep long text accessible.
+    const bool card = interaction::conversation() == interaction::Conversation::Cards;
+    if (card) lv_obj_set_style_min_height(row, LV_PCT(100), 0);
+    // LVGL starts the cross axis of a content-sized row at zero. Put the
+    // card on the main vertical axis so shorter messages can be centered.
+    lv_obj_set_flex_flow(row, card ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
     make_non_scrollable(row);
     return row;
 }
@@ -250,9 +336,12 @@ lv_obj_t* create_bubble_time(lv_obj_t* bubble_parent)
 
 void align_message_row(lv_obj_t* row, bool is_self)
 {
-    // Match original behavior:
-    // self -> row aligns to END, other -> START
-    if (is_self)
+    const auto mode = interaction::conversation();
+    if (mode == interaction::Conversation::Cards)
+    {
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
+    else if (is_self && mode != interaction::Conversation::Log)
     {
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END,
                               LV_FLEX_ALIGN_CENTER,
@@ -269,6 +358,9 @@ void align_message_row(lv_obj_t* row, bool is_self)
 void set_bubble_max_width(lv_obj_t* bubble, lv_coord_t max_w)
 {
     lv_obj_set_style_max_width(bubble, max_w, LV_PART_MAIN);
+    const auto mode = interaction::conversation();
+    if (mode == interaction::Conversation::Log || mode == interaction::Conversation::Cards)
+        lv_obj_set_width(bubble, max_w);
 }
 
 lv_coord_t get_msg_list_content_width(lv_obj_t* msg_list)
