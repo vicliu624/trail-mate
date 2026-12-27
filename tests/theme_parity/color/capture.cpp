@@ -1,4 +1,5 @@
 // Each invocation starts a fresh LVGL instance and reads a real signed theme.
+#define TRAIL_MATE_REDACT_SNAPSHOTS 1
 #include "native_runtime.cpp"
 #include "ui/screens/chat/chat_compose_components.h"
 #include "ui/screens/gnss/gnss_skyplot_page_runtime.h"
@@ -216,10 +217,14 @@ static void settle()
 #include "music_fixture.h"
 #include "node_info_fixture.h"
 #include "people_steps.inc"
+#include "radio_fixture.h"
 #include "settings_steps.inc"
 #include "tracker_fixture.h"
 void populate_route_detail();
 void settings_choices_fixture(int route);
+void field_fixture(int route);
+lv_obj_t* usb_input_control(int);
+void usb_input_update(int);
 void probe_input_fixture(int);
 int probe_input_state(int);
 lv_obj_t* probe_input_target(int);
@@ -259,6 +264,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     if (route == 10 || route == 67 || route == 68) chooser_fixture(route);
     if (route == 55 || route == 56) probe_input_fixture(route);
     if (route == 58 || route == 60) settings_choices_fixture(route);
+    if (route == 41 || route == 59 || route == 61) field_fixture(route);
     lv_obj_t* draft = nullptr;
     if (route == 5 || route == 46) draft = input_fixture(route);
     if (route == 39 || route == 40)
@@ -327,11 +333,14 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
 #include "agenda_steps.inc"
 #include "calculator_steps.inc"
 #include "chooser_steps.inc"
+#include "field_steps.inc"
 #include "geocaching_steps.inc"
 #include "music_steps.inc"
 #include "node_info_steps.inc"
 #include "probe_steps.inc"
+#include "radio_steps.inc"
 #include "tracker_steps.inc"
+#include "usb_steps.inc"
 #include "wifi_steps.inc"
     if (wheel)
     {

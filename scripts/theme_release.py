@@ -92,7 +92,8 @@ def validate_layout(profile, raw):
                 sdk.dashboard(number, width, height, gap, flags, custom=appearance == "custom")
                 continue
             elif (kind != "Fixed" and flags & 1 and flags <= (7 if kind in ("Actions", "Editor") else 3)
-                  and 1 <= width <= (2 if kind == "Actions" else 1) and gap <= 8
+                  and 1 <= width <= (4 if height and route["route"] in sdk.CHOICE_LAYOUTS
+                                     else 2 if kind == "Actions" else 1) and gap <= 8
                   and height <= len(sdk.interaction_options(number, route, custom=appearance == "custom"))):
                 continue
             raise ValueError("Invalid layout operands for " + route["route"])

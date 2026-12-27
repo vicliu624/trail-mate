@@ -2095,12 +2095,19 @@ static void on_text_cancel_clicked(lv_event_t* e)
     modal_close();
 }
 
+#include "field_controls.inc"
+
 static void open_text_modal(const settings::ui::SettingItem& item, settings::ui::ItemWidget& widget)
 {
     if (g_state.modal_root)
     {
         return;
     }
+    using ::ui::skin::Route;
+    const Route route = item.mask_text                                       ? Route::Secret
+                        : item_id(item) == settings::ui::SettingId::WifiSsid ? Route::WifiConnect
+                                                                             : Route::SettingsEditor;
+    const auto mode = ::ui::skin::layout(route).interaction();
     modal_prepare_group();
     const auto& profile = ::ui::page_profile::current();
     const bool touch_ime_layout = should_use_touch_text_modal_layout(profile);
@@ -2150,6 +2157,7 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
     lv_textarea_set_max_length(g_state.modal_textarea, static_cast<uint16_t>(item.text_max - 1));
     if (item.mask_text)
     {
+        if (mode) lv_textarea_set_password_show_time(g_state.modal_textarea, 0);
         lv_textarea_set_password_mode(g_state.modal_textarea, true);
         lv_obj_set_flex_grow(g_state.modal_textarea, 1);
         lv_obj_set_height(g_state.modal_textarea, LV_PCT(100));
@@ -2259,11 +2267,10 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
     lv_obj_center(cancel_label);
     lv_obj_add_event_cb(cancel_btn, on_text_cancel_clicked, LV_EVENT_CLICKED, nullptr);
 
-    using ::ui::skin::Route;
-    modal_layout::arrange(win, btn_row,
-                          item.mask_text                                       ? Route::Secret
-                          : item_id(item) == settings::ui::SettingId::WifiSsid ? Route::WifiConnect
-                                                                               : Route::SettingsEditor);
+    modal_layout::arrange(win, btn_row, route);
+    if (mode)
+        install_field_controls(mode, title, input_row ? input_row : g_state.modal_textarea,
+                               btn_row, button_height, ime_host_height, item.label);
     g_state.editing_item = &item;
     g_state.editing_widget = &widget;
 

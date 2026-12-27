@@ -238,6 +238,11 @@ def sdk_files():
         "catalog_scope": "Build descriptors before feature gating. Actual availability is decided by the device.",
         "layout": {"header_bytes": layout.HEADER_SIZE, "entry_bytes": layout.DIRECTORY.size,
                    "dashboard": dashboard_capabilities(),
+                   "choice_layout": {
+                       "routes": layout.CHOICE_LAYOUTS,
+                       "field": "choice_layout", "required": False, "requires": "interaction",
+                       "encoding": "Flow width byte. 1 follows the input mode, 2..4 select a presentation.",
+                   },
                    "interaction": {
                        "theme_api": "3.2", "tmtb_version": design.INPUT_VERSION,
                        "receipt_version": 3, "index_minor": 2, "appearance": "custom",

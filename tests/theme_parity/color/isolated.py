@@ -14,7 +14,9 @@ from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 # a custom browser alone must preserve the original next-boot selection.
 SINGLE = ("themes.activate", "themes.preview", "themes.revert_builtin",
           "protocol_probe.overview", "protocol_probe.detail",
-          "settings.option_detail", "settings.wifi_scan")
+          "settings.option_detail", "settings.wifi_scan",
+          "input.secret", "settings.editor", "settings.wifi_connect",
+          "usb_storage.status", "walkie.status", "sstv.status")
 
 
 def prepare_single(media):

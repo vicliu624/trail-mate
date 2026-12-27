@@ -5,6 +5,19 @@ if (route == 58 || route == 60)
     assert(first && g_state.modal_group == input_group());
     auto* list = lv_obj_get_parent(first);
     auto* caption = static_cast<lv_obj_t*>(lv_obj_get_user_data(list));
+    const auto plan = ui::skin::layout(Route(route));
+    const auto view = plan.width > 1 ? plan.width - 1 : mode;
+    auto* second = lv_obj_get_child(list, 1);
+    assert((lv_obj_get_y(first) == lv_obj_get_y(second)) == (view == 2));
+    assert((lv_obj_get_x(first) < lv_obj_get_x(second)) == (view == 2));
+    assert(lv_obj_has_flag(list, LV_OBJ_FLAG_SCROLLABLE) == (view == 3));
+    assert((lv_obj_get_style_pad_left(first, LV_PART_MAIN) >= 24) == (mode == 3));
+    if (view == 1)
+    {
+        auto* header = lv_obj_get_child(lv_obj_get_parent(list), -1);
+        assert(lv_obj_has_flag(header, LV_OBJ_FLAG_CLICKABLE));
+        assert(bool(std::strstr(lv_label_get_text(header), "[S]")) == (mode == 1));
+    }
     const auto selected = [&](int index)
     {
         auto* row = lv_obj_get_child(list, index);
@@ -18,6 +31,7 @@ if (route == 58 || route == 60)
         assert(!lv_obj_has_state(row, LV_STATE_CHECKED));
         auto* label = lv_obj_get_child(row, 0);
         assert((lv_label_get_text(label)[0] == '*') == (index == 2));
+        if (route == 60 && plan.width == 3) assert(std::strstr(lv_label_get_text(label), "\n(-"));
         lv_area_t text{};
         lv_obj_get_coords(label, &text);
         assert(text.y1 >= bounds.y1 && text.y2 <= bounds.y2);

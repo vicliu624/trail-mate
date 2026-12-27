@@ -1,6 +1,26 @@
 #include "../../../modules/ui_shared/src/ui/screens/settings/settings_page_components.cpp"
 #include <cassert>
 
+// Borrow real labels and routing IDs, never the storage of a live setting.
+void field_fixture(int route)
+{
+    using namespace settings::ui;
+    using namespace settings::ui::components;
+    static ItemWidget row;
+    static char sample[33];
+    static SettingItem item;
+    item = route == 59 ? kCategories[0].items[0] : kWifiItems[route == 41 ? 5 : 4];
+    assert(item.mask_text == (route == 41));
+    // Retain Wi-Fi routing while keeping persistence and identity broadcasts
+    // disconnected from the synthetic Save exercise.
+    item.id = route == 59 ? SettingId::Unknown : item_id(item);
+    item.pref_key = nullptr;
+    std::strcpy(sample, route == 41 ? "xxxxxxxx" : "Moss Ridge");
+    item.text_value = sample;
+    item.text_max = route == 59 ? 12 : sizeof(sample);
+    open_text_modal(item, row);
+}
+
 // Navigation uses the real options and selection callback. No backing
 // Wi-Fi scan exists, so a synthetic selection cannot load or save a profile.
 void settings_choices_fixture(int route)

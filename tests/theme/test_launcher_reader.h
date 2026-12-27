@@ -142,12 +142,15 @@ void check_launcher_reader(Record header, wire::Entry* entries)
             route == Route::Node || route == Route::Music || route == Route::Geocaching ||
             route == Route::Probe || route == Route::ProbeDetail || route == Route::SettingsDetail ||
             route == Route::WifiScan || route == Route::Preview || route == Route::Restore ||
-            route == Route::ThemeActivate)
+            route == Route::Secret || route == Route::SettingsEditor || route == Route::WifiConnect ||
+            route == Route::Usb || route == Route::Walkie || route == Route::Sstv || route == Route::ThemeActivate)
         {
             ++interactions;
             const bool pair = route == Route::ThemeActivate;
             const bool editor = pair || route == Route::ChatCompose || route == Route::TeamCompose;
-            const uint8_t columns = pair ? 2 : 1;
+            const bool choices = route == Route::SettingsDetail || route == Route::WifiScan;
+            const uint8_t columns = choices ? 4 : pair ? 2
+                                                       : 1;
             for (uint8_t gap = 0; gap <= 8; ++gap)
             {
                 for (uint8_t flags = 1; flags <= (editor ? 7 : 3); flags += 2)
@@ -155,7 +158,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
                     for (uint8_t mode = 0; mode <= 3; ++mode)
                     {
                         LayoutDirectory active{};
-                        for (uint8_t width = columns; width; --width)
+                        for (uint8_t width = choices && !mode ? 1 : columns; width; --width)
                         {
                             const Layout flow{width, mode, gap, flags};
                             active.put(route, flow);
@@ -184,6 +187,12 @@ void check_launcher_reader(Record header, wire::Entry* entries)
                 header.console = 1;
                 entry = original;
             }
+            if (choices)
+            {
+                entry.primary = {2, 0, 1, 1};
+                check(4, grid, grid, false);
+                entry = original;
+            }
             for (const auto bad : {Layout{1, 4, 0, 1}, Layout{1, 255, 2, 3}, Layout{uint8_t(columns + 1), 1, 0, 1},
                                    Layout{1, 1, 0, uint8_t(editor ? 9 : 5)}, Layout{1, 1, 0, 0}, Layout{1, 2, 9, 3}})
             {
@@ -198,7 +207,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         }
         entry = original;
     }
-    if (supported) assert(interactions == (profile == 7 ? 31U : 34U));
+    if (supported) assert(interactions == (profile == 7 ? 37U : 40U));
     if (!supported) return;
 
     const uint8_t columns = profile == 1 ? 4 : 6;

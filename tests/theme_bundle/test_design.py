@@ -48,6 +48,42 @@ def dashboard_source(kind, columns, rows, profile=DECK, *, alternate=False):
 
 
 class DesignTests(unittest.TestCase):
+    def test_composite_choices(self):
+        for n in COLOR_PROFILES:
+            profile = profiles.PROFILES[n-1]
+            routes = [r["route"] for r in profiles.layout.registry(n)]
+            source = design_source(profile)
+            for key in ("settings.option_detail", "settings.wifi_scan"):
+                for variant, start in (("layouts", 4), ("alternate", 8)):
+                    offset = 80 + routes.index(key) * 12 + start
+                    page = source[variant][key]
+                    for mode, action in enumerate(("inspect", "pages", "numbered"), 1):
+                        for width, choice in enumerate(("reference", "tiles", "list"), 2):
+                            page.update(interaction=action, choice_layout=choice)
+                            raw = profiles.compile_profile(profile, True, source, external=True)
+                            self.assertEqual(release.validate_layout(profile, raw), "custom")
+                            self.assertEqual(raw[offset:offset+2], bytes((width, mode)))
+                    for width, mode in ((0, 1), (2, 0), (5, 2), (255, 3)):
+                        invalid = bytearray(raw)
+                        invalid[offset:offset+2] = bytes((width, mode))
+                        with self.assertRaises(ValueError):
+                            release.validate_layout(profile, bytes(invalid))
+                    del page["interaction"], page["choice_layout"]
+
+        for key, extra in (("settings.option_detail", {}),
+                           ("settings.wifi_scan", {"interaction": "unknown"}),
+                           ("themes.preview", {"interaction": "pages"}),
+                           ("themes.activate", {"interaction": "inspect"})):
+            source = design_source()
+            source["layouts"][key].update(choice_layout="tiles", **extra)
+            with self.assertRaises(ValueError):
+                profiles.compile_profile(DECK, True, source, external=True)
+        for invalid in ("grid", "Tiles", None, 2, True, [], {}):
+            source = design_source()
+            source["alternate"]["settings.wifi_scan"].update(interaction="pages", choice_layout=invalid)
+            with self.assertRaises(ValueError):
+                profiles.compile_profile(DECK, True, source, external=True)
+
     def test_interactions_are_independent_of_dashboard_and_other_variant(self):
         for n in COLOR_PROFILES:
             profile = profiles.PROFILES[n-1]

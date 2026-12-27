@@ -146,8 +146,20 @@ class SdkTests(unittest.TestCase):
             "settings.wifi_scan": ["inspect", "pages", "numbered"],
             "themes.preview": ["inspect", "pages", "numbered"],
             "themes.revert_builtin": ["inspect", "pages", "numbered"],
+            "input.secret": ["inline", "review", "commands"],
+            "settings.editor": ["inline", "review", "commands"],
+            "settings.wifi_connect": ["inline", "review", "commands"],
+            "usb_storage.status": ["inspect", "pages", "numbered"],
+            "walkie.status": ["inspect", "pages", "numbered"],
+            "sstv.status": ["inspect", "pages", "numbered"],
         })
         self.assertFalse(spec["required"])
+        views = self.tables["capabilities"]["layout"]["choice_layout"]
+        self.assertEqual(views["field"], "choice_layout")
+        self.assertEqual(views["requires"], "interaction")
+        self.assertFalse(views["required"])
+        self.assertEqual(views["routes"], {route: ["reference", "tiles", "list"]
+                                           for route in ("settings.option_detail", "settings.wifi_scan")})
         self.assertEqual(spec["field"], "interaction")
         self.assertEqual(spec["kinds"], ["Row", "Column", "Editor", "Actions"])
         self.assertEqual(spec["variants"], ["layouts", "alternate"])
@@ -174,7 +186,7 @@ class SdkTests(unittest.TestCase):
             self.assertEqual(item["contract_sha256"], sdk.bundle.contract(profile).hex())
             self.assertEqual(item["required_routes"], [r["id"] for r in sdk.layout.registry(i)])
             options = item["interaction_routes"]
-            self.assertEqual(len(options), {1: 34, 3: 34, 4: 34, 7: 31, 8: 34, 9: 34}.get(i, 0))
+            self.assertEqual(len(options), {1: 40, 3: 40, 4: 40, 7: 37, 8: 40, 9: 40}.get(i, 0))
             enabled = {r["route"] for r in sdk.layout.registry(i)}
             modes = caps["layout"]["interaction"]
             expected = {name: values for name, values in modes["routes"].items()

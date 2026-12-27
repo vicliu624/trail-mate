@@ -13,6 +13,17 @@ The six profiles cover T-Deck, both Pager radios, Tab5 and both P4 panels. The t
 
 Each example makes an explicit interaction choice for every available page that accepts one. The public contract also allows authors to omit an interaction to keep the original controls. Copying a folder does not change a bound profile. Check the target's `interaction_routes` in the SDK export before adapting the example to another board.
 
+## Inspect different settings layouts
+
+Compare `layouts` and `alternate` for `settings.option_detail` and `settings.wifi_scan`. Both slots keep the same shortcuts. The second slot independently chooses the arrangement. Each project has its own JSON and editable images.
+
+| Project | Movement | Alternate options | Alternate networks |
+| --- | --- | --- | --- |
+| Bluegum Picnic | Return to the saved choice | Tiles | List |
+| Grove Quest | Move by four | List | Saved reference |
+| Wasteland RAD-09 | Jump by number | Saved reference | Tiles |
+| Dispatch 950 | Move by four in options, jump by number in networks | List | Saved reference |
+
 ## Make a separate theme
 
 1. Copy a whole project. Give the new folder and the `theme` field in every profile the same unique ID. Set one version across the profiles. Remove unsupported profiles. Use the SDK to create any additional profile.

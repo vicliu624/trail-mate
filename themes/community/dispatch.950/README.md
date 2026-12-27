@@ -6,7 +6,7 @@ A Pager-only tribute to the RIM 950. The green-grey background, monochrome artwo
 
 Use the daily agenda, the numbered track list and the calculator tool bank. Check focus and legibility with the Pager wheel and keyboard. R focuses the recording control. Pressing it alone must never start or stop recording.
 
-Both Pager profiles select all 34 available interactions. The inbox uses the numbered unread list. Press the wheel on the conversation before turning it to read. Sky Plot starts with signal rows and opens the sky on confirmation. Node information changes by page. The device retains original colors for map data, artwork and some status elements.
+Both Pager profiles select all 40 available interactions. The inbox uses the numbered unread list. Press the wheel on the conversation before turning it to read. Sky Plot starts with signal rows and opens the sky on confirmation. Node information changes by page. The device retains original colors for map data, artwork and some status elements.
 
 The wheel browses the network list and numbered observations. Use the grouped reader for diagnostics and probe details. The theme browser opens on a split summary. Changing the boot choice opens a separate card review with Cancel focused.
 

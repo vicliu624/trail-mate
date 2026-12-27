@@ -1,7 +1,7 @@
 {
   "profile": "pager_compact_lr1121",
   "theme": "grove.quest",
-  "version": "1.3.7",
+  "version": "1.3.8",
   "display": "rgb",
   "palette": {
     "canvas": "#FFF1CF",
@@ -357,7 +357,8 @@
         {
           "slot": "input.secret.editor"
         }
-      ]
+      ],
+      "interaction": "review"
     },
     "contacts.list": {
       "type": "column",
@@ -674,7 +675,8 @@
             "settings.editor.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "review"
     },
     "settings.wifi_scan": {
       "type": "column",
@@ -717,7 +719,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "review"
     },
     "settings.maintenance": {
       "type": "column",
@@ -818,7 +821,8 @@
             "usb_storage.primary_action"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "usb_storage.confirm": "native",
     "walkie.status": {
@@ -838,7 +842,8 @@
             "walkie.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "sstv.status": {
       "type": "column",
@@ -857,7 +862,8 @@
             "sstv.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "calculator.main": {
       "type": "column",
@@ -1337,6 +1343,49 @@
         }
       ],
       "interaction": "atlas"
+    },
+    "settings.option_detail": {
+      "type": "column",
+      "gap": 2,
+      "fixed": [
+        "settings.detail.title"
+      ],
+      "children": [
+        {
+          "slot": "settings.detail.fields"
+        },
+        {
+          "group": [
+            "settings.detail.edit",
+            "settings.detail.back"
+          ]
+        }
+      ],
+      "interaction": "pages",
+      "choice_layout": "list"
+    },
+    "settings.wifi_scan": {
+      "type": "column",
+      "gap": 2,
+      "fixed": [
+        "settings.wifi.title"
+      ],
+      "children": [
+        {
+          "group": [
+            "settings.wifi.items",
+            "settings.wifi.editor"
+          ]
+        },
+        {
+          "group": [
+            "settings.wifi.apply",
+            "settings.wifi.cancel"
+          ]
+        }
+      ],
+      "interaction": "pages",
+      "choice_layout": "reference"
     }
   },
   "appearance": "custom",

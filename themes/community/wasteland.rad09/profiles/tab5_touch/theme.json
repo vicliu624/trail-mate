@@ -1,7 +1,7 @@
 {
   "profile": "tab5_touch",
   "theme": "wasteland.rad09",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "display": "rgb",
   "palette": {
     "canvas": "#160F08",
@@ -357,7 +357,8 @@
             "input.secret.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "contacts.list": {
       "type": "column",
@@ -674,7 +675,8 @@
             "settings.editor.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "settings.wifi_scan": {
       "type": "column",
@@ -717,7 +719,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "settings.maintenance": {
       "type": "column",
@@ -818,7 +821,8 @@
             "usb_storage.primary_action"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "usb_storage.confirm": "native",
     "walkie.status": {
@@ -838,7 +842,8 @@
             "walkie.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "sstv.status": {
       "type": "column",
@@ -857,7 +862,8 @@
             "sstv.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -1328,7 +1334,8 @@
             "input.secret.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "contacts.list": {
       "type": "column",
@@ -1623,7 +1630,8 @@
           "slot": "settings.detail.fields"
         }
       ],
-      "interaction": "numbered"
+      "interaction": "numbered",
+      "choice_layout": "reference"
     },
     "settings.editor": {
       "type": "column",
@@ -1644,7 +1652,8 @@
             "settings.editor.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "settings.wifi_scan": {
       "type": "column",
@@ -1666,7 +1675,8 @@
           ]
         }
       ],
-      "interaction": "numbered"
+      "interaction": "numbered",
+      "choice_layout": "tiles"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -1687,7 +1697,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "settings.maintenance": {
       "type": "column",
@@ -1788,7 +1799,8 @@
             "usb_storage.primary_action"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "walkie.status": {
       "type": "column",
@@ -1807,7 +1819,8 @@
             "walkie.status.back"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "sstv.status": {
       "type": "column",
@@ -1826,7 +1839,8 @@
             "sstv.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "device.shutdown.confirm": {
       "type": "column",

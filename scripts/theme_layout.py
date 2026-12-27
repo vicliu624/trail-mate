@@ -12,6 +12,8 @@ MASKS = dict(all=0x1ff, color=0x1cf, standard=0x1cd, paper=0x030, cell=0x020,
 GRID_MAX = [(4, 4), (3, 4), (6, 4), (6, 4), (3, 6), (3, 6), (6, 6), (6, 6), (6, 6)]
 DASHBOARD = {"grid": 8, "rail": 16, "list": 24, "pages": 32}
 INPUT_MODES = ("rail", "list", "pages")
+CHOICE_LAYOUTS = {key: ("reference", "tiles", "list")
+                  for key in ("settings.option_detail", "settings.wifi_scan")}
 # One-based wire values in flow byte 1. Zero preserves the existing interaction.
 INTERACTIONS = {
     "gps.sky_plot": ("inspect", "scope", "signals"),
@@ -48,6 +50,12 @@ INTERACTIONS = {
     "settings.wifi_scan": ("inspect", "pages", "numbered"),
     "themes.preview": ("inspect", "pages", "numbered"),
     "themes.revert_builtin": ("inspect", "pages", "numbered"),
+    "input.secret": ("inline", "review", "commands"),
+    "settings.editor": ("inline", "review", "commands"),
+    "settings.wifi_connect": ("inline", "review", "commands"),
+    "usb_storage.status": ("inspect", "pages", "numbered"),
+    "walkie.status": ("inspect", "pages", "numbered"),
+    "sstv.status": ("inspect", "pages", "numbered"),
 }
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")
@@ -171,6 +179,13 @@ def compile_page(number, route, page, *, custom=False):
             raise ValueError(f"Unsupported interaction. Allowed values: {choices}")
         keys.add("interaction")
         interaction = choices.index(page["interaction"]) + 1
+    cols = 1
+    if type(page) is dict and "choice_layout" in page:
+        views = CHOICE_LAYOUTS.get(route["route"], ())
+        if not interaction or page["choice_layout"] not in views:
+            raise ValueError(f"choice_layout requires an interaction and one of {views}")
+        keys.add("choice_layout")
+        cols = views.index(page["choice_layout"]) + 2
     fields(page, keys)
     axis = "row" if kind == "Row" else "column"
     if page["type"] != axis or page.get("fixed", []) != fixed:
@@ -180,7 +195,6 @@ def compile_page(number, route, page, *, custom=False):
     if type(children) is not list or len(children) != 2:
         raise ValueError("Exactly two layout groups required")
     order = [node(band) for band in bands]
-    cols = 1
     swap = False
     if kind in ("Editor", "Actions"):
         action = children[1] if children[0] == order[0] else children[0]

@@ -6,6 +6,11 @@ namespace ui::skin
 {
 namespace wire
 {
+constexpr bool has_choice_layout(Route route)
+{
+    return route == Route::SettingsDetail || route == Route::WifiScan;
+}
+
 constexpr bool has_interactions(Route route)
 {
     return route == Route::SkyPlot || route == Route::Map || route == Route::ChatInbox ||
@@ -19,7 +24,8 @@ constexpr bool has_interactions(Route route)
            route == Route::Node || route == Route::Music || route == Route::Geocaching ||
            route == Route::Probe || route == Route::ProbeDetail || route == Route::SettingsDetail ||
            route == Route::WifiScan || route == Route::Preview || route == Route::Restore ||
-           route == Route::ThemeActivate;
+           route == Route::Secret || route == Route::SettingsEditor || route == Route::WifiConnect ||
+           route == Route::Usb || route == Route::Walkie || route == Route::Sstv || route == Route::ThemeActivate;
 }
 } // namespace wire
 
@@ -51,6 +57,13 @@ struct LayoutDirectory
             else word = value.native() ? 0 : uint8_t(value.width + 6 * (value.height - 2 + 5 * value.spacing));
         }
         else if (value.native()) word = 0;
+        else if (wire::has_choice_layout(route))
+        {
+            // One legacy flow plus four presentations times three inputs.
+            // 13 combinations * 9 gaps * 2 directions fit in one byte.
+            const unsigned combo = (value.width - 1) * 3 + value.interaction();
+            word = uint8_t(1 + (value.flags >> 1) + 2 * (combo + 13 * value.spacing));
+        }
         else if (wire::has_interactions(route))
         {
             if (route == Route::ThemeActivate) words[activation_width] = value.width;
@@ -70,6 +83,13 @@ struct LayoutDirectory
             const unsigned code = w - 1;
             if (words[0] == 16) return {uint8_t(1 + code % 8), 1, uint8_t(code / 8), words[0]};
             return {uint8_t(1 + code % 6), uint8_t(2 + code / 6 % 5), uint8_t(code / 30), words[0]};
+        }
+        if (wire::has_choice_layout(route))
+        {
+            const unsigned code = w - 1;
+            const unsigned combo = (code >> 1) % 13;
+            return {uint8_t(combo ? 1 + (combo - 1) / 3 : 1), uint8_t(combo ? 1 + (combo - 1) % 3 : 0),
+                    uint8_t(code / 26), uint8_t(1 | ((code & 1) << 1))};
         }
         if (wire::has_interactions(route))
         {
@@ -146,7 +166,8 @@ inline bool legal(Layout value, Kind kind, unsigned profile, unsigned version = 
                          !has_interactions(route) || rules[unsigned(route)].kind != kind))
         return false;
     return (value.flags & 1) && value.flags <= (actions ? 7 : 3) &&
-           value.width <= (kind == Kind::Actions ? 2 : 1);
+           value.width <= (value.height && has_choice_layout(route) ? 4 : kind == Kind::Actions ? 2
+                                                                                                : 1);
 }
 
 inline bool legal_launcher(const Launcher& l)

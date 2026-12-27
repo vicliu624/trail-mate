@@ -247,8 +247,26 @@ API 3.2 accepts one optional `interaction` string inside each of the thirty-four
 | `themes.revert_builtin` | `inspect` inspects the planned change to Default before selecting it | `pages` compares the selected release and the boot plan | `numbered` uses 2 to focus Use Default |
 | `protocol_probe.overview` | `inspect` expands the current observation without leaving the list | `pages` turns four-result pages while keeping the cell where possible | `numbered` jumps to observations 1–8 |
 | `protocol_probe.detail` | `inspect` switches observations while reading | `pages` switches between profile and signal evidence | `numbered` uses 1 and 2 for fields and 3 to focus Review |
-| `settings.option_detail` | `inspect` uses S to return to the checked choice or steps through GPS lines | `pages` turns a 2 × 2 choice page or a GPS field group | `numbered` focuses choices or diagnostic lines by number |
+| `settings.option_detail` | `inspect` uses S to return to the checked choice or steps through GPS lines | `pages` moves by four choices or a GPS field group | `numbered` focuses choices or diagnostic lines by number |
 | `settings.wifi_scan` | `inspect` uses S to return to the checked network | `pages` uses [ and ] to turn four-network pages | `numbered` uses 1–9 to focus a network without connecting |
+| `input.secret` | `inline` keeps actions alongside the masked field | `review` steps through cursor positions without revealing text | `commands` focuses the numbered controls after leaving the field |
+| `settings.editor` | `inline` uses Up and Down for the side actions | `review` steps through the draft before focusing Cancel | `commands` uses 0 for editing, 1 for Apply and 2 for Cancel |
+| `settings.wifi_connect` | `inline` keeps the SSID beside its controls | `review` moves between SSID segments | `commands` numbers the field and the actions |
+| `usb_storage.status` | `inspect` switches between status and guidance | `pages` turns between the two views | `numbered` selects a view with 1 or 2 |
+| `walkie.status` | `inspect` focuses the frequency or live meter | `pages` turns the readout while keeping controls available | `numbered` uses 1 and 2 for readouts and 3 for monitor focus |
+| `sstv.status` | `inspect` focuses the image or audio meter | `pages` turns between readouts | `numbered` uses 1 and 2 for readouts and 3 for receiver focus |
+
+### Combine presentation and input
+
+For `settings.option_detail` and `settings.wifi_scan`, choose `interaction` first. Add `"choice_layout": "tiles"` alongside `"interaction": "numbered"` on the same flow to get a two-column grid with numeric focus. Keep the exported children and required slots. The following choices are independent of the three input modes.
+
+- `reference` pins the saved value above a short list. Tap the reference to return to it.
+- `tiles` fits four choices in two rows. Up and Down move by a row.
+- `list` maximizes the number of visible choices in one column.
+
+With any view, `inspect` uses S to return to a saved value, `pages` steps four at a time with [ and ], and `numbered` focuses choices 1–9. The counter follows the movement step. An explicit selection still commits through the original handler. GPS diagnostic text uses only `interaction`. Omitting `choice_layout` retains the previous pairing in the order above. The field requires an explicit interaction on the same page. Look for `layout.choice_layout.routes` in the target SDK before using it. Older readers reject unknown widths. A replacement in `alternate` needs the entire page declaration.
+
+Keep secrets out of theme data and screenshots. Digits in a text field always type. Numbered actions only move focus outside the field. USB guidance cannot start or stop storage. Readout navigation cannot transmit, toggle monitoring or start receiving. Keep native hold and release handling.
 
 For a theme change, `themes.preview` and `themes.revert_builtin` choose the browsing behavior. Set `themes.activate` separately to stage both the primary action and the layout choice from Menu. Cancel starts focused. Use Enter or touch to approve the requested change. Closing the review preserves the boot choice. Navigation cannot install a release, bypass removal guards or read a candidate as the live theme. The installed firmware must support the requested mode. Older 3.2 readers reject a nonzero mode on an unknown route.
 
@@ -410,7 +428,7 @@ To uninstall an active, pending or previous version, restore the factory selecti
 
 Without `appearance` or `design`, external sources retain the previous console path and TMTB v2 bytes. `appearance: "console"` selects this explicitly. Supplying `design` implies `custom`, and `custom` requires a design object. Native and console exclude the design block and hero.
 
-The SDK keeps `capability_contract=3.0` and the route digest. Read `supported_theme_apis`, `appearance`, `layout.dashboard` and `layout.interaction` in `capabilities.json`. The top-level `theme_api` and `formats` describe the baseline. TMIX v2 stores each entry's API version. Console uses 3.0 with TMRA 1. Native and classic custom use 3.1 with TMRA 2. When either resolved dashboard selects rail, list or pages, or any supported page specifies an interaction, custom uses 3.2 with TMRA 3 and TMTB v4. Both variants are validated. Older readers skip unsupported entries. The firmware factory records retain their original TMTB v2 encoding.
+The SDK keeps `capability_contract=3.0` and the route digest. Read `supported_theme_apis`, `appearance`, `layout.dashboard`, `layout.interaction` and `layout.choice_layout` in `capabilities.json`. The top-level `theme_api` and `formats` describe the baseline. TMIX v2 stores each entry's API version. Console uses 3.0 with TMRA 1. Native and classic custom use 3.1 with TMRA 2. When either resolved dashboard selects rail, list or pages, or any supported page specifies an interaction, custom uses 3.2 with TMRA 3 and TMTB v4. Both variants are validated. Older readers skip unsupported entries. The firmware factory records retain their original TMTB v2 encoding.
 
 Native and custom records have an 80-byte TMTB v3 or v4 header and one 12-byte entry per target route. Byte 6 is 0 for native and 1 for custom. The dashboard layout stores columns, rows, gap and flags in four bytes per variant. Flags are 8 for grid, 16 for rail, 24 for list and 32 for pages. Native layout uses four zero bytes. Only custom records append TMD1 after the complete route directory. The signed receipt covers the whole file. Integers below occupy one byte each unless specified. Enum values start at zero in the order published in the SDK. Use `design.wire_order` and the `surfaces` list for encoding order, independent of JSON key sorting.
 

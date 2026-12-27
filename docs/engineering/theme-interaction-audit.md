@@ -4,17 +4,17 @@ This source review covers theme API 3.2. The inventory uses `scripts/theme_sdk.p
 
 | Profile number | Target | Routes | Input mode | Layout | Style only | No consumer found | Fixed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | tdeck_full | 61 | 35 | 22 | 0 | 0 | 4 |
-| 3 | pager_compact_sx1262 | 61 | 35 | 22 | 0 | 0 | 4 |
-| 4 | pager_compact_lr1121 | 61 | 35 | 22 | 0 | 0 | 4 |
-| 7 | tab5_touch | 59 | 32 | 23 | 0 | 0 | 4 |
-| 8 | p4_tft_touch | 62 | 35 | 23 | 0 | 0 | 4 |
-| 9 | p4_amoled_touch | 62 | 35 | 23 | 0 | 0 | 4 |
-| All | Distinct union | 62 | 35 | 23 | 0 | 0 | 4 |
+| 1 | tdeck_full | 61 | 41 | 16 | 0 | 0 | 4 |
+| 3 | pager_compact_sx1262 | 61 | 41 | 16 | 0 | 0 | 4 |
+| 4 | pager_compact_lr1121 | 61 | 41 | 16 | 0 | 0 | 4 |
+| 7 | tab5_touch | 59 | 38 | 17 | 0 | 0 | 4 |
+| 8 | p4_tft_touch | 62 | 41 | 17 | 0 | 0 | 4 |
+| 9 | p4_amoled_touch | 62 | 41 | 17 | 0 | 0 | 4 |
+| All | Distinct union | 62 | 41 | 17 | 0 | 0 | 4 |
 
 ## Scope
 
-- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 34 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. Both Pager radios run the same 34 routes with keys and the wheel. For the exact set on each target use `interaction_routes` in `targets.json`. The other 23 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
+- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 40 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. Both Pager radios run the same 40 routes with keys and the wheel. For the exact set on each target use `interaction_routes` in `targets.json`. The other 17 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
 - Layout means the implementation can reposition at least one existing element. This includes a moved label or header. Counts do not imply whole-page redesigns. Result capacity in probe views and scrolling in diagnostics can affect interaction indirectly.
 - All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
 - Styling is shared across routes through `modules/ui_shared/include/ui/theme/design_style.h` and `draw_bindings.h`. Colors, strokes, icons, decorative meters and bubble tails do not create new input. `chat_conversation_components.cpp::arrange_content` and `create_meta_chip` also affect metadata order and sender initials.
@@ -61,7 +61,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 38 | `overlay.call` | all | Layout | Move the call status relative to peer identity. Call keys stay attached to the root. | `widgets/reticulum_call_overlay.cpp#L382` `enter_page` |
 | 39 | `input.ime` | all | Input | Choose an input tool in one row, a palette or a shortcut menu. Password fields keep normal input. | `widgets/ime/input_tools.inc` |
 | 40 | `input.candidates` | all | Input | Browse one strip, page a matrix or choose a numbered symbol or emoji. This does not alter the Pinyin engine. | `widgets/text_candidate_picker.cpp` |
-| 41 | `input.secret` | all | Layout | Move the masked editor and actions. Text masking and submission are unchanged. | `screens/settings/settings_page_components.cpp#L2215` `open_text_modal` |
+| 41 | `input.secret` | all | Input | Enter or review a masked field using side actions, boundary jumps or numbered focus. | `screens/settings/field_controls.inc` |
 | 42 | `contacts.list` | all | Input | `preview` uses R to locate the most recently heard peer. `tiles` uses the visible cell numbers and page controls. `ledger` switches between last activity and IDs with T. | `screens/contacts/contacts_interaction.inc` |
 | 43 | `contacts.detail` | all | Input | Inspect adjacent peers, switch identity and position or select actions. Native map remains available. | `screens/contacts/contacts_interaction.inc` |
 | 44 | `team.status` | all | Input | Expand the roster, turn information pages or open a command rail. | `screens/team/team_page_interaction.h` |
@@ -78,19 +78,19 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 55 | `protocol_probe.overview` | all | Input | Inspect expands the current observation without leaving the list. Pages turns four-result pages while keeping the cell where possible. Numbered jumps to observations 1–8. | `screens/energy_sweep/probe_interaction.inc` |
 | 56 | `protocol_probe.detail` | all | Input | Inspect switches observations while reading. Pages switches between profile and signal evidence. Numbered uses 1 and 2 for fields and 3 to focus Review. | `screens/energy_sweep/probe_interaction.inc` |
 | 57 | `protocol_probe.confirm_apply` | all | Layout | Move the summary and action pair as units. The dialog keeps Cancel focused first. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L1685` `open_confirmation` |
-| 58 | `settings.option_detail` | all | Input | Inspect uses S to return to the checked choice or steps through GPS lines. Pages turns a 2 × 2 choice page or a GPS field group. Numbered focuses choices or diagnostic lines by number. | `screens/settings/choice_navigation.inc` |
-| 59 | `settings.editor` | all | Layout | Move text or manual-time controls and their action row. | `screens/settings/settings_page_components.cpp#L2217` `open_text_modal` |
-| 60 | `settings.wifi_scan` | all | Input | Inspect uses S to return to the checked network. Pages uses [ and ] to turn four-network pages. Numbered uses 1–9 to focus a network without connecting. | `screens/settings/choice_navigation.inc` |
-| 61 | `settings.wifi_connect` | all | Layout | Move the SSID input and action row. Password handling follows the protected editor. | `screens/settings/settings_page_components.cpp#L2216` `open_text_modal` |
+| 58 | `settings.option_detail` | all | Input | Inspect uses S to return to the checked choice or steps through GPS lines. Pages moves by four entries or a GPS field group. Numbered focuses choices or diagnostic lines by number. Add `choice_layout` to independently pin the saved value, show tiles or use a dense list. | `screens/settings/choice_navigation.inc` |
+| 59 | `settings.editor` | all | Input | Navigate a draft by side actions, text segments or numbered focus. Manual time keeps its existing controls. | `screens/settings/field_controls.inc` |
+| 60 | `settings.wifi_scan` | all | Input | Inspect uses S to return to the checked network. Pages uses [ and ] to turn four-network pages. Numbered uses 1–9 to focus a network without connecting. Add `choice_layout` to independently pin the saved value, show tiles or use a dense list. | `screens/settings/choice_navigation.inc` |
+| 61 | `settings.wifi_connect` | all | Input | Edit an SSID with side actions, segment review or numbered focus. The password uses input.secret. | `screens/settings/field_controls.inc` |
 | 62 | `settings.maintenance` | all | Layout | Move content and heading for the firmware maintenance category. | `screens/settings/settings_page_components.cpp#L4332` `commit_list_transaction` |
 | 63 | `settings.confirm` | all | Layout | Move warning and actions on the reset modal. Cancel retains initial focus. | `screens/settings/settings_page_components.cpp#L2924` `open_factory_reset_modal` |
 | 66 | `extensions.install_progress` | all | Layout | Reorder title versus installation status and value in the shared overlay. | `widgets/busy_overlay.cpp#L249` `arrange` |
 | 67 | `themes.preview` | all | Input | Inspect switches between the current plan and requested change with I. Pages pages between the candidate, next start and layout. Numbered uses numbers to focus Back, Use theme and eligible removal. | `screens/extensions/theme_chooser.inc` |
 | 68 | `themes.revert_builtin` | all | Input | Inspect inspects the planned change to Default before selecting it. Pages compares the selected release and the boot plan. Numbered uses 2 to focus Use Default. | `screens/extensions/theme_chooser.inc` |
-| 69 | `usb_storage.status` | all | Layout | Reverse the USB status page root. | `screens/usb/usb_page_runtime.cpp#L235` `enter` |
+| 69 | `usb_storage.status` | all | Input | Inspect USB status, page through guidance or jump to a readout. No extra storage action. | `screens/usb/usb_views.inc` |
 | 70 | `usb_storage.confirm` | all | Fixed | Reserved. The color USB page starts and stops the service without a separate dialog. | `screens/usb/usb_page_runtime.cpp` |
-| 71 | `walkie.status` | all | Layout | Reverse the walkie-talkie page root. Radio controls retain their behavior. | `screens/walkie_talkie/walkie_talkie_page_runtime.cpp#L479` `enter` |
-| 72 | `sstv.status` | all | Layout | Move the SSTV top bar relative to the main area. | `screens/sstv/sstv_page_runtime.cpp#L499` `build_main_area` |
+| 71 | `walkie.status` | all | Input | Inspect frequency and level, page or number readouts. Preserve the press and release path. | `screens/walkie_talkie/walkie_readouts.inc` |
+| 72 | `sstv.status` | all | Input | Inspect an image or meter, turn a page or navigate by number. Keep the original RX button. | `screens/sstv/sstv_readouts.inc` |
 | 73 | `calculator.main` | 1,3,4,8,9 | Input | Preview a draft, swap the operator bank or recover the previous expression. | `screens/calculator/calculator_page_runtime.cpp` |
 | 74 | `device.shutdown.confirm` | all | Layout | Move shutdown summary and buttons. The shutdown action remains protected. | `app_catalog_builder.cpp#L427` `power_off_enter` |
 | 75 | `node_info.summary` | all | Input | Switch between identity and coordinates, page through radio details or select numbered fields. The two markers and distance label share the visible map area. | `screens/node_info/node_info_summary.inc` |

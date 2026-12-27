@@ -36,7 +36,8 @@ function(parity target profile)
     # Drive the real internal renderers without exposing test APIs to the device.
     foreach(page settings_page_components contacts_page_components team_page_components
                  tracker_page_components gps_page_runtime energy_sweep_page_runtime geocaching_page_shell
-                 extensions_page_runtime network_page_shell)
+                 extensions_page_runtime network_page_shell usb_page_runtime
+                 walkie_talkie_page_runtime sstv_page_runtime)
         list(FILTER sources EXCLUDE REGEX "/${page}[.]cpp$")
         list(APPEND sources "${CMAKE_CURRENT_LIST_DIR}/${page}.cpp")
     endforeach()
@@ -65,7 +66,8 @@ function(parity target profile)
         "${RUNTIME}" "${ROOT}/platform/esp/idf_common/include"
         "${ROOT}/tests/theme_integration" "${ROOT}/tests/theme_tools")
     target_compile_definitions(${target} PRIVATE TRAIL_MATE_THEME_RUNTIME=1)
-    set_source_files_properties(energy_sweep_page_runtime.cpp TARGET_DIRECTORY ${target}
+    set_source_files_properties(energy_sweep_page_runtime.cpp walkie_talkie_page_runtime.cpp
+        sstv_page_runtime.cpp usb_page_runtime.cpp TARGET_DIRECTORY ${target}
         PROPERTIES COMPILE_DEFINITIONS "ARDUINO=10819")
     target_link_libraries(${target} PRIVATE mbedcrypto png)
     target_link_options(${target} PRIVATE "-Wl,--wrap=_ZN2ui4skin6layoutENS0_5RouteE")

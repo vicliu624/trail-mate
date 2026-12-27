@@ -49,6 +49,12 @@ SCENARIOS = {
     "settings.wifi_scan": (60, 11, ("inspect", "pages", "numbered")),
     "themes.preview": (67, 8, ("inspect", "pages", "numbered")),
     "themes.revert_builtin": (68, 8, ("inspect", "pages", "numbered")),
+    "input.secret": (41, 11, ("inline", "review", "commands")),
+    "settings.editor": (59, 11, ("inline", "review", "commands")),
+    "settings.wifi_connect": (61, 11, ("inline", "review", "commands")),
+    "usb_storage.status": (69, 2, ("inspect", "pages", "numbered")),
+    "walkie.status": (71, 3, ("inspect", "pages", "numbered")),
+    "sstv.status": (72, 4, ("inspect", "pages", "numbered")),
 }
 
 
@@ -116,7 +122,8 @@ def exercise(media, build, out):
                 expected = {5: 8 + mode, 46: 8 + mode, 39: 16, 40: 16, 48: 7, 49: 7,
                             3: 16, 4: 5, 6: 11, 7: 10, 8: 12, 9: 5, 42: 17, 43: 8,
                             44: 11, 45: 6, 83: 12, 53: 8, 54: 7, 51: 12, 73: 8, 76: 12,
-                            75: 8, 77: 8, 78: 12, 10: 8, 55: 8, 56: 8, 58: 11, 60: 8, 67: 8, 68: 8}
+                            75: 8, 77: 8, 78: 12, 10: 8, 55: 8, 56: 8, 58: 11, 60: 8, 67: 8, 68: 8,
+                            41: 8, 59: 8, 61: 8, 69: 8, 71: 8, 72: 8}
                 assert len(hashes) == expected.get(uid, 6), (uid, mode, list(hashes))
                 assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]
                 # A/B is intentionally visible on the chooser. Compare the

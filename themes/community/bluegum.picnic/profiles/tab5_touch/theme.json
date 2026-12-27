@@ -1,7 +1,7 @@
 {
   "profile": "tab5_touch",
   "theme": "bluegum.picnic",
-  "version": "1.3.8",
+  "version": "1.3.9",
   "display": "rgb",
   "appearance": "custom",
   "palette": {
@@ -487,7 +487,8 @@
         {
           "slot": "input.secret.editor"
         }
-      ]
+      ],
+      "interaction": "inline"
     },
     "contacts.list": {
       "type": "column",
@@ -804,7 +805,8 @@
             "settings.editor.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inline"
     },
     "settings.wifi_scan": {
       "type": "column",
@@ -847,7 +849,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inline"
     },
     "settings.maintenance": {
       "type": "column",
@@ -948,7 +951,8 @@
             "usb_storage.primary_action"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "usb_storage.confirm": "native",
     "walkie.status": {
@@ -968,7 +972,8 @@
             "walkie.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "sstv.status": {
       "type": "column",
@@ -987,7 +992,8 @@
             "sstv.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -1670,7 +1676,8 @@
           ]
         }
       ],
-      "interaction": "inspect"
+      "interaction": "inspect",
+      "choice_layout": "tiles"
     },
     "settings.editor": {
       "type": "column",
@@ -1691,7 +1698,8 @@
             "settings.editor.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inline"
     },
     "settings.wifi_scan": {
       "type": "column",
@@ -1713,7 +1721,8 @@
           ]
         }
       ],
-      "interaction": "inspect"
+      "interaction": "inspect",
+      "choice_layout": "list"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -1734,7 +1743,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inline"
     },
     "extensions.install_progress": {
       "type": "column",
@@ -1809,7 +1819,8 @@
             "walkie.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "sstv.status": {
       "type": "column",
@@ -1828,7 +1839,8 @@
             "sstv.status.status"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "node_info.summary": {
       "type": "column",

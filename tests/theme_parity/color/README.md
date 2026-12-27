@@ -54,7 +54,7 @@ python3 tests/theme_parity/color/interactions.py run --build "$proof/flow-build"
 ```
 
 Use an absolute path for `proof`. A build pinned to other media rejects these
-packages. Each run needs a fresh output directory. The 210 cases cover T-Deck
+packages. Each run needs a fresh output directory. The 246 cases cover T-Deck
 keypad and pointer events, a populated inbox, long and failed messages,
 settings movement, map tools and Sky Plot selection. The sky test also clears
 and reorders the receiver snapshot. Check `interactions.json` and the per-step
@@ -65,7 +65,15 @@ cards and are compared inside each slot. Check that reading, changing
 focus, canceling and dismissing the layout menu leave the saved boot
 choice intact. The input checks additionally assert
 focus moves, scroll offsets and view restoration on their respective paths.
-The 34 routes account for 204 cases. Six more cases use three additional
+The three field probes check masked diagnostics, cursor restoration, literal
+digits, selection of actions, long SSIDs, validation and cancellation using
+synthetic values. The test harness redacts the masked control and skips its
+label when writing snapshots. USB tests simulate active, waiting, failed
+and recovered storage. Walkie presses and releases the simulated PTT.
+SSTV advances the sample clock during reception and checks the image,
+progress, level and stopped state before leaving the control.
+
+The 40 routes account for 240 cases. Six more cases use three additional
 signed packages with only the category control enabled. The native option
 list must match across all three before opening Menu, and the open selector
 must produce three different frames. Test cancellation after a preview,
@@ -117,7 +125,7 @@ Verify the selected cache after leaving both a hint and a detail page.
 ### Pager keyboard and encoder
 
 Use the same Linux toolchain with fresh absolute paths. The Pager test builds
-separate signed packages for the two radio profiles. It covers all 34 opt-in routes
+separate signed packages for the two radio profiles. It covers all 40 opt-in routes
 including the conversation, Sky Plot, map workspace, node summary,
 music player, geocaching, protocol observations, settings choices, Wi-Fi networks and theme review
 with three modes, two slots and both input devices.
@@ -131,7 +139,7 @@ python3 tests/theme_parity/color/pager_directories.py run --media "$proof/pager-
   --build "$proof/pager-build" --out "$proof/pager-frames"
 ```
 
-The 816 cases write `pager_directories.json` and per-step PNGs. Turning and
+The 960 cases write `pager_directories.json` and per-step PNGs. Turning and
 reversing the wheel must restore focus. Contacts also checks pressing, backing
 out and returning to the original peer in editing mode. The two radios must
 match for each mode and input sequence. Keyboard and wheel runs must agree
@@ -145,9 +153,9 @@ arrive. Closing the menu must restore them.
 
 ## Isolate neighboring screens
 
-Exercise the two probe routes, both settings choices and all three theme
+Exercise USB, Walkie, SSTV, three text fields, both probe routes, both settings choices and three theme
 selection routes individually. Each signed fixture opts into exactly one
-route. Its sibling screens keep their native input. These 21 T-Deck cases
+route. Its sibling screens keep their native input. These 39 T-Deck cases
 include canceling a staged change from the native preview and checking
 that a custom preview alone preserves the original selection behavior.
 
@@ -158,6 +166,23 @@ cmake -S tests/theme_parity/color -B "$proof/solo-build" -G Ninja \
 cmake --build "$proof/solo-build" --target tdeck_full_proof
 python3 tests/theme_parity/color/isolated.py run --media "$proof/solo-media" \
   --build "$proof/solo-build" --out "$proof/solo-frames"
+```
+
+## Cross presentation and input
+
+Test the three `choice_layout` values against each of the three inputs for
+settings options and Wi-Fi. The primary flow uses zero gap. The alternate
+uses the reverse order and maximum gap with an independently rotated input
+and view. All 180 sequences check focus, bounds, saved values, navigation
+and return. The two Pager radios must match for every recorded step.
+
+```sh
+python3 tests/theme_parity/color/combinations.py prepare "$proof/cross-media"
+cmake -S tests/theme_parity/color -B "$proof/cross-build" -G Ninja \
+  -DPARITY_MEDIA="$proof/cross-media"
+cmake --build "$proof/cross-build" --target tdeck_full_proof pager_compact_lr1121_proof pager_compact_sx1262_proof
+python3 tests/theme_parity/color/combinations.py run --media "$proof/cross-media" \
+  --build "$proof/cross-build" --out "$proof/cross-frames"
 ```
 
 ## Replay the community projects
@@ -179,8 +204,8 @@ python3 tests/theme_parity/color/community.py run --media "$proof/project-media"
   --build "$proof/project-build" --out "$proof/project-frames"
 ```
 
-The current four examples produce 204 T-Deck sequences and 544 per Pager
-profile. `projects.json` records 1,292 sequences with SHA-256 digests and
+The current four examples produce 240 T-Deck sequences and 640 per Pager
+profile. `projects.json` records 1,520 sequences with SHA-256 digests and
 `package`, `slot`, `route`, `interaction` and `device`. For a focused run
 supply `--profiles` with one or more of the three input test targets.
 The separate `runtime.py` command covers storage and installation for all
