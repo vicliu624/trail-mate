@@ -211,7 +211,7 @@ Reference tokens by name, never by numeric index or inline hex inside a surface.
 
 ## Page interaction
 
-API 3.2 accepts one optional `interaction` string inside each of the five flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
+API 3.2 accepts one optional `interaction` string inside each of the fourteen flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
 
 | Route | Choice 1 | Choice 2 | Choice 3 |
 | --- | --- | --- | --- |
@@ -220,6 +220,17 @@ API 3.2 accepts one optional `interaction` string inside each of the five flow l
 | `chat.inbox` | `preview` expands the focused row, left collapses and right expands | `tiles` moves by column and page | `ledger` uses one-line summaries and horizontal page jumps |
 | `chat.conversation` | `thread` steps between messages | `cards` centers one message with a page count | `log` scrolls by text line |
 | `settings.option_list` | `inspect` expands the focused value | `tiles` uses two columns and vertical steps of two items | `ledger` uses dense rows with horizontal page jumps |
+| `contacts.list` | `preview` expands the selected peer | `tiles` moves through two columns | `ledger` pages through compact rows |
+| `contacts.detail` | `inspect` steps to another peer in place | `pages` switches identity and position | `commands` selects the map or actions |
+| `team.status` | `inspect` expands a roster | `pages` turns between summary and roster | `commands` opens a command rail |
+| `team.members` | `preview` expands the selected member | `tiles` steps by column | `ledger` jumps through the roster |
+| `team.member_detail` | `inspect` expands device information | `pages` switches member and device sections | `commands` unfolds the command rail |
+| `network.status` | `preview` expands node metadata | `tiles` moves through two columns | `ledger` jumps a screen horizontally |
+| `network.detail` | `reading` starts without tools and steps by part of a screen | `pages` turns a full viewport | `commands` steps one line with navigation shortcuts |
+| `extensions.list` | `preview` expands a package summary | `tiles` browses a grid with version and size | `ledger` pages through sizes, names and states |
+| `extensions.detail` | `inspect` scrolls continuous sections above the actions | `pages` turns sections with left/right or touch | `commands` keeps actions in a separate column |
+
+Select each list and detail independently. With a hardware keyboard, use I in Contacts to inspect a peer and Enter to open actions. In Team, digits focus a command. Enter invokes the existing action, including any confirmation. In the Network reader, T toggles tools. In Extensions, Back receives focus before package actions. Inspect uses up/down to scroll and left/right for actions. Pages uses left/right to change sections and up/down for content and actions. Commands uses left/right to read and up/down to select actions. These are ordinary extension catalog views. Theme selection, install checks and device filtering remain separate firmware responsibilities. A theme cannot offer itself on an unsupported device.
 
 For example, this is one complete Sky Plot entry inside `layouts` on T-Deck.
 

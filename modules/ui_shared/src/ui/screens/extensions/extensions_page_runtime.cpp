@@ -22,6 +22,7 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/foreground_operation_overlay.h"
@@ -132,12 +133,22 @@ void request_exit()
 }
 
 void show_list_view();
+std::string format_size(std::size_t);
+std::string state_badge_text(const packs::PackageRecord&);
+lv_color_t state_color(const packs::PackageRecord&);
+void on_focus_scroll(lv_event_t*);
+#include "extension_interaction.inc"
 #if defined(TRAIL_MATE_THEME_RUNTIME)
 void show_theme(const char* result);
 #endif
 
 void on_back(void*)
 {
+    if (s_runtime.view == MainView::Detail && detail_mode() != DetailMode::Original)
+    {
+        show_list_view();
+        return;
+    }
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_runtime.view == MainView::Theme)
     {
@@ -160,6 +171,12 @@ void on_key(lv_event_t* event)
         return;
     }
     const uint32_t key = lv_event_get_key(event);
+    if (package_key(lv_event_get_target_obj(event), key))
+    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        return;
+    }
     if ((key == 't' || key == 'T') && s_runtime.creator_btn &&
         ::platform::ui::tmap_creation::supported() && s_runtime.view != MainView::Creator)
     {
@@ -1237,7 +1254,9 @@ void create_package_list_item(const packs::PackageRecord& package, std::size_t p
     lv_obj_add_event_cb(item, on_focus_scroll, LV_EVENT_FOCUSED, nullptr);
     apply_list_item_style(item);
 
-    if (info_card::use_tdeck_layout())
+    if (directory_mode() != DirectoryMode::Original)
+        directory_item(item, package, directory_mode());
+    else if (info_card::use_tdeck_layout())
     {
         info_card::configure_item(item, profile.list_item_height);
         info_card::ContentOptions options{};
@@ -1321,16 +1340,24 @@ void render_list_view()
                                                      : "Uninstalled packages: %lu",
         static_cast<unsigned long>(s_runtime.filtered_indices.size())));
 
+    const auto mode = directory_mode();
+    if (mode == DirectoryMode::Tiles)
+    {
+        lv_obj_set_flex_flow(s_runtime.body_panel, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_column(s_runtime.body_panel, 3, 0);
+        lv_obj_set_flex_align(s_runtime.body_panel, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                              LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    }
+    lv_obj_t* restored = nullptr;
     for (std::size_t index : s_runtime.filtered_indices)
     {
         create_package_list_item(s_runtime.packages[index], index);
+        if (mode != DirectoryMode::Original && s_runtime.packages[index].id == s_runtime.selected_package_id)
+            restored = s_runtime.list_buttons.back();
     }
 
-    sync_focus_group(!s_runtime.list_buttons.empty()
-                         ? s_runtime.list_buttons.front()
-                         : (s_runtime.filter == PackageFilter::Installed
-                                ? s_runtime.installed_filter_btn
-                                : s_runtime.uninstalled_filter_btn));
+    sync_focus_group(restored ? restored : !s_runtime.list_buttons.empty() ? s_runtime.list_buttons.front()
+                                                                           : (s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn));
 }
 
 void render_detail_view(std::size_t package_index)
@@ -1343,18 +1370,25 @@ void render_detail_view(std::size_t package_index)
 
     const packs::PackageRecord& package = s_runtime.packages[package_index];
     clear_body();
-    set_header_title("Package Details");
+    const auto mode = detail_mode();
+    const bool custom = mode != DetailMode::Original;
+    set_header_title(custom ? nullptr : "Package Details");
     set_status_text(state_text(package));
 
-    lv_obj_t* hero = lv_obj_create(s_runtime.body_panel);
+    auto* reader = custom ? lv_obj_create(s_runtime.body_panel) : s_runtime.body_panel;
+    if (custom)
+    {
+        style_detail_card(reader);
+        set_status_text(package.display_name + "   /   " + state_text(package));
+    }
+    lv_obj_t* hero = lv_obj_create(reader);
     style_detail_card(hero);
-    create_wrapped_label(hero,
-                         ::ui::i18n::format("%s  %s",
-                                            package.display_name.c_str(),
-                                            package.version.c_str()),
-                         lv_color_hex(::ui::theme::widgets::kTextPrimary),
-                         true);
-    create_wrapped_label(hero, state_text(package), state_color(package));
+    const auto title = custom
+                           ? (mode == DetailMode::Pages ? ::ui::i18n::tr("Package Details") : package.version)
+                           : ::ui::i18n::format("%s  %s", package.display_name.c_str(), package.version.c_str());
+    create_wrapped_label(hero, title, lv_color_hex(::ui::theme::widgets::kTextPrimary), !custom);
+    if (!custom || mode == DetailMode::Pages)
+        create_wrapped_label(hero, custom ? package.version : state_text(package), state_color(package));
     create_wrapped_label(hero, package.summary, lv_color_hex(::ui::theme::widgets::kTextMuted));
 
     lv_obj_t* actions = lv_obj_create(s_runtime.body_panel);
@@ -1385,7 +1419,7 @@ void render_detail_view(std::size_t package_index)
 
     if (!package.description.empty())
     {
-        create_section_card(s_runtime.body_panel,
+        create_section_card(reader,
                             "About",
                             package.description,
                             lv_color_hex(::ui::theme::widgets::kTextMuted));
@@ -1396,7 +1430,7 @@ void render_detail_view(std::size_t package_index)
                                              format_size(package.estimated_unique_font_ram_bytes).c_str(),
                                              join_values(package.supported_memory_profiles).c_str(),
                                              compatibility_text(package).c_str());
-    create_section_card(s_runtime.body_panel,
+    create_section_card(reader,
                         "Package Info",
                         details,
                         package.compatible_firmware && package.compatible_memory_profile
@@ -1407,13 +1441,27 @@ void render_detail_view(std::size_t package_index)
                                               join_values(package.provided_locale_ids).c_str(),
                                               join_values(package.provided_font_ids).c_str(),
                                               join_values(package.provided_ime_ids).c_str());
-    create_section_card(s_runtime.body_panel, "Contents", contents);
+    create_section_card(reader, "Contents", contents);
 
     std::string source = ::ui::i18n::format("Author: %s\nHomepage: %s",
                                             package.author.empty() ? ::ui::i18n::tr("Unknown")
                                                                    : package.author.c_str(),
                                             package.homepage.empty() ? "-" : package.homepage.c_str());
-    create_section_card(s_runtime.body_panel, "Source", source);
+    create_section_card(reader, "Source", source);
+
+    if (custom)
+    {
+        reader_geometry(reader, actions, mode);
+        sync_focus_group(s_runtime.detail_back_btn);
+        if (mode != DetailMode::Pages)
+        {
+            lv_obj_update_layout(reader);
+            const int line = lv_obj_get_style_text_font(reader, LV_PART_MAIN)->line_height + 2;
+            const int height = lv_obj_get_height(reader);
+            if (height >= line) lv_obj_set_style_max_height(reader, height - height % line, 0);
+        }
+        return;
+    }
 
     lv_obj_t* preferred = s_runtime.primary_action_btn ? s_runtime.primary_action_btn
                                                        : (s_runtime.uninstall_btn ? s_runtime.uninstall_btn

@@ -4,17 +4,17 @@ This source review covers theme API 3.2. The inventory uses `scripts/theme_sdk.p
 
 | Profile number | Target | Routes | Input mode | Layout | Style only | No consumer found | Fixed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | tdeck_full | 61 | 6 | 51 | 0 | 0 | 4 |
-| 3 | pager_compact_sx1262 | 61 | 6 | 51 | 0 | 0 | 4 |
-| 4 | pager_compact_lr1121 | 61 | 6 | 51 | 0 | 0 | 4 |
-| 7 | tab5_touch | 59 | 6 | 49 | 0 | 0 | 4 |
-| 8 | p4_tft_touch | 62 | 6 | 52 | 0 | 0 | 4 |
-| 9 | p4_amoled_touch | 62 | 6 | 52 | 0 | 0 | 4 |
-| All | Distinct union | 62 | 6 | 52 | 0 | 0 | 4 |
+| 1 | tdeck_full | 61 | 15 | 42 | 0 | 0 | 4 |
+| 3 | pager_compact_sx1262 | 61 | 15 | 42 | 0 | 0 | 4 |
+| 4 | pager_compact_lr1121 | 61 | 15 | 42 | 0 | 0 | 4 |
+| 7 | tab5_touch | 59 | 15 | 40 | 0 | 0 | 4 |
+| 8 | p4_tft_touch | 62 | 15 | 43 | 0 | 0 | 4 |
+| 9 | p4_amoled_touch | 62 | 15 | 43 | 0 | 0 | 4 |
+| All | Distinct union | 62 | 15 | 43 | 0 | 0 | 4 |
 
 ## Scope
 
-- Input means a choice of navigation mechanics implemented by the firmware. Besides the launcher, the five opt-in `interaction` routes are Sky Plot, Map, Inbox, Conversation and Settings List. The latter five have signed T-Deck input tests with three identical-palette packages in `tests/theme_parity/color/interactions.py`. The other 52 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
+- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 14 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. The other 43 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
 - Layout means the implementation can reposition at least one existing element. This includes a moved label or header. Counts do not imply whole-page redesigns. Result capacity in probe views and scrolling in diagnostics can affect interaction indirectly.
 - All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly settings filters, Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
 - Styling is shared across routes through `modules/ui_shared/include/ui/theme/design_style.h` and `draw_bindings.h`. Colors, strokes, icons, decorative meters and bubble tails do not create new input. `chat_conversation_components.cpp::arrange_content` and `create_meta_chip` also affect metadata order and sender initials.
@@ -42,8 +42,8 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 5 | `chat.compose` | all | Layout | Move the editor and action bar, exchange Send and Cancel visually. Position and the hardware focus sequence stay fixed. | `include/ui/screens/chat/chat_compose_route.h#L12` `editor_layout` |
 | Input | Inspect the focused value, navigate a two-column grid or page through a dense list. Editors and maintenance keep their own protections. || 6 | `settings.option_list` | all | Layout | Move settings content relative to the header and adjust row spacing. | `screens/settings/settings_page_components.cpp#L4332` `commit_list_transaction` |
 | 7 | `settings.filters` | all | Layout | Move the Menu anchor left or right. The filter list and input mapping stay intact. | `screens/settings/settings_page_input.cpp#L123` `init` |
-| 8 | `extensions.list` | all | Layout | Reverse the shared header card and body host. The filter panel is outside this container. | `screens/extensions/extensions_page_runtime.cpp#L532` `commit_body_transaction` |
-| 9 | `extensions.detail` | all | Layout | Reverse the shared header card and body host. Signature and installation state stay together in firmware. | `screens/extensions/extensions_page_runtime.cpp#L532` `commit_body_transaction` |
+| 8 | `extensions.list` | all | Input | Browse a summary, two-column catalog or size ledger. Restore focus by package ID. | `screens/extensions/extension_interaction.inc` |
+| 9 | `extensions.detail` | all | Input | Read continuous sections, switch sections or use a command column. Back receives initial focus. | `screens/extensions/extension_interaction.inc` |
 | 10 | `themes.activate` | all | Layout | Order the confirm and cancel pair, optionally side by side. Back retains default focus. | `screens/extensions/extensions_page_runtime.cpp#L585` `commit_body_transaction` |
 | 11 | `shell.status_bar` | all | Layout | Reverse the common top bar and adjust spacing on screens using that widget. | `widgets/top_bar.cpp#L156` `top_bar_init` |
 | 31 | `shell.boot` | all | Layout | Align the boot diagnostic line above or below the splash. | `ui_boot.cpp#L168` `show` |
@@ -56,10 +56,10 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 39 | `input.ime` | all | Layout | Reverse the compact input row, or move the software keyboard on eligible touch profiles. Key meanings stay fixed. | `widgets/ime/ime_widget.cpp#L405` `ImeWidget::init_compact_ui` |
 | 40 | `input.candidates` | all | Layout | Move the candidate header relative to the grid. Selection logic stays fixed. | `widgets/text_candidate_picker.cpp#L1015` `open_text_candidate_picker` |
 | 41 | `input.secret` | all | Layout | Move the masked editor and actions. Text masking and submission are unchanged. | `screens/settings/settings_page_components.cpp#L2215` `open_text_modal` |
-| 42 | `contacts.list` | all | Layout | Move the header against the contacts list. | `screens/contacts/contacts_page_runtime.cpp#L506` `enter` |
-| 43 | `contacts.detail` | all | Layout | Move the identity header and content host. The embedded map keeps its controls. | `screens/contacts/contacts_page_components.cpp#L2117` `open_reticulum_node_info_screen` |
-| 44 | `team.status` | all | Layout | Reverse summary body and actions on ordinary team subpages. | `screens/team/team_page_components.cpp#L1796` `render_page` |
-| 45 | `team.member_detail` | all | Layout | Reverse the member body and its action block. | `screens/team/team_page_components.cpp#L1794` `render_page` |
+| 42 | `contacts.list` | all | Input | Expand the selected peer, move in two columns or jump a page. | `screens/contacts/contacts_interaction.inc` |
+| 43 | `contacts.detail` | all | Input | Inspect adjacent peers, switch identity and position or select actions. Native map remains available. | `screens/contacts/contacts_interaction.inc` |
+| 44 | `team.status` | all | Input | Expand the roster, turn information pages or open a command rail. | `screens/team/team_page_interaction.h` |
+| 45 | `team.member_detail` | all | Input | Expand device info, switch sections or open commands. Member operations keep native confirmation. | `screens/team/team_page_interaction.h` |
 | 46 | `team.compose` | all | Layout | Use the chat editor layout for TEAM with peer zero. The same fixed input callbacks apply. | `include/ui/screens/chat/chat_compose_route.h#L12` `editor_layout` |
 | 47 | `team.confirm` | all | Layout | Move the warning and actions in leave or kick flows. The cancel-first safety path stays in firmware. | `screens/team/team_page_components.cpp#L1577` `handle_leave` |
 | 48 | `map.route_detail` | all | Layout | Reposition elevation, altitude and the image strip inside the map viewport. | `screens/gps/gps_page_runtime.cpp#L1540` `sync_map_route_image_strip` |
@@ -67,8 +67,8 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | Input | Select a marker with a side readout, navigate a spatial reticle or page through signal rows. Enter switches views. Back restores the selected satellite. || 50 | `gps.sky_plot` | all | Layout | Move the satellite summary against the plot. Compact screens reposition the overlay and trigger. | `screens/gnss/gnss_skyplot_page_runtime.cpp#L1349` `ui_gnss_skyplot_create` |
 | 51 | `tracker.status` | all | Layout | Move the recording control bar relative to tracker content. | `screens/tracker/tracker_page_components.cpp#L3705` `init_page` |
 | 52 | `tracker.confirm_stop` | all | Fixed | Native only. Stop-recording confirmation stays in firmware. | `include/ui/theme/layout_reader.h` `wire::legal` |
-| 53 | `network.status` | all | Layout | Move the directory list relative to its summary. | `screens/network/network_page_shell.cpp#L5561` `enter` |
-| 54 | `network.detail` | all | Layout | Reverse the browser panel and adjust spacing. Existing browser navigation remains. | `screens/network/network_page_shell.cpp#L5350` `create_browser_panel` |
+| 53 | `network.status` | all | Input | Browse a directory with inline details, two columns or compact page jumps. | `screens/network/network_page_shell.cpp` |
+| 54 | `network.detail` | all | Input | Read by partial screen, full viewport or line. Toggle browser tools without changing history. | `screens/network/network_page_shell.cpp` |
 | 55 | `protocol_probe.overview` | all | Layout | Move the top bar. Available height can indirectly change visible rows and result focus membership. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L490` `resolve_layout` |
 | 56 | `protocol_probe.detail` | all | Layout | Move the action bar on the same results view. Row capacity can change. The probe event mapping stays fixed. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L2176` `build_bottom_bar` |
 | 57 | `protocol_probe.confirm_apply` | all | Layout | Move the summary and action pair as units. The dialog keeps Cancel focused first. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L1685` `open_confirmation` |
@@ -95,5 +95,5 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 80 | `overlay.toast` | all | Fixed | Native only. Toast placement and lifetime stay in firmware. | `include/ui/theme/layout_reader.h` `wire::legal` |
 | 81 | `overlay.ping` | all | Layout | Move the indicator versus message for the ping slot of the shared overlay. | `widgets/foreground_operation_overlay.cpp#L174` `sync_overlay` |
 | 82 | `overlay.busy` | all | Layout | Move the busy indicator relative to the message. | `widgets/busy_overlay.cpp#L272` `show` |
-| 83 | `team.members` | all | Layout | Move the members header against the list. The shared team host resets its other layouts. | `screens/team/team_page_components.cpp#L1793` `render_page` |
+| 83 | `team.members` | all | Input | Preview the current member, step by column or page through rows. | `screens/team/team_page_interaction.h` |
 | 86 | `tracker.confirm_delete` | all | Layout | Reverse the track deletion modal body. This is distinct from the fixed stop confirmation. | `screens/tracker/tracker_page_components.cpp#L3583` `open_delete_confirm_modal` |

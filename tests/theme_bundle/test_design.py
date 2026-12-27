@@ -80,7 +80,7 @@ class DesignTests(unittest.TestCase):
     def test_interactions_reject_mismatched_route_type_or_appearance(self):
         for key, value in (("shell.dashboard", "rail"), ("chat.compose", "thread"),
                            ("themes.activate", "tiles"), ("settings.filters", "inspect"),
-                           ("extensions.list", "preview"), ("gps.sky_plot", "rail"),
+                           ("extensions.list", "commands"), ("gps.sky_plot", "rail"),
                            ("chat.inbox", "thread"), ("settings.option_list", "preview"),
                            ("chat.conversation", "ledger"), ("map.workspace", "Rail"),
                            ("map.workspace", None), ("map.workspace", True),

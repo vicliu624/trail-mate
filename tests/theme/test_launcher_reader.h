@@ -132,7 +132,10 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         const auto route = Route(entry.id);
         const auto original = entry;
         if (route == Route::Map || route == Route::ChatInbox || route == Route::ChatConversation ||
-            route == Route::SettingsList || route == Route::SkyPlot)
+            route == Route::SettingsList || route == Route::SkyPlot || route == Route::Contacts ||
+            route == Route::Contact || route == Route::Team || route == Route::TeamMembers || route == Route::Member ||
+            route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
+            route == Route::ExtensionsDetail)
         {
             ++interactions;
             for (uint8_t mode : {1, 2, 3})
@@ -165,7 +168,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         }
         entry = original;
     }
-    if (supported) assert(interactions == 5);
+    if (supported) assert(interactions == 14);
     if (!supported) return;
 
     const uint8_t columns = profile == 1 ? 4 : 6;

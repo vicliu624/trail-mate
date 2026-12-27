@@ -29,11 +29,24 @@ void header_bounds();
 void set_control_title();
 void delivery_fixture(const std::string&);
 void populate_chat(int);
+void populate_contacts();
+void configure_contacts();
+int contact_index();
+int contact_view();
+void populate_team(int);
+int team_route();
+int team_focus();
+uint32_t team_member_id();
+void network_directory_fixture();
+void network_reader_fixture();
+int network_probe(int);
 int chat_inbox_focus();
 int chat_scroll_y();
 void team_fixture(int);
 void settings_fixture(int);
 void extensions_fixture(int);
+void populate_extensions(int);
+int extension_probe(bool restored = false);
 void probe_fixture(int);
 void network_fixture();
 void contact_fixture();
@@ -143,7 +156,7 @@ static void write_png(const std::string& path, const uint16_t* frame)
     assert(png_image_write_to_file(&image, path.c_str(), 0, rgb.data(), 0, nullptr));
 }
 
-#if defined(ARDUINO_T_DECK)
+#if defined(ARDUINO_T_DECK) || defined(ARDUINO_T_LORA_PAGER)
 static void settle()
 {
     for (int i = 0; i < 12; ++i) native_tick(32);
@@ -153,18 +166,37 @@ static void settle()
 
 // Drive actual LVGL devices on the production pages. Never change focus
 // or scroll offsets here. Record a frame and the active control after each step.
-static void page_input(int route, int mode, const std::string& out)
+static void page_input(int route, int mode, const std::string& out, bool wheel)
 {
     assert(mode > 0 && mode < 4);
     assert(ui::skin::layout(Route(route)).interaction() == mode);
     const int original = native_page_value();
     if (route == 3 || route == 4) populate_chat(route);
+    if (route == 42 || route == 43)
+    {
+        populate_contacts();
+        if (route == 43)
+        {
+            native_keyboard_input('i', 1);
+            native_tick(48);
+            native_keyboard_input('i', 0);
+        }
+    }
+    if (route == 44 || route == 45 || route == 83) populate_team(route);
+    if (route == 53)
+    {
+        network_directory_fixture();
+        click("Menu");
+    }
+    if (route == 54) network_reader_fixture();
+    if (route == 8 || route == 9) populate_extensions(route);
     settle();
     auto* first = lv_group_get_focused(input_group());
     const auto y_start = route == 4 ? chat_scroll_y() : 0;
     const auto image = []()
     {
-        return std::vector<uint16_t>(pixels, pixels + 320 * 240);
+        const auto count = lv_display_get_horizontal_resolution(display) * lv_display_get_vertical_resolution(display);
+        return std::vector<uint16_t>(pixels, pixels + count);
     };
     const auto start = image();
     const auto save = [&](const char* name)
@@ -194,7 +226,180 @@ static void page_input(int route, int mode, const std::string& out)
         settle();
         save(name);
     };
+    if (wheel)
+    {
+        const bool contact = route == 42 || route == 43;
+        const int selected = contact ? contact_index() : -1;
+        assert(first);
+        save("entry");
+        native_encoder_input(1, 0);
+        settle();
+        save("wheel");
+        assert(image() != start);
+        if (route == 42) assert(contact_view() == 0 && contact_index() == selected + 1);
+        if (route == 43 && mode == 1) assert(contact_view() == 1 && contact_index() == selected + 1);
+        if (route == 43 && mode != 1) assert(contact_view() == 2 && contact_index() == selected);
+        native_encoder_input(-1, 0);
+        settle();
+        save("restore");
+        assert(lv_group_get_focused(input_group()) == first);
+        if (contact)
+        {
+            assert(contact_index() == selected && native_input_editing());
+            native_encoder_input(0, 1);
+            native_tick(48);
+            native_encoder_input(0, 0);
+            settle();
+            save("press");
+            assert(contact_view() == (route == 42 ? 4 : 3));
+            key(LV_KEY_ESC, "escape");
+            save("cancelled");
+            assert(lv_group_get_focused(input_group()) == first);
+            assert(contact_index() == selected && native_input_editing());
+            if (route == 42)
+            {
+                assert(contact_view() == 0);
+                key('i', "info");
+            }
+            assert(contact_view() == 1);
+            key(LV_KEY_ESC, "directory");
+            assert(contact_view() == 0 && contact_index() == selected);
+        }
+        assert(native_page_value() == original);
+        return;
+    }
     save("start");
+    if (route == 8)
+    {
+        assert(extension_probe() == 0);
+        key(LV_KEY_DOWN, "move");
+        const int row = extension_probe();
+        assert(row == (mode == 2 ? 2 : 1));
+        key(LV_KEY_RIGHT, "jump");
+        assert(mode == 2 ? extension_probe() == row + 1 : extension_probe() > row + 1);
+        const auto selected = extension_probe();
+        key(LV_KEY_ENTER, "detail");
+        assert(extension_probe() == -2);
+        key(LV_KEY_ESC, "return");
+        assert(extension_probe(true) == selected);
+        key(LV_KEY_LEFT, "previous");
+        assert(extension_probe() == row);
+        return;
+    }
+    if (route == 9)
+    {
+        assert(extension_probe() == -2);
+        key(mode == 1 ? LV_KEY_DOWN : LV_KEY_RIGHT, "move");
+        assert(extension_probe() == -2 && image() != start);
+        key(mode == 1 ? LV_KEY_UP : LV_KEY_LEFT, "previous");
+        assert(extension_probe() == -2);
+        key(mode == 1 ? LV_KEY_RIGHT : LV_KEY_DOWN, "select");
+        assert(extension_probe() == -3);
+        key(LV_KEY_ESC, "return");
+        assert(extension_probe(true) == 0);
+        return;
+    }
+    if (route == 42 || route == 43)
+    {
+        assert(contact_view() == (route == 43) && contact_index() == 0);
+        if (route == 42)
+        {
+            key(LV_KEY_DOWN, "move");
+            assert(contact_index() == (mode == 2 ? 2 : 1));
+            key(LV_KEY_RIGHT, "jump");
+            assert(contact_index() == (mode == 1 ? 4 : mode == 2 ? 3
+                                                                 : 7));
+            key('i', "detail");
+        }
+        const int chosen = contact_index();
+        assert(contact_view() == 1);
+        key(LV_KEY_DOWN, route == 43 ? "move" : "browse");
+        assert(mode == 1 ? contact_index() == chosen + 1 : contact_view() == 2);
+        key(LV_KEY_UP, "previous");
+        assert(contact_view() == 1 && contact_index() == chosen);
+        key(LV_KEY_ENTER, "map");
+        assert(contact_view() == 3);
+        key(LV_KEY_ESC, "return");
+        assert(contact_view() == 1);
+        key(LV_KEY_ESC, "list");
+        assert(contact_view() == 0 && contact_index() == chosen);
+        key(LV_KEY_ENTER, "actions");
+        assert(contact_view() == 4);
+        key(LV_KEY_ESC, "cancel");
+        assert(contact_view() == 0 && contact_index() == chosen);
+        return;
+    }
+    if (route == 44 || route == 45 || route == 83)
+    {
+        assert(team_route() == route);
+        if (route == 44)
+        {
+            key(LV_KEY_RIGHT, "move");
+            key('2', "select");
+            assert(team_focus() == 1);
+            key(LV_KEY_ENTER, "members");
+        }
+        if (route != 45)
+        {
+            assert(team_route() == 83 && team_member_id() == 0x308A41C0u);
+            key(LV_KEY_DOWN, route == 83 ? "move" : "down");
+            assert(team_focus() == (mode == 2 ? 2 : 1));
+            key(LV_KEY_RIGHT, "jump");
+            const auto chosen = team_member_id();
+            assert(chosen > 0x308A41C0u);
+            key(LV_KEY_ENTER, "detail");
+            assert(team_route() == 45 && team_member_id() == chosen);
+        }
+        else key(LV_KEY_RIGHT, "move");
+        const auto chosen = team_member_id();
+        key('1', "command");
+        assert(team_focus() == 0);
+        key(LV_KEY_ENTER, "confirm");
+        assert(team_route() == 47);
+        key(LV_KEY_ESC, "cancel");
+        assert(team_route() == 45 && team_member_id() == chosen);
+        key(LV_KEY_ESC, "return");
+        assert(team_route() == 83 && team_member_id() == chosen);
+        return;
+    }
+    if (route == 53)
+    {
+        assert(network_probe(9) && network_probe(0) == 0);
+        key(LV_KEY_DOWN, "move");
+        const int row = network_probe(0);
+        assert(row == (mode == 2 ? 2 : 1));
+        key(LV_KEY_RIGHT, "jump");
+        assert(mode == 3 ? network_probe(0) > row + 1 : network_probe(0) == row + 1);
+        key(LV_KEY_LEFT, "previous");
+        assert(network_probe(0) == row);
+        key(LV_KEY_ESC, "return");
+        assert(!network_probe(9));
+        return;
+    }
+    if (route == 54)
+    {
+        const int tools = network_probe(5), history = network_probe(6);
+        assert(network_probe(10) > 0 && network_probe(3) == 0);
+        key(LV_KEY_DOWN, "move");
+        const int distance = network_probe(3);
+        std::printf("reader offset=%d height=%d\n", distance, network_probe(4));
+        const int height = network_probe(4);
+        assert(distance > 0 && distance <= height);
+        assert(mode == 1   ? (distance > height / 4 && distance < height / 2)
+               : mode == 2 ? distance == height
+                           : distance <= height / 4);
+        key(LV_KEY_UP, "previous");
+        assert(network_probe(3) == 0);
+        key('t', "tools");
+        assert(network_probe(5) != tools && network_probe(6) == history);
+        key('t', "return");
+        assert(network_probe(5) == tools && network_probe(6) == history);
+        key(LV_KEY_ENTER, "lock");
+        assert(network_probe(8));
+        key(LV_KEY_ESC, "unlock");
+        assert(!network_probe(8) && network_probe(6) == history);
+        return;
+    }
     if (route == 50)
     {
         key(LV_KEY_RIGHT, "move");
@@ -292,6 +497,9 @@ static void page_input(int route, int mode, const std::string& out)
     assert(native_page_value() == original);
 }
 
+#endif
+
+#if defined(ARDUINO_T_DECK)
 // Only input devices may change launcher focus, pages or scroll position here.
 static void launcher_input(const std::string& mode, const std::string& out)
 {
@@ -615,14 +823,25 @@ int main(int argc, char** argv)
     const int route = std::atoi(argv[4]);
     assert(route > 0 && unsigned(route) < unsigned(Route::Count));
     std::memset(seen, 0, sizeof(seen));
+#if defined(ARDUINO_T_DECK) || defined(ARDUINO_T_LORA_PAGER)
+#if defined(ARDUINO_T_LORA_PAGER)
+    const bool wheel = std::string(argv[5]).rfind("wheel-", 0) == 0;
+#else
+    constexpr bool wheel = false;
+#endif
+    const bool probe = custom && (wheel || std::string(argv[5]).rfind("probe-", 0) == 0);
+    if (probe && (route == 42 || route == 43)) configure_contacts();
+#endif
     native_open_page(std::atoi(argv[2]));
     native_tick(64);
-#if defined(ARDUINO_T_DECK)
-    if (custom && std::string(argv[5]).rfind("probe-", 0) == 0)
+#if defined(ARDUINO_T_DECK) || defined(ARDUINO_T_LORA_PAGER)
+    if (probe)
     {
-        page_input(route, std::atoi(argv[5] + 6), argv[3]);
+        page_input(route, std::atoi(argv[5] + 6), argv[3], wheel);
         return 0;
     }
+#endif
+#if defined(ARDUINO_T_DECK)
     if (custom && route == 1 && std::string(argv[5]).rfind("input-", 0) == 0)
     {
         launcher_input(argv[5] + 6, argv[3]);

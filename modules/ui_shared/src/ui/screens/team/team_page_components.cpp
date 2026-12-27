@@ -12,6 +12,7 @@
 #include "team/usecase/team_controller.h"
 #include "team/usecase/team_pairing_service.h"
 #include "team/usecase/team_service.h"
+#include "team_page_interaction.h"
 #include "ui/app_runtime.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
@@ -1611,7 +1612,7 @@ void handle_manage(lv_event_t*)
 
 void handle_member_clicked(lv_event_t* e)
 {
-    lv_obj_t* item = (lv_obj_t*)lv_event_get_target(e);
+    auto* item = lv_event_get_current_target_obj(e);
     int index = (int)(intptr_t)lv_obj_get_user_data(item);
     team_page_state().selected_member_index = index;
     nav_to(TeamPage::MemberDetail);
@@ -1784,6 +1785,7 @@ void render_page()
     input.read_model = read_model_input;
     input.pairing_peer_id = team_page_state().pairing_peer_id;
     input.pairing_available = current_runtime_port().hasPairing();
+    auto controls = input_context_from_lvgl();
 
 #if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
     // The root, header and controls survive transitions between all team
@@ -1802,14 +1804,19 @@ void render_page()
     lv_obj_set_style_pad_row(view.root, members && !plan.native() ? plan.gap() : native_gap, 0);
     lv_obj_set_flex_flow(view.content, !members && plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(view.content, !members && !plan.native() ? plan.gap() : native_gap, 0);
+    controls.interaction = interaction::resolve(input.page, plan.interaction());
+    interaction::prepare(context, controls.interaction, plan.reverse());
 #endif
 
     const uint32_t epoch_s = sys::epoch_seconds_now();
     TeamPageLvglRenderer(epoch_s >= 1577836800U ? epoch_s : now_secs())
         .render(context, input, handlers, team_page_name_resolver());
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    interaction::finish(context, input.page, controls.interaction);
+#endif
     ui_update_top_bar_battery(team_page_lvgl_context().top_bar_widget);
-    refresh_team_input(input_context_from_lvgl());
+    refresh_team_input(controls);
 }
 
 void sync_from_controller()

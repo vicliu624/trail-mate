@@ -19,6 +19,15 @@ INTERACTIONS = {
     "chat.inbox": ("preview", "tiles", "ledger"),
     "chat.conversation": ("thread", "cards", "log"),
     "settings.option_list": ("inspect", "tiles", "ledger"),
+    "contacts.list": ("preview", "tiles", "ledger"),
+    "contacts.detail": ("inspect", "pages", "commands"),
+    "team.status": ("preview", "tiles", "ledger"),
+    "team.members": ("preview", "tiles", "ledger"),
+    "team.member_detail": ("inspect", "pages", "commands"),
+    "network.status": ("preview", "tiles", "ledger"),
+    "network.detail": ("reading", "pages", "commands"),
+    "extensions.list": ("preview", "tiles", "ledger"),
+    "extensions.detail": ("inspect", "pages", "commands"),
 }
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")

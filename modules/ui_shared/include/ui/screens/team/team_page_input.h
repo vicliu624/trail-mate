@@ -15,6 +15,17 @@ namespace team
 namespace ui
 {
 
+enum class TeamInteraction : uint8_t
+{
+    Native,
+    Inspect,
+    Pages,
+    Commands,
+    Preview,
+    Tiles,
+    Ledger
+};
+
 struct TeamPageInputContext
 {
     lv_obj_t* root = nullptr;
@@ -22,6 +33,7 @@ struct TeamPageInputContext
     ::ui::widgets::TopBar* top_bar = nullptr;
     std::vector<lv_obj_t*>* focusables = nullptr;
     lv_obj_t** default_focus = nullptr;
+    TeamInteraction interaction = TeamInteraction::Native;
 };
 
 void init_team_input(const TeamPageInputContext& context);

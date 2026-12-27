@@ -41,6 +41,9 @@
 #include "ui/screens/contacts/contacts_state.h"
 #include "ui/screens/contacts/contacts_team_snapshot_source.h"
 #include "ui/screens/node_info/node_info_page_components.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/busy_overlay.h"
@@ -247,6 +250,12 @@ static void open_add_edit_modal(bool is_edit);
 static void open_reticulum_group_config_modal();
 static void open_delete_confirm_modal();
 static void open_node_info_screen_for_node(uint32_t node_id);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+namespace directory_ui
+{
+static bool enter_detail();
+}
+#endif
 static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryItem& node,
                                             lv_obj_t* parent);
 static void close_node_info_screen();
@@ -2310,6 +2319,22 @@ static void open_node_info_screen_for_node(uint32_t node_id)
                            widgets.back_btn);
 
     node_info::ui::set_node_info(detail_info);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (plan.interaction())
+    {
+        // Map tiles can be lighter or darker than the theme's foreground.
+        // Keep the existing overlay dimensions and give each line its own paper.
+        if (widgets.info_panel) lv_obj_set_style_bg_opa(widgets.info_panel, LV_OPA_COVER, 0);
+        for (auto* label : {widgets.id_label, widgets.lon_label, widgets.lat_label})
+        {
+            if (!label) continue;
+            ::ui::skin::mark_data_color(label);
+            lv_obj_set_style_bg_color(label, ::ui::skin::pigment(0), 0);
+            lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+            lv_obj_set_style_text_color(label, ::ui::skin::pigment(4), 0);
+        }
+    }
+#endif
     CONTACTS_NODE_INFO_LOG("set_node_info done root=%p hidden=%d size=%dx%d\n",
                            widgets.root,
                            widgets.root ? (lv_obj_has_flag(widgets.root, LV_OBJ_FLAG_HIDDEN) ? 1 : 0) : -1,
@@ -3444,6 +3469,9 @@ static void on_action_menu_item_clicked(lv_event_t* e)
         send_team_position();
         break;
     case ActionMenuCommand::Info:
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (directory_ui::enter_detail()) break;
+#endif
         if (selected_node_id != 0)
         {
             open_node_info_screen_for_node(selected_node_id);
@@ -3689,11 +3717,6 @@ static void step_node_card(int direction)
     refresh_ui();
 }
 
-static void on_card_step(lv_event_t* event)
-{
-    step_node_card(static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event))));
-}
-
 static void on_card_details(lv_event_t*)
 {
 #if defined(TRAIL_MATE_LINUX_APRS)
@@ -3710,8 +3733,24 @@ static void on_card_details(lv_event_t*)
     else open_node_info_screen_for_node(peer->node_id);
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "contacts_interaction.inc"
+#endif
+
+static void on_card_step(lv_event_t* event)
+{
+    const int delta = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::step_detail(delta)) return;
+#endif
+    step_node_card(delta);
+}
+
 static void on_card_navigation(lv_event_t* event)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::navigate(event)) return;
+#endif
     if (lv_event_get_code(event) == LV_EVENT_KEY)
     {
         const uint32_t key = lv_event_get_key(event);
@@ -3739,6 +3778,9 @@ static void on_card_navigation(lv_event_t* event)
 
 static void on_card_actions(lv_event_t* event)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::activate(event)) return;
+#endif
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (lv_event_get_target(event) == g_contacts_state.node_card)
         if (const auto* contact = selected_aprs_contact())
@@ -3753,6 +3795,9 @@ static void on_card_actions(lv_event_t* event)
 
 static void on_footer_back(lv_event_t*)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::leave_detail()) return;
+#endif
     if (g_contacts_state.top_bar.back_btn)
         lv_obj_send_event(g_contacts_state.top_bar.back_btn, LV_EVENT_CLICKED, nullptr);
 }
@@ -3801,12 +3846,26 @@ static void refresh_node_card_ui()
         bind_page_shortcuts(card);
         lv_obj_add_event_cb(state.prev_btn, on_card_step, LV_EVENT_CLICKED, reinterpret_cast<void*>(-1));
         lv_obj_add_event_cb(state.next_btn, on_card_step, LV_EVENT_CLICKED, reinterpret_cast<void*>(1));
-        lv_obj_add_event_cb(details, on_card_details, LV_EVENT_CLICKED, nullptr);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (directory_ui::enabled())
+            directory_ui::bind(card, details);
+        else
+#endif
+            lv_obj_add_event_cb(details, on_card_details, LV_EVENT_CLICKED, nullptr);
         state.back_btn = create_bottom_bar_button(state.bottom_container, "Back", kColorPanelBg, on_footer_back);
         bind_page_shortcuts(state.back_btn);
         state.list_items = {card, state.prev_btn, state.next_btn, details};
         arrange_footer_actions();
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::prepare())
+    {
+        refresh_filter_checked_state();
+        state.rendered_data_revision = state.contacts_data_revision;
+        if (created) contacts_input_on_ui_refreshed();
+        return;
+    }
+#endif
     char text[96]{};
     const auto& peer = state.card_peer;
 #if defined(TRAIL_MATE_LINUX_APRS)
@@ -4014,6 +4073,9 @@ static void refresh_node_card_ui()
     else lv_obj_clear_state(state.prev_btn, LV_STATE_DISABLED);
     if (state.card_index + 1 >= node_card_count()) lv_obj_add_state(state.next_btn, LV_STATE_DISABLED);
     else lv_obj_clear_state(state.next_btn, LV_STATE_DISABLED);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    directory_ui::detail_buttons();
+#endif
     refresh_filter_checked_state();
     state.rendered_data_revision = state.contacts_data_revision;
     if (created) contacts_input_on_ui_refreshed();

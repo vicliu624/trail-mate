@@ -1,4 +1,4 @@
-"""Drive five production views from locally signed packages with identical colors."""
+"""Drive production views from locally signed packages with identical colors."""
 import argparse
 import hashlib
 import json
@@ -20,6 +20,15 @@ SCENARIOS = {
     "chat.inbox": (3, 5, ("preview", "tiles", "ledger")),
     "chat.conversation": (4, 6, ("thread", "cards", "log")),
     "settings.option_list": (6, 11, ("inspect", "tiles", "ledger")),
+    "contacts.list": (42, 12, ("preview", "tiles", "ledger")),
+    "contacts.detail": (43, 12, ("inspect", "pages", "commands")),
+    "team.status": (44, 13, ("preview", "tiles", "ledger")),
+    "team.members": (83, 13, ("preview", "tiles", "ledger")),
+    "team.member_detail": (45, 13, ("inspect", "pages", "commands")),
+    "network.status": (53, 9, ("preview", "tiles", "ledger")),
+    "network.detail": (54, 9, ("reading", "pages", "commands")),
+    "extensions.list": (8, 8, ("preview", "tiles", "ledger")),
+    "extensions.detail": (9, 8, ("inspect", "pages", "commands")),
 }
 
 
@@ -64,7 +73,9 @@ def exercise(media, build, out):
                         subprocess.run([build / PROFILE, "design", str(page), target, str(uid), f"probe-{mode + 1}"],
                                        cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=40)
                 hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.glob("*.png")}
-                assert len(hashes) == (5 if uid == 4 else 6)
+                expected = {4: 5, 8: 6, 9: 5, 42: 11, 43: 8,
+                            44: 11, 45: 6, 83: 8, 53: 5, 54: 7}
+                assert len(hashes) == expected.get(uid, 6), (uid, mode, list(hashes))
                 assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]
                 # The same interaction selected by a different package and slot must match.
                 fingerprint = frames.setdefault((route, mode), hashes)

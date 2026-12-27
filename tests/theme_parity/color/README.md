@@ -42,7 +42,7 @@ so the firmware trust header matches all four releases.
 Use a fresh disposable media directory and build directory. The test issues
 three signed packages with the same palette, launcher and icons. In the second
 slot each package selects the next package's interactions. This isolates the
-effect of the five `interaction` settings from artwork and package identity.
+effect of each route's `interaction` setting from artwork and package identity.
 
 ```sh
 python3 tests/theme_parity/color/interactions.py prepare "$proof/flow-media"
@@ -54,13 +54,42 @@ python3 tests/theme_parity/color/interactions.py run --build "$proof/flow-build"
 ```
 
 Use an absolute path for `proof`. A build pinned to other media rejects these
-packages. Each run needs a fresh output directory. The 30 cases cover T-Deck
+packages. Each run needs a fresh output directory. The 84 cases cover T-Deck
 keypad and pointer events, a populated inbox, long and failed messages,
 settings movement, map tools and Sky Plot selection. The sky test also clears
 and reorders the receiver snapshot. Check `interactions.json` and the per-step
 PNGs. The same mode must match across both packages and slots, and each page
 must have three distinct first frames. The input checks additionally assert
 focus moves, scroll offsets and view restoration on their respective paths.
+
+The nine directory and detail routes also exercise a populated contact list,
+identity versus position, the native contact map, team summary and roster,
+member removal cancellation, relay listings, a long network article and a
+ten-entry extension catalog. The simulator supplies the same catalog on refresh.
+The extension checks assert the initial Back focus, disabled installation of an
+incompatible package and return to the original ID. They never perform an
+install. Use the separate lifecycle test for the Theme entry in Extensions.
+
+### Pager keyboard and encoder
+
+Use the same Linux toolchain with fresh absolute paths. The Pager test builds
+separate signed packages for the two radio profiles. It covers those nine routes
+with three modes, two slots and both input devices.
+
+```sh
+python3 tests/theme_parity/color/pager_directories.py prepare "$proof/pager-media"
+cmake -S tests/theme_parity/color -B "$proof/pager-build" -G Ninja \
+  -DPARITY_MEDIA="$proof/pager-media"
+cmake --build "$proof/pager-build" --target pager_compact_lr1121_proof pager_compact_sx1262_proof
+python3 tests/theme_parity/color/pager_directories.py run --media "$proof/pager-media" \
+  --build "$proof/pager-build" --out "$proof/pager-frames"
+```
+
+The 216 cases write `pager_directories.json` and per-step PNGs. Turning and
+reversing the wheel must restore focus. Contacts also checks pressing, backing
+out and returning to the original peer in editing mode. The two radios must
+match for each mode and input sequence. Keyboard and wheel runs must agree
+on the initial frame. Other Pager pages require their own acceptance tests.
 
 ## Results
 
