@@ -48,6 +48,13 @@ function(parity target profile)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     target_sources(${target} PRIVATE capture.cpp storage.cpp conversation.cpp
         "${ROOT}/tests/theme_tools/host_services.cpp" "${RUNTIME}/theme_runtime.cpp")
+    if(NOT profile STREQUAL "twatch_compact")
+        set(ui "${ROOT}/modules/ui_shared/src/ui")
+        target_sources(${target} PRIVATE system_fixture.cpp fixed_fixture.cpp
+            "${ui}/ui_boot.cpp" "${ui}/components/screen_saver_overlay.cpp"
+            "${ui}/widgets/ble_pairing_popup.cpp" "${ui}/widgets/reticulum_call_overlay.cpp"
+            "${ui}/widgets/toast/toast_widget.cpp" "${ui}/widgets/progress_overlay_presenter.cpp")
+    endif()
     target_include_directories(${target} PRIVATE "${PARITY_MEDIA}/${profile}" "${PREVIEW}"
         "${RUNTIME}" "${ROOT}/platform/esp/idf_common/include"
         "${ROOT}/tests/theme_integration" "${ROOT}/tests/theme_tools")

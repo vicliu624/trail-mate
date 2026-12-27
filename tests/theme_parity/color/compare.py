@@ -24,7 +24,10 @@ STATES = [
     (4, 6, "conversation queued sending sent delivered failed unverified"),
     (5, 7, "editor"), (6, 11, "settings"), (7, 11, "menu"),
     (8, 8, "installed menu"), (9, 8, "package"), (10, 8, "review"), (11, 15, "map"),
-    (32, 17, "help"), (41, 11, "password"), (42, 12, "directory"), (43, 12, "contact"),
+    (31, 10, "splash"), (32, 17, "help"), (33, 10, "saver"), (35, 10, "notification"),
+    (36, 10, "progress"), (37, 10, "pairing"), (38, 10, "incoming"),
+    (39, 7, "english"), (40, 7, "symbols"),
+    (41, 11, "password"), (42, 12, "directory"), (43, 12, "contact"),
     (44, 13, "empty joined"), (45, 13, "member"), (46, 13, "editor"), (47, 13, "confirm"),
     (48, 15, "elevation"), (49, 15, "position"), (50, 1, "sky"), (51, 14, "tracker"),
     (53, 9, "directory"), (54, 9, "home browser"), (55, 16, "overview"), (56, 16, "selection"),
@@ -33,6 +36,8 @@ STATES = [
     (67, 8, "preview"), (68, 8, "restore"), (69, 2, "usb"), (71, 3, "walkie"),
     (72, 4, "sstv"), (73, 0, "calculator"), (74, 18, "cancel"), (75, 12, "node"),
     (76, 21, "agenda"), (77, 19, "library playing"), (78, 20, "list"), (79, 11, "companion"),
+    (80, 10, "info success error"),
+    (81, 10, "ping"), (82, 10, "busy"),
     (83, 13, "members"), (84, 5, "inbox"),
     (85, 6, "conversation queued sending sent delivered failed unverified"), (86, 14, "delete"),
 ]
@@ -118,6 +123,9 @@ def main():
         binary = args.build.resolve() / profile
         routes = json.loads((media / "native.json").read_text())["layouts"]
         for route_id, page, states in STATES:
+            # Watch uses its own shell, interruption dispatcher and editor.
+            if profile == "twatch_compact" and route_id in (31, 33, 35, 36, 37, 38, 39, 40, 80, 81, 82):
+                continue
             if INDEX[route_id]["route"] not in routes or (args.only and route_id not in args.only):
                 continue
             for state in states.split():
@@ -133,6 +141,10 @@ def main():
                     errors.append({"profile": profile, "route": INDEX[route_id]["route"], "state": state})
         observed = {r["route"] for r in rows if r["profile"] == profile}
         unreached.extend({"profile": profile, "route": name} for name in routes if name not in observed)
+        if not args.only and profile != "twatch_compact":
+            for name in sorted(set(routes) - observed - {"tracker.confirm_stop", "usb_storage.confirm"}):
+                if not any(e["profile"] == profile and e["route"] == name for e in errors):
+                    errors.append({"profile": profile, "route": name, "state": "no capture"})
         print(profile, "complete", flush=True)
     out.mkdir(parents=True, exist_ok=True)
     (out / "observations.json").write_text(json.dumps(rows, indent=2) + "\n")

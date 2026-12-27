@@ -66,7 +66,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 49 | `gps.status` | all | Layout | Move GPS summary relative to position and satellites. | `screens/gps/gps_page_runtime.cpp#L4543` `create_gps_status_content` |
 | Input | Select a marker with a side readout, navigate a spatial reticle or page through signal rows. Enter switches views. Back restores the selected satellite. || 50 | `gps.sky_plot` | all | Layout | Move the satellite summary against the plot. Compact screens reposition the overlay and trigger. | `screens/gnss/gnss_skyplot_page_runtime.cpp#L1349` `ui_gnss_skyplot_create` |
 | 51 | `tracker.status` | all | Layout | Move the recording control bar relative to tracker content. | `screens/tracker/tracker_page_components.cpp#L3705` `init_page` |
-| 52 | `tracker.confirm_stop` | all | Fixed | Native only. Stop-recording confirmation stays in firmware. | `include/ui/theme/layout_reader.h` `wire::legal` |
+| 52 | `tracker.confirm_stop` | all | Fixed | Reserved. The color tracker calls the stop service directly. The separate delete dialog is route 86. | `screens/tracker/tracker_page_components.cpp` `on_start_stop_clicked` |
 | 53 | `network.status` | all | Input | Browse a directory with inline details, two columns or compact page jumps. | `screens/network/network_page_shell.cpp` |
 | 54 | `network.detail` | all | Input | Read by partial screen, full viewport or line. Toggle browser tools without changing history. | `screens/network/network_page_shell.cpp` |
 | 55 | `protocol_probe.overview` | all | Layout | Move the top bar. Available height can indirectly change visible rows and result focus membership. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L490` `resolve_layout` |
@@ -82,7 +82,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 67 | `themes.preview` | all | Layout | Move the activation pair relative to content on the Theme screen when not selected. | `screens/extensions/extensions_page_runtime.cpp#L578` `commit_body_transaction` |
 | 68 | `themes.revert_builtin` | all | Layout | Move the same pair on the selected Theme screen. This does not add a new confirmation flow. | `screens/extensions/extensions_page_runtime.cpp#L578` `commit_body_transaction` |
 | 69 | `usb_storage.status` | all | Layout | Reverse the USB status page root. | `screens/usb/usb_page_runtime.cpp#L235` `enter` |
-| 70 | `usb_storage.confirm` | all | Fixed | Native only. USB confirmation stays in firmware. | `include/ui/theme/layout_reader.h` `wire::legal` |
+| 70 | `usb_storage.confirm` | all | Fixed | Reserved. The color USB page starts and stops the service without a separate dialog. | `screens/usb/usb_page_runtime.cpp` |
 | 71 | `walkie.status` | all | Layout | Reverse the walkie-talkie page root. Radio controls retain their behavior. | `screens/walkie_talkie/walkie_talkie_page_runtime.cpp#L479` `enter` |
 | 72 | `sstv.status` | all | Layout | Move the SSTV top bar relative to the main area. | `screens/sstv/sstv_page_runtime.cpp#L499` `build_main_area` |
 | 73 | `calculator.main` | 1,3,4,8,9 | Layout | Move the result display above or below the keypad. Key meanings stay unchanged. | `screens/calculator/calculator_page_layout.cpp#L71` `resolve` |
@@ -92,7 +92,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 77 | `music.player` | 1,3,4,8,9 | Layout | Move playback controls relative to content and progress. | `screens/music/music_page_layout.cpp#L138` `now_playing` |
 | 78 | `geocaching.list` | 1,3,4,8,9 | Layout | Move the action footer before or after the cache list. | `screens/geocaching/geocaching_page_shell.cpp#L1248` `enter` |
 | 79 | `companion.c6.status` | 7,8,9 | Layout | Move the C6 download row against the status row if both settings are available. | `screens/settings/settings_page_components.cpp#L4452` `build_item_list` |
-| 80 | `overlay.toast` | all | Fixed | Native only. Toast placement and lifetime stay in firmware. | `include/ui/theme/layout_reader.h` `wire::legal` |
+| 80 | `overlay.toast` | all | Fixed | Direct widget test for info, success and error. Firmware keeps placement and lifetime. | `widgets/toast/toast_widget.cpp` `Toast::show` |
 | 81 | `overlay.ping` | all | Layout | Move the indicator versus message for the ping slot of the shared overlay. | `widgets/foreground_operation_overlay.cpp#L174` `sync_overlay` |
 | 82 | `overlay.busy` | all | Layout | Move the busy indicator relative to the message. | `widgets/busy_overlay.cpp#L272` `show` |
 | 83 | `team.members` | all | Input | Preview the current member, step by column or page through rows. | `screens/team/team_page_interaction.h` |

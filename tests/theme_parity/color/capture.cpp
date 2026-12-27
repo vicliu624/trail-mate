@@ -7,6 +7,8 @@
 #include "ui/theme/design.h"
 #include "ui/theme/selection.h"
 #include "ui/widgets/busy_overlay.h"
+#include "ui/widgets/progress_overlay_presenter.h"
+#include "ui/widgets/system_notification.h"
 #include <cassert>
 #include <cstring>
 #include <png.h>
@@ -71,8 +73,40 @@ static void click(const char* text)
     lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
 }
 
+#if !defined(ARDUINO_T_WATCH_S3)
+#include "input_fixture.inc"
+
+void system_fixture(int route);
+void toast_fixture(const std::string& state);
+void check_toast();
+
+static void overlay_fixture(int route)
+{
+    if (route == 35)
+    {
+        ui::SystemNotification::init();
+        ui::SystemNotification::show("Position saved");
+        assert(ui::SystemNotification::isVisible());
+        return;
+    }
+    // Exercise the same presentation path used by foreground operations
+    // without starting an update, radio ping or storage task.
+    static ui::widgets::ProgressOverlayPresenter presenter;
+    if (route == 36) presenter.show_or_update("Trail map", "Reading tiles", 60);
+    else if (route == 81) presenter.show_or_update("Ping", "Summit relay", -1, Route::Ping);
+    else presenter.show_or_update("Loading", "Reading waypoints");
+    assert(presenter.active() && ui::widgets::busy_overlay::visible());
+}
+#endif
+
 static void subpage(int route, std::string state)
 {
+#if !defined(ARDUINO_T_WATCH_S3)
+    if (route == 31 || route == 33 || route == 37 || route == 38) return system_fixture(route);
+    if (route == 35 || route == 36 || route == 81 || route == 82) return overlay_fixture(route);
+    if (route == 39 || route == 40) return input_fixture(route);
+    if (route == 80) return toast_fixture(state);
+#endif
     if (route == 41 || (route >= 58 && route <= 63) || route == 79)
         settings_fixture(route);
     else if (route == 9 || route == 10 || route == 67 || route == 68)
@@ -853,6 +887,10 @@ int main(int argc, char** argv)
     lv_obj_invalidate(lv_screen_active());
     lv_refr_now(display);
     assert(!ui::skin::rescue() && ui::skin::next_console() == external);
+#if !defined(ARDUINO_T_WATCH_S3)
+    if (route == 80) check_toast();
+    if (route == 35) assert(ui::SystemNotification::isVisible());
+#endif
     if (route == 10 || route == 67 || route == 68) header_bounds();
     std::printf("%s\n", native_snapshot());
     std::printf("Layout calls:");
@@ -863,7 +901,9 @@ int main(int argc, char** argv)
                                                       : route;
     // Navigation is a fixed, non-configurable route. Its menu still has to
     // run through the real launcher, navigation controller and help overlay.
-    assert(seen[route == 32 ? 1 : actual]);
+    // Fixed toasts have no configurable layout. check_toast verifies the
+    // actual visible widget while the launcher underneath must still render.
+    assert(seen[route == 32 || route == 80 ? 1 : actual]);
     write_png(argv[3], frame);
     const size_t count = lv_display_get_horizontal_resolution(display) * lv_display_get_vertical_resolution(display);
     const auto save = [&](const char* suffix)

@@ -93,6 +93,20 @@ on the initial frame. Other Pager pages require their own acceptance tests.
 
 ## Results
 
+In the six custom color profiles the full run checks 437 pairs across 60
+distinct route contracts. T-Deck and each Pager have 73 pairs, Tab5 has 70
+and each P4 panel has 74. A full run fails on a missing implemented route.
+Use `--only` for a focused run. Watch uses a separate compact shell and editor.
+These counts describe selected states and include shared views.
+
+The shell fixtures use actual production widgets with simulated inputs.
+Splash, saver, notification, progress, pairing and incoming call run over
+the launcher. No phone or radio is involved. The IME fixture supplies an
+English draft and opens the built-in symbol picker without sending. The
+three Toast cases exercise the widget directly, check its position and keep
+focus on the launcher. Busy and Ping use the foreground presenter without
+starting a storage job or sending a packet.
+
 - `observations.json` contains the profile, SDK route, state, dimensions,
   SHA-256 of the complete RGB565 buffers and the pixel difference count.
   The relative `path` field points to the two PNG files and process logs.
