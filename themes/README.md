@@ -10,6 +10,8 @@
 
 Each community directory contains its own profiles, editable PNGs, preview and build instructions. Check or pack the numbered PNG directory directly with Pillow. A separate conversion step is optional. Use one image format per directory.
 
+After exporting the SDK, look up the exact `profile` in `targets.json`. Its `interaction_routes` object lists only valid page choices for that board. For example, Tab5 supports `node_info.summary` but omits the calculator, player and geocaching list. A missing choice cannot be enabled by borrowing a page from another profile.
+
 **Author a third-party extension** using the [command-line workflow](#create-a-theme-with-an-ai-assistant), [field reference](DESIGN.md) or [Chinese author guide](../docs/locales/zh-Hans/ui-theme-extension/21-AI-制作第三方主题扩展.md). Use a checkout with the same capabilities as the target firmware. A theme is managed under **Extensions → Menu → Theme**.
 
 ## Create a theme with an AI assistant

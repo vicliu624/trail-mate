@@ -1,7 +1,7 @@
 {
   "profile": "pager_compact_lr1121",
   "theme": "dispatch.950",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "appearance": "custom",
   "display": "rgb",
   "palette": {
@@ -47,7 +47,8 @@
         "map.canvas",
         "map.status",
         "map.back"
-      ]
+      ],
+      "interaction": "rail"
     },
     "chat.inbox": {
       "type": "column",
@@ -82,7 +83,8 @@
       "fixed": [
         "chat.conversation.title",
         "chat.conversation.back"
-      ]
+      ],
+      "interaction": "thread"
     },
     "chat.compose": {
       "type": "column",
@@ -106,7 +108,8 @@
       "fixed": [
         "chat.compose.title",
         "chat.compose.delivery_status"
-      ]
+      ],
+      "interaction": "focus"
     },
     "settings.option_list": {
       "type": "column",
@@ -121,7 +124,8 @@
           "slot": "settings.options.items"
         }
       ],
-      "gap": 0
+      "gap": 0,
+      "interaction": "ledger"
     },
     "settings.filters": {
       "type": "row",
@@ -154,7 +158,8 @@
       "fixed": [
         "extensions.list.title",
         "extensions.list.back"
-      ]
+      ],
+      "interaction": "ledger"
     },
     "extensions.detail": {
       "type": "column",
@@ -175,7 +180,8 @@
       "gap": 2,
       "fixed": [
         "extensions.detail.back"
-      ]
+      ],
+      "interaction": "pages"
     },
     "themes.activate": {
       "type": "column",
@@ -319,7 +325,8 @@
       "fixed": [
         "input.commit",
         "input.cancel"
-      ]
+      ],
+      "interaction": "shortcuts"
     },
     "input.candidates": {
       "type": "column",
@@ -334,7 +341,8 @@
           ]
         }
       ],
-      "gap": 2
+      "gap": 2,
+      "interaction": "ribbon"
     },
     "input.secret": {
       "type": "column",
@@ -367,7 +375,8 @@
           ]
         }
       ],
-      "gap": 0
+      "gap": 0,
+      "interaction": "ledger"
     },
     "contacts.detail": {
       "type": "column",
@@ -385,7 +394,8 @@
       "gap": 2,
       "fixed": [
         "contacts.detail.open_chat"
-      ]
+      ],
+      "interaction": "pages"
     },
     "team.status": {
       "type": "column",
@@ -404,7 +414,8 @@
       "fixed": [
         "team.status.title",
         "team.status.back"
-      ]
+      ],
+      "interaction": "preview"
     },
     "team.member_detail": {
       "type": "column",
@@ -420,7 +431,8 @@
       "fixed": [
         "team.member.identity",
         "team.member.back"
-      ]
+      ],
+      "interaction": "pages"
     },
     "team.compose": {
       "type": "column",
@@ -444,7 +456,8 @@
       "fixed": [
         "team.compose.title",
         "team.compose.delivery_status"
-      ]
+      ],
+      "interaction": "review"
     },
     "team.confirm": {
       "type": "column",
@@ -480,7 +493,8 @@
       "gap": 2,
       "fixed": [
         "map.route.back"
-      ]
+      ],
+      "interaction": "inline"
     },
     "gps.status": {
       "type": "column",
@@ -498,7 +512,8 @@
       "gap": 2,
       "fixed": [
         "gps.status.back"
-      ]
+      ],
+      "interaction": "console"
     },
     "gps.sky_plot": {
       "type": "row",
@@ -516,7 +531,8 @@
       "gap": 2,
       "fixed": [
         "gps.sky_plot.back"
-      ]
+      ],
+      "interaction": "signals"
     },
     "tracker.status": {
       "type": "column",
@@ -548,7 +564,8 @@
       "gap": 2,
       "fixed": [
         "network.status.back"
-      ]
+      ],
+      "interaction": "ledger"
     },
     "network.detail": {
       "type": "column",
@@ -563,7 +580,8 @@
       "gap": 2,
       "fixed": [
         "network.detail.back"
-      ]
+      ],
+      "interaction": "reading"
     },
     "protocol_probe.overview": {
       "type": "column",
@@ -884,7 +902,8 @@
       "gap": 2,
       "fixed": [
         "node_info.radio"
-      ]
+      ],
+      "interaction": "pages"
     },
     "agenda.list": {
       "type": "column",
@@ -916,7 +935,8 @@
       "fixed": [
         "music.player.title",
         "music.player.back"
-      ]
+      ],
+      "interaction": "transport"
     },
     "geocaching.list": {
       "type": "column",
@@ -932,7 +952,8 @@
       "fixed": [
         "geocaching.list.title",
         "geocaching.list.back"
-      ]
+      ],
+      "interaction": "commands"
     },
     "overlay.toast": "native",
     "overlay.ping": {
@@ -975,7 +996,8 @@
           "slot": "team.members.items"
         }
       ],
-      "gap": 0
+      "gap": 0,
+      "interaction": "ledger"
     },
     "tracker.confirm_delete": {
       "type": "column",
@@ -1027,7 +1049,8 @@
         "map.canvas",
         "map.status",
         "map.back"
-      ]
+      ],
+      "interaction": "rail"
     },
     "chat.compose": {
       "type": "column",
@@ -1051,7 +1074,8 @@
       "fixed": [
         "chat.compose.title",
         "chat.compose.delivery_status"
-      ]
+      ],
+      "interaction": "focus"
     },
     "team.compose": {
       "type": "column",
@@ -1075,7 +1099,8 @@
       "fixed": [
         "team.compose.title",
         "team.compose.delivery_status"
-      ]
+      ],
+      "interaction": "review"
     },
     "settings.editor": {
       "type": "column",

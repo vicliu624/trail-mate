@@ -35,7 +35,7 @@ function(parity target profile)
     list(FILTER sources EXCLUDE REGEX "(^|/)(native_runtime|native_chat|wireless_companion_runtime)[.]cpp$")
     # Drive the real internal renderers without exposing test APIs to the device.
     foreach(page settings_page_components contacts_page_components team_page_components
-                 tracker_page_components gps_page_runtime energy_sweep_page_runtime
+                 tracker_page_components gps_page_runtime energy_sweep_page_runtime geocaching_page_shell
                  extensions_page_runtime network_page_shell)
         list(FILTER sources EXCLUDE REGEX "/${page}[.]cpp$")
         list(APPEND sources "${CMAKE_CURRENT_LIST_DIR}/${page}.cpp")

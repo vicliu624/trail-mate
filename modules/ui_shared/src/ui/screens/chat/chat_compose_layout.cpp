@@ -38,6 +38,7 @@
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 
 namespace chat::ui::compose::layout
@@ -108,6 +109,20 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
     w.textarea = lv_textarea_create(w.content);
     lv_obj_set_width(w.textarea, LV_PCT(100));
     lv_obj_set_flex_grow(w.textarea, 1);
+    if (const auto* design = ::ui::skin::design(); design && !plan.native())
+    {
+        // LVGL draws the caret as the left border, independent of the
+        // textarea's text color. Keep it steady while the editor owns focus.
+        const auto cursor = LV_PART_CURSOR | LV_STATE_FOCUSED;
+        const int fill = lv_color_luminance(::ui::skin::pigment(design->focus.fill));
+        auto ink = ::ui::skin::pigment(design->focus.ink);
+        const int delta = lv_color_luminance(ink) - fill;
+        if (delta > -96 && delta < 96) ink = fill < 128 ? lv_color_white() : lv_color_black();
+        lv_obj_set_style_border_color(w.textarea, ink, cursor);
+        lv_obj_set_style_border_width(w.textarea, 2, cursor);
+        lv_obj_set_style_border_side(w.textarea, LV_BORDER_SIDE_LEFT, cursor);
+        lv_obj_set_style_anim_duration(w.textarea, 0, cursor);
+    }
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     lv_obj_set_style_pad_all(w.textarea, 4, 0);
     auto* keyboard_hint = lv_label_create(w.content);
@@ -130,7 +145,10 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
     lv_obj_set_style_pad_right(w.send_btn, button_gap, 0);
 
     w.position_btn = create_btn_with_label(w.action_bar, position_width, button_height, "Position");
-    lv_obj_set_style_pad_right(w.position_btn, button_gap, 0);
+    if (plan.interaction())
+        lv_obj_set_style_pad_hor(w.position_btn, 2, 0);
+    else
+        lv_obj_set_style_pad_right(w.position_btn, button_gap, 0);
 
     w.cancel_btn = create_btn_with_label(w.action_bar, cancel_width, button_height, "Cancel");
     if (plan.reverse())

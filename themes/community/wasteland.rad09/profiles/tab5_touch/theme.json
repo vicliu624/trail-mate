@@ -1,7 +1,7 @@
 {
   "profile": "tab5_touch",
   "theme": "wasteland.rad09",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "display": "rgb",
   "palette": {
     "canvas": "#160F08",
@@ -883,7 +883,8 @@
         {
           "slot": "node_info.location"
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "agenda.list": {
       "type": "column",
@@ -1844,7 +1845,8 @@
         {
           "slot": "node_info.identity"
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "agenda.list": {
       "type": "column",

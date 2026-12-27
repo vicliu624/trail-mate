@@ -16,7 +16,8 @@ enum class View : uint8_t
     Details,
     NewPlaylist,
     ChoosePlaylist,
-    ConfirmDelete
+    ConfirmDelete,
+    Shelf
 };
 enum UiAction : intptr_t
 {
@@ -44,7 +45,14 @@ enum UiAction : intptr_t
     Cancel,
     DeletePlaylist,
     ConfirmDelete,
-    PlayMode
+    PlayMode,
+    SeekBack10,
+    SeekAhead10,
+    OpenShelf,
+    JumpStart,
+    JumpQuarter,
+    JumpHalf,
+    JumpThreeQuarters
 };
 struct State
 {

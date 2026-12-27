@@ -1,7 +1,7 @@
 {
   "profile": "p4_amoled_touch",
   "theme": "bluegum.picnic",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "display": "rgb",
   "appearance": "custom",
   "palette": {
@@ -1031,7 +1031,8 @@
         {
           "slot": "node_info.location"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "agenda.list": {
       "type": "column",
@@ -1063,7 +1064,8 @@
         {
           "slot": "music.player.controls"
         }
-      ]
+      ],
+      "interaction": "transport"
     },
     "geocaching.list": {
       "type": "column",
@@ -1079,7 +1081,8 @@
         {
           "slot": "geocaching.list.actions"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "companion.c6.status": {
       "type": "column",
@@ -1896,7 +1899,8 @@
         {
           "slot": "node_info.location"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "agenda.list": {
       "type": "column",
@@ -1928,7 +1932,8 @@
         {
           "slot": "music.player.content"
         }
-      ]
+      ],
+      "interaction": "transport"
     },
     "geocaching.list": {
       "type": "column",
@@ -1944,7 +1949,8 @@
         {
           "slot": "geocaching.list.items"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "companion.c6.status": {
       "type": "column",

@@ -38,6 +38,9 @@ INTERACTIONS = {
     "tracker.status": ("inspect", "shelf", "commands"),
     "calculator.main": ("preview", "banks", "recall"),
     "agenda.list": ("day", "week", "timeline"),
+    "node_info.summary": ("inspect", "pages", "numbered"),
+    "music.player": ("transport", "shelf", "jump"),
+    "geocaching.list": ("inspect", "pages", "commands"),
 }
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")

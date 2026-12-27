@@ -6,6 +6,8 @@ A Pager-only tribute to the RIM 950. The green-grey background, monochrome artwo
 
 Use the daily agenda, the numbered track list and the calculator tool bank. Check focus and legibility with the Pager wheel and keyboard. R focuses the recording control. Pressing it alone must never start or stop recording.
 
+Both Pager profiles select all 27 available interactions. The inbox uses the numbered unread list. Press the wheel on the conversation before turning it to read. Sky Plot starts with signal rows and opens the sky on confirmation. Node information changes by page. The device retains original colors for map data, artwork and some status elements.
+
 ## Edit this extension
 
 The extension ID is `dispatch.950`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

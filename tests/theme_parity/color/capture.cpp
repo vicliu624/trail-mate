@@ -208,7 +208,10 @@ static void settle()
 #include "agenda_fixture.h"
 #include "candidate_steps.inc"
 #include "catalog_steps.inc"
+#include "geocaching_fixture.h"
 #include "ime_steps.inc"
+#include "music_fixture.h"
+#include "node_info_fixture.h"
 #include "people_steps.inc"
 #include "settings_steps.inc"
 #include "tracker_fixture.h"
@@ -264,7 +267,9 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         native_keyboard_input('v', 0);
     }
     if (route == 49) subpage(49, "position");
+    if (route == 75) node_info_fixture();
     if (route == 76) agenda_fixture();
+    if (route == 78) geocaching_fixture();
     if (route == 7 && wheel)
     {
         native_keyboard_input('m', 1);
@@ -310,6 +315,9 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     };
 #include "agenda_steps.inc"
 #include "calculator_steps.inc"
+#include "geocaching_steps.inc"
+#include "music_steps.inc"
+#include "node_info_steps.inc"
 #include "tracker_steps.inc"
     if (wheel)
     {
@@ -329,6 +337,25 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         settle();
         save("restore");
         assert(lv_group_get_focused(input_group()) == first);
+        if (route == 4)
+        {
+            assert(!native_input_editing() && chat_scroll_y() == y_start);
+            native_encoder_input(0, 1);
+            native_tick(48);
+            native_encoder_input(0, 0);
+            settle();
+            save("read");
+            assert(native_input_editing() && chat_scroll_y() == y_start);
+            native_encoder_input(-1, 0);
+            settle();
+            save("older");
+            const int older = chat_scroll_y();
+            assert(older >= 0 && older < y_start);
+            native_encoder_input(1, 0);
+            settle();
+            save("newer");
+            assert(chat_scroll_y() > older);
+        }
         if (contact)
         {
             assert(contact_index() == selected && native_input_editing());
@@ -374,6 +401,16 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         assert(control && control != draft && lv_obj_is_visible(bar));
         assert(lv_obj_is_visible(draft) == (mode != 2));
         assert(draft_sent == 0 && draft_other == 0);
+        if (route == 46)
+        {
+            auto* position = owner(bar, "Position");
+            assert(position && lv_obj_is_visible(position));
+            auto* label = lv_obj_get_child(position, 0);
+            lv_point_t size{};
+            lv_text_get_size(&size, lv_label_get_text(label), lv_obj_get_style_text_font(label, LV_PART_MAIN),
+                             lv_obj_get_style_text_letter_space(label, LV_PART_MAIN), 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            assert(size.x <= lv_obj_get_content_width(label));
+        }
         if (mode == 2)
         {
             auto* panel = static_cast<lv_obj_t*>(lv_obj_get_user_data(control));
@@ -606,9 +643,9 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         assert(image() != chosen);
         key(LV_KEY_ESC, "return");
         assert(native_page_value() == original && chosen == image());
-        touch(mode == 1 ? 57 : mode == 2 ? 125
+        touch(mode == 1 ? 57 : mode == 2 ? lv_display_get_horizontal_resolution(display) / 2
                                          : 55,
-              mode == 1 ? 88 : mode == 2 ? 72
+              mode == 1 ? 88 : mode == 2 ? 56
                                          : 87,
               "touch");
         assert(image() != chosen);
@@ -726,17 +763,30 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
             key('m', "menu");
             auto* option = lv_group_get_focused(input_group());
             assert(option && chat_inbox_focus() < 0);
+            const unsigned buttons = mode == 1 ? 1U : 3U;
+            for (unsigned i = 0; i < buttons; ++i)
+                assert(lv_buttonmatrix_has_button_ctrl(tools, i, LV_BUTTONMATRIX_CTRL_HIDDEN));
             inbox_test_data(1);
             settle();
             save("background");
             assert(lv_group_get_focused(input_group()) == option);
+            for (unsigned i = 0; i < buttons; ++i)
+                assert(lv_buttonmatrix_has_button_ctrl(tools, i, LV_BUTTONMATRIX_CTRL_HIDDEN));
             key(LV_KEY_ESC, "close");
+            for (unsigned i = 0; i < buttons; ++i)
+                assert(!lv_buttonmatrix_has_button_ctrl(tools, i, LV_BUTTONMATRIX_CTRL_HIDDEN));
             inbox_check(9, mode == 1 ? 4 : mode == 2 ? 0
                                                      : 5);
         }
     }
     else if (route == 4)
     {
+#if defined(ARDUINO_T_LORA_PAGER)
+        // The Pager opens in focus traversal. Enter reading mode first.
+        assert(!native_input_editing());
+        key(LV_KEY_ENTER, "read");
+        assert(native_input_editing() && chat_scroll_y() == y_start);
+#endif
         key(LV_KEY_UP, "move");
         const auto y_move = chat_scroll_y();
         std::printf("scroll initial=%d moved=%d\n", y_start, y_move);
@@ -1086,6 +1136,7 @@ int main(int argc, char** argv)
 #endif
     const bool probe = custom && (wheel || std::string(argv[5]).rfind("probe-", 0) == 0);
     if (probe && (route == 42 || route == 43)) configure_contacts();
+    if (probe && route == 77) music_fixture();
 #endif
     native_open_page(std::atoi(argv[2]));
     native_tick(64);
@@ -1134,6 +1185,9 @@ int main(int argc, char** argv)
         std::fclose(raw);
     };
     save(".rgb565");
+#if defined(ARDUINO_T_DECK) || defined(ARDUINO_T_LORA_PAGER)
+    if (route == 75 && !custom) node_info_native_check();
+#endif
     if (route == 10 || route == 67 || route == 68)
     {
         set_control_title();

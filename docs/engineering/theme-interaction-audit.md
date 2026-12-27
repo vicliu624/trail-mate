@@ -4,17 +4,17 @@ This source review covers theme API 3.2. The inventory uses `scripts/theme_sdk.p
 
 | Profile number | Target | Routes | Input mode | Layout | Style only | No consumer found | Fixed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | tdeck_full | 61 | 25 | 32 | 0 | 0 | 4 |
-| 3 | pager_compact_sx1262 | 61 | 25 | 32 | 0 | 0 | 4 |
-| 4 | pager_compact_lr1121 | 61 | 25 | 32 | 0 | 0 | 4 |
-| 7 | tab5_touch | 59 | 24 | 31 | 0 | 0 | 4 |
-| 8 | p4_tft_touch | 62 | 25 | 33 | 0 | 0 | 4 |
-| 9 | p4_amoled_touch | 62 | 25 | 33 | 0 | 0 | 4 |
-| All | Distinct union | 62 | 25 | 33 | 0 | 0 | 4 |
+| 1 | tdeck_full | 61 | 28 | 29 | 0 | 0 | 4 |
+| 3 | pager_compact_sx1262 | 61 | 28 | 29 | 0 | 0 | 4 |
+| 4 | pager_compact_lr1121 | 61 | 28 | 29 | 0 | 0 | 4 |
+| 7 | tab5_touch | 59 | 25 | 30 | 0 | 0 | 4 |
+| 8 | p4_tft_touch | 62 | 28 | 30 | 0 | 0 | 4 |
+| 9 | p4_amoled_touch | 62 | 28 | 30 | 0 | 0 | 4 |
+| All | Distinct union | 62 | 28 | 30 | 0 | 0 | 4 |
 
 ## Scope
 
-- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 24 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. The other 33 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
+- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 27 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. Both Pager radios run the same 27 routes with keys and the wheel. For the exact set on each target use `interaction_routes` in `targets.json`. The other 30 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
 - Layout means the implementation can reposition at least one existing element. This includes a moved label or header. Counts do not imply whole-page redesigns. Result capacity in probe views and scrolling in diagnostics can affect interaction indirectly.
 - All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
 - Styling is shared across routes through `modules/ui_shared/include/ui/theme/design_style.h` and `draw_bindings.h`. Colors, strokes, icons, decorative meters and bubble tails do not create new input. `chat_conversation_components.cpp::arrange_content` and `create_meta_chip` also affect metadata order and sender initials.
@@ -93,10 +93,10 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 72 | `sstv.status` | all | Layout | Move the SSTV top bar relative to the main area. | `screens/sstv/sstv_page_runtime.cpp#L499` `build_main_area` |
 | 73 | `calculator.main` | 1,3,4,8,9 | Input | Preview a draft, swap the operator bank or recover the previous expression. | `screens/calculator/calculator_page_runtime.cpp` |
 | 74 | `device.shutdown.confirm` | all | Layout | Move shutdown summary and buttons. The shutdown action remains protected. | `app_catalog_builder.cpp#L427` `power_off_enter` |
-| 75 | `node_info.summary` | all | Layout | Move the identity label relative to location information. | `screens/node_info/node_info_page_components.cpp#L1518` `position_overlay_widgets` |
+| 75 | `node_info.summary` | all | Input | Switch between identity and coordinates, page through radio details or select numbered fields. The two markers and distance label share the visible map area. | `screens/node_info/node_info_summary.inc` |
 | 76 | `agenda.list` | all | Input | Move by day, select a weekday or navigate calendar months and numbered entries. | `screens/agenda/agenda_interaction.inc` |
-| 77 | `music.player` | 1,3,4,8,9 | Layout | Move playback controls relative to content and progress. | `screens/music/music_page_layout.cpp#L138` `now_playing` |
-| 78 | `geocaching.list` | 1,3,4,8,9 | Layout | Move the action footer before or after the cache list. | `screens/geocaching/geocaching_page_shell.cpp#L1248` `enter` |
+| 77 | `music.player` | 1,3,4,8,9 | Input | Control ten-second skips, browse and confirm a track or jump to a quarter of the duration. | `screens/music/music_page_input.cpp` |
+| 78 | `geocaching.list` | 1,3,4,8,9 | Input | Read the current hint, turn four-item pages with selection retention or choose the source and item by command. | `screens/geocaching/geocaching_interaction.inc` |
 | 79 | `companion.c6.status` | 7,8,9 | Layout | Move the C6 download row against the status row if both settings are available. | `screens/settings/settings_page_components.cpp#L4452` `build_item_list` |
 | 80 | `overlay.toast` | all | Fixed | Direct widget test for info, success and error. Firmware keeps placement and lifetime. | `widgets/toast/toast_widget.cpp` `Toast::show` |
 | 81 | `overlay.ping` | all | Layout | Move the indicator versus message for the ping slot of the shared overlay. | `widgets/foreground_operation_overlay.cpp#L174` `sync_overlay` |

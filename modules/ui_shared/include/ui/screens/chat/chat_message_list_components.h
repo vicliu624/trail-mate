@@ -68,6 +68,7 @@ class ChatMessageListScreen
     lv_obj_t* getItemButton(size_t index) const;
     int getSelectedIndex() const { return selected_index_; }
     bool isFilterPanelVisible() const { return filter_panel_visible_; }
+    void setInboxMenuOpen(bool open);
     bool openSelectedActionMenu();
 
   private:

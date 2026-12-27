@@ -211,7 +211,7 @@ Reference tokens by name, never by numeric index or inline hex inside a surface.
 
 ## Page interaction
 
-API 3.2 accepts one optional `interaction` string inside each of the twenty-four flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
+API 3.2 accepts one optional `interaction` string inside each of the twenty-seven flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
 
 | Route | Choice 1 | Choice 2 | Choice 3 |
 | --- | --- | --- | --- |
@@ -239,8 +239,11 @@ API 3.2 accepts one optional `interaction` string inside each of the twenty-four
 | `tracker.status` | `inspect` shows one file and switches its detail with I | `shelf` browses two columns and opens file details | `commands` selects by number and focuses the recording action with R |
 | `calculator.main` | `preview` evaluates the draft before confirmation | `banks` switches tools with B and keeps digits in place | `recall` restores the last confirmed expression with Up |
 | `agenda.list` | `day` advances one day including empty dates | `week` steps by week and picks a day with 1–7 | `timeline` steps by calendar month and selects numbered entries |
+| `node_info.summary` | `inspect` switches between identity with radio readings and position | `pages` steps through identity, link and position | `numbered` opens one of three sections with 1–3 |
+| `music.player` | `transport` focuses pause and steps ten seconds with [ or ] | `shelf` opens the track picker with Q, without changing the playing track until selection | `jump` seeks to the start or quarter points with 0–3 |
+| `geocaching.list` | `inspect` reads one site and opens its hint with C | `pages` turns four-site pages and retains the selected cell where possible | `commands` uses 1–3 for sources and 4–7 for opening, hints, first and last |
 
-Only use routes listed by the target SDK. Tab5 does not export the calculator. A recording shortcut only focuses the control. Activation still requires a separate confirmation. The calculator clears recalled input with AC.
+In `targets.json`, find the object with the exact `profile` and choose only from its `interaction_routes` map. The global table in `capabilities.json` combines all environments. Tab5 omits the calculator, music player and geocaching. A missing entry cannot be enabled by changing the JSON. A recording shortcut only focuses the control. Activation still requires a separate confirmation. The calculator clears recalled input with AC.
 
 Use inbox controls inside the current search and channel. Navigation does not mark anything read. Unread threads stay newest first. A tie in backlog size selects the first match. If a live update empties the current tab, the view falls back to All. Keep the focused conversation by identity through updates. A background refresh must not dismiss Menu. Selecting an item and opening it are separate actions.
 

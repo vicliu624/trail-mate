@@ -121,6 +121,11 @@ static Adapter make_adapter(ChatMessageListScreen* screen)
     adapter.get_list_button = get_list_button;
     adapter.get_preferred_list_index = get_preferred_list_index;
     adapter.get_list_back_button = get_list_back_button;
+    adapter.on_menu_changed = [](void* ctx, bool open)
+    {
+        auto* owner = static_cast<ChatMessageListScreen*>(ctx);
+        if (owner && owner->isAlive()) owner->setInboxMenuOpen(open);
+    };
     return adapter;
 }
 

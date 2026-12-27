@@ -15,7 +15,8 @@ constexpr bool has_interactions(Route route)
            route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
            route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
            route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps ||
-           route == Route::Tracker || route == Route::Calculator || route == Route::Agenda;
+           route == Route::Tracker || route == Route::Calculator || route == Route::Agenda ||
+           route == Route::Node || route == Route::Music || route == Route::Geocaching;
 }
 } // namespace wire
 

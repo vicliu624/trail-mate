@@ -136,6 +136,9 @@ class SdkTests(unittest.TestCase):
             "tracker.status": ["inspect", "shelf", "commands"],
             "calculator.main": ["preview", "banks", "recall"],
             "agenda.list": ["day", "week", "timeline"],
+            "node_info.summary": ["inspect", "pages", "numbered"],
+            "music.player": ["transport", "shelf", "jump"],
+            "geocaching.list": ["inspect", "pages", "commands"],
         })
         self.assertFalse(spec["required"])
         self.assertEqual(spec["field"], "interaction")
@@ -163,6 +166,16 @@ class SdkTests(unittest.TestCase):
             self.assertEqual(item["id"], i)
             self.assertEqual(item["contract_sha256"], sdk.bundle.contract(profile).hex())
             self.assertEqual(item["required_routes"], [r["id"] for r in sdk.layout.registry(i)])
+            options = item["interaction_routes"]
+            self.assertEqual(len(options), {1: 27, 3: 27, 4: 27, 7: 24, 8: 27, 9: 27}.get(i, 0))
+            enabled = {r["route"] for r in sdk.layout.registry(i)}
+            modes = caps["layout"]["interaction"]
+            expected = {name: values for name, values in modes["routes"].items()
+                        if i in modes["supported_profile_ids"] and name in enabled}
+            self.assertEqual(options, expected)
+            if profile == "tab5_touch":
+                self.assertTrue(options.keys().isdisjoint({"music.player", "geocaching.list", "calculator.main"}))
+                self.assertIn("node_info.summary", options)
             capacity = 8 if i < 7 else 16
             self.assertEqual(item["installed_theme_record_capacity"], capacity)
             self.assertEqual(item["index_bytes"], 32 + 256 * capacity)

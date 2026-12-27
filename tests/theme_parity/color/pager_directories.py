@@ -11,9 +11,9 @@ from interactions import ROOT, SCENARIOS
 from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 
 PROFILES = ("pager_compact_lr1121", "pager_compact_sx1262")
-KEY_FRAMES = {3: 16, 5: 8, 6: 11, 7: 10, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7,
+KEY_FRAMES = {2: 6, 3: 16, 4: 6, 5: 8, 6: 11, 7: 10, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7, 50: 6,
               42: 17, 43: 8, 44: 11, 83: 12, 45: 6, 53: 8, 54: 7, 8: 12, 9: 5,
-              51: 12, 73: 8, 76: 12}
+              51: 12, 73: 8, 76: 12, 75: 8, 77: 8, 78: 12}
 DIRECTORIES = {name: data for name, data in SCENARIOS.items() if data[0] in KEY_FRAMES}
 
 
@@ -51,10 +51,14 @@ def capture(binary, flash, card, target, uid, page, device, mode):
     hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(target.glob("*.png"))}
     if device == "keys":
         expected = KEY_FRAMES[uid] + (mode if uid in (5, 46) else 0)
+        if uid == 4 and binary.name == "tdeck_full":
+            expected -= 1  # The T-Deck already opens in reading mode.
         assert len(hashes) == expected, (target, list(hashes))
         assert hashes[f"{uid}-start"] != hashes[f"{uid}-move"], target
     else:
         steps = {"entry", "wheel", "restore"}
+        if uid == 4:
+            steps.update(("read", "older", "newer"))
         if uid in (42, 43):
             steps.update(("press", "escape", "cancelled", "directory"))
         if uid == 42:

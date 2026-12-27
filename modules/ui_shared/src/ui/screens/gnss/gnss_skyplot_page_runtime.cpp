@@ -1067,15 +1067,28 @@ void apply_topbar_summary(const GnssStatus& st)
     {
         fix_text = "3D";
     }
-    // LVGL applies inline recolor spans after the normal label descriptor.
+    // LVGL applies inline recolor after the title's draw descriptor. On a
+    // header with its own ink (e.g. inverted paper), let the normal label
+    // renderer use the SDK-validated header pair for every field.
     using namespace ::ui::skin;
+    char buf[128];
+    const bool short_screen = s_layout.compact_layout && s_layout.screen_h <= 200;
+    const auto* recipe = design();
+    constexpr uint8_t palette_ink = 4;
+    if (recipe && recipe->header.ink != palette_ink)
+    {
+        const char* plain = short_screen                ? "S:%d/%d H:%.1f %s"
+                            : s_page_state->interaction ? "%d/%d   HDOP %.1f   %s"
+                                                        : "USE: %d/%d|HDOP: %.1f|FIX: %s";
+        snprintf(buf, sizeof(buf), plain, st.sats_in_use, st.sats_in_view, st.hdop, fix_text);
+        ::ui::widgets::top_bar_set_title(s_ui.top_bar, buf);
+        return;
+    }
     const unsigned long use_color = data_rgb(kColorText, &Palette::ink);
     const unsigned long hdop_color = data_rgb(kColorAmberDark, &Palette::warning);
     const unsigned long fix_color = (st.fix == GnssStatus::NOFIX) ? data_rgb(kColorWarn, &Palette::error)
                                                                   : data_rgb(kColorOk, &Palette::accent);
 
-    char buf[128];
-    const bool short_screen = s_layout.compact_layout && s_layout.screen_h <= 200;
     const char* format = s_page_state->interaction
                              ? "#%06lX %d/%d#   #%06lX HDOP %.1f#   #%06lX %s#"
                              : "#%06lX USE: %d/%d#|#%06lX HDOP: %.1f#|#%06lX FIX: %s#";
@@ -1427,7 +1440,7 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
              static_cast<unsigned long>(kColorText),
              static_cast<unsigned long>(kColorAmberDark),
              static_cast<unsigned long>(kColorTextDim));
-    ::ui::widgets::top_bar_set_title(s_ui.top_bar, title_buf);
+    ::ui::widgets::top_bar_set_title(s_ui.top_bar, ::ui::skin::design() ? "USE: --/--|HDOP: --|FIX: --" : title_buf);
     ::ui::widgets::top_bar_set_back_callback(
         s_ui.top_bar,
         [](void*)

@@ -6,6 +6,8 @@ A warm paper palette and pixel artwork accompany a paged launcher. Choose inbox 
 
 Move through the agenda a week at a time and choose a day with 1–7. Browse two columns of tracks. In Calculator, press B to change the available tools without disturbing the number keys. Tab5 omits Calculator.
 
+Browse three pages of node information, keep the current cell when turning a four-site cache page, and open the track shelf with Q. Moving around the shelf must leave playback alone until a track is confirmed.
+
 ## Edit this extension
 
 The extension ID is `grove.quest`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

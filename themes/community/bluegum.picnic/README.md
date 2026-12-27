@@ -6,6 +6,8 @@ An illustrated outdoor theme with pale blue surfaces, apricot focus and a single
 
 Try the daily agenda on a date with no entries. Step forward to the next date. In Tracker, inspect a single file with I. In Calculator, enter 12+3 and check the preview before committing it. Tab5 omits Calculator.
 
+On the node map, alternate between the radio summary and coordinates with I and P. Use C to read a cache hint directly and Escape to return to that site. During playback, [ and ] move ten seconds per press.
+
 ## Edit this extension
 
 The extension ID is `bluegum.picnic`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

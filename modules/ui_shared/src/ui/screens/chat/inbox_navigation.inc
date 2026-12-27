@@ -86,6 +86,18 @@ void ChatMessageListScreen::inbox_filter(std::vector<chat::ConversationMeta>& ro
         rows.erase(rows.begin(), start_read);
 }
 
+void ChatMessageListScreen::setInboxMenuOpen(bool open)
+{
+    auto* bar = inbox_strip();
+    if (!bar) return;
+    // Keep the row height and active filter while the menu covers the strip.
+    // A delivery can change the unread controls before the menu is closed.
+    if (open)
+        lv_buttonmatrix_set_button_ctrl_all(bar, LV_BUTTONMATRIX_CTRL_HIDDEN);
+    else
+        lv_buttonmatrix_clear_button_ctrl_all(bar, LV_BUTTONMATRIX_CTRL_HIDDEN);
+}
+
 void ChatMessageListScreen::inbox_action(unsigned id)
 {
     using interaction::Inbox;
@@ -94,7 +106,8 @@ void ChatMessageListScreen::inbox_action(unsigned id)
         ::ui::components::floating_search_box::is_open(search_box_)) return;
     const auto mode = interaction::inbox();
     if (id >= (mode == Inbox::Preview ? 1U : 3U) ||
-        lv_buttonmatrix_has_button_ctrl(bar, id, LV_BUTTONMATRIX_CTRL_DISABLED)) return;
+        lv_buttonmatrix_has_button_ctrl(bar, id, LV_BUTTONMATRIX_CTRL_DISABLED) ||
+        lv_buttonmatrix_has_button_ctrl(bar, id, LV_BUTTONMATRIX_CTRL_HIDDEN)) return;
     if (mode == Inbox::Tiles)
     {
         if (lv_buttonmatrix_has_button_ctrl(bar, id, LV_BUTTONMATRIX_CTRL_CHECKED)) return;

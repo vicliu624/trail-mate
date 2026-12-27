@@ -1,7 +1,7 @@
 {
   "profile": "pager_compact_lr1121",
   "theme": "wasteland.rad09",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "display": "rgb",
   "palette": {
     "canvas": "#160F08",
@@ -901,7 +901,8 @@
         {
           "slot": "node_info.location"
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "agenda.list": {
       "type": "column",
@@ -933,7 +934,8 @@
         {
           "slot": "music.player.controls"
         }
-      ]
+      ],
+      "interaction": "jump"
     },
     "geocaching.list": {
       "type": "column",
@@ -949,7 +951,8 @@
         {
           "slot": "geocaching.list.actions"
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "overlay.toast": "native",
     "overlay.ping": {
@@ -1897,7 +1900,8 @@
         {
           "slot": "node_info.identity"
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "agenda.list": {
       "type": "column",
@@ -1929,7 +1933,8 @@
         {
           "slot": "music.player.content"
         }
-      ]
+      ],
+      "interaction": "jump"
     },
     "geocaching.list": {
       "type": "column",
@@ -1945,7 +1950,8 @@
         {
           "slot": "geocaching.list.items"
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "overlay.ping": {
       "type": "column",

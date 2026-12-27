@@ -154,6 +154,10 @@ def targets():
                 "grid": {"max_columns": columns, "max_rows": rows,
                          "multi_column_max_rows": 4 if term[7] else rows},
                 "required_routes": [r["id"] for r in routes],
+                "interaction_routes": {
+                    r["route"]: choices for r in routes
+                    if (choices := layout.interaction_options(number, r, custom=True))
+                },
                 "installed_theme_record_capacity": capacity, "index_bytes": len(index),
                 "fixtures": records,
             })

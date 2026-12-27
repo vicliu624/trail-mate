@@ -6,6 +6,8 @@ An amber instrument display with a vertical command list. Jump to the largest un
 
 Step through calendar months and open an entry by number. In Tracker, use F to locate another file format and R to focus the recording control before confirming it. In Calculator, use Up to recall the previous expression. Tab5 omits Calculator.
 
+Select node data with 1–3. In Geocaching, 1–3 change the source, 4 opens the selected cache, 5 opens the hint, 6 and 7 jump to the ends. On the player, 0–3 seek to the beginning or a quarter boundary. The highlighted button indicates focus. The bar shows actual progress.
+
 ## Edit this extension
 
 The extension ID is `wasteland.rad09`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

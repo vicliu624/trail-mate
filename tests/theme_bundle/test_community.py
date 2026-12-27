@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import theme_author as author
+import theme_layout as layout
 
 LIBRARY = ROOT / "themes/community"
 PAGER = {"pager_compact_lr1121", "pager_compact_sx1262"}
@@ -34,6 +35,16 @@ class CommunityThemeTests(unittest.TestCase):
                     self.assertEqual((data["theme"], data["profile"]), (identity, profile))
                     versions.add(data["version"])
                     author.theme_profiles.compile_profile(profile, True, data, external=True)
+                    number = author.theme_profiles.PROFILES.index(profile) + 1
+                    for route in layout.registry(number):
+                        choices = layout.interaction_options(number, route, custom=True)
+                        if not choices:
+                            continue
+                        name = route["route"]
+                        primary = data["layouts"][name]
+                        for page in (primary, data["alternate"].get(name, primary)):
+                            self.assertIsInstance(page, dict, (identity, profile, name))
+                            self.assertIn(page.get("interaction"), choices, (identity, profile, name))
                 self.assertEqual(len(versions), 1)
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "PNG source tests require Pillow")

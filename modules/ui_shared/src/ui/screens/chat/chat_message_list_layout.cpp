@@ -283,6 +283,27 @@ void settle_tile_page(lv_event_t* event)
     if (previous) lv_obj_scroll_to_y(panel, current + (previous < next ? -previous : next), LV_ANIM_OFF);
 }
 
+int ledger_row_height(lv_obj_t* panel)
+{
+    const int minimum = ::ui::page_profile::current().large_touch_hitbox ? 44 : 27;
+    const int available = lv_obj_get_content_height(panel);
+    return std::max(minimum, available / std::max(1, available / minimum));
+}
+
+void fit_ledger_rows(lv_event_t* event)
+{
+    auto* panel = lv_event_get_current_target_obj(event);
+    if (lv_event_get_target_obj(event) != panel) return;
+    const auto height = ledger_row_height(panel);
+    const auto count = lv_obj_get_child_count(panel);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        auto* item = lv_obj_get_child(panel, i);
+        if (lv_obj_check_type(item, &lv_obj_class) && lv_obj_has_flag(item, LV_OBJ_FLAG_CLICKABLE))
+            lv_obj_set_style_min_height(item, height, 0);
+    }
+}
+
 lv_obj_t* create_list_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
@@ -307,6 +328,8 @@ lv_obj_t* create_list_panel(lv_obj_t* parent)
     }
     if (mode == interaction::Inbox::Tiles || mode == interaction::Inbox::Ledger)
         lv_obj_set_style_pad_row(panel, 0, 0);
+    if (mode == interaction::Inbox::Ledger)
+        lv_obj_add_event_cb(panel, fit_ledger_rows, LV_EVENT_SIZE_CHANGED, nullptr);
     return panel;
 }
 
@@ -339,7 +362,8 @@ MessageItemWidgets create_message_item(lv_obj_t* parent)
         lv_obj_set_size(w.btn, tiles ? LV_PCT(50) : LV_PCT(100), tiles ? LV_PCT(50) : LV_SIZE_CONTENT);
         if (!tiles)
         {
-            const auto height = ::ui::page_profile::current().large_touch_hitbox ? 44 : (ledger ? 27 : 30);
+            const auto height = ledger ? ledger_row_height(parent)
+                                       : (::ui::page_profile::current().large_touch_hitbox ? 44 : 30);
             lv_obj_set_style_min_height(w.btn, height, 0);
         }
         lv_obj_set_style_pad_hor(w.btn, tiles ? 4 : 6, 0);
