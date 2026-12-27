@@ -104,7 +104,11 @@ static void subpage(int route, std::string state)
 #if !defined(ARDUINO_T_WATCH_S3)
     if (route == 31 || route == 33 || route == 37 || route == 38) return system_fixture(route);
     if (route == 35 || route == 36 || route == 81 || route == 82) return overlay_fixture(route);
-    if (route == 39 || route == 40) return input_fixture(route);
+    if (route == 39 || route == 40)
+    {
+        input_fixture(route);
+        return;
+    }
     if (route == 80) return toast_fixture(state);
 #endif
     if (route == 41 || (route >= 58 && route <= 63) || route == 79)
@@ -198,6 +202,15 @@ static void settle()
     lv_refr_now(display);
 }
 
+#include "candidate_steps.inc"
+#include "ime_steps.inc"
+void populate_route_detail();
+int route_detail_state();
+int gps_status_state();
+void gps_status_fix(bool valid);
+lv_point_t route_switch_position(int);
+lv_point_t gps_instrument_position(int);
+
 // Drive actual LVGL devices on the production pages. Never change focus
 // or scroll offsets here. Record a frame and the active control after each step.
 static void page_input(int route, int mode, const std::string& out, bool wheel)
@@ -224,6 +237,25 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     }
     if (route == 54) network_reader_fixture();
     if (route == 8 || route == 9) populate_extensions(route);
+    lv_obj_t* draft = nullptr;
+    if (route == 5 || route == 46) draft = input_fixture(route);
+    if (route == 39 || route == 40)
+    {
+        draft = input_fixture(route);
+        if (route == 39)
+        {
+            lv_textarea_set_cursor_pos(draft, 5);
+            click("EN");
+        }
+    }
+    if (route == 48)
+    {
+        populate_route_detail();
+        native_keyboard_input('v', 1);
+        native_tick(48);
+        native_keyboard_input('v', 0);
+    }
+    if (route == 49) subpage(49, "position");
     settle();
     auto* first = lv_group_get_focused(input_group());
     const auto y_start = route == 4 ? chat_scroll_y() : 0;
@@ -262,6 +294,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     };
     if (wheel)
     {
+        const auto wheel_page = native_page_value();
         const bool contact = route == 42 || route == 43;
         const int selected = contact ? contact_index() : -1;
         assert(first);
@@ -299,10 +332,116 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
             key(LV_KEY_ESC, "directory");
             assert(contact_view() == 0 && contact_index() == selected);
         }
-        assert(native_page_value() == original);
+        assert(native_page_value() == wheel_page);
         return;
     }
     save("start");
+    if (route == 5 || route == 46)
+    {
+        auto* bar = draft_editor->getActionBar();
+        const auto focus = []
+        { return lv_group_get_focused(input_group()); };
+        assert(first == draft && lv_obj_is_visible(bar) == (mode == 3));
+        auto text = draft_editor->getText();
+        key(LV_KEY_LEFT, "cursor");
+        const auto pos = lv_textarea_get_cursor_pos(draft);
+        assert(pos == text.size() - 1);
+        text.insert(pos, "1");
+        key('1', "type");
+        assert(draft_editor->getText() == text && lv_textarea_get_cursor_pos(draft) == pos + 1);
+        key(ui::input::kControlEnter, "move");
+        auto* control = focus();
+        assert(control && control != draft && lv_obj_is_visible(bar));
+        assert(lv_obj_is_visible(draft) == (mode != 2));
+        assert(draft_sent == 0 && draft_other == 0);
+        if (mode == 2)
+        {
+            auto* panel = static_cast<lv_obj_t*>(lv_obj_get_user_data(control));
+            assert(panel && lv_obj_is_visible(panel));
+            key(LV_KEY_DOWN, "read");
+            assert(lv_obj_get_scroll_y(panel) > 0 || !lv_obj_get_scroll_bottom(panel));
+        }
+        key(LV_KEY_ESC, "resume");
+        assert(focus() == draft && draft_editor->getText() == text);
+        assert(lv_textarea_get_cursor_pos(draft) == pos + 1 && !draft_sent && !draft_other);
+        lv_area_t box{};
+        lv_obj_get_coords(control, &box);
+        touch((box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2, "tap");
+        if (mode == 3) key(ui::input::kControlEnter, "rail");
+        assert(focus() == control && lv_obj_is_visible(bar));
+        auto* send = owner(bar, "Send");
+        assert(send && lv_obj_is_visible(send));
+        if (mode == 3)
+        {
+            key('2', "aux");
+            assert(focus() == (route == 46 ? owner(bar, "Position") : control));
+            key('1', "select");
+        }
+        else
+        {
+            key(LV_KEY_RIGHT, "select");
+            if (focus() != send && route == 46) key(LV_KEY_RIGHT, "select");
+            if (focus() != send) key(LV_KEY_RIGHT, "select");
+        }
+        assert(focus() == send && !draft_sent && !draft_other);
+        key(LV_KEY_ENTER, "send");
+        assert(draft_sent == 1 && !draft_other && draft_editor->getText() == text);
+        return;
+    }
+    if (route == 40)
+    {
+        candidate_steps(mode, draft, key, touch);
+        return;
+    }
+    if (route == 39) return ime_steps(mode, draft, key, touch);
+    if (route == 48)
+    {
+        assert(route_detail_state() == 1);
+        key(mode == 1 ? 'p' : mode == 2 ? LV_KEY_RIGHT
+                                        : '2',
+            "move");
+        assert(route_detail_state() == (mode == 1 ? 3 : 2));
+        key(mode == 1 ? LV_KEY_ESC : mode == 2 ? LV_KEY_LEFT
+                                               : '1',
+            "previous");
+        assert(route_detail_state() == 1);
+        key(LV_KEY_ESC, "close");
+        assert(route_detail_state() == 0 && native_page_value() == original);
+        auto point = route_switch_position(2);
+        touch(point.x, point.y, "photo");
+        assert(route_detail_state() == 2);
+        point = route_switch_position(1);
+        touch(point.x, point.y, "elevation");
+        assert(route_detail_state() == (mode == 1 ? 3 : 1));
+        key(LV_KEY_ESC, "undo");
+        assert(route_detail_state() == (mode == 1 ? 2 : 0));
+        return;
+    }
+    if (route == 49)
+    {
+        assert(gps_status_state() == 1);
+        key(LV_KEY_DOWN, "move");
+        assert(gps_status_state() == 2);
+        key(LV_KEY_UP, "previous");
+        assert(gps_status_state() == 1);
+        key(mode == 1 ? LV_KEY_ENTER : mode == 2 ? LV_KEY_RIGHT
+                                                 : '3',
+            "detail");
+        const int active = gps_status_state();
+        assert(active == (mode == 1 ? 0 : mode));
+        gps_status_fix(false);
+        settle();
+        save("lost");
+        assert(gps_status_state() == active);
+        gps_status_fix(true);
+        settle();
+        save("recovered");
+        assert(gps_status_state() == active);
+        const auto point = gps_instrument_position(mode == 3 ? 1 : 2);
+        touch(point.x, point.y, "instrument");
+        assert(gps_status_state() == (mode == 1 ? 2 : 1));
+        return;
+    }
     if (route == 8)
     {
         assert(extension_probe() == 0);

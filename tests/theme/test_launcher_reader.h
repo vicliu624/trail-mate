@@ -135,14 +135,30 @@ void check_launcher_reader(Record header, wire::Entry* entries)
             route == Route::SettingsList || route == Route::SkyPlot || route == Route::Contacts ||
             route == Route::Contact || route == Route::Team || route == Route::TeamMembers || route == Route::Member ||
             route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
-            route == Route::ExtensionsDetail)
+            route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
+            route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps)
         {
             ++interactions;
+            const bool editor = route == Route::ChatCompose || route == Route::TeamCompose;
+            for (uint8_t gap = 0; gap <= 8; ++gap)
+            {
+                for (uint8_t flags = 1; flags <= (editor ? 7 : 3); flags += 2)
+                {
+                    for (uint8_t mode = 0; mode <= 3; ++mode)
+                    {
+                        LayoutDirectory active{};
+                        const Layout flow{1, mode, gap, flags};
+                        active.put(route, flow);
+                        const auto actual = active.get(route);
+                        assert(!std::memcmp(&actual, &flow, sizeof(flow)));
+                    }
+                }
+            }
             for (uint8_t mode : {1, 2, 3})
             {
-                entry.primary = {1, mode, 8, 3};
+                entry.primary = {1, mode, 8, uint8_t(editor ? 7 : 3)};
                 check(4, grid, grid, supported);
-                entry.alternate = {1, uint8_t(4 - mode), 0, 1};
+                entry.alternate = {1, uint8_t(4 - mode), 0, uint8_t(editor ? 5 : 1)};
                 check(4, rail, list, supported);
                 entry.primary = {};
                 check(4, {}, {}, supported);
@@ -155,7 +171,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
                 entry = original;
             }
             for (const auto bad : {Layout{1, 4, 0, 1}, Layout{1, 255, 2, 3}, Layout{2, 1, 0, 1},
-                                   Layout{1, 1, 0, 5}, Layout{1, 1, 0, 0}, Layout{1, 2, 9, 3}})
+                                   Layout{1, 1, 0, uint8_t(editor ? 9 : 5)}, Layout{1, 1, 0, 0}, Layout{1, 2, 9, 3}})
             {
                 entry.alternate = bad;
                 check(4, rail, list, false);
@@ -168,7 +184,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         }
         entry = original;
     }
-    if (supported) assert(interactions == 14);
+    if (supported) assert(interactions == 20);
     if (!supported) return;
 
     const uint8_t columns = profile == 1 ? 4 : 6;

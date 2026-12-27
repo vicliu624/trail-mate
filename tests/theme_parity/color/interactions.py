@@ -15,6 +15,12 @@ from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 PROFILE = "tdeck_full"
 # Route, simulator page, required interactions in wire order.
 SCENARIOS = {
+    "chat.compose": (5, 7, ("focus", "review", "commands")),
+    "team.compose": (46, 7, ("focus", "review", "commands")),
+    "input.ime": (39, 7, ("inline", "palette", "shortcuts")),
+    "input.candidates": (40, 7, ("ribbon", "matrix", "numbered")),
+    "map.route_detail": (48, 15, ("inline", "atlas", "layers")),
+    "gps.status": (49, 15, ("inspect", "instruments", "console")),
     "gps.sky_plot": (50, 1, ("inspect", "scope", "signals")),
     "map.workspace": (2, 15, ("floating", "palette", "rail")),
     "chat.inbox": (3, 5, ("preview", "tiles", "ledger")),
@@ -73,7 +79,8 @@ def exercise(media, build, out):
                         subprocess.run([build / PROFILE, "design", str(page), target, str(uid), f"probe-{mode + 1}"],
                                        cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=40)
                 hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.glob("*.png")}
-                expected = {4: 5, 8: 6, 9: 5, 42: 11, 43: 8,
+                expected = {5: 8 + mode, 46: 8 + mode, 39: 16, 40: 16, 48: 7, 49: 7,
+                            4: 5, 8: 6, 9: 5, 42: 11, 43: 8,
                             44: 11, 45: 6, 83: 8, 53: 5, 54: 7}
                 assert len(hashes) == expected.get(uid, 6), (uid, mode, list(hashes))
                 assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]

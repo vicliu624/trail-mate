@@ -11,7 +11,8 @@ from interactions import ROOT, SCENARIOS
 from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 
 PROFILES = ("pager_compact_lr1121", "pager_compact_sx1262")
-KEY_FRAMES = {42: 11, 43: 8, 44: 11, 83: 8, 45: 6, 53: 5, 54: 7, 8: 6, 9: 5}
+KEY_FRAMES = {5: 8, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7,
+              42: 11, 43: 8, 44: 11, 83: 8, 45: 6, 53: 5, 54: 7, 8: 6, 9: 5}
 DIRECTORIES = {name: data for name, data in SCENARIOS.items() if data[0] in KEY_FRAMES}
 
 
@@ -48,7 +49,8 @@ def capture(binary, flash, card, target, uid, page, device, mode):
                            cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=40)
     hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(target.glob("*.png"))}
     if device == "keys":
-        assert len(hashes) == KEY_FRAMES[uid], (target, list(hashes))
+        expected = KEY_FRAMES[uid] + (mode if uid in (5, 46) else 0)
+        assert len(hashes) == expected, (target, list(hashes))
         assert hashes[f"{uid}-start"] != hashes[f"{uid}-move"], target
     else:
         steps = {"entry", "wheel", "restore"}

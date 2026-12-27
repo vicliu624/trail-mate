@@ -54,7 +54,7 @@ python3 tests/theme_parity/color/interactions.py run --build "$proof/flow-build"
 ```
 
 Use an absolute path for `proof`. A build pinned to other media rejects these
-packages. Each run needs a fresh output directory. The 84 cases cover T-Deck
+packages. Each run needs a fresh output directory. The 120 cases cover T-Deck
 keypad and pointer events, a populated inbox, long and failed messages,
 settings movement, map tools and Sky Plot selection. The sky test also clears
 and reorders the receiver snapshot. Check `interactions.json` and the per-step
@@ -70,10 +70,20 @@ The extension checks assert the initial Back focus, disabled installation of an
 incompatible package and return to the original ID. They never perform an
 install. Use the separate lifecycle test for the Theme entry in Extensions.
 
+Chat and team editors count local send intents without a transmitter. Check
+typing in the middle of a draft, opening actions, restoring the caret and
+confirming exactly once. IME steps include pointer selection, Escape, outside
+dismissal and ordinary numeric typing after closing the chooser. Check actual
+symbol and emoji glyphs on the resulting images. The simulator needs MEMFS
+and compressed font support for the same bundled fonts as firmware. Route
+probes check layer history and unchanged map geometry with offline photo
+placeholders. GPS steps keep the selected instrument across loss and recovery.
+
 ### Pager keyboard and encoder
 
 Use the same Linux toolchain with fresh absolute paths. The Pager test builds
 separate signed packages for the two radio profiles. It covers those nine routes
+and the six editor, input, route and GPS scenarios
 with three modes, two slots and both input devices.
 
 ```sh
@@ -85,7 +95,7 @@ python3 tests/theme_parity/color/pager_directories.py run --media "$proof/pager-
   --build "$proof/pager-build" --out "$proof/pager-frames"
 ```
 
-The 216 cases write `pager_directories.json` and per-step PNGs. Turning and
+The 360 cases write `pager_directories.json` and per-step PNGs. Turning and
 reversing the wheel must restore focus. Contacts also checks pressing, backing
 out and returning to the original peer in editing mode. The two radios must
 match for each mode and input sequence. Keyboard and wheel runs must agree

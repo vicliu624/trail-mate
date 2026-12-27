@@ -34,7 +34,15 @@ python3 -B tests/theme_parity/report.py --color "$proof/frames" --compact "$work
 
 Repeat `--author /path/to/profiles /path/to/images` on the runtime command to exercise independently owned custom sources with a disposable common trust pair. The report command requires Pillow and NumPy. It independently checks the stored PNGs against raw frame hashes. The monochrome display check uses the archived RGB565 buffers and validates the thresholded previews separately.
 
-## Observed host evidence
+## API 3.2 follow-up
+
+The original user rejected themes that only change color, chrome or the launcher. Test a task with the same palette and the same data in all three modes. The [interaction audit](theme-interaction-audit.md) identifies 21 input routes including the launcher, 37 placement-only routes and four fixed contracts across six color targets. Read the exported route choices before generating JSON. Older builds with a smaller 3.2 mode table will reject newly assigned nonzero modes. Integrate the SDK and firmware readers together.
+
+Run the [color recipes](../../tests/theme_parity/color/README.md) on fresh media. The latest run passed 120 T-Deck sequences and 360 Pager sequences, including editor, IME, symbol and emoji selection, map layers and GPS instruments. The native replica matched 419 of 437 color frame pairs exactly. The 18 others differed only in the active release name and matched with identical labels. The signed T-Deck lifecycle also passed across three fresh processes. No real wireless message, photo load, firmware install or hardware input is implied.
+
+The signed T-Deck image measured 4,814,784 bytes with 1,476,672 bytes of OTA space remaining. The image grew by 11,280 bytes from the preceding directory build and remains 283,424 bytes below the original ordinary build. Static RAM stayed at 97,876 bytes, IRAM at 72,283 bytes and the active directory at 92 bytes. Modal controls and draft previews allocate temporary objects. Device peak heap, power and latency remain open. The following evidence and budget table describe the earlier API 3.1 checkpoint.
+
+## Original host evidence
 
 - 31 bundle and author tests, 5 SDK tests, 5 profile tests, the locale validator, extension action harness, nine-profile store fault tests, signed LVGL runtime tests and mixed-card isolation passed.
 - All nine fresh native releases passed boot, directory and asset checks, including all 40 image slots, scaled image comparisons, media loss, deliberately truncated logo and layout, and installation through removal. A separate native palette edit changed live pixels without changing the panel radius. The tested firmware trust header preceded the new releases.

@@ -111,10 +111,16 @@ class SdkTests(unittest.TestCase):
             "network.detail": ["reading", "pages", "commands"],
             "extensions.list": ["preview", "tiles", "ledger"],
             "extensions.detail": ["inspect", "pages", "commands"],
+            "chat.compose": ["focus", "review", "commands"],
+            "team.compose": ["focus", "review", "commands"],
+            "input.ime": ["inline", "palette", "shortcuts"],
+            "input.candidates": ["ribbon", "matrix", "numbered"],
+            "map.route_detail": ["inline", "atlas", "layers"],
+            "gps.status": ["inspect", "instruments", "console"],
         })
         self.assertFalse(spec["required"])
         self.assertEqual(spec["field"], "interaction")
-        self.assertEqual(spec["kinds"], ["Row", "Column"])
+        self.assertEqual(spec["kinds"], ["Row", "Column", "Editor"])
         self.assertEqual(spec["variants"], ["layouts", "alternate"])
         self.assertEqual(spec["appearance"], "custom")
         self.assertEqual(spec["supported_profile_ids"], [1, 3, 4, 7, 8, 9])

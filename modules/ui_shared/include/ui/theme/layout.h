@@ -38,9 +38,9 @@ struct Layout
     constexpr uint8_t rows() const { return height; }
     constexpr uint8_t gap() const { return spacing; }
     constexpr bool reverse() const { return (flags & 2) != 0; }
-    // Only a validated row or column can own an interaction mode. The
+    // Only a validated row, column or editor can own an interaction mode. The
     // dashboard uses the same wire byte for its visible row count.
-    constexpr uint8_t interaction() const { return (flags == 1 || flags == 3) ? height : 0; }
+    constexpr uint8_t interaction() const { return (flags & 1) && flags <= 7 ? height : 0; }
     // The editor and activation contracts reserve positions 2 and 3 for
     // their action pair. Only visual order changes, never action ownership.
     constexpr uint8_t rank(uint8_t slot) const

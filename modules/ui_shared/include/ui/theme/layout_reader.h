@@ -12,7 +12,8 @@ constexpr bool has_interactions(Route route)
            route == Route::ChatConversation || route == Route::SettingsList || route == Route::Contacts ||
            route == Route::Contact || route == Route::Team || route == Route::TeamMembers || route == Route::Member ||
            route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
-           route == Route::ExtensionsDetail;
+           route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
+           route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps;
 }
 } // namespace wire
 
@@ -22,8 +23,9 @@ struct LayoutDirectory
 {
     // Dashboard has 6 * 5 * 7 grid combinations. Its kind occupies the
     // unused route-zero byte. Single-row rails need only 8 * 7 codes.
-    // Interaction routes have one fixed column and no action pair. Reuse
-    // bits 2 and 3 of their low nibble. Other flows keep the old encoding.
+    // Each interactive flow has one column. Its low nibble stores two order
+    // bits and two mode bits. Offset the whole code by one to reserve zero
+    // for native layout even when the gap and both orders are zero.
     uint8_t words[unsigned(Route::Count)]{};
     // Only the active directory owns a destination. Browsing a candidate
     // validates the same data but cannot change the running presentation.
@@ -41,7 +43,7 @@ struct LayoutDirectory
         }
         else if (value.native()) word = 0;
         else if (wire::has_interactions(route))
-            word = uint8_t(value.flags | (value.interaction() << 2) | (value.spacing << 4));
+            word = uint8_t(1 + (value.flags >> 1) + (value.interaction() << 2) + (value.spacing << 4));
         else
             word = uint8_t(value.flags | ((value.width - 1) << 3) | (value.spacing << 4));
     }
@@ -58,7 +60,10 @@ struct LayoutDirectory
             return {uint8_t(1 + code % 6), uint8_t(2 + code / 6 % 5), uint8_t(code / 30), words[0]};
         }
         if (wire::has_interactions(route))
-            return {1, uint8_t((w >> 2) & 3), uint8_t(w >> 4), uint8_t(w & 3)};
+        {
+            const unsigned code = w - 1;
+            return {1, uint8_t((code >> 2) & 3), uint8_t(code >> 4), uint8_t(1 | ((code & 3) << 1))};
+        }
         return {uint8_t(1 + ((w >> 3) & 1)), 0, uint8_t(w >> 4), uint8_t(w & 7)};
     }
 };
@@ -123,7 +128,7 @@ inline bool legal(Layout value, Kind kind, unsigned profile, unsigned version = 
         return value.width <= columns && value.height >= 2 && value.height <= rows;
     }
     const bool actions = kind == Kind::Editor || kind == Kind::Actions;
-    if (value.height && (version != 4 || !custom_profile(profile) || actions || value.height > 3 ||
+    if (value.height && (version != 4 || !custom_profile(profile) || kind == Kind::Actions || value.height > 3 ||
                          !has_interactions(route) || rules[unsigned(route)].kind != kind))
         return false;
     return (value.flags & 1) && value.flags <= (actions ? 7 : 3) &&

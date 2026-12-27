@@ -28,6 +28,12 @@ INTERACTIONS = {
     "network.detail": ("reading", "pages", "commands"),
     "extensions.list": ("preview", "tiles", "ledger"),
     "extensions.detail": ("inspect", "pages", "commands"),
+    "chat.compose": ("focus", "review", "commands"),
+    "team.compose": ("focus", "review", "commands"),
+    "input.ime": ("inline", "palette", "shortcuts"),
+    "input.candidates": ("ribbon", "matrix", "numbered"),
+    "map.route_detail": ("inline", "atlas", "layers"),
+    "gps.status": ("inspect", "instruments", "console"),
 }
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")
@@ -121,7 +127,7 @@ def dashboard_modes(record):
 
 
 def interaction_options(number, route, *, custom):
-    if (custom and route["kind"] in ("Row", "Column")
+    if (custom and route["kind"] in ("Row", "Column", "Editor")
             and MASKS["standard"] & (1 << (number - 1))):
         return INTERACTIONS.get(route["route"], ())
     return ()

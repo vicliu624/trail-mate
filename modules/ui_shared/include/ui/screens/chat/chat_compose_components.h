@@ -79,6 +79,10 @@ class ChatComposeScreen
     Impl* impl_ = nullptr;
 
     void init_topbar();
+    void prepare_editor();
+    void show_editor_tools(bool open);
+    static void on_editor_control(lv_event_t* e);
+    bool editor_key(lv_obj_t* target, uint32_t key);
     void refresh_len();
     void syncFocusOrder(bool focus_ime = false);
     void schedule_action_async(ActionIntent intent);

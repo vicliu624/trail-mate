@@ -211,7 +211,7 @@ Reference tokens by name, never by numeric index or inline hex inside a surface.
 
 ## Page interaction
 
-API 3.2 accepts one optional `interaction` string inside each of the fourteen flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
+API 3.2 accepts one optional `interaction` string inside each of the twenty flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
 
 | Route | Choice 1 | Choice 2 | Choice 3 |
 | --- | --- | --- | --- |
@@ -229,6 +229,16 @@ API 3.2 accepts one optional `interaction` string inside each of the fourteen fl
 | `network.detail` | `reading` starts without tools and steps by part of a screen | `pages` turns a full viewport | `commands` steps one line with navigation shortcuts |
 | `extensions.list` | `preview` expands a package summary | `tiles` browses a grid with version and size | `ledger` pages through sizes, names and states |
 | `extensions.detail` | `inspect` scrolls continuous sections above the actions | `pages` turns sections with left/right or touch | `commands` keeps actions in a separate column |
+| `chat.compose` | `focus` opens an action tray | `review` replaces the editor with a scrollable draft preview | `commands` keeps a numbered side column |
+| `team.compose` | `focus` reveals team actions in place | `review` shows the text under the team name | `commands` adds the available auxiliary action to the column |
+| `input.ime` | `inline` opens a single row | `palette` opens a compact grid | `shortcuts` accepts digit choices while open |
+| `input.candidates` | `ribbon` scrolls one band of choices | `matrix` pages a two-dimensional set | `numbered` selects the displayed item by digit |
+| `map.route_detail` | `inline` can keep both layers open | `atlas` changes tabs with left/right | `layers` selects elevation or photos with 1 or 2 |
+| `gps.status` | `inspect` expands coordinates or satellites | `instruments` changes the instrument under a fixed fix indicator | `console` selects a live row with 1–6 |
+
+Chat and team are independent Editor routes. The latter applies to TEAM with peer zero. Preserve the nested Send and Cancel pair. Reversing the flow swaps the side column or the action row relative to the field. The firmware keeps the auxiliary action between Send and Cancel. Ctrl+Enter opens or leaves the chosen controls. In review, up/down scroll the draft. Escape returns to the same text and caret. In the command column 1, 2 and 0 focus Send, the available auxiliary action and Cancel. Confirm separately. The field accepts digits as text. A held voice button retains its press and release events. With no interaction specified, Ctrl+Enter keeps the existing send shortcut.
+
+The input chooser applies to compatible IME toolbars. Password entry keeps the protected controls. Symbols and emoji use the candidate mode, including category selection. It does not change the Pinyin dictionary. Use Escape to dismiss and check that the caret is restored. Route tools require a loaded route. With both layers open, Escape closes the most recent one first. GPS presentation must preserve current values, including loss of fix.
 
 Select each list and detail independently. With a hardware keyboard, use I in Contacts to inspect a peer and Enter to open actions. In Team, digits focus a command. Enter invokes the existing action, including any confirmation. In the Network reader, T toggles tools. In Extensions, Back receives focus before package actions. Inspect uses up/down to scroll and left/right for actions. Pages uses left/right to change sections and up/down for content and actions. Commands uses left/right to read and up/down to select actions. These are ordinary extension catalog views. Theme selection, install checks and device filtering remain separate firmware responsibilities. A theme cannot offer itself on an unsupported device.
 

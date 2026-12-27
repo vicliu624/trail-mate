@@ -4,22 +4,28 @@ This source review covers theme API 3.2. The inventory uses `scripts/theme_sdk.p
 
 | Profile number | Target | Routes | Input mode | Layout | Style only | No consumer found | Fixed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | tdeck_full | 61 | 15 | 42 | 0 | 0 | 4 |
-| 3 | pager_compact_sx1262 | 61 | 15 | 42 | 0 | 0 | 4 |
-| 4 | pager_compact_lr1121 | 61 | 15 | 42 | 0 | 0 | 4 |
-| 7 | tab5_touch | 59 | 15 | 40 | 0 | 0 | 4 |
-| 8 | p4_tft_touch | 62 | 15 | 43 | 0 | 0 | 4 |
-| 9 | p4_amoled_touch | 62 | 15 | 43 | 0 | 0 | 4 |
-| All | Distinct union | 62 | 15 | 43 | 0 | 0 | 4 |
+| 1 | tdeck_full | 61 | 21 | 36 | 0 | 0 | 4 |
+| 3 | pager_compact_sx1262 | 61 | 21 | 36 | 0 | 0 | 4 |
+| 4 | pager_compact_lr1121 | 61 | 21 | 36 | 0 | 0 | 4 |
+| 7 | tab5_touch | 59 | 21 | 34 | 0 | 0 | 4 |
+| 8 | p4_tft_touch | 62 | 21 | 37 | 0 | 0 | 4 |
+| 9 | p4_amoled_touch | 62 | 21 | 37 | 0 | 0 | 4 |
+| All | Distinct union | 62 | 21 | 37 | 0 | 0 | 4 |
 
 ## Scope
 
-- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 14 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. The other 43 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
+- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 20 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. The other 37 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
 - Layout means the implementation can reposition at least one existing element. This includes a moved label or header. Counts do not imply whole-page redesigns. Result capacity in probe views and scrolling in diagnostics can affect interaction indirectly.
 - All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly settings filters, Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
 - Styling is shared across routes through `modules/ui_shared/include/ui/theme/design_style.h` and `draw_bindings.h`. Colors, strokes, icons, decorative meters and bubble tails do not create new input. `chat_conversation_components.cpp::arrange_content` and `create_meta_chip` also affect metadata order and sender initials.
 - `scripts/theme_layout.py::compile_page` keeps standard flow axes and atomic slot groups. Only `chat.compose`, `team.compose` and `themes.activate` expose pairs with independent visual order. Check `screens/chat/chat_compose_layout.cpp` and `chat_compose_components.cpp::syncFocusOrder`, plus `screens/extensions/extensions_page_runtime.cpp::sync_focus_group`. The firmware owns the focus groups in both variants.
 - Fixed entries require native placement. The foreground overlay routes share `widgets/busy_overlay.cpp::arrange`. Settings dialogs use `modules/ui_shared/include/ui/screens/settings/settings_modal_layout.h`.
+
+## Interaction review
+
+The same-palette checks reject identical entry screens across modes within one route. They also replay keypad and pointer actions and compare transitions across packages. They cannot detect excessive reuse between different routes. Inbox, settings, contacts, team members, network and extension lists still share the expanded row, two-column and compact row patterns. Evaluate the task on each page. For example, jumping to an unread conversation, finding a nearby peer and comparing two package sizes have different success criteria.
+
+The draft review starts at the first line. A long draft may require scrolling to see a change near the end, and scroll boundaries can cut through a line. Command digits appear only when focus enters the column. Its keyboard control returns to text entry. The route tests exercise the offline photo placeholder only. Test actual images and long translated labels separately.
 
 ## Hardware constraints
 
@@ -36,11 +42,11 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | ID | SDK route | Profiles | Class | Observable scope | Source and symbol |
 | ---: | --- | --- | --- | --- | --- |
 | 1 | `shell.dashboard` | all | Input | Grid retains ordinary navigation. Rail changes the scrolling axis. List changes the horizontal key step. Pages aligns whole screens and follows the focused column. | `menu/menu_layout.cpp#L510` `menuButtonKeyCallback` |
-| Input | Use an expandable control strip, a two-column palette or a vertical rail. U opens tools. Pan, zoom and route actions stay with the map. || 2 | `map.workspace` | all | Layout | Move the zoom cluster as one unit. Zoom polarity and map gestures stay fixed. | `screens/gps/gps_page_runtime.cpp#L4316` `create_map_control_bar` |
-| Input | Expand the selected preview, navigate a two-column set or page through compact records. Preserve unread-first order. || 3 | `chat.inbox` | all | Layout | Move the message header before or after the list. Existing filters and shortcuts stay attached. | `screens/chat/chat_message_list_components.cpp#L427` `ChatMessageListScreen::ChatMessageListScreen` |
-| Input | Read in message steps, one card per page or a compact log with line steps. Keep the failed and unverified states. || 4 | `chat.conversation` | all | Layout | Move the compose strip relative to messages. Chat metadata, initials and alignment can also change. | `screens/chat/chat_conversation_layout.cpp#L130` `create_conversation_base` |
-| 5 | `chat.compose` | all | Layout | Move the editor and action bar, exchange Send and Cancel visually. Position and the hardware focus sequence stay fixed. | `include/ui/screens/chat/chat_compose_route.h#L12` `editor_layout` |
-| Input | Inspect the focused value, navigate a two-column grid or page through a dense list. Editors and maintenance keep their own protections. || 6 | `settings.option_list` | all | Layout | Move settings content relative to the header and adjust row spacing. | `screens/settings/settings_page_components.cpp#L4332` `commit_list_transaction` |
+| 2 | `map.workspace` | all | Input | Use an expandable control strip, a two-column palette or a vertical rail. U opens tools. Pan, zoom and route actions stay with the map. | `screens/gps/gps_page_runtime.cpp#L4316` `create_map_control_bar` |
+| 3 | `chat.inbox` | all | Input | Expand the selected preview, navigate a two-column set or page through compact records. Preserve unread-first order. | `screens/chat/chat_message_list_components.cpp#L427` `ChatMessageListScreen::ChatMessageListScreen` |
+| 4 | `chat.conversation` | all | Input | Read in message steps, one card per page or a compact log with line steps. Keep the failed and unverified states. | `screens/chat/chat_conversation_layout.cpp#L130` `create_conversation_base` |
+| 5 | `chat.compose` | all | Input | Open a tray, review the read-only draft or navigate a command column. Send uses the real action. | `screens/chat/compose_interaction.inc` |
+| 6 | `settings.option_list` | all | Input | Inspect the focused value, navigate a two-column grid or page through a dense list. Editors and maintenance keep their own protections. | `screens/settings/settings_page_components.cpp#L4332` `commit_list_transaction` |
 | 7 | `settings.filters` | all | Layout | Move the Menu anchor left or right. The filter list and input mapping stay intact. | `screens/settings/settings_page_input.cpp#L123` `init` |
 | 8 | `extensions.list` | all | Input | Browse a summary, two-column catalog or size ledger. Restore focus by package ID. | `screens/extensions/extension_interaction.inc` |
 | 9 | `extensions.detail` | all | Input | Read continuous sections, switch sections or use a command column. Back receives initial focus. | `screens/extensions/extension_interaction.inc` |
@@ -53,18 +59,18 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 36 | `overlay.progress` | all | Layout | Move the progress bar relative to title and detail for ordinary determinate progress. | `widgets/busy_overlay.cpp#L298` `set_progress` |
 | 37 | `overlay.pairing` | all | Layout | Move device identity relative to status. PIN and dismissal remain controlled by pairing. | `widgets/ble_pairing_popup.cpp#L175` `BlePairingPopup::applyLayout` |
 | 38 | `overlay.call` | all | Layout | Move the call status relative to peer identity. Call keys stay attached to the root. | `widgets/reticulum_call_overlay.cpp#L382` `enter_page` |
-| 39 | `input.ime` | all | Layout | Reverse the compact input row, or move the software keyboard on eligible touch profiles. Key meanings stay fixed. | `widgets/ime/ime_widget.cpp#L405` `ImeWidget::init_compact_ui` |
-| 40 | `input.candidates` | all | Layout | Move the candidate header relative to the grid. Selection logic stays fixed. | `widgets/text_candidate_picker.cpp#L1015` `open_text_candidate_picker` |
+| 39 | `input.ime` | all | Input | Choose an input tool in one row, a palette or a shortcut menu. Password fields keep normal input. | `widgets/ime/input_tools.inc` |
+| 40 | `input.candidates` | all | Input | Browse one strip, page a matrix or choose a numbered symbol or emoji. This does not alter the Pinyin engine. | `widgets/text_candidate_picker.cpp` |
 | 41 | `input.secret` | all | Layout | Move the masked editor and actions. Text masking and submission are unchanged. | `screens/settings/settings_page_components.cpp#L2215` `open_text_modal` |
 | 42 | `contacts.list` | all | Input | Expand the selected peer, move in two columns or jump a page. | `screens/contacts/contacts_interaction.inc` |
 | 43 | `contacts.detail` | all | Input | Inspect adjacent peers, switch identity and position or select actions. Native map remains available. | `screens/contacts/contacts_interaction.inc` |
 | 44 | `team.status` | all | Input | Expand the roster, turn information pages or open a command rail. | `screens/team/team_page_interaction.h` |
 | 45 | `team.member_detail` | all | Input | Expand device info, switch sections or open commands. Member operations keep native confirmation. | `screens/team/team_page_interaction.h` |
-| 46 | `team.compose` | all | Layout | Use the chat editor layout for TEAM with peer zero. The same fixed input callbacks apply. | `include/ui/screens/chat/chat_compose_route.h#L12` `editor_layout` |
+| 46 | `team.compose` | all | Input | Use the draft interactions independently for TEAM with peer zero. Keep the existing auxiliary action. | `screens/chat/compose_interaction.inc` |
 | 47 | `team.confirm` | all | Layout | Move the warning and actions in leave or kick flows. The cancel-first safety path stays in firmware. | `screens/team/team_page_components.cpp#L1577` `handle_leave` |
-| 48 | `map.route_detail` | all | Layout | Reposition elevation, altitude and the image strip inside the map viewport. | `screens/gps/gps_page_runtime.cpp#L1540` `sync_map_route_image_strip` |
-| 49 | `gps.status` | all | Layout | Move GPS summary relative to position and satellites. | `screens/gps/gps_page_runtime.cpp#L4543` `create_gps_status_content` |
-| Input | Select a marker with a side readout, navigate a spatial reticle or page through signal rows. Enter switches views. Back restores the selected satellite. || 50 | `gps.sky_plot` | all | Layout | Move the satellite summary against the plot. Compact screens reposition the overlay and trigger. | `screens/gnss/gnss_skyplot_page_runtime.cpp#L1349` `ui_gnss_skyplot_create` |
+| 48 | `map.route_detail` | all | Input | Stack route layers, switch tabs or select a numbered layer. Preserve viewport and zoom. | `screens/gps/gps_page_runtime.cpp` |
+| 49 | `gps.status` | all | Input | Expand a field, switch instruments or select one of six live rows. Keep the selection across fix changes. | `screens/gps/gps_page_runtime.cpp` |
+| 50 | `gps.sky_plot` | all | Input | Select a marker with a side readout, navigate a spatial reticle or page through signal rows. Enter switches views. Back restores the selected satellite. | `screens/gnss/gnss_skyplot_page_runtime.cpp#L1349` `ui_gnss_skyplot_create` |
 | 51 | `tracker.status` | all | Layout | Move the recording control bar relative to tracker content. | `screens/tracker/tracker_page_components.cpp#L3705` `init_page` |
 | 52 | `tracker.confirm_stop` | all | Fixed | Reserved. The color tracker calls the stop service directly. The separate delete dialog is route 86. | `screens/tracker/tracker_page_components.cpp` `on_start_stop_clicked` |
 | 53 | `network.status` | all | Input | Browse a directory with inline details, two columns or compact page jumps. | `screens/network/network_page_shell.cpp` |
