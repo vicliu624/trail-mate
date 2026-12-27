@@ -237,6 +237,7 @@ Screen Timeout	화면 시간 초과
 SEARCH	검색
 Secondary	2차
 Select a route	경로 선택
+Select	선택
 Select a track	트랙 선택
 Select marker	마커 선택
 Select Track	트랙 선택
@@ -501,6 +502,8 @@ Leader online	온라인 리더
 Leave	나가기
 Leave team?	팀을 탈퇴하시겠습니까?
 Manage	관리
+Me	나
+Member	팀원
 Member: %s	회원: %s
 Members	회원
 Members: %u	회원: %u

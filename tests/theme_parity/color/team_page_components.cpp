@@ -78,6 +78,39 @@ uint32_t team_member_id()
     return state.members[index].node_id;
 }
 
+lv_point_t team_command_point()
+{
+    auto* actions = team::ui::team_page_lvgl_context().actions;
+    assert(lv_obj_is_visible(actions) && lv_obj_get_child_count(actions) == 1);
+    if (::ui::skin::layout(::ui::skin::Route::TeamMembers).interaction() == 3)
+    {
+        const auto* label = lv_obj_get_child(lv_obj_get_child(actions, 0), 0);
+        assert(std::string(lv_label_get_text(label)).find("1/9 reported") != std::string::npos);
+        assert(lv_obj_get_width(label) <= lv_obj_get_content_width(actions));
+    }
+    lv_area_t bounds{};
+    lv_obj_get_coords(lv_obj_get_child(actions, 0), &bounds);
+    return {(bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2};
+}
+
+void team_member_probe(bool available)
+{
+    using namespace team::ui;
+    auto& members = team_page_state().members;
+    assert(team_route() == 83 && members.size() == 9);
+    // Simulate a snapshot reorder, leader handoff and absence of timestamps.
+    // The replacement target is outside the fixture's initial tile page.
+    const auto epoch = sys::epoch_seconds_now();
+    const auto now = epoch >= 1577836800u ? epoch : now_secs();
+    if (available) std::swap(members.front(), members.back());
+    for (auto& member : members)
+    {
+        member.leader = available && member.node_id == 0x308A41C6u;
+        member.last_seen_s = member.leader ? now : 0;
+    }
+    render_page();
+}
+
 void team_fixture(int route)
 {
     using namespace team::ui;

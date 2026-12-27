@@ -237,6 +237,7 @@ Screen Timeout	Expiration de l'écran
 SEARCH	RECHERCHE
 Secondary	Secondaire
 Select a route	Sélectionnez un itinéraire
+Select	Sélectionner
 Select a track	Sélectionnez une piste
 Select marker	Sélectionner le marqueur
 Select Track	Sélectionner une piste
@@ -501,6 +502,8 @@ Leader online	Leader en ligne
 Leave	Quitter
 Leave team?	Quitter l'équipe ?
 Manage	Gérer
+Me	Moi
+Member	Membre
 Member: %s	Membre : %s
 Members	Membres
 Members: %u	Membres : %u

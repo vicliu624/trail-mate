@@ -18,6 +18,7 @@
 #include "ui/screens/chat/chat_message_list_layout.h"
 #include "ui/screens/chat/chat_message_list_styles.h"
 #include "ui/screens/chat/chat_protocol_support.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
@@ -376,6 +377,8 @@ static void normalize_touch_focus_tree(lv_obj_t* root)
 
 // ------------------------------------------------
 
+#include "inbox_navigation.inc"
+
 ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     : container_(nullptr),
       filter_panel_(nullptr),
@@ -426,6 +429,7 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     ::ui::widgets::top_bar_set_title(top_bar_, ::ui::i18n::tr("MESSAGES"));
     ::ui::widgets::top_bar_set_back_callback(top_bar_, handle_back, this);
     const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatInbox);
+    inbox_build_tools();
     if (top_bar_.container && !plan.reverse())
     {
         lv_obj_move_to_index(top_bar_.container, 0);
@@ -856,6 +860,7 @@ void ChatMessageListScreen::buildFilteredConversations(
                          }
                          return lhs.last_timestamp > rhs.last_timestamp;
                      });
+    inbox_filter(out);
 }
 
 void ChatMessageListScreen::applyFilterPanelVisibility()
@@ -1195,6 +1200,13 @@ void ChatMessageListScreen::rebuildList()
     }
     chat::ConversationId previous_selected{};
     const bool had_previous_selected = tryGetSelectedConversation(&previous_selected);
+    // Cleaning the old buttons moves LVGL focus to Menu. Only restore the
+    // preferred conversation if the user was actually reading that row.
+    auto* group = input_controller_.group();
+    const bool reading = interaction::inbox() != interaction::Inbox::Default &&
+                         group && !isModalOpen() && !::ui::components::floating_search_box::is_open(search_box_) &&
+                         selected_index_ >= 0 && size_t(selected_index_) < items_.size() &&
+                         lv_group_get_focused(group) == items_[selected_index_].btn;
     CHAT_MESSAGE_LIST_LOG("[ChatMessageList] rebuildList begin convs=%u selected_before=%d had_previous_selected=%d prev_selected_peer=%lu\n",
                           static_cast<unsigned>(convs_.size()),
                           selected_index_,
@@ -1370,7 +1382,8 @@ void ChatMessageListScreen::rebuildList()
 
     if (use_group_navigation())
     {
-        chat::ui::message_list::input::on_ui_refreshed(&input_controller_);
+        if (reading) chat::ui::message_list::input::focus_list(&input_controller_);
+        else chat::ui::message_list::input::on_ui_refreshed(&input_controller_);
     }
     disable_touch_click_focus_recursive(container_);
     CHAT_MESSAGE_LIST_LOG("[ChatMessageList] rebuildList done items=%u selected_after=%d input_group=%p\n",
@@ -1678,6 +1691,14 @@ void ChatMessageListScreen::page_shortcut_cb(lv_event_t* e)
         const int count = static_cast<int>(screen->items_.size());
         auto* target = lv_event_get_target_obj(e);
         const bool row = index >= 0 && index < count && screen->items_[index].btn == target;
+        const bool rotate = mode == interaction::Inbox::Preview;
+        if (rotate ? (key == 'n' || key == 'N') : (key >= '1' && key <= '3'))
+        {
+            lv_event_stop_bubbling(e);
+            lv_event_stop_processing(e);
+            screen->inbox_action(rotate ? 0 : key - '1');
+            return;
+        }
         // A remembered row must not hijack Back/Menu or delete by stale focus.
         if (!row && (key == LV_KEY_ENTER || key == ' ' || key == 'd' || key == 'D' ||
                      key == 'c' || key == 'C' || key == 'i' || key == 'I' || key == 'p' || key == 'P'))

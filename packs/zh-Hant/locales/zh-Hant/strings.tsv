@@ -237,6 +237,7 @@ Screen Timeout	螢幕關閉時間
 SEARCH	搜尋中
 Secondary	次通道
 Select a route	請選擇路線
+Select	選擇
 Select a track	請選擇軌跡
 Select marker	選擇標記
 Select Track	選擇軌跡
@@ -501,6 +502,8 @@ Leader online	隊長線上
 Leave	離開
 Leave team?	離開隊伍?
 Manage	管理
+Me	我
+Member	成員
 Member: %s	成員:%s
 Members	成員
 Members: %u	成員數:%u

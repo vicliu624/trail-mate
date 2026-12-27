@@ -133,6 +133,8 @@ void request_exit()
 }
 
 void show_list_view();
+bool is_extension_package(const packs::PackageRecord&);
+bool can_install_or_update(const packs::PackageRecord&);
 std::string format_size(std::size_t);
 std::string state_badge_text(const packs::PackageRecord&);
 lv_color_t state_color(const packs::PackageRecord&);
@@ -639,6 +641,12 @@ void commit_body_transaction()
 
 void clear_body()
 {
+    if (s_runtime.status_label && lv_obj_has_flag(s_runtime.status_label, LV_OBJ_FLAG_CLICKABLE))
+    {
+        lv_obj_remove_event_cb(s_runtime.status_label, package_task_cb);
+        lv_obj_remove_flag(s_runtime.status_label, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(s_runtime.status_label, 0);
+    }
     s_runtime.detail_back_btn = nullptr;
     s_runtime.primary_action_btn = nullptr;
     s_runtime.uninstall_btn = nullptr;
@@ -737,7 +745,12 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
     }
     else if (!s_runtime.list_buttons.empty())
     {
-        lv_group_focus_obj(s_runtime.list_buttons.front());
+        for (auto* row : s_runtime.list_buttons)
+        {
+            if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+            lv_group_focus_obj(row);
+            break;
+        }
     }
     else if (s_runtime.top_bar.back_btn != nullptr)
     {
@@ -926,6 +939,7 @@ void sync_install_ui(bool notify_completion)
                 s_runtime.selected_package_id = status.package_id;
             }
             s_runtime.filter = PackageFilter::Installed;
+            package_pin(kInvalidIndex);
             s_runtime.view = MainView::Detail;
             render_current_view();
 #if defined(ESP_PLATFORM)
@@ -1015,6 +1029,7 @@ void on_filter_clicked(lv_event_t* event)
         return;
     }
 #endif
+    package_pin(kInvalidIndex);
     s_runtime.filter = raw == 1U ? PackageFilter::Uninstalled : PackageFilter::Installed;
     if (s_runtime.filter == PackageFilter::Uninstalled) packs::request_catalog_refresh();
     update_filter_button_states();
@@ -1312,6 +1327,7 @@ void render_list_view()
 
     if (s_runtime.filtered_indices.empty())
     {
+        package_pin(kInvalidIndex);
         if (s_runtime.filter == PackageFilter::Uninstalled && !s_runtime.remote_catalog_loaded)
         {
             show_uninstalled_offline_body();
@@ -1354,6 +1370,26 @@ void render_list_view()
         create_package_list_item(s_runtime.packages[index], index);
         if (mode != DirectoryMode::Original && s_runtime.packages[index].id == s_runtime.selected_package_id)
             restored = s_runtime.list_buttons.back();
+    }
+    if (mode != DirectoryMode::Original)
+    {
+        auto* command = s_runtime.status_label;
+        lv_obj_add_flag(command, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(command, 5);
+        lv_obj_add_event_cb(command, package_task_cb, LV_EVENT_CLICKED, nullptr);
+        const auto anchor = package_anchor();
+        if (anchor == kInvalidIndex)
+            package_task_label(mode);
+        else
+        {
+            package_apply(mode, anchor, false);
+            if (!restored || lv_obj_has_flag(restored, LV_OBJ_FLAG_HIDDEN))
+            {
+                auto& indices = s_runtime.filtered_indices;
+                const auto it = std::find(indices.begin(), indices.end(), anchor);
+                if (it != indices.end()) restored = s_runtime.list_buttons[it - indices.begin()];
+            }
+        }
     }
 
     sync_focus_group(restored ? restored : !s_runtime.list_buttons.empty() ? s_runtime.list_buttons.front()
@@ -1502,6 +1538,18 @@ void refresh_catalog_and_render()
 {
     update_top_bar_status();
 
+    // load_catalog discards every old record. Move only the saved ID out of
+    // that storage, and never trust a former array position in the new list.
+    const auto anchor = package_anchor();
+    std::string saved_id;
+    const char* saved_kind = nullptr;
+    if (anchor != kInvalidIndex)
+    {
+        auto& package = s_runtime.packages[anchor];
+        saved_kind = package_kind(package);
+        saved_id = std::move(package.id);
+    }
+    package_pin(kInvalidIndex);
     std::string error;
     if (!load_catalog(error))
     {
@@ -1511,6 +1559,12 @@ void refresh_catalog_and_render()
         return;
     }
 
+    if (!saved_id.empty())
+    {
+        const auto found = find_package_index(saved_id);
+        if (package_eligible(found) && !std::strcmp(saved_kind, package_kind(s_runtime.packages[found])))
+            package_pin(found);
+    }
     render_current_view();
 }
 

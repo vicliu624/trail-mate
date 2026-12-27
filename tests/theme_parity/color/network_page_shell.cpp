@@ -1,4 +1,5 @@
 #include "../../../modules/ui_shared/src/ui/screens/network/network_page_shell.cpp"
+#include <cassert>
 
 void network_fixture()
 {
@@ -18,6 +19,10 @@ void network_directory_fixture()
     g_state.directory_mode = DirectoryMode::Announces;
     g_state.announces.clear();
     g_state.addresses.clear();
+    // Contact delivery is deliberately excluded from this service projection.
+    auto& excluded = g_state.announces.emplace_back();
+    excluded.valid = true;
+    excluded.aspect = rtdir::AnnounceAspect::LxmfDelivery;
     for (unsigned i = 0; i < std::size(names); ++i)
     {
         auto& row = g_state.announces.emplace_back();
@@ -114,4 +119,24 @@ int network_probe(int field)
     default:
         return -1;
     }
+}
+
+lv_obj_t* directory_task_probe(int mode, int expected, bool active)
+{
+    assert(network_probe(0) == expected && network_probe(1) == 16 && network_probe(9));
+    assert(lv_obj_has_state(directory_task_button(), LV_STATE_USER_1) == active);
+    for (unsigned i = 0; i < g_state.row_context_count; ++i)
+    {
+        const auto& context = g_state.row_contexts[i];
+        assert(context.kind == DirectoryRowKind::Announce && context.index == i + 1);
+        auto* row = lv_obj_get_child(g_state.directory_list, i);
+        assert(lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN) == (active && mode == 2 && i % 4 != 2));
+        if (mode != 3) continue;
+        const auto& record = g_state.announces[context.index];
+        char destination[kHashTextLen] = {};
+        format_hash_hex(record.destination_hash, destination, sizeof(destination));
+        assert(!std::strcmp(lv_label_get_text(lv_obj_get_child(row, 0)), active ? destination : record.display_name));
+        assert(lv_obj_has_flag(lv_obj_get_child(row, 1), LV_OBJ_FLAG_HIDDEN) == active);
+    }
+    return directory_task_button();
 }

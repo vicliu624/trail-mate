@@ -47,6 +47,37 @@ int memberListItemHeight()
     return listItemHeight() + (::ui::page_profile::is_dense() ? 10 : 18);
 }
 
+void roster_jump(lv_event_t* event)
+{
+    auto* button = lv_event_get_current_target_obj(event);
+    auto* target = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
+    if (!target) return;
+    auto* group = lv_obj_get_group(target);
+    if (!group) return;
+    if (::ui::skin::layout(::ui::skin::Route::TeamMembers).interaction() == 2)
+    {
+        auto* body = lv_obj_get_parent(target);
+        auto* current = lv_group_get_focused(group);
+        if (current && lv_obj_get_parent(current) == body)
+        {
+            const auto count = lv_obj_get_child_count(body);
+            const auto start = lv_obj_get_index(current);
+            for (unsigned i = 1; i <= count; ++i)
+            {
+                auto* item = lv_obj_get_child(body, (start + i) % count);
+                if (lv_obj_get_user_data(lv_obj_get_child(item, 1)))
+                {
+                    target = item;
+                    break;
+                }
+            }
+        }
+    }
+    // Never send a click to a member. The existing detail and confirmation
+    // handlers are the only route to an operation on the selected identity.
+    lv_group_focus_obj(target);
+}
+
 void applyMemberTagStyle(lv_obj_t* label, uint8_t color_index)
 {
     lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
@@ -341,25 +372,34 @@ lv_obj_t* TeamPageLvglRenderer::createMemberListItem(
     {
         const bool tiles = mode == 2;
         const bool ledger = mode == 3;
-        const auto height = ::ui::page_profile::current().large_touch_hitbox ? 46 : (ledger ? 30 : 36);
+        const auto height = ::ui::page_profile::current().large_touch_hitbox ? 46 : (ledger ? 28 : 30);
         style::apply_list_item(btn);
         ::ui::skin::mark_card(btn);
         lv_obj_set_size(btn, tiles ? LV_PCT(50) : LV_PCT(100), tiles ? LV_PCT(50) : LV_SIZE_CONTENT);
         if (!tiles) lv_obj_set_style_min_height(btn, height, 0);
         lv_obj_set_style_pad_hor(btn, 6, 0);
-        lv_obj_set_style_pad_ver(btn, ledger ? 2 : 5, 0);
+        lv_obj_set_style_pad_ver(btn, ledger ? 2 : tiles ? 1
+                                                         : 5,
+                                 0);
         lv_obj_set_style_pad_row(btn, 3, 0);
         lv_obj_set_style_pad_column(btn, 4, 0);
         lv_obj_set_flex_flow(btn, ledger ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
         auto* name = lv_label_create(btn);
+        lv_obj_set_user_data(name, reinterpret_cast<void*>(static_cast<uintptr_t>(member.node_id)));
         ::ui::i18n::set_content_label_text_raw(name, member.name.c_str());
-        lv_obj_set_width(name, ledger ? LV_PCT(38) : LV_PCT(100));
+        lv_obj_set_width(name, ledger ? LV_PCT(36) : LV_PCT(100));
         lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
         const auto seen = formatLastSeen(member.last_seen);
         auto* info = lv_label_create(btn);
-        std::string description = member.leader ? ::ui::i18n::tr("Leader") : "";
+        std::string description = member.leader ? ::ui::i18n::tr("Leader") : mode == 1 ? ::ui::i18n::tr("Member")
+                                                                                       : "";
+        if (member.self)
+        {
+            if (!description.empty()) description += "  ";
+            description += ::ui::i18n::tr("Me");
+        }
         if (!member.self)
         {
             if (!description.empty()) description += "  ";
@@ -377,9 +417,15 @@ lv_obj_t* TeamPageLvglRenderer::createMemberListItem(
         lv_obj_set_width(info, ledger ? 0 : LV_PCT(100));
         if (ledger)
         {
+            lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_LEFT, 0);
             lv_obj_set_flex_grow(info, 1);
             lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_RIGHT, 0);
             lv_label_set_long_mode(info, LV_LABEL_LONG_DOT);
+        }
+        if (tiles)
+        {
+            lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_CENTER, 0);
         }
         if (mode == 1)
         {
@@ -719,6 +765,11 @@ void TeamPageLvglRenderer::renderMembers(
 {
     updateTopBarTitle(context, ::ui::i18n::tr("Members"));
     const auto rows = TeamPageReadModel(now_s_).buildMemberRows(input.members);
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::TeamMembers).interaction();
+    lv_obj_t* target = nullptr;
+    uint32_t oldest = 0;
+    unsigned recent = 0;
+    unsigned reported = 0;
 
     if (rows.empty())
     {
@@ -732,8 +783,59 @@ void TeamPageLvglRenderer::renderMembers(
         registerFocus(context,
                       item,
                       context.default_focus && (*context.default_focus == nullptr ||
-                                                (::ui::skin::layout(::ui::skin::Route::TeamMembers).interaction() &&
-                                                 input.selected_member_index == static_cast<int>(member.source_index))));
+                                                (mode && input.selected_member_index == static_cast<int>(member.source_index))));
+        if (!mode) continue;
+        if (mode == 1 && member.leader) target = item;
+        const auto seen = input.members[member.source_index].last_seen_s;
+        if (member.self || member.last_seen.kind == TeamRelativeTimeKind::Unknown || seen > now_s_) continue;
+        if (mode == 2 && now_s_ - seen < 300)
+        {
+            ++recent;
+            if (!target) target = item;
+            auto* info = lv_obj_get_child(item, 1);
+            lv_obj_set_user_data(info, item);
+            auto* name = lv_obj_get_child(item, 0);
+            lv_obj_set_style_text_decor(name, LV_TEXT_DECOR_UNDERLINE, 0);
+        }
+        if (mode == 3)
+        {
+            ++reported;
+            if (!target || seen < oldest)
+            {
+                target = item;
+                oldest = seen;
+            }
+        }
+    }
+    if (mode && !rows.empty() && context.actions)
+    {
+        char label[72];
+        if (!target)
+        {
+            const auto* unavailable = mode == 1 ? "No leader" : mode == 2 ? "None seen in 5m"
+                                                                          : "No reports";
+            std::snprintf(label, sizeof(label), LV_SYMBOL_CLOSE "   %s", unavailable);
+        }
+        else if (mode == 1)
+        {
+            const auto& leader = rows[lv_obj_get_index(target)];
+            std::snprintf(label, sizeof(label), "L   %s     %s", ::ui::i18n::tr("Leader"),
+                          leader.self ? ::ui::i18n::tr("Me") : leader.name.c_str());
+        }
+        else if (mode == 2) std::snprintf(label, sizeof(label), "N   Next < 5m     %u / %u", recent, static_cast<unsigned>(rows.size()));
+        else
+        {
+            const auto seen = formatLastSeen(TeamPageReadModel(now_s_).buildLastSeen(oldest));
+            std::snprintf(label, sizeof(label), "O   Oldest   %s     %u/%u reported",
+                          seen.c_str(), reported, static_cast<unsigned>(rows.size()));
+        }
+        lv_obj_remove_flag(context.actions, LV_OBJ_FLAG_HIDDEN);
+        auto* button = createFittedButton(context.actions, label, target ? roster_jump : nullptr);
+        ::ui::skin::mark_card(button);
+        lv_obj_set_width(button, LV_PCT(100));
+        lv_obj_set_style_pad_all(button, 1, 0);
+        lv_obj_remove_flag(button, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        lv_obj_set_user_data(button, target);
     }
 }
 

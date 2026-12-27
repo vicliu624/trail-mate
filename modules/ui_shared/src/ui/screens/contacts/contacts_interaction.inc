@@ -225,23 +225,60 @@ static int row_start(int y, int height, int slot)
     return y + (slot + (slot > selected ? 1 : 0)) * height;
 }
 
+static int command_height()
+{
+    return ::ui::page_profile::current().large_touch_hitbox ? 44 : 28;
+}
+
+static void draw_shortcut(const Surface& p, int index, const char* label, bool available = true)
+{
+    const int x = index * p.w / 3;
+    const int width = (index + 1) * p.w / 3 - x;
+    const int h = command_height();
+    if (available) p.box(x + 2, 1, width - 4, h - 3, ::ui::skin::pigment(1), list() == Ledger ? 0 : 5);
+    p.text(x + 3, h / 2, width - 6, label, available ? p.ink : p.muted, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
+}
+
 static void draw_list(const Surface& p)
 {
     const auto& s = g_contacts_state;
+    // Keep names and signal readings out of a translucent search editor.
+    if (::ui::components::floating_search_box::is_open(s.search_box)) return;
     const int count = static_cast<int>(s.card_entries.size());
-    if (!count)
-    {
-        p.text(0, p.h / 2, p.w, ::ui::i18n::tr(s.contacts_data_hydration_pending ? "Loading..." : "No nodes"),
-               p.ink, ::ui::page_profile::resolve_body_font(), LV_TEXT_ALIGN_CENTER);
-        return;
-    }
     const auto mode = list();
     const int first = start(), index = static_cast<int>(s.card_index);
-    const int h = (p.h - 22) / (mode == Preview ? 4 : (mode == Tiles ? 3 : 6));
+    const bool show_id = mode == Ledger && lv_obj_has_state(s.node_card, LV_STATE_USER_3);
+    const int top = command_height();
+    const auto now = mode == Tiles ? 0u : sys::epoch_seconds_now();
     char line[56];
-    std::snprintf(line, sizeof(line), "%d / %d", index + 1, count);
-    p.text(6, 10, 100, line, p.ink);
-    p.text(76, 10, p.w - 82, "I  Info     Enter  Actions", p.muted, &lv_font_montserrat_12, LV_TEXT_ALIGN_RIGHT);
+    draw_shortcut(p, 0, search_active() ? "X  Clear" : "S  Search");
+    if (!count)
+    {
+        if (search_active()) draw_shortcut(p, 2, "S  Search");
+        p.text(0, p.h / 2, p.w, ::ui::i18n::tr(s.contacts_data_hydration_pending ? "Loading..." : search_active() ? "No results"
+                                                                                                                  : "No nodes"),
+               p.ink, ::ui::page_profile::resolve_body_font(), LV_TEXT_ALIGN_CENTER);
+        if (search_active())
+            p.text(8, p.h / 2 + 24, p.w - 16, s.search_query, p.muted, ::ui::page_profile::resolve_body_font(), LV_TEXT_ALIGN_CENTER);
+        return;
+    }
+    const int h = (p.h - top) / (mode == Preview ? 4 : (mode == Tiles ? 3 : 6));
+    if (mode == Tiles)
+    {
+        std::snprintf(line, sizeof(line), "%s%d / %d", first > 0 ? "<   " : "", first / span() + 1, (count + span() - 1) / span());
+        draw_shortcut(p, 1, line, first > 0);
+        if (first + span() < count) draw_shortcut(p, 2, "Next   >");
+        else draw_shortcut(p, 2, "End", false);
+    }
+    else
+    {
+        if (mode == Ledger && !show_id && index < count)
+            std::snprintf(line, sizeof(line), "!%08lX", static_cast<unsigned long>(s.card_entries[index].node_id));
+        else std::snprintf(line, sizeof(line), "%d / %d", index + 1, count);
+        draw_shortcut(p, 1, line, false);
+        draw_shortcut(p, 2, mode == Preview ? "R  Latest" : show_id ? "T  Seen"
+                                                                    : "T  IDs");
+    }
     for (int i = 0; i < span() && first + i < count; ++i)
     {
         const auto& entry = s.card_entries[first + i];
@@ -250,26 +287,47 @@ static void draw_list(const Surface& p)
         const auto hint = selected ? p.contrast : p.muted;
         const int w = mode == Tiles ? p.w / 2 : p.w;
         const int x = mode == Tiles ? i % 2 * w : 0;
-        const int y = row_start(21, h, mode == Tiles ? i / 2 : i);
+        const int y = row_start(top, h, mode == Tiles ? i / 2 : i);
         const int height = h * (selected && mode == Preview ? 2 : 1);
         const auto fill = selected ? p.selection : ::ui::skin::pigment(1);
         p.box(x + 2, y + 1, w - 4, height - 2, fill, mode == Ledger ? 0 : 6);
         std::snprintf(line, sizeof(line), "!%08lX", static_cast<unsigned long>(entry.node_id));
         if (mode == Tiles)
         {
-            p.label(x + 8, y + h / 3, w - 16, slot(i), fg);
-            p.text(x + 8, y + h * 2 / 3, w - 16, line, hint);
+            const char number[] = {static_cast<char>('1' + i), 0};
+            p.box(x + 7, y + h / 2 - 11, 21, 22, selected ? p.contrast : p.paper, 5);
+            p.text(x + 7, y + h / 2, 21, number, selected ? p.selection : p.ink, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
+            p.label(x + 35, y + h / 3, w - 42, slot(i), fg);
+            p.text(x + 35, y + h * 2 / 3, w - 42, line, hint);
         }
         else
         {
             const int left = mode == Ledger ? 28 : 10;
-            if (mode == Ledger) p.text(5, y + h / 2, 20, selected ? ">" : "-", fg);
+            if (mode == Ledger)
+            {
+                if (selected) p.text(5, y + h / 2, 20, ">", fg);
+                if (!show_id)
+                {
+                    if (!entry.last_seen || entry.last_seen > now) std::snprintf(line, sizeof(line), "--");
+                    else
+                    {
+                        const auto age = now - entry.last_seen;
+                        const unsigned unit = age < 60 ? 1 : age < 3600 ? 60
+                                                         : age < 86400  ? 3600
+                                                                        : 86400;
+                        std::snprintf(line, sizeof(line), "%lu%c", static_cast<unsigned long>(age / unit),
+                                      unit == 1 ? 's' : unit == 60 ? 'm'
+                                                    : unit == 3600 ? 'h'
+                                                                   : 'd');
+                    }
+                }
+            }
             p.label(left, y + h / 2, w - left - 106, slot(i), fg);
             p.text(w - 102, y + h / 2, 92, line, hint, &lv_font_montserrat_12, LV_TEXT_ALIGN_RIGHT);
             if (selected && mode == Preview && s.card_peer_valid)
             {
                 const auto& peer = s.card_peer;
-                const auto age = format_time_status(peer.last_seen);
+                const auto age = peer.last_seen && peer.last_seen <= now ? format_time_status(peer.last_seen) : "--";
                 if (peer.has_snr && std::isfinite(peer.snr))
                     std::snprintf(line, sizeof(line), "SNR %.1f dB", peer.snr);
                 else line[0] = 0;
@@ -346,6 +404,44 @@ static void move(int delta)
     if (last >= 0) step_node_card(std::clamp(index + delta, 0, last) - index);
 }
 
+static bool contact_shortcut(uint32_t key)
+{
+    auto& s = g_contacts_state;
+    const auto mode = list();
+    if (mode == Card || inspecting()) return false;
+    const int count = static_cast<int>(s.card_entries.size());
+    if ((key == 'x' || key == 'X') && search_active()) on_search_clear(nullptr);
+    else if (mode == Preview && (key == 'r' || key == 'R'))
+    {
+        // Select from the current identity snapshot, independent of order.
+        // Skip future/unknown timestamps and hydrate only the chosen peer.
+        const auto now = sys::epoch_seconds_now();
+        int best = -1;
+        uint32_t latest = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto seen = s.card_entries[i].last_seen;
+            if (seen <= latest || seen > now) continue;
+            best = i;
+            latest = seen;
+        }
+        if (best >= 0 && best != static_cast<int>(s.card_index)) move(best - static_cast<int>(s.card_index));
+    }
+    else if (mode == Ledger && (key == 't' || key == 'T'))
+    {
+        if (lv_obj_has_state(s.node_card, LV_STATE_USER_3)) lv_obj_remove_state(s.node_card, LV_STATE_USER_3);
+        else lv_obj_add_state(s.node_card, LV_STATE_USER_3);
+        lv_obj_invalidate(s.node_card);
+    }
+    else if (mode == Tiles && key >= '1' && key <= '6')
+    {
+        const int i = start() + static_cast<int>(key - '1');
+        if (i < count && i != static_cast<int>(s.card_index)) move(i - static_cast<int>(s.card_index));
+    }
+    else return false;
+    return true;
+}
+
 static bool navigate(lv_event_t* event)
 {
     if (!enabled()) return false;
@@ -383,7 +479,7 @@ static bool navigate(lv_event_t* event)
         else if (list() == Tiles) move(dir * (horizontal ? (gesture ? span() : 1) : 2));
         else move(dir * (horizontal ? span() : 1));
     }
-    else return false;
+    else if (!contact_shortcut(key)) return false;
     if (gesture) lv_indev_wait_release(input);
     lv_event_stop_processing(event);
     lv_event_stop_bubbling(event);
@@ -415,9 +511,33 @@ static bool activate(lv_event_t* event)
         return true;
     }
     if (!tap || list() == Card) return false;
-    const int height = (lv_obj_get_height(card) - 22) / (list() == Preview ? 4 : (list() == Tiles ? 3 : 6));
-    if (point.y < 21 || height <= 0) return true;
-    int i = (point.y - 21) / height;
+    const int top = command_height();
+    const int count = static_cast<int>(g_contacts_state.card_entries.size());
+    if (point.y < top)
+    {
+        const int part = point.x * 3 / std::max<int>(1, lv_obj_get_width(card));
+        if (part == 0)
+        {
+            if (search_active()) contact_shortcut('x');
+            else open_search_modal();
+        }
+        else if (!count)
+        {
+            if (part == 2 && search_active()) open_search_modal();
+        }
+        else if (list() == Tiles)
+        {
+            if (part == 1 && start() > 0) move(-span());
+            else if (part == 2 && start() + span() < count) move(span());
+        }
+        else if (part == 2) contact_shortcut(list() == Preview ? 'r' : 't');
+        return true;
+    }
+    if (!count) return true;
+    const int rows = list() == Preview ? 4 : (list() == Tiles ? 3 : 6);
+    const int height = (lv_obj_get_height(card) - top) / rows;
+    if (height <= 0 || point.y >= top + rows * height) return true;
+    int i = (point.y - top) / height;
     const int selected = static_cast<int>(g_contacts_state.card_index) - start();
     if (list() == Tiles) i = i * 2 + (point.x >= lv_obj_get_width(card) / 2);
     else if (list() == Preview && i > selected) --i;

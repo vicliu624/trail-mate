@@ -132,7 +132,8 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         const auto route = Route(entry.id);
         const auto original = entry;
         if (route == Route::Map || route == Route::ChatInbox || route == Route::ChatConversation ||
-            route == Route::SettingsList || route == Route::SkyPlot || route == Route::Contacts ||
+            route == Route::SettingsList || route == Route::SettingsFilters ||
+            route == Route::SkyPlot || route == Route::Contacts ||
             route == Route::Contact || route == Route::Team || route == Route::TeamMembers || route == Route::Member ||
             route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
             route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
@@ -184,7 +185,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         }
         entry = original;
     }
-    if (supported) assert(interactions == 20);
+    if (supported) assert(interactions == 21);
     if (!supported) return;
 
     const uint8_t columns = profile == 1 ? 4 : 6;

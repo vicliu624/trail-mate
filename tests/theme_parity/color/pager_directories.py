@@ -11,8 +11,8 @@ from interactions import ROOT, SCENARIOS
 from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 
 PROFILES = ("pager_compact_lr1121", "pager_compact_sx1262")
-KEY_FRAMES = {5: 8, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7,
-              42: 11, 43: 8, 44: 11, 83: 8, 45: 6, 53: 5, 54: 7, 8: 6, 9: 5}
+KEY_FRAMES = {3: 16, 5: 8, 6: 11, 7: 10, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7,
+              42: 17, 43: 8, 44: 11, 83: 12, 45: 6, 53: 8, 54: 7, 8: 12, 9: 5}
 DIRECTORIES = {name: data for name, data in SCENARIOS.items() if data[0] in KEY_FRAMES}
 
 
@@ -89,10 +89,16 @@ def exercise(media, build, out):
                                                 slot=slot, package=archive.name, device=device, frames=hashes))
                 print(profile, archive.name, operation, "OK", flush=True)
     for route, (uid, _, _) in DIRECTORIES.items():
-        starts = [frames[route, mode, "keys"][f"{uid}-start"] for mode in range(3)]
+        first = "catalog" if uid == 7 else "start"
+        starts = [frames[route, mode, "keys"][f"{uid}-{first}"] for mode in range(3)]
         assert len(set(starts)) == 3, route
         for mode in range(3):
-            assert frames[route, mode, "wheel"][f"{uid}-entry"] == starts[mode], (route, mode)
+            if uid != 7:
+                assert frames[route, mode, "wheel"][f"{uid}-entry"] == starts[mode], (route, mode)
+            else:
+                # The keyboard navigates to an option first. The wheel starts
+                # inside the category selector with no prior row movement.
+                assert frames[route, mode, "wheel"]["7-entry"] != frames[route, mode, "keys"]["7-start"]
     assert len(results) == len(PROFILES) * 3 * 2 * len(KEY_FRAMES) * 2
     (out / "pager_directories.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(len(results), "Pager input sequences passed")

@@ -37,6 +37,37 @@ bool is_roster(TeamInteraction mode)
     return mode == TeamInteraction::Preview || mode == TeamInteraction::Tiles || mode == TeamInteraction::Ledger;
 }
 
+void fit_roster(lv_obj_t* target, TeamInteraction mode)
+{
+    auto* body = lv_obj_get_parent(target);
+    // Measure the expanded row with its actual font and localized content.
+    // Distribute the remaining height across whole rows, even on the last page.
+    if (mode == TeamInteraction::Preview) lv_obj_set_height(target, LV_SIZE_CONTENT);
+    lv_obj_update_layout(body);
+    const int height = lv_obj_get_content_height(body);
+    const int gap = lv_obj_get_style_pad_row(body, LV_PART_MAIN);
+    const int minimum = std::max<int>(1, lv_obj_get_style_min_height(target, LV_PART_MAIN));
+    const int extra = mode == TeamInteraction::Preview ? std::max<int>(0, lv_obj_get_height(target) - minimum) : 0;
+    if (height < minimum + extra)
+    {
+        lv_obj_scroll_to_view(target, LV_ANIM_OFF);
+        return;
+    }
+    const int count = static_cast<int>(lv_obj_get_child_count(body));
+    const int room = height - extra + gap;
+    const int rows = std::max<int>(1, room / (minimum + gap));
+    const int index = lv_obj_get_index(target);
+    const int first = std::min(index / rows * rows, std::max<int>(0, count - rows));
+    for (int i = 0; i < count; ++i)
+    {
+        auto* item = lv_obj_get_child(body, i);
+        const int h = room / rows - gap + (i % rows < room % rows) + (item == target ? extra : 0);
+        if (lv_obj_get_height(item) != h) lv_obj_set_height(item, h);
+    }
+    lv_obj_update_layout(body);
+    lv_obj_scroll_to_y(body, lv_obj_get_y(lv_obj_get_child(body, first)), LV_ANIM_OFF);
+}
+
 bool interaction_key(lv_obj_t* target, uint32_t key)
 {
     const auto mode = s_context.interaction;
@@ -48,6 +79,21 @@ bool interaction_key(lv_obj_t* target, uint32_t key)
     const bool down = key == LV_KEY_DOWN;
     const bool previous = key == 'w' || key == 'W';
     const bool next = key == 's' || key == 'S';
+    if (is_roster(mode) && lv_obj_get_parent(target) == body)
+    {
+        const unsigned shortcut = mode == TeamInteraction::Preview ? 'l' : mode == TeamInteraction::Tiles ? 'n'
+                                                                                                          : 'o';
+        if (key == shortcut || key == shortcut - ('a' - 'A'))
+        {
+            auto* actions = lv_obj_get_child(lv_obj_get_parent(body), 1);
+            if (actions && !lv_obj_has_flag(actions, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_child_count(actions) == 1)
+            {
+                auto* button = lv_obj_get_child(actions, 0);
+                if (!lv_obj_has_state(button, LV_STATE_DISABLED)) lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
+            }
+            return true;
+        }
+    }
     if (is_roster(mode) && lv_obj_get_parent(target) == body && (left || right || up || down || previous || next))
     {
         if (mode == TeamInteraction::Preview && (left || right))
@@ -55,7 +101,7 @@ bool interaction_key(lv_obj_t* target, uint32_t key)
             auto* preview = lv_obj_get_child(target, 1);
             const auto* font = lv_obj_get_style_text_font(preview, LV_PART_MAIN);
             lv_obj_set_height(preview, left ? lv_font_get_line_height(font) : LV_SIZE_CONTENT);
-            lv_obj_scroll_to_view(target, LV_ANIM_OFF);
+            fit_roster(target, mode);
             return true;
         }
         const int index = lv_obj_get_index(target);
@@ -192,7 +238,7 @@ void body_focus_event_cb(lv_event_t* e)
             const auto index = lv_obj_get_index(target);
             lv_obj_scroll_to_y(body, lv_obj_get_y(lv_obj_get_child(body, index - index % 4)), LV_ANIM_OFF);
         }
-        else lv_obj_scroll_to_view(target, LV_ANIM_OFF);
+        else fit_roster(target, mode);
         return;
     }
     // Keep the shared keyboard router from turning reading arrows into footer

@@ -237,6 +237,7 @@ Screen Timeout	Limit czasu ekranu
 SEARCH	SZUKAJ
 Secondary	Drugorzędny
 Select a route	Wybierz trasę
+Select	Wybierz
 Select a track	Wybierz utwór
 Select marker	Wybierz znacznik
 Select Track	Wybierz ścieżkę
@@ -501,6 +502,8 @@ Leader online	Lider online
 Leave	Wyjdź
 Leave team?	Opuścić zespół?
 Manage	Zarządzaj
+Me	Ja
+Member	Członek
 Member: %s	Członek: %s
 Members	Członkowie
 Members: %u	Członkowie: %u

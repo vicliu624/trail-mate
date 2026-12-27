@@ -1614,6 +1614,20 @@ void handle_member_clicked(lv_event_t* e)
 {
     auto* item = lv_event_get_current_target_obj(e);
     int index = (int)(intptr_t)lv_obj_get_user_data(item);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    if (::ui::skin::layout(::ui::skin::Route::TeamMembers).interaction())
+    {
+        // A roster notification can land between pointer-down and release.
+        // Never dispatch the action to a replacement at the same position.
+        const auto& members = team_page_state().members;
+        const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child(item, 0)));
+        if (index < 0 || static_cast<size_t>(index) >= members.size() || members[index].node_id != id)
+        {
+            render_page();
+            return;
+        }
+    }
+#endif
     team_page_state().selected_member_index = index;
     nav_to(TeamPage::MemberDetail);
 }
@@ -1800,6 +1814,24 @@ void render_page()
     auto& view = team_page_lvgl_context();
     const auto native_gap = ::ui::page_profile::current().top_content_gap;
     const auto idx = members && plan.reverse() ? 1 : 0;
+    if (members && plan.interaction() && lv_obj_get_child_count(view.body))
+    {
+        // Resolve the live focus against this snapshot before clearing the
+        // old rows. Keep the command reducer's selection untouched.
+        for (auto* item : view.list_items)
+        {
+            if (!lv_obj_has_state(item, LV_STATE_FOCUSED) || lv_obj_get_child_count(item) < 2) continue;
+            const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child(item, 0)));
+            input.read_model.selected_member_index = -1;
+            for (size_t i = 0; i < input.read_model.members.size(); ++i)
+                if (input.read_model.members[i].node_id == id)
+                {
+                    input.read_model.selected_member_index = static_cast<int>(i);
+                    break;
+                }
+            break;
+        }
+    }
     if (lv_obj_get_index(view.header) != idx) lv_obj_move_to_index(view.header, idx);
     lv_obj_set_style_pad_row(view.root, members && !plan.native() ? plan.gap() : native_gap, 0);
     lv_obj_set_flex_flow(view.content, !members && plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);

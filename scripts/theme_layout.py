@@ -19,6 +19,7 @@ INTERACTIONS = {
     "chat.inbox": ("preview", "tiles", "ledger"),
     "chat.conversation": ("thread", "cards", "log"),
     "settings.option_list": ("inspect", "tiles", "ledger"),
+    "settings.filters": ("switcher", "tabs", "commands"),
     "contacts.list": ("preview", "tiles", "ledger"),
     "contacts.detail": ("inspect", "pages", "commands"),
     "team.status": ("preview", "tiles", "ledger"),

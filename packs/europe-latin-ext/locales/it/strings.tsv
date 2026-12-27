@@ -237,6 +237,7 @@ Screen Timeout	Timeout dello schermo
 SEARCH	CERCA
 Secondary	Secondario
 Select a route	Selezionare un percorso
+Select	Seleziona
 Select a track	Seleziona una traccia
 Select marker	Seleziona contrassegno
 Select Track	Seleziona Traccia
@@ -501,6 +502,8 @@ Leader online	Leader in linea
 Leave	Vattene
 Leave team?	Lasciare la squadra?
 Manage	Gestisci
+Me	Io
+Member	Membro
 Member: %s	Membro: %s
 Members	Membri
 Members: %u	Membri: %u

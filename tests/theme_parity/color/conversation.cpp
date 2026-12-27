@@ -37,39 +37,64 @@ int chat_scroll_y()
 
 // Populate the real page after native_open_page(5/6). All subsequent focus,
 // scrolling, action menus and navigation belong to the production controls.
+void inbox_test_data(int change)
+{
+    assert(message_list);
+    static constexpr struct
+    {
+        const char* name;
+        const char* text;
+        int unread;
+    } contacts[] = {
+        {"Alex", "Meet at the ridge shelter?", 2},
+        {"Maya", "South pass is open", 0},
+        {"Theo", "At the blue trail marker", 12},
+        {"Nina", "I have the spare radio", 0},
+        {"Kai", "On my way", 1},
+        {"Riley", "Weather report at 10:15", 0},
+        {"Sam", "At the water stop", 3},
+        {"Jordan", "Route saved", 0},
+        {"Robin", "Arrived at camp", 0},
+    };
+    std::vector<chat::ConversationMeta> rows(std::size(contacts));
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        rows[i].id = chat::ConversationId(chat::ChannelId::PRIMARY, 0x12345678u + i);
+        rows[i].name = contacts[i].name;
+        rows[i].preview = contacts[i].text;
+        rows[i].unread = contacts[i].unread;
+        rows[i].last_timestamp = 1789110000 - i * 60;
+        if (change == 1 && i == 5) rows[i].unread = 17;
+        if (change == 2) rows[i].unread = 0;
+    }
+    message_list->setConversations(rows);
+    if (change == 0) assert(message_list->getItemCount() == rows.size());
+    lv_obj_update_layout(message_list->getObj());
+}
+
+void inbox_check(int expected, unsigned peer)
+{
+    assert(message_list && int(message_list->getItemCount()) == expected);
+    const auto selected = message_list->getSelectedConversation();
+    assert(chat_inbox_focus() >= 0 && selected.peer == 0x12345678u + peer);
+}
+
+lv_obj_t* inbox_pointer()
+{
+    auto* root = message_list->getObj();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+    {
+        auto* item = lv_obj_get_child(root, i);
+        if (lv_obj_check_type(item, &lv_buttonmatrix_class)) return item;
+    }
+    return nullptr;
+}
+
 void populate_chat(int route)
 {
     if (route == 3)
     {
-        assert(message_list);
-        static constexpr struct
-        {
-            const char* name;
-            const char* text;
-            int unread;
-        } contacts[] = {
-            {"Alex", "Meet at the ridge shelter?", 2},
-            {"Maya", "South pass is open", 0},
-            {"Theo", "At the blue trail marker", 12},
-            {"Nina", "I have the spare radio", 0},
-            {"Kai", "On my way", 1},
-            {"Riley", "Weather report at 10:15", 0},
-            {"Sam", "At the water stop", 3},
-            {"Jordan", "Route saved", 0},
-            {"Robin", "Arrived at camp", 0},
-        };
-        std::vector<chat::ConversationMeta> rows(std::size(contacts));
-        for (size_t i = 0; i < rows.size(); ++i)
-        {
-            rows[i].id = chat::ConversationId(chat::ChannelId::PRIMARY, 0x12345678u + i);
-            rows[i].name = contacts[i].name;
-            rows[i].preview = contacts[i].text;
-            rows[i].unread = contacts[i].unread;
-            rows[i].last_timestamp = 1789110000 - i * 60;
-        }
-        message_list->setConversations(rows);
-        assert(message_list->getItemCount() == rows.size());
-        lv_obj_update_layout(message_list->getObj());
+        inbox_test_data(0);
         return;
     }
 

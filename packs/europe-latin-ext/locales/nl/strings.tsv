@@ -237,6 +237,7 @@ Screen Timeout	Schermtime-out
 SEARCH	ZOEKEN
 Secondary	Secundair
 Select a route	Selecteer een route
+Select	Kiezen
 Select a track	Selecteer een nummer
 Select marker	Selecteer markering
 Select Track	Selecteer Nummer
@@ -501,6 +502,8 @@ Leader online	Leider online
 Leave	Vertrekken
 Leave team?	Team verlaten?
 Manage	Beheren
+Me	Ik
+Member	Lid
 Member: %s	Lid: %s
 Members	Leden
 Members: %u	Leden: %u

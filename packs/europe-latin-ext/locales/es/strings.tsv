@@ -237,6 +237,7 @@ Screen Timeout	Tiempo de espera de pantalla
 SEARCH	BUSCAR
 Secondary	Secundaria
 Select a route	Selecciona una ruta
+Select	Seleccionar
 Select a track	Selecciona una pista
 Select marker	Seleccionar marcador
 Select Track	Seleccionar pista
@@ -501,6 +502,8 @@ Leader online	Líder en línea
 Leave	Salir
 Leave team?	¿Dejar el equipo?
 Manage	Administrar
+Me	Yo
+Member	Miembro
 Member: %s	Miembro: %s
 Members	Miembros
 Members: %u	Miembros: %u

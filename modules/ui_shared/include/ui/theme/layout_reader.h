@@ -9,7 +9,8 @@ namespace wire
 constexpr bool has_interactions(Route route)
 {
     return route == Route::SkyPlot || route == Route::Map || route == Route::ChatInbox ||
-           route == Route::ChatConversation || route == Route::SettingsList || route == Route::Contacts ||
+           route == Route::ChatConversation || route == Route::SettingsList || route == Route::SettingsFilters ||
+           route == Route::Contacts ||
            route == Route::Contact || route == Route::Team || route == Route::TeamMembers || route == Route::Member ||
            route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
            route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||

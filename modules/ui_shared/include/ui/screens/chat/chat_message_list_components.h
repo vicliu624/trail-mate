@@ -183,6 +183,11 @@ class ChatMessageListScreen
     message_list::input::Controller input_controller_{};
 
     void rebuildList();
+    lv_obj_t* inbox_strip() const;
+    void inbox_build_tools();
+    void inbox_filter(std::vector<chat::ConversationMeta>& rows) const;
+    void inbox_action(unsigned id);
+    static void inbox_action_cb(lv_event_t* e);
     bool updateListInPlace(const std::vector<chat::ConversationMeta>& convs);
     void updateListItem(size_t index, const chat::ConversationMeta& conv);
     void updateFilterHighlight();

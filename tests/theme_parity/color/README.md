@@ -54,13 +54,27 @@ python3 tests/theme_parity/color/interactions.py run --build "$proof/flow-build"
 ```
 
 Use an absolute path for `proof`. A build pinned to other media rejects these
-packages. Each run needs a fresh output directory. The 120 cases cover T-Deck
+packages. Each run needs a fresh output directory. The 132 cases cover T-Deck
 keypad and pointer events, a populated inbox, long and failed messages,
 settings movement, map tools and Sky Plot selection. The sky test also clears
 and reorders the receiver snapshot. Check `interactions.json` and the per-step
 PNGs. The same mode must match across both packages and slots, and each page
 must have three distinct first frames. The input checks additionally assert
 focus moves, scroll offsets and view restoration on their respective paths.
+The 21 routes account for 126 cases. Six more cases use three additional
+signed packages with only the category control enabled. The native option
+list must match across all three before opening Menu, and the open selector
+must produce three different frames. Test cancellation after a preview,
+restoration by option identity, touch on a category and digit selection.
+
+The inbox checks unread traversal and filtering, a new message that changes
+the ordering, an empty unread queue and a refresh behind an open menu. The
+touch action only selects or filters. A Pager also steps over the extra Back
+stop before Menu. Contact probes add search, no results and an out-of-order
+snapshot with a future observation. Team probes change the leader and retire
+activity data. Network actions check the actual destination address. Extension
+actions skip blocked packages, filter by type or compare archive sizes and
+reopen the selected package by ID.
 
 The nine directory and detail routes also exercise a populated contact list,
 identity versus position, the native contact map, team summary and roster,
@@ -83,7 +97,7 @@ placeholders. GPS steps keep the selected instrument across loss and recovery.
 
 Use the same Linux toolchain with fresh absolute paths. The Pager test builds
 separate signed packages for the two radio profiles. It covers those nine routes
-and the six editor, input, route and GPS scenarios
+plus the inbox, settings list, category menu, editors, input, route and GPS scenarios
 with three modes, two slots and both input devices.
 
 ```sh
@@ -95,11 +109,12 @@ python3 tests/theme_parity/color/pager_directories.py run --media "$proof/pager-
   --build "$proof/pager-build" --out "$proof/pager-frames"
 ```
 
-The 360 cases write `pager_directories.json` and per-step PNGs. Turning and
+The 432 cases write `pager_directories.json` and per-step PNGs. Turning and
 reversing the wheel must restore focus. Contacts also checks pressing, backing
 out and returning to the original peer in editing mode. The two radios must
 match for each mode and input sequence. Keyboard and wheel runs must agree
-on the initial frame. Other Pager pages require their own acceptance tests.
+on the initial frame except for the category menu, where the keyboard first moves
+to a different setting and the wheel starts on the open category selector. Other Pager pages require their own acceptance tests.
 
 ## Results
 

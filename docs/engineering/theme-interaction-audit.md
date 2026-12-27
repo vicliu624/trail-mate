@@ -4,26 +4,26 @@ This source review covers theme API 3.2. The inventory uses `scripts/theme_sdk.p
 
 | Profile number | Target | Routes | Input mode | Layout | Style only | No consumer found | Fixed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | tdeck_full | 61 | 21 | 36 | 0 | 0 | 4 |
-| 3 | pager_compact_sx1262 | 61 | 21 | 36 | 0 | 0 | 4 |
-| 4 | pager_compact_lr1121 | 61 | 21 | 36 | 0 | 0 | 4 |
-| 7 | tab5_touch | 59 | 21 | 34 | 0 | 0 | 4 |
-| 8 | p4_tft_touch | 62 | 21 | 37 | 0 | 0 | 4 |
-| 9 | p4_amoled_touch | 62 | 21 | 37 | 0 | 0 | 4 |
-| All | Distinct union | 62 | 21 | 37 | 0 | 0 | 4 |
+| 1 | tdeck_full | 61 | 22 | 35 | 0 | 0 | 4 |
+| 3 | pager_compact_sx1262 | 61 | 22 | 35 | 0 | 0 | 4 |
+| 4 | pager_compact_lr1121 | 61 | 22 | 35 | 0 | 0 | 4 |
+| 7 | tab5_touch | 59 | 22 | 33 | 0 | 0 | 4 |
+| 8 | p4_tft_touch | 62 | 22 | 36 | 0 | 0 | 4 |
+| 9 | p4_amoled_touch | 62 | 22 | 36 | 0 | 0 | 4 |
+| All | Distinct union | 62 | 22 | 36 | 0 | 0 | 4 |
 
 ## Scope
 
-- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 20 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. The other 37 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
+- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 21 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. The other 36 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
 - Layout means the implementation can reposition at least one existing element. This includes a moved label or header. Counts do not imply whole-page redesigns. Result capacity in probe views and scrolling in diagnostics can affect interaction indirectly.
-- All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly settings filters, Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
+- All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
 - Styling is shared across routes through `modules/ui_shared/include/ui/theme/design_style.h` and `draw_bindings.h`. Colors, strokes, icons, decorative meters and bubble tails do not create new input. `chat_conversation_components.cpp::arrange_content` and `create_meta_chip` also affect metadata order and sender initials.
 - `scripts/theme_layout.py::compile_page` keeps standard flow axes and atomic slot groups. Only `chat.compose`, `team.compose` and `themes.activate` expose pairs with independent visual order. Check `screens/chat/chat_compose_layout.cpp` and `chat_compose_components.cpp::syncFocusOrder`, plus `screens/extensions/extensions_page_runtime.cpp::sync_focus_group`. The firmware owns the focus groups in both variants.
 - Fixed entries require native placement. The foreground overlay routes share `widgets/busy_overlay.cpp::arrange`. Settings dialogs use `modules/ui_shared/include/ui/screens/settings/settings_modal_layout.h`.
 
 ## Interaction review
 
-The same-palette checks reject identical entry screens across modes within one route. They also replay keypad and pointer actions and compare transitions across packages. They cannot detect excessive reuse between different routes. Inbox, settings, contacts, team members, network and extension lists still share the expanded row, two-column and compact row patterns. Evaluate the task on each page. For example, jumping to an unread conversation, finding a nearby peer and comparing two package sizes have different success criteria.
+The regression compares entry screens (the opened menu for categories), then replays keypad, pointer and wheel actions across packages and layout slots. For a separate category-only check the three closed Settings views must be identical and the open menus distinct. Compare the selected data as well as the pixels. A changing unread queue must preserve the focused thread, an invalid observation cannot win a recent-peer search and an extension type filter must open the correct package. The six directories still share row and grid conventions. The actions below now address a different user task on each screen.
 
 The draft review starts at the first line. A long draft may require scrolling to see a change near the end, and scroll boundaries can cut through a line. Command digits appear only when focus enters the column. Its keyboard control returns to text entry. The route tests exercise the offline photo placeholder only. Test actual images and long translated labels separately.
 
@@ -43,12 +43,12 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | ---: | --- | --- | --- | --- | --- |
 | 1 | `shell.dashboard` | all | Input | Grid retains ordinary navigation. Rail changes the scrolling axis. List changes the horizontal key step. Pages aligns whole screens and follows the focused column. | `menu/menu_layout.cpp#L510` `menuButtonKeyCallback` |
 | 2 | `map.workspace` | all | Input | Use an expandable control strip, a two-column palette or a vertical rail. U opens tools. Pan, zoom and route actions stay with the map. | `screens/gps/gps_page_runtime.cpp#L4316` `create_map_control_bar` |
-| 3 | `chat.inbox` | all | Input | Expand the selected preview, navigate a two-column set or page through compact records. Preserve unread-first order. | `screens/chat/chat_message_list_components.cpp#L427` `ChatMessageListScreen::ChatMessageListScreen` |
+| 3 | `chat.inbox` | all | Input | `preview` opens one snippet and N cycles unread threads. `tiles` uses 1, 2 and 3 for All, Unread and Read. `ledger` jumps to first, largest and last unread with 1, 2 and 3. | `screens/chat/inbox_navigation.inc` |
 | 4 | `chat.conversation` | all | Input | Read in message steps, one card per page or a compact log with line steps. Keep the failed and unverified states. | `screens/chat/chat_conversation_layout.cpp#L130` `create_conversation_base` |
 | 5 | `chat.compose` | all | Input | Open a tray, review the read-only draft or navigate a command column. Send uses the real action. | `screens/chat/compose_interaction.inc` |
-| 6 | `settings.option_list` | all | Input | Inspect the focused value, navigate a two-column grid or page through a dense list. Editors and maintenance keep their own protections. | `screens/settings/settings_page_components.cpp#L4332` `commit_list_transaction` |
-| 7 | `settings.filters` | all | Layout | Move the Menu anchor left or right. The filter list and input mapping stay intact. | `screens/settings/settings_page_input.cpp#L123` `init` |
-| 8 | `extensions.list` | all | Input | Browse a summary, two-column catalog or size ledger. Restore focus by package ID. | `screens/extensions/extension_interaction.inc` |
+| 6 | `settings.option_list` | all | Input | `inspect` folds a focused value with Space or the status strip. `tiles` steps in two columns and pages with brackets or the footer. `ledger` focuses a numbered row for separate confirmation. | `screens/settings/settings_page_components.cpp` |
+| 7 | `settings.filters` | all | Input | `switcher` browses a horizontal strip with live preview. `tabs` uses two columns and remembers an option per category. `commands` numbers the currently available categories. | `screens/settings/settings_page_input.cpp` |
+| 8 | `extensions.list` | all | Input | `preview` uses R to skip blocked entries. `tiles` uses K to isolate the current package type. `ledger` uses S to compare archive sizes to the chosen package. | `screens/extensions/extension_interaction.inc` |
 | 9 | `extensions.detail` | all | Input | Read continuous sections, switch sections or use a command column. Back receives initial focus. | `screens/extensions/extension_interaction.inc` |
 | 10 | `themes.activate` | all | Layout | Order the confirm and cancel pair, optionally side by side. Back retains default focus. | `screens/extensions/extensions_page_runtime.cpp#L585` `commit_body_transaction` |
 | 11 | `shell.status_bar` | all | Layout | Reverse the common top bar and adjust spacing on screens using that widget. | `widgets/top_bar.cpp#L156` `top_bar_init` |
@@ -62,7 +62,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 39 | `input.ime` | all | Input | Choose an input tool in one row, a palette or a shortcut menu. Password fields keep normal input. | `widgets/ime/input_tools.inc` |
 | 40 | `input.candidates` | all | Input | Browse one strip, page a matrix or choose a numbered symbol or emoji. This does not alter the Pinyin engine. | `widgets/text_candidate_picker.cpp` |
 | 41 | `input.secret` | all | Layout | Move the masked editor and actions. Text masking and submission are unchanged. | `screens/settings/settings_page_components.cpp#L2215` `open_text_modal` |
-| 42 | `contacts.list` | all | Input | Expand the selected peer, move in two columns or jump a page. | `screens/contacts/contacts_interaction.inc` |
+| 42 | `contacts.list` | all | Input | `preview` uses R to locate the most recently heard peer. `tiles` uses the visible cell numbers and page controls. `ledger` switches between last activity and IDs with T. | `screens/contacts/contacts_interaction.inc` |
 | 43 | `contacts.detail` | all | Input | Inspect adjacent peers, switch identity and position or select actions. Native map remains available. | `screens/contacts/contacts_interaction.inc` |
 | 44 | `team.status` | all | Input | Expand the roster, turn information pages or open a command rail. | `screens/team/team_page_interaction.h` |
 | 45 | `team.member_detail` | all | Input | Expand device info, switch sections or open commands. Member operations keep native confirmation. | `screens/team/team_page_interaction.h` |
@@ -73,7 +73,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 50 | `gps.sky_plot` | all | Input | Select a marker with a side readout, navigate a spatial reticle or page through signal rows. Enter switches views. Back restores the selected satellite. | `screens/gnss/gnss_skyplot_page_runtime.cpp#L1349` `ui_gnss_skyplot_create` |
 | 51 | `tracker.status` | all | Layout | Move the recording control bar relative to tracker content. | `screens/tracker/tracker_page_components.cpp#L3705` `init_page` |
 | 52 | `tracker.confirm_stop` | all | Fixed | Reserved. The color tracker calls the stop service directly. The separate delete dialog is route 86. | `screens/tracker/tracker_page_components.cpp` `on_start_stop_clicked` |
-| 53 | `network.status` | all | Input | Browse a directory with inline details, two columns or compact page jumps. | `screens/network/network_page_shell.cpp` |
+| 53 | `network.status` | all | Input | `preview` uses W to find a Web entry and return. `tiles` uses G to isolate the current service group. `ledger` uses X to switch between names and full addresses. | `screens/network/network_page_shell.cpp` |
 | 54 | `network.detail` | all | Input | Read by partial screen, full viewport or line. Toggle browser tools without changing history. | `screens/network/network_page_shell.cpp` |
 | 55 | `protocol_probe.overview` | all | Layout | Move the top bar. Available height can indirectly change visible rows and result focus membership. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L490` `resolve_layout` |
 | 56 | `protocol_probe.detail` | all | Layout | Move the action bar on the same results view. Row capacity can change. The probe event mapping stays fixed. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L2176` `build_bottom_bar` |
@@ -101,5 +101,5 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 80 | `overlay.toast` | all | Fixed | Direct widget test for info, success and error. Firmware keeps placement and lifetime. | `widgets/toast/toast_widget.cpp` `Toast::show` |
 | 81 | `overlay.ping` | all | Layout | Move the indicator versus message for the ping slot of the shared overlay. | `widgets/foreground_operation_overlay.cpp#L174` `sync_overlay` |
 | 82 | `overlay.busy` | all | Layout | Move the busy indicator relative to the message. | `widgets/busy_overlay.cpp#L272` `show` |
-| 83 | `team.members` | all | Input | Preview the current member, step by column or page through rows. | `screens/team/team_page_interaction.h` |
+| 83 | `team.members` | all | Input | `preview` jumps to the leader with L. `tiles` uses N to cycle members heard within five minutes. `ledger` uses O for the oldest known observation. | `screens/team/team_page_lvgl_renderer.cpp` |
 | 86 | `tracker.confirm_delete` | all | Layout | Reverse the track deletion modal body. This is distinct from the fixed stop confirmation. | `screens/tracker/tracker_page_components.cpp#L3583` `open_delete_confirm_modal` |

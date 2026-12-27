@@ -1686,7 +1686,18 @@ void rebuild_focus_group(lv_obj_t* preferred)
         set_default_group(app_g);
         if (directory_view() != DirectoryView::Original && g_state.row_context_count)
         {
-            lv_group_focus_obj(lv_obj_get_child(g_state.directory_list, 0));
+            if (object_visible(preferred) && lv_obj_get_parent(preferred) == g_state.directory_list)
+            {
+                lv_group_focus_obj(preferred);
+                return;
+            }
+            for (unsigned i = 0; i < g_state.row_context_count; ++i)
+            {
+                auto* row = lv_obj_get_child(g_state.directory_list, i);
+                if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+                lv_group_focus_obj(row);
+                break;
+            }
             return;
         }
         lv_group_focus_obj(g_state.directory_mode == DirectoryMode::Favourites ? g_state.favourites_tab : g_state.announces_tab);
@@ -4333,16 +4344,137 @@ int directory_tracks(DirectoryView mode, bool fit)
     const int tracks = std::max(1, available / pitch);
     if (fit && available >= pitch)
     {
+        int visible = 0;
         for (unsigned i = 0; i < g_state.row_context_count; ++i)
         {
             auto* row = lv_obj_get_child(list, i);
-            const int track = int(i) / (tiles ? 2 : 1);
+            if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+            const int track = visible++ / (tiles ? 2 : 1);
             const int height = available / tracks - gap + (track % tracks < available % tracks);
             lv_obj_set_style_min_height(row, height, 0);
             if (preview) lv_obj_set_style_min_height(row, height + detail, LV_STATE_FOCUSED);
         }
     }
     return tracks;
+}
+
+const char* directory_bucket(const DirectoryRowContext& row)
+{
+    if (row.kind == DirectoryRowKind::BuiltInFavourite) return "Web";
+    if (row.kind == DirectoryRowKind::Favourite) return "LXMF";
+    return aspect_label(g_state.announces[row.index].aspect);
+}
+
+lv_obj_t* directory_task_button()
+{
+    return lv_obj_get_child(g_state.directory_tabs, 3);
+}
+
+void directory_task_label(DirectoryView mode, bool active)
+{
+    auto* button = directory_task_button();
+    if (active) lv_obj_add_state(button, LV_STATE_USER_1);
+    else lv_obj_remove_state(button, LV_STATE_USER_1);
+    const char* text = mode == DirectoryView::Preview ? (active ? "W  Return" : "W  Web")
+                       : mode == DirectoryView::Tiles ? (active ? "G  All" : "G  Group")
+                                                      : (active ? "X  Names" : "X  Address");
+    lv_label_set_text_static(lv_obj_get_child(button, 0), text);
+}
+
+// Show the actual destination, not the identity hash or a guessed link.
+// The short metadata label remains intact while the address occupies the row.
+void directory_destination(lv_obj_t* row, const DirectoryRowContext& context, bool reset)
+{
+    char destination[kHashTextLen] = {};
+    const char* title = nullptr;
+    if (context.kind == DirectoryRowKind::BuiltInFavourite)
+    {
+        const auto& favourite = kBuiltInFavourites[context.index];
+        std::snprintf(destination, sizeof(destination), "%.32s", favourite.address);
+        title = favourite.title;
+    }
+    else if (context.kind == DirectoryRowKind::Favourite)
+    {
+        const auto& address = g_state.addresses[context.index];
+        format_hash_hex(address.destination_hash, destination, sizeof(destination));
+        title = address_display_label(address, "Anonymous Peer");
+    }
+    else
+    {
+        const auto& announce = g_state.announces[context.index];
+        format_hash_hex(announce.destination_hash, destination, sizeof(destination));
+        if (reset) destination[8] = '\0';
+        title = announce_display_label(announce, destination);
+    }
+    auto* name = lv_obj_get_child(row, 0);
+    auto* details = lv_obj_get_child(row, 1);
+    if (reset) lv_obj_remove_flag(details, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_long_mode(name, reset ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_WRAP);
+    set_label(name, reset ? title : destination, kText, reset ? caption_font() : tiny_font());
+}
+
+void directory_task()
+{
+    if (!app_g || !g_state.menu.is_open() || !g_state.row_context_count) return;
+    const auto mode = directory_view();
+    auto* list = g_state.directory_list;
+    auto* focused = lv_group_get_focused(app_g);
+    const auto count = g_state.row_context_count;
+    unsigned pos = 0;
+    if (focused && lv_obj_get_parent(focused) == list)
+        pos = lv_obj_get_index(focused);
+    else
+        while (pos < count && lv_obj_has_flag(lv_obj_get_child(list, pos), LV_OBJ_FLAG_HIDDEN)) ++pos;
+    if (pos >= count) return;
+    focused = lv_obj_get_child(list, pos);
+    const bool reset = lv_obj_has_state(directory_task_button(), LV_STATE_USER_1);
+    if (mode == DirectoryView::Preview)
+    {
+        // One-hop inspection bookmark, valid only for this search result.
+        for (unsigned i = 1; i <= count; ++i)
+        {
+            const auto next = (pos + i) % count;
+            auto* target = lv_obj_get_child(list, next);
+            if (reset)
+            {
+                if (!lv_obj_has_state(target, LV_STATE_USER_1)) continue;
+                lv_obj_remove_state(target, LV_STATE_USER_1);
+            }
+            else
+            {
+                if (next == pos || std::strcmp(directory_bucket(g_state.row_contexts[next]), "Web")) continue;
+                lv_obj_add_state(focused, LV_STATE_USER_1);
+            }
+            directory_task_label(mode, !reset);
+            lv_group_focus_obj(target);
+            return;
+        }
+        ::ui::feedback::show_notice("No other Web node", 1200);
+        return;
+    }
+    const char* kind = directory_bucket(g_state.row_contexts[pos]);
+    for (unsigned i = 0; i < count; ++i)
+    {
+        auto* row = lv_obj_get_child(list, i);
+        const auto& context = g_state.row_contexts[i];
+        if (mode == DirectoryView::Ledger)
+            directory_destination(row, context, reset);
+        else if (!reset && std::strcmp(kind, directory_bucket(context)))
+            lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_remove_flag(row, LV_OBJ_FLAG_HIDDEN);
+    }
+    directory_task_label(mode, !reset);
+    directory_tracks(mode, true);
+    if (mode == DirectoryView::Tiles) rebuild_focus_group(focused);
+    lv_obj_update_layout(list);
+    lv_obj_scroll_to_view(focused, LV_ANIM_OFF);
+}
+
+void directory_task_cb(lv_event_t*)
+{
+    directory_task();
 }
 
 // Dispatch before the shared menu's linear key navigation. The directory
@@ -4353,9 +4485,18 @@ void directory_move(lv_event_t* event)
     auto* list = g_state.directory_list;
     if (!app_g || !list || !g_state.menu.is_open() || lv_group_get_focused(app_g) != row) return;
     const auto key = lv_event_get_key(event);
+    const auto mode = directory_view();
+    if ((mode == DirectoryView::Preview && (key == 'W' || key == 'w')) ||
+        (mode == DirectoryView::Tiles && (key == 'G' || key == 'g')) ||
+        (mode == DirectoryView::Ledger && (key == 'X' || key == 'x')))
+    {
+        lv_event_stop_bubbling(event);
+        lv_event_stop_processing(event);
+        directory_task();
+        return;
+    }
     const bool horizontal = key == LV_KEY_LEFT || key == LV_KEY_RIGHT;
     if (!horizontal && key != LV_KEY_UP && key != LV_KEY_DOWN) return;
-    const auto mode = directory_view();
     const int count = int(g_state.row_context_count);
     const int index = lv_obj_get_index(row);
     if (index < 0 || index >= count) return;
@@ -4363,7 +4504,14 @@ void directory_move(lv_event_t* event)
     int stride = 1;
     if (mode == DirectoryView::Tiles && !horizontal) stride = 2;
     if (mode == DirectoryView::Ledger && horizontal) stride = directory_tracks(mode, false);
-    const int next = std::clamp(index + (previous ? -stride : stride), 0, count - 1);
+    const int delta = previous ? -1 : 1;
+    int next = index;
+    for (int i = index + delta; stride && i >= 0 && i < count; i += delta)
+    {
+        if (lv_obj_has_flag(lv_obj_get_child(list, i), LV_OBJ_FLAG_HIDDEN)) continue;
+        next = i;
+        --stride;
+    }
     lv_event_stop_bubbling(event);
     lv_event_stop_processing(event);
     if (index != next)
@@ -4482,6 +4630,7 @@ lv_obj_t* create_directory_row(const char* title,
         if (ledger) lv_obj_set_style_text_align(details, LV_TEXT_ALIGN_RIGHT, 0);
         if (mode == DirectoryView::Preview)
         {
+            lv_label_set_text_fmt(name, "%s   /   %s", directory_bucket(context), title ? title : "--");
             lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_event_cb(row, directory_row_event_cb, LV_EVENT_DEFOCUSED, &context);
         }
@@ -4537,6 +4686,7 @@ void render_directory_list()
     lv_obj_clean(g_state.directory_list);
     g_state.row_context_count = 0;
     update_tab_state();
+    if (directory_view() != DirectoryView::Original) directory_task_label(directory_view(), false);
 
     std::size_t visible = 0;
     if (g_state.directory_mode == DirectoryMode::Favourites)
@@ -4621,6 +4771,11 @@ void render_directory_list()
                                    : (g_state.directory_mode == DirectoryMode::Favourites
                                           ? "No favourites"
                                           : "No Nomad nodes"));
+    }
+    if (directory_view() != DirectoryView::Original)
+    {
+        if (!visible) lv_obj_add_state(directory_task_button(), LV_STATE_DISABLED);
+        else lv_obj_remove_state(directory_task_button(), LV_STATE_DISABLED);
     }
     if (g_state.menu.is_open() && directory_view() != DirectoryView::Original)
         directory_tracks(directory_view(), true);
@@ -5635,6 +5790,17 @@ void create_directory_panel(lv_obj_t* parent)
         lv_obj_set_flex_grow(g_state.directory_search_btn, 1);
         lv_obj_set_width(g_state.favourites_tab, 0);
         lv_obj_set_width(g_state.announces_tab, 0);
+        auto* task = lv_btn_create(g_state.directory_tabs);
+        lv_obj_set_size(task, 0, LV_PCT(100));
+        lv_obj_set_flex_grow(task, 2);
+        lv_obj_remove_flag(task, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        style_chrome_button(task);
+        lv_obj_set_style_shadow_width(task, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(task, directory_task_cb, LV_EVENT_CLICKED, nullptr);
+        auto* caption = lv_label_create(task);
+        set_label(caption, "", kText, tiny_font());
+        lv_obj_center(caption);
+        directory_task_label(mode, false);
         lv_obj_set_style_pad_row(g_state.directory_list, plan.gap(), LV_PART_MAIN);
         if (mode == DirectoryView::Tiles)
         {

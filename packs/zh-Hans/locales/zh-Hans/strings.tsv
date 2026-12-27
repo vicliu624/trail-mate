@@ -237,6 +237,7 @@ Screen Timeout	熄屏超时
 SEARCH	搜索中
 Secondary	次信道
 Select a route	请选择路线
+Select	选择
 Select a track	请选择轨迹
 Select marker	选择标记
 Select Track	选择轨迹
@@ -501,6 +502,8 @@ Leader online	队长在线
 Leave	离开
 Leave team?	离开队伍?
 Manage	管理
+Me	我
+Member	成员
 Member: %s	成员:%s
 Members	成员
 Members: %u	成员数:%u

@@ -43,6 +43,9 @@ void network_directory_fixture();
 void network_reader_fixture();
 int network_probe(int);
 int chat_inbox_focus();
+void inbox_test_data(int change);
+void inbox_check(int count, unsigned peer);
+lv_obj_t* inbox_pointer();
 int chat_scroll_y();
 void team_fixture(int);
 void settings_fixture(int);
@@ -203,7 +206,10 @@ static void settle()
 }
 
 #include "candidate_steps.inc"
+#include "catalog_steps.inc"
 #include "ime_steps.inc"
+#include "people_steps.inc"
+#include "settings_steps.inc"
 void populate_route_detail();
 int route_detail_state();
 int gps_status_state();
@@ -256,6 +262,12 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         native_keyboard_input('v', 0);
     }
     if (route == 49) subpage(49, "position");
+    if (route == 7 && wheel)
+    {
+        native_keyboard_input('m', 1);
+        native_tick(48);
+        native_keyboard_input('m', 0);
+    }
     settle();
     auto* first = lv_group_get_focused(input_group());
     const auto y_start = route == 4 ? chat_scroll_y() : 0;
@@ -268,6 +280,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     const auto save = [&](const char* name)
     {
         assert(!ui::skin::rescue() && ui::skin::design());
+        if (route == 8 && mode == 1 && extension_probe() >= 0) catalog_visible_rows(mode);
         auto* group = input_group();
         auto* obj = group ? lv_group_get_focused(group) : nullptr;
         lv_area_t area{};
@@ -336,6 +349,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         return;
     }
     save("start");
+    if (route == 7) return settings_filter_steps(mode, key, touch);
     if (route == 5 || route == 46)
     {
         auto* bar = draft_editor->getActionBar();
@@ -457,6 +471,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         assert(extension_probe(true) == selected);
         key(LV_KEY_LEFT, "previous");
         assert(extension_probe() == row);
+        catalog_steps(route, mode, key, touch);
         return;
     }
     if (route == 9)
@@ -500,6 +515,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         assert(contact_view() == 4);
         key(LV_KEY_ESC, "cancel");
         assert(contact_view() == 0 && contact_index() == chosen);
+        if (route == 42) people_steps(route, mode, key, touch, save);
         return;
     }
     if (route == 44 || route == 45 || route == 83)
@@ -533,6 +549,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         assert(team_route() == 45 && team_member_id() == chosen);
         key(LV_KEY_ESC, "return");
         assert(team_route() == 83 && team_member_id() == chosen);
+        if (route == 83) people_steps(route, mode, key, touch, save);
         return;
     }
     if (route == 53)
@@ -545,6 +562,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         assert(mode == 3 ? network_probe(0) > row + 1 : network_probe(0) == row + 1);
         key(LV_KEY_LEFT, "previous");
         assert(network_probe(0) == row);
+        catalog_steps(route, mode, key, touch);
         key(LV_KEY_ESC, "return");
         assert(!network_probe(9));
         return;
@@ -632,6 +650,18 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     }
     else if (route == 3 || route == 6)
     {
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (route == 3)
+        {
+            // Pager puts the physical Back stop before Menu.
+            assert(first && chat_inbox_focus() < 0);
+            native_keyboard_input(LV_KEY_DOWN, 1);
+            native_tick(48);
+            native_keyboard_input(LV_KEY_DOWN, 0);
+            settle();
+            assert(chat_inbox_focus() < 0 && lv_group_get_focused(input_group()) != first);
+        }
+#endif
         key(LV_KEY_DOWN, "move");
         if (route == 3) assert(chat_inbox_focus() == 0);
         key(LV_KEY_DOWN, "next");
@@ -651,7 +681,53 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         key(preview ? LV_KEY_RIGHT : LV_KEY_LEFT, "return");
         if (route == 3) assert(chat_inbox_focus() == (mode == 2 ? 2 : 1));
         key(LV_KEY_DOWN, "advance");
+        if (route == 6) settings_option_steps(mode, key, touch);
         if (route == 3) assert(chat_inbox_focus() == (mode == 2 ? 4 : 2));
+        if (route == 3)
+        {
+            // Review the unread queue, switch to read threads, or find the
+            // largest backlog. Verify identities, not only row ordinals.
+            key(mode == 1 ? 'n' : mode == 2 ? '3'
+                                            : '2',
+                "task");
+            inbox_check(mode == 2 ? 5 : 9, mode == 1 ? 6 : mode == 2 ? 1
+                                                                     : 2);
+            auto* tools = inbox_pointer();
+            assert(tools && lv_obj_is_visible(tools));
+            lv_area_t bounds{};
+            lv_obj_get_content_coords(tools, &bounds);
+            touch(mode == 3 ? bounds.x2 - lv_area_get_width(&bounds) / 8 : (bounds.x1 + bounds.x2) / 2,
+                  (bounds.y1 + bounds.y2) / 2, "tap");
+            inbox_check(mode == 2 ? 4 : 9, mode == 3 ? 6 : 0);
+            key(mode == 1 ? 'n' : '1', "again");
+            inbox_check(9, mode == 1 ? 2 : 0);
+            inbox_test_data(1);
+            settle();
+            save("refresh");
+            inbox_check(9, mode == 1 ? 2 : 0);
+            key(mode == 1 ? 'n' : '2', "arrival");
+            inbox_check(mode == 2 ? 5 : 9, mode == 1 ? 4 : mode == 2 ? 0
+                                                                     : 5);
+            inbox_test_data(2);
+            settle();
+            save("cleared");
+            assert(lv_obj_is_visible(tools) == (mode == 2));
+            if (mode == 2)
+                assert(lv_buttonmatrix_has_button_ctrl(tools, 0, LV_BUTTONMATRIX_CTRL_CHECKED));
+            key(mode == 1 ? 'n' : '2', "empty");
+            inbox_check(9, mode == 1 ? 4 : mode == 2 ? 0
+                                                     : 5);
+            key('m', "menu");
+            auto* option = lv_group_get_focused(input_group());
+            assert(option && chat_inbox_focus() < 0);
+            inbox_test_data(1);
+            settle();
+            save("background");
+            assert(lv_group_get_focused(input_group()) == option);
+            key(LV_KEY_ESC, "close");
+            inbox_check(9, mode == 1 ? 4 : mode == 2 ? 0
+                                                     : 5);
+        }
     }
     else if (route == 4)
     {

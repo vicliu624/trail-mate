@@ -237,6 +237,7 @@ Screen Timeout	مهلة الشاشة
 SEARCH	بحث
 Secondary	ثانوي
 Select a route	اختر مساراً
+Select	اختر
 Select a track	اختر مساراً
 Select marker	اختر علامة
 Select Track	اختيار المسار
@@ -501,6 +502,8 @@ Leader online	القائد متصل
 Leave	مغادرة
 Leave team?	مغادرة الفريق؟
 Manage	إدارة
+Me	أنا
+Member	عضو
 Member: %s	عضو: %s
 Members	أعضاء
 Members: %u	الأعضاء: %u

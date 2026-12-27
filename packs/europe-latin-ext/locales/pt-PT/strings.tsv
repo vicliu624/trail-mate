@@ -237,6 +237,7 @@ Screen Timeout	Tempo limite da tela
 SEARCH	PESQUISA
 Secondary	Secundário
 Select a route	Selecione uma rota
+Select	Selecionar
 Select a track	Selecione uma faixa
 Select marker	Selecionar marcador
 Select Track	Selecionar trilha
@@ -501,6 +502,8 @@ Leader online	Líder on-line
 Leave	Sair
 Leave team?	Sair da equipe?
 Manage	Gerenciar
+Me	Eu
+Member	Membro
 Member: %s	Membro: %s
 Members	Membros
 Members: %u	Membros: %u

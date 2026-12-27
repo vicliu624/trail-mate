@@ -86,7 +86,9 @@ std::string truncate_preview(const std::string& text)
         }
     }
 
-    const size_t kMaxPreviewBytes = ::ui::page_profile::current().large_touch_hitbox ? 42U : 24U;
+    const size_t kMaxPreviewBytes = interaction::inbox() == interaction::Inbox::Preview
+                                        ? 64U
+                                        : (::ui::page_profile::current().large_touch_hitbox ? 42U : 24U);
     if (one_line.size() <= kMaxPreviewBytes)
     {
         return one_line;
@@ -294,6 +296,7 @@ lv_obj_t* create_list_panel(lv_obj_t* parent)
     auto* panel = ::ui::components::page_layout::create_main_panel(parent, panel_spec);
     const auto mode = interaction::inbox();
     if (mode != interaction::Inbox::Default) ::ui::skin::mark_input_panel(panel);
+    if (mode == interaction::Inbox::Preview) lv_obj_set_style_pad_row(panel, 2, 0);
     if (mode == interaction::Inbox::Tiles)
     {
         lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW_WRAP);
@@ -336,7 +339,7 @@ MessageItemWidgets create_message_item(lv_obj_t* parent)
         lv_obj_set_size(w.btn, tiles ? LV_PCT(50) : LV_PCT(100), tiles ? LV_PCT(50) : LV_SIZE_CONTENT);
         if (!tiles)
         {
-            const auto height = ::ui::page_profile::current().large_touch_hitbox ? 44 : (ledger ? 27 : 38);
+            const auto height = ::ui::page_profile::current().large_touch_hitbox ? 44 : (ledger ? 27 : 30);
             lv_obj_set_style_min_height(w.btn, height, 0);
         }
         lv_obj_set_style_pad_hor(w.btn, tiles ? 4 : 6, 0);

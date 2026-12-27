@@ -237,6 +237,7 @@ Screen Timeout	画面タイムアウト
 SEARCH	検索
 Secondary	二次
 Select a route	ルートを選択してください
+Select	選択
 Select a track	トラックを選択してください
 Select marker	マーカーを選択
 Select Track	トラックを選択
@@ -501,6 +502,8 @@ Leader online	リーダーオンライン
 Leave	退出
 Leave team?	チームを辞めますか?
 Manage	管理
+Me	自分
+Member	メンバー
 Member: %s	メンバー: %s
 Members	メンバー
 Members: %u	メンバー: %u

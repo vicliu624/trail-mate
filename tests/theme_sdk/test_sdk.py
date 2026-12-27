@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +95,20 @@ class SdkTests(unittest.TestCase):
                                       "list": {"columns": [1, 1], "rows": rows},
                                       "pages": {"columns": cols, "rows": rows}})
 
+    def test_interaction_guide_matches_export(self):
+        expected = self.tables["capabilities"]["layout"]["interaction"]["routes"]
+        guide, = (ROOT / "docs/locales/zh-Hans/ui-theme-extension").glob("21-*.md")
+        for doc in (ROOT / "themes/DESIGN.md", guide):
+            with self.subTest(guide=doc.name):
+                rows = {}
+                for line in doc.read_text(encoding="utf-8").splitlines():
+                    cells = re.findall(r"\|\s*`([\w.]+)`", line)
+                    if len(cells) != 4 or cells[0] not in expected:
+                        continue
+                    self.assertNotIn(cells[0], rows)
+                    rows[cells[0]] = cells[1:]
+                self.assertEqual(rows, expected)
+
     def test_interaction_routes_are_opt_in_and_ordered(self):
         spec = self.tables["capabilities"]["layout"]["interaction"]
         self.assertEqual(spec["routes"], {
@@ -102,6 +117,7 @@ class SdkTests(unittest.TestCase):
             "chat.inbox": ["preview", "tiles", "ledger"],
             "chat.conversation": ["thread", "cards", "log"],
             "settings.option_list": ["inspect", "tiles", "ledger"],
+            "settings.filters": ["switcher", "tabs", "commands"],
             "contacts.list": ["preview", "tiles", "ledger"],
             "contacts.detail": ["inspect", "pages", "commands"],
             "team.status": ["preview", "tiles", "ledger"],

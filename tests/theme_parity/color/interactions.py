@@ -26,6 +26,7 @@ SCENARIOS = {
     "chat.inbox": (3, 5, ("preview", "tiles", "ledger")),
     "chat.conversation": (4, 6, ("thread", "cards", "log")),
     "settings.option_list": (6, 11, ("inspect", "tiles", "ledger")),
+    "settings.filters": (7, 11, ("switcher", "tabs", "commands")),
     "contacts.list": (42, 12, ("preview", "tiles", "ledger")),
     "contacts.detail": (43, 12, ("inspect", "pages", "commands")),
     "team.status": (44, 13, ("preview", "tiles", "ledger")),
@@ -55,17 +56,30 @@ def provision(media):
         path = folder / f"{variant}.json"
         path.write_text(json.dumps(theme, indent=2), encoding="utf-8")
         bundle.release.pack_source(path, PROFILE, key, folder / str(variant))
+        # Rotate the category control in isolation. The option list and all
+        # other pages remain native in these independent packages.
+        selector = "settings.filters"
+        for field in ("layouts", "alternate"):
+            theme[field] = {name: (value if name == selector else "native")
+                            for name, value in theme[field].items()}
+        theme["theme"] = f"fixture.filters{variant}"
+        path = folder / f"filters{variant}.json"
+        path.write_text(json.dumps(theme, indent=2), encoding="utf-8")
+        bundle.release.pack_source(path, PROFILE, key, folder / f"filters{variant}")
 
 
 def exercise(media, build, out):
     profile = media / PROFILE
     results = []
     frames = {}
+    scenarios = dict(SCENARIOS)
+    scenarios["settings.filters-only"] = SCENARIOS["settings.filters"]
     for variant in range(3):
-        archive, = (profile / "interactions" / str(variant)).glob("*.tmt")
         for slot, operation in enumerate(("activate", "activate-grid")):
             mode = (variant + slot) % 3
-            for route, (uid, page, names) in SCENARIOS.items():
+            for route, (uid, page, names) in scenarios.items():
+                folder = f"filters{variant}" if route == "settings.filters-only" else str(variant)
+                archive, = (profile / "interactions" / folder).glob("*.tmt")
                 target = out / route / names[mode] / str(slot)
                 target.mkdir(parents=True)
                 with tempfile.TemporaryDirectory(dir=target) as work:
@@ -80,8 +94,8 @@ def exercise(media, build, out):
                                        cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=40)
                 hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.glob("*.png")}
                 expected = {5: 8 + mode, 46: 8 + mode, 39: 16, 40: 16, 48: 7, 49: 7,
-                            4: 5, 8: 6, 9: 5, 42: 11, 43: 8,
-                            44: 11, 45: 6, 83: 8, 53: 5, 54: 7}
+                            3: 16, 4: 5, 6: 11, 7: 10, 8: 12, 9: 5, 42: 17, 43: 8,
+                            44: 11, 45: 6, 83: 12, 53: 8, 54: 7}
                 assert len(hashes) == expected.get(uid, 6), (uid, mode, list(hashes))
                 assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]
                 # The same interaction selected by a different package and slot must match.
@@ -90,8 +104,10 @@ def exercise(media, build, out):
                 results.append(dict(route=route, interaction=names[mode], slot=slot, package=archive.name,
                                     frames=hashes))
                 print(route, names[mode], operation, "OK", flush=True)
-    for name, (uid, _, _) in SCENARIOS.items():
-        assert len({frames[name, i][f"{uid}-start"] for i in range(3)}) == 3, name
+    for name, (uid, _, _) in scenarios.items():
+        first = "catalog" if uid == 7 else "start"
+        assert len({frames[name, i][f"{uid}-{first}"] for i in range(3)}) == 3, name
+    assert len({frames["settings.filters-only", i]["7-start"] for i in range(3)}) == 1
     (out / "interactions.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
 

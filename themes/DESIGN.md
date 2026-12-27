@@ -211,23 +211,24 @@ Reference tokens by name, never by numeric index or inline hex inside a surface.
 
 ## Page interaction
 
-API 3.2 accepts one optional `interaction` string inside each of the twenty flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
+API 3.2 accepts one optional `interaction` string inside each of the twenty-one flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
 
 | Route | Choice 1 | Choice 2 | Choice 3 |
 | --- | --- | --- | --- |
 | `gps.sky_plot` | `inspect` selects a marker and updates a side readout | `scope` moves a reticle spatially | `signals` opens a signal table, up/down by row and left/right by page |
 | `map.workspace` | `floating` expands a strip that stays open for repeated use | `palette` exposes a two-column tool grid | `rail` keeps a vertical control strip on the right |
-| `chat.inbox` | `preview` expands the focused row, left collapses and right expands | `tiles` moves by column and page | `ledger` uses one-line summaries and horizontal page jumps |
+| `chat.inbox` | `preview` opens one snippet and N cycles unread threads | `tiles` uses 1, 2 and 3 for All, Unread and Read | `ledger` jumps to first, largest and last unread with 1, 2 and 3 |
 | `chat.conversation` | `thread` steps between messages | `cards` centers one message with a page count | `log` scrolls by text line |
-| `settings.option_list` | `inspect` expands the focused value | `tiles` uses two columns and vertical steps of two items | `ledger` uses dense rows with horizontal page jumps |
-| `contacts.list` | `preview` expands the selected peer | `tiles` moves through two columns | `ledger` pages through compact rows |
+| `settings.option_list` | `inspect` folds a focused value with Space or the status strip | `tiles` steps in two columns and pages with brackets or the footer | `ledger` focuses a numbered row for separate confirmation |
+| `settings.filters` | `switcher` browses a horizontal strip with live preview | `tabs` uses two columns and remembers an option per category | `commands` numbers the currently available categories |
+| `contacts.list` | `preview` uses R to locate the most recently heard peer | `tiles` uses the visible cell numbers and page controls | `ledger` switches between last activity and IDs with T |
 | `contacts.detail` | `inspect` steps to another peer in place | `pages` switches identity and position | `commands` selects the map or actions |
-| `team.status` | `inspect` expands a roster | `pages` turns between summary and roster | `commands` opens a command rail |
-| `team.members` | `preview` expands the selected member | `tiles` steps by column | `ledger` jumps through the roster |
+| `team.status` | `preview` expands a roster | `tiles` turns between summary and roster | `ledger` opens a command rail |
+| `team.members` | `preview` jumps to the leader with L | `tiles` uses N to cycle members heard within five minutes | `ledger` uses O for the oldest known observation |
 | `team.member_detail` | `inspect` expands device information | `pages` switches member and device sections | `commands` unfolds the command rail |
-| `network.status` | `preview` expands node metadata | `tiles` moves through two columns | `ledger` jumps a screen horizontally |
+| `network.status` | `preview` uses W to find a Web entry and return | `tiles` uses G to isolate the current service group | `ledger` uses X to switch between names and full addresses |
 | `network.detail` | `reading` starts without tools and steps by part of a screen | `pages` turns a full viewport | `commands` steps one line with navigation shortcuts |
-| `extensions.list` | `preview` expands a package summary | `tiles` browses a grid with version and size | `ledger` pages through sizes, names and states |
+| `extensions.list` | `preview` uses R to skip blocked entries | `tiles` uses K to isolate the current package type | `ledger` uses S to compare archive sizes to the chosen package |
 | `extensions.detail` | `inspect` scrolls continuous sections above the actions | `pages` turns sections with left/right or touch | `commands` keeps actions in a separate column |
 | `chat.compose` | `focus` opens an action tray | `review` replaces the editor with a scrollable draft preview | `commands` keeps a numbered side column |
 | `team.compose` | `focus` reveals team actions in place | `review` shows the text under the team name | `commands` adds the available auxiliary action to the column |
@@ -235,6 +236,12 @@ API 3.2 accepts one optional `interaction` string inside each of the twenty flow
 | `input.candidates` | `ribbon` scrolls one band of choices | `matrix` pages a two-dimensional set | `numbered` selects the displayed item by digit |
 | `map.route_detail` | `inline` can keep both layers open | `atlas` changes tabs with left/right | `layers` selects elevation or photos with 1 or 2 |
 | `gps.status` | `inspect` expands coordinates or satellites | `instruments` changes the instrument under a fixed fix indicator | `console` selects a live row with 1–6 |
+
+Use inbox controls inside the current search and channel. Navigation does not mark anything read. Unread threads stay newest first. A tie in backlog size selects the first match. If a live update empties the current tab, the view falls back to All. Keep the focused conversation by identity through updates. A background refresh must not dismiss Menu. Selecting an item and opening it are separate actions.
+
+Settings categories and option rows can be mixed independently. M opens the category menu. Confirm the preview to enter that category, or cancel to return. Tabs remember a setting only for the page lifetime, subject to its continued availability. A category number opens a category. A row number moves focus. The control responsible for editing, applying and confirming remains the original setting. Test an environment that hides a category.
+
+Contacts support S to search and X to clear. Unknown and future timestamps cannot win a recent-activity jump. Team shortcuts only select a member. The oldest-report shortcut shows the number of valid peer reports relative to roster size. A recent timestamp does not guarantee a live radio connection. Grouped package and node views must retain the source identity on activation. Returning from package details restores a type filter or comparison baseline using package identity. Discard settings that become ineligible after a refresh. A size delta compares archive bytes, not storage after installation. An unknown size cannot serve as the baseline. None of these options changes device compatibility, signatures or installation rules.
 
 Chat and team are independent Editor routes. The latter applies to TEAM with peer zero. Preserve the nested Send and Cancel pair. Reversing the flow swaps the side column or the action row relative to the field. The firmware keeps the auxiliary action between Send and Cancel. Ctrl+Enter opens or leaves the chosen controls. In review, up/down scroll the draft. Escape returns to the same text and caret. In the command column 1, 2 and 0 focus Send, the available auxiliary action and Cancel. Confirm separately. The field accepts digits as text. A held voice button retains its press and release events. With no interaction specified, Ctrl+Enter keeps the existing send shortcut.
 

@@ -237,6 +237,7 @@ Screen Timeout	Тайм-аут экрана
 SEARCH	ПОИСК
 Secondary	Вторичный
 Select a route	Выберите маршрут
+Select	Выбрать
 Select a track	Выберите трек
 Select marker	Выбрать маркер
 Select Track	Выбор трека
@@ -501,6 +502,8 @@ Leader online	Лидер онлайн
 Leave	Уйти
 Leave team?	Покинуть команду?
 Manage	Управление
+Me	Я
+Member	Участник
 Member: %s	Участник: %s
 Members	Участники
 Members: %u	Участники: %u

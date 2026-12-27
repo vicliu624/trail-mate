@@ -237,6 +237,7 @@ Screen Timeout	Bildschirm-Timeout
 SEARCH	SUCHE
 Secondary	Sekundär
 Select a route	Wählen Sie eine Route
+Select	Auswählen
 Select a track	Wählen Sie einen Titel aus
 Select marker	Markierung auswählen
 Select Track	Wählen Sie Track aus
@@ -501,6 +502,8 @@ Leader online	Leader online
 Leave	Verlassen
 Leave team?	Team verlassen?
 Manage	Verwalten
+Me	Ich
+Member	Mitglied
 Member: %s	Mitglied: %s
 Members	Mitglieder
 Members: %u	Mitglieder: %u
