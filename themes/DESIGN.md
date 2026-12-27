@@ -211,7 +211,7 @@ Reference tokens by name, never by numeric index or inline hex inside a surface.
 
 ## Page interaction
 
-API 3.2 accepts one optional `interaction` string inside each of the twenty-seven flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
+API 3.2 accepts one optional `interaction` string inside each of the thirty-four flow layouts below. Keep the required `type`, `gap`, `fixed` and `children` of that route. Use an explicit row or column instead of `"native"`. Omit the string for the normal page behavior. An omitted alternate page inherits the primary page. An explicit alternate page is a complete replacement. Choose independently per page and slot. There is no theme ID dispatch.
 
 | Route | Choice 1 | Choice 2 | Choice 3 |
 | --- | --- | --- | --- |
@@ -242,6 +242,17 @@ API 3.2 accepts one optional `interaction` string inside each of the twenty-seve
 | `node_info.summary` | `inspect` switches between identity with radio readings and position | `pages` steps through identity, link and position | `numbered` opens one of three sections with 1–3 |
 | `music.player` | `transport` focuses pause and steps ten seconds with [ or ] | `shelf` opens the track picker with Q, without changing the playing track until selection | `jump` seeks to the start or quarter points with 0–3 |
 | `geocaching.list` | `inspect` reads one site and opens its hint with C | `pages` turns four-site pages and retains the selected cell where possible | `commands` uses 1–3 for sources and 4–7 for opening, hints, first and last |
+| `themes.activate` | `inspect` shows the request and checks the pending value with I | `pages` cycles through the review cards | `numbered` uses 1 to focus Cancel and 2 to focus Confirm |
+| `themes.preview` | `inspect` switches between the current plan and requested change with I | `pages` pages between the candidate, next start and layout | `numbered` uses numbers to focus Back, Use theme and eligible removal |
+| `themes.revert_builtin` | `inspect` inspects the planned change to Default before selecting it | `pages` compares the selected release and the boot plan | `numbered` uses 2 to focus Use Default |
+| `protocol_probe.overview` | `inspect` expands the current observation without leaving the list | `pages` turns four-result pages while keeping the cell where possible | `numbered` jumps to observations 1–8 |
+| `protocol_probe.detail` | `inspect` switches observations while reading | `pages` switches between profile and signal evidence | `numbered` uses 1 and 2 for fields and 3 to focus Review |
+| `settings.option_detail` | `inspect` uses S to return to the checked choice or steps through GPS lines | `pages` turns a 2 × 2 choice page or a GPS field group | `numbered` focuses choices or diagnostic lines by number |
+| `settings.wifi_scan` | `inspect` uses S to return to the checked network | `pages` uses [ and ] to turn four-network pages | `numbered` uses 1–9 to focus a network without connecting |
+
+For a theme change, `themes.preview` and `themes.revert_builtin` choose the browsing behavior. Set `themes.activate` separately to stage both the primary action and the layout choice from Menu. Cancel starts focused. Use Enter or touch to approve the requested change. Closing the review preserves the boot choice. Navigation cannot install a release, bypass removal guards or read a candidate as the live theme. The installed firmware must support the requested mode. Older 3.2 readers reject a nonzero mode on an unknown route.
+
+`protocol_probe.detail` only leads to the original confirmation. Focus alone cannot apply an observation. An incoming result must preserve the reviewed selection. `settings.wifi_scan` chooses from the existing scan and cannot change authentication. A network number moves focus. Activate separately. Never put credentials in the layout.
 
 In `targets.json`, find the object with the exact `profile` and choose only from its `interaction_routes` map. The global table in `capabilities.json` combines all environments. Tab5 omits the calculator, music player and geocaching. A missing entry cannot be enabled by changing the JSON. A recording shortcut only focuses the control. Activation still requires a separate confirmation. The calculator clears recalled input with AC.
 

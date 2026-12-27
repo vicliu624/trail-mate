@@ -1,7 +1,7 @@
 {
   "profile": "pager_compact_lr1121",
   "theme": "grove.quest",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "display": "rgb",
   "palette": {
     "canvas": "#FFF1CF",
@@ -203,7 +203,8 @@
             }
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "shell.status_bar": {
       "type": "row",
@@ -598,7 +599,8 @@
             "protocol_probe.status"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "protocol_probe.detail": {
       "type": "column",
@@ -613,7 +615,8 @@
             "protocol_probe.back"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "protocol_probe.confirm_apply": {
       "type": "column",
@@ -649,7 +652,8 @@
             "settings.detail.back"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "settings.editor": {
       "type": "column",
@@ -691,7 +695,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -775,7 +780,8 @@
             "themes.preview.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "themes.revert_builtin": {
       "type": "column",
@@ -793,7 +799,8 @@
             "themes.revert.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "pages"
     },
     "usb_storage.status": {
       "type": "column",

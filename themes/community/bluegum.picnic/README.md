@@ -8,6 +8,8 @@ Try the daily agenda on a date with no entries. Step forward to the next date. I
 
 On the node map, alternate between the radio summary and coordinates with I and P. Use C to read a cache hint directly and Escape to return to that site. During playback, [ and ] move ten seconds per press.
 
+Compare a protocol observation in place, then tap it again to open the details. In Settings, use S to jump back to the saved choice without applying the focused value. In the theme browser, I switches the information pane and A focuses the action. Check the boot plan before confirming.
+
 ## Edit this extension
 
 The extension ID is `bluegum.picnic`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

@@ -138,3 +138,33 @@ void set_control_title()
 {
     set_header_title("Active: Trail Mate");
 }
+
+lv_obj_t* chooser_button(bool primary, bool decision)
+{
+    assert(s_runtime.view == MainView::Theme && !s_runtime.menu.is_open());
+    assert(theme_reviewing() == decision);
+    const auto* item = ::ui::skin::preview();
+    assert(item && item->valid && !item->confirming && !item->offered);
+    auto* control = primary ? s_runtime.primary_action_btn : s_runtime.detail_back_btn;
+    assert(control && !lv_obj_has_state(control, LV_STATE_DISABLED));
+    const auto* caption = lv_label_get_text(lv_obj_get_child(control, 0));
+    if (decision) assert(std::strstr(caption, primary ? "Confirm" : "Cancel"));
+    else assert(std::strstr(caption, primary ? ::ui::skin::selection_label() : "Back"));
+    return control;
+}
+
+void chooser_activate()
+{
+    const auto* item = ::ui::skin::preview();
+    assert(item && !item->selected);
+    lv_obj_send_event(chooser_button(true, false), LV_EVENT_CLICKED, nullptr);
+    assert(!item->selected && !std::strcmp(item->next, "Default"));
+    assert(chooser_button(false, true) == lv_group_get_focused(app_g));
+}
+
+lv_obj_t* chooser_summary()
+{
+    auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_runtime.body_panel));
+    assert(label && lv_obj_check_type(label, &lv_label_class));
+    return label;
+}

@@ -3057,6 +3057,8 @@ static void on_gps_diagnostics_close_clicked(lv_event_t* e)
     modal_close();
 }
 
+#include "diagnostic_navigation.inc"
+
 static void open_gps_diagnostics_modal()
 {
     if (g_state.modal_root)
@@ -3110,6 +3112,8 @@ static void open_gps_diagnostics_modal()
     lv_obj_center(close_label);
     lv_obj_add_event_cb(close_btn, on_gps_diagnostics_close_clicked, LV_EVENT_CLICKED, nullptr);
 
+    if (::ui::skin::layout(::ui::skin::Route::SettingsDetail).interaction())
+        configure_diagnostic(title, refresh_btn, close_btn);
     modal_layout::arrange(win, btn_row, ::ui::skin::Route::SettingsDetail);
     modal_add_focus_obj(refresh_btn);
     modal_add_focus_obj(close_btn);
@@ -3515,6 +3519,8 @@ static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
     lv_group_focus_obj(first_choice ? first_choice : back_btn);
 }
 
+#include "choice_navigation.inc"
+
 static void open_option_modal(const settings::ui::SettingItem& item, settings::ui::ItemWidget& widget)
 {
     if (g_state.modal_root)
@@ -3600,7 +3606,10 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
 
     lv_obj_t* back_btn = create_option_back_button(list, on_option_modal_back_clicked);
     using ::ui::skin::Route;
-    modal_layout::choices(list, back_btn, item_id(item) == settings::ui::SettingId::WifiNetwork ? Route::WifiScan : Route::SettingsDetail);
+    const auto route = item_id(item) == settings::ui::SettingId::WifiNetwork ? Route::WifiScan : Route::SettingsDetail;
+    const auto plan = ::ui::skin::layout(route);
+    if (plan.interaction() && first_choice) configure_choices(list, back_btn, plan);
+    else modal_layout::choices(list, back_btn, route);
 
     lv_group_focus_obj(first_choice ? first_choice : back_btn);
 }

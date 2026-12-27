@@ -1,7 +1,7 @@
 {
   "profile": "tab5_touch",
   "theme": "wasteland.rad09",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "display": "rgb",
   "palette": {
     "canvas": "#160F08",
@@ -203,7 +203,8 @@
             }
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "shell.status_bar": {
       "type": "row",
@@ -598,7 +599,8 @@
             "protocol_probe.status"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "protocol_probe.detail": {
       "type": "column",
@@ -613,7 +615,8 @@
             "protocol_probe.back"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "protocol_probe.confirm_apply": {
       "type": "column",
@@ -649,7 +652,8 @@
             "settings.detail.back"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "settings.editor": {
       "type": "column",
@@ -691,7 +695,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -775,7 +780,8 @@
             "themes.preview.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "themes.revert_builtin": {
       "type": "column",
@@ -793,7 +799,8 @@
             "themes.revert.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "usb_storage.status": {
       "type": "column",
@@ -1168,7 +1175,8 @@
             }
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "shell.status_bar": {
       "type": "row",
@@ -1561,7 +1569,8 @@
             "protocol_probe.back"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "protocol_probe.detail": {
       "type": "column",
@@ -1576,7 +1585,8 @@
         {
           "slot": "protocol_probe.detail"
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "protocol_probe.confirm_apply": {
       "type": "column",
@@ -1612,7 +1622,8 @@
         {
           "slot": "settings.detail.fields"
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "settings.editor": {
       "type": "column",
@@ -1654,7 +1665,8 @@
             "settings.wifi.editor"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -1738,7 +1750,8 @@
             "themes.preview.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "themes.revert_builtin": {
       "type": "column",
@@ -1756,7 +1769,8 @@
             "themes.revert.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "numbered"
     },
     "usb_storage.status": {
       "type": "column",

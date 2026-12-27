@@ -13,7 +13,8 @@ from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 PROFILES = ("pager_compact_lr1121", "pager_compact_sx1262")
 KEY_FRAMES = {2: 6, 3: 16, 4: 6, 5: 8, 6: 11, 7: 10, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7, 50: 6,
               42: 17, 43: 8, 44: 11, 83: 12, 45: 6, 53: 8, 54: 7, 8: 12, 9: 5,
-              51: 12, 73: 8, 76: 12, 75: 8, 77: 8, 78: 12}
+              51: 12, 73: 8, 76: 12, 75: 8, 77: 8, 78: 12,
+              10: 8, 55: 8, 56: 8, 58: 11, 60: 8, 67: 8, 68: 8}
 DIRECTORIES = {name: data for name, data in SCENARIOS.items() if data[0] in KEY_FRAMES}
 
 
@@ -35,6 +36,11 @@ def provision(media):
             path = folder / f"{variant}.json"
             path.write_text(json.dumps(theme, indent=2), encoding="utf-8")
             bundle.release.pack_source(path, profile, key, folder / str(variant))
+            # The selected identity is on screen. Use the same short name
+            # across modes and radios, always on a fresh private card.
+            choice = folder / f"choice{variant}.json"
+            choice.write_text(json.dumps(dict(theme, theme="fixture.choice")), encoding="utf-8")
+            bundle.release.pack_source(choice, profile, key, folder / f"choice{variant}")
 
 
 def capture(binary, flash, card, target, uid, page, device, mode):
@@ -76,34 +82,41 @@ def exercise(media, build, out):
         folder = media / profile
         for variant in range(3):
             archive, = (folder / "directories" / str(variant)).glob("*.tmt")
+            chooser, = (folder / "directories" / f"choice{variant}").glob("*.tmt")
             for slot, operation in enumerate(("activate", "activate-grid")):
                 mode = (variant + slot) % 3
                 with tempfile.TemporaryDirectory() as work:
-                    card = Path(work) / "sd"
-                    for action in ("install", operation):
-                        bundle.verify_bundle(archive, profile, media / "test.pem", card, operation=action)
-                    shutil.copytree(ROOT / "tools/web_simulator/data/sd", card, dirs_exist_ok=True)
+                    for release in (archive, chooser):
+                        card = Path(work) / release.stem
+                        for action in ("install", operation):
+                            bundle.verify_bundle(release, profile, media / "test.pem", card, operation=action)
+                        shutil.copytree(ROOT / "tools/web_simulator/data/sd", card, dirs_exist_ok=True)
                     for route, (uid, page, names) in DIRECTORIES.items():
+                        release = chooser if route.startswith("themes.") else archive
+                        card = Path(work) / release.stem
+                        group = slot if release == chooser else 0
                         for device in ("keys", "wheel"):
                             target = out / profile / route / names[mode] / str(slot) / device
                             hashes = capture(build / profile, folder / "ffat", card, target, uid, page, device, mode)
-                            # The same mode must render identically across both radios, slots and packages.
-                            reference = frames.setdefault((route, mode, device), hashes)
+                            # Always compare the radios. Compare slots as well
+                            # except for pages showing the active A/B label.
+                            reference = frames.setdefault((route, mode, device, group), hashes)
                             assert hashes == reference, target
                             results.append(dict(profile=profile, route=route, interaction=names[mode],
-                                                slot=slot, package=archive.name, device=device, frames=hashes))
+                                                slot=slot, package=release.name, device=device, frames=hashes))
                 print(profile, archive.name, operation, "OK", flush=True)
     for route, (uid, _, _) in DIRECTORIES.items():
         first = "catalog" if uid == 7 else "start"
-        starts = [frames[route, mode, "keys"][f"{uid}-{first}"] for mode in range(3)]
-        assert len(set(starts)) == 3, route
-        for mode in range(3):
-            if uid != 7:
-                assert frames[route, mode, "wheel"][f"{uid}-entry"] == starts[mode], (route, mode)
-            else:
-                # The keyboard navigates to an option first. The wheel starts
-                # inside the category selector with no prior row movement.
-                assert frames[route, mode, "wheel"]["7-entry"] != frames[route, mode, "keys"]["7-start"]
+        for group in (0, 1) if route.startswith("themes.") else (0,):
+            starts = [frames[route, mode, "keys", group][f"{uid}-{first}"] for mode in range(3)]
+            assert len(set(starts)) == 3, route
+            for mode in range(3):
+                entry = frames[route, mode, "wheel", group][f"{uid}-entry"]
+                if uid != 7:
+                    assert entry == starts[mode], (route, mode)
+                else:
+                    # The wheel starts inside the category selector before row movement.
+                    assert entry != frames[route, mode, "keys", group]["7-start"]
     assert len(results) == len(PROFILES) * 3 * 2 * len(KEY_FRAMES) * 2
     (out / "pager_directories.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(len(results), "Pager input sequences passed")

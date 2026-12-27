@@ -1,7 +1,7 @@
 {
   "profile": "tab5_touch",
   "theme": "bluegum.picnic",
-  "version": "1.3.7",
+  "version": "1.3.8",
   "display": "rgb",
   "appearance": "custom",
   "palette": {
@@ -333,7 +333,8 @@
             }
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "shell.status_bar": {
       "type": "row",
@@ -728,7 +729,8 @@
             "protocol_probe.status"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "protocol_probe.detail": {
       "type": "column",
@@ -743,7 +745,8 @@
             "protocol_probe.back"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "protocol_probe.confirm_apply": {
       "type": "column",
@@ -779,7 +782,8 @@
             "settings.detail.back"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "settings.editor": {
       "type": "column",
@@ -821,7 +825,8 @@
             "settings.wifi.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -905,7 +910,8 @@
             "themes.preview.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "themes.revert_builtin": {
       "type": "column",
@@ -923,7 +929,8 @@
             "themes.revert.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "usb_storage.status": {
       "type": "column",
@@ -1298,7 +1305,8 @@
             }
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "shell.status_bar": {
       "type": "row",
@@ -1626,7 +1634,8 @@
             "protocol_probe.status"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "protocol_probe.detail": {
       "type": "column",
@@ -1641,7 +1650,8 @@
             "protocol_probe.back"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "settings.option_detail": {
       "type": "column",
@@ -1659,7 +1669,8 @@
             "settings.detail.back"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "settings.editor": {
       "type": "column",
@@ -1701,7 +1712,8 @@
             "settings.wifi.editor"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "settings.wifi_connect": {
       "type": "column",
@@ -1758,7 +1770,8 @@
             "themes.preview.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "themes.revert_builtin": {
       "type": "column",
@@ -1776,7 +1789,8 @@
             "themes.revert.cancel"
           ]
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "walkie.status": {
       "type": "column",

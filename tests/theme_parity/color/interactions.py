@@ -42,6 +42,13 @@ SCENARIOS = {
     "network.detail": (54, 9, ("reading", "pages", "commands")),
     "extensions.list": (8, 8, ("preview", "tiles", "ledger")),
     "extensions.detail": (9, 8, ("inspect", "pages", "commands")),
+    "themes.activate": (10, 8, ("inspect", "pages", "numbered")),
+    "protocol_probe.overview": (55, 16, ("inspect", "pages", "numbered")),
+    "protocol_probe.detail": (56, 16, ("inspect", "pages", "numbered")),
+    "settings.option_detail": (58, 11, ("inspect", "pages", "numbered")),
+    "settings.wifi_scan": (60, 11, ("inspect", "pages", "numbered")),
+    "themes.preview": (67, 8, ("inspect", "pages", "numbered")),
+    "themes.revert_builtin": (68, 8, ("inspect", "pages", "numbered")),
 }
 
 
@@ -62,6 +69,11 @@ def provision(media):
         path = folder / f"{variant}.json"
         path.write_text(json.dumps(theme, indent=2), encoding="utf-8")
         bundle.release.pack_source(path, PROFILE, key, folder / str(variant))
+        # These pages render the release name and boot slot. Use one visible
+        # identity on separate disposable cards to isolate mode differences.
+        choice = folder / f"choice{variant}.json"
+        choice.write_text(json.dumps(dict(theme, theme="fixture.choice")), encoding="utf-8")
+        bundle.release.pack_source(choice, PROFILE, key, folder / f"choice{variant}")
         # Rotate the category control in isolation. The option list and all
         # other pages remain native in these independent packages.
         selector = "settings.filters"
@@ -85,6 +97,8 @@ def exercise(media, build, out):
             mode = (variant + slot) % 3
             for route, (uid, page, names) in scenarios.items():
                 folder = f"filters{variant}" if route == "settings.filters-only" else str(variant)
+                if route.startswith("themes."):
+                    folder = f"choice{variant}"
                 archive, = (profile / "interactions" / folder).glob("*.tmt")
                 target = out / route / names[mode] / str(slot)
                 target.mkdir(parents=True)
@@ -102,19 +116,22 @@ def exercise(media, build, out):
                 expected = {5: 8 + mode, 46: 8 + mode, 39: 16, 40: 16, 48: 7, 49: 7,
                             3: 16, 4: 5, 6: 11, 7: 10, 8: 12, 9: 5, 42: 17, 43: 8,
                             44: 11, 45: 6, 83: 12, 53: 8, 54: 7, 51: 12, 73: 8, 76: 12,
-                            75: 8, 77: 8, 78: 12}
+                            75: 8, 77: 8, 78: 12, 10: 8, 55: 8, 56: 8, 58: 11, 60: 8, 67: 8, 68: 8}
                 assert len(hashes) == expected.get(uid, 6), (uid, mode, list(hashes))
                 assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]
-                # The same interaction selected by a different package and slot must match.
-                fingerprint = frames.setdefault((route, mode), hashes)
+                # A/B is intentionally visible on the chooser. Compare the
+                # three styles within each slot, keeping the label constant.
+                group = slot if route.startswith("themes.") else 0
+                fingerprint = frames.setdefault((route, mode, group), hashes)
                 assert fingerprint == hashes, (route, names[mode], operation)
                 results.append(dict(route=route, interaction=names[mode], slot=slot, package=archive.name,
                                     frames=hashes))
                 print(route, names[mode], operation, "OK", flush=True)
     for name, (uid, _, _) in scenarios.items():
         first = "catalog" if uid == 7 else "start"
-        assert len({frames[name, i][f"{uid}-{first}"] for i in range(3)}) == 3, name
-    assert len({frames["settings.filters-only", i]["7-start"] for i in range(3)}) == 1
+        for group in (0, 1) if name.startswith("themes.") else (0,):
+            assert len({frames[name, i, group][f"{uid}-{first}"] for i in range(3)}) == 3, name
+    assert len({frames["settings.filters-only", i, 0]["7-start"] for i in range(3)}) == 1
     (out / "interactions.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
 

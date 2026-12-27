@@ -8,6 +8,8 @@ Move through the agenda a week at a time and choose a day with 1–7. Browse two
 
 Browse three pages of node information, keep the current cell when turning a four-site cache page, and open the track shelf with Q. Moving around the shelf must leave playback alone until a track is confirmed.
 
+Move through network results four at a time with [ and ]. Use the probe cards to compare evidence with profile parameters. In the theme browser, page through the candidate, next boot and layout before selecting a control. Approval starts on Cancel.
+
 ## Edit this extension
 
 The extension ID is `grove.quest`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

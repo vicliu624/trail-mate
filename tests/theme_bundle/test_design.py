@@ -107,8 +107,15 @@ class DesignTests(unittest.TestCase):
         source = design_source()
         source["alternate"]["map.workspace"]["interaction"] = "rail"
         raw = profiles.compile_profile(DECK, True, source, external=True)
+        # ThemeActivate is an Actions layout. Columns, order and mode are
+        # independent. ShellStatusBar immediately after it still has no modes.
+        activation = 80 + 9 * 12 + 4
+        valid = bytearray(raw)
+        valid[activation:activation + 4] = bytes((2, 3, 8, 7))
+        self.assertEqual(release.validate_layout(DECK, bytes(valid)), "custom")
         for offset, value in ((4, 3), (4, 5), (6, 0), (101, 0), (101, 4), (101, 255),
-                              (100, 2), (103, 0), (103, 5), (133, 4), (135, 9), (157, 4), (193, 3)):
+                              (100, 2), (103, 0), (103, 5), (133, 4), (135, 9), (157, 4),
+                              (activation, 3), (activation + 1, 4), (activation + 13, 1)):
             damaged = bytearray(raw)
             damaged[offset] = value
             damaged[:80] = bundle.with_crc(damaged[:76])

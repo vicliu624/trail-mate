@@ -139,10 +139,15 @@ void check_launcher_reader(Record header, wire::Entry* entries)
             route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
             route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps ||
             route == Route::Tracker || route == Route::Calculator || route == Route::Agenda ||
-            route == Route::Node || route == Route::Music || route == Route::Geocaching)
+            route == Route::Node || route == Route::Music || route == Route::Geocaching ||
+            route == Route::Probe || route == Route::ProbeDetail || route == Route::SettingsDetail ||
+            route == Route::WifiScan || route == Route::Preview || route == Route::Restore ||
+            route == Route::ThemeActivate)
         {
             ++interactions;
-            const bool editor = route == Route::ChatCompose || route == Route::TeamCompose;
+            const bool pair = route == Route::ThemeActivate;
+            const bool editor = pair || route == Route::ChatCompose || route == Route::TeamCompose;
+            const uint8_t columns = pair ? 2 : 1;
             for (uint8_t gap = 0; gap <= 8; ++gap)
             {
                 for (uint8_t flags = 1; flags <= (editor ? 7 : 3); flags += 2)
@@ -150,16 +155,22 @@ void check_launcher_reader(Record header, wire::Entry* entries)
                     for (uint8_t mode = 0; mode <= 3; ++mode)
                     {
                         LayoutDirectory active{};
-                        const Layout flow{1, mode, gap, flags};
-                        active.put(route, flow);
-                        const auto actual = active.get(route);
-                        assert(!std::memcmp(&actual, &flow, sizeof(flow)));
+                        for (uint8_t width = columns; width; --width)
+                        {
+                            const Layout flow{width, mode, gap, flags};
+                            active.put(route, flow);
+                            active.put(Route::Dashboard, rail);
+                            const auto actual = active.get(route);
+                            assert(!std::memcmp(&actual, &flow, sizeof(flow)));
+                        }
+                        active.put(route, {});
+                        assert(active.get(route).native());
                     }
                 }
             }
             for (uint8_t mode : {1, 2, 3})
             {
-                entry.primary = {1, mode, 8, uint8_t(editor ? 7 : 3)};
+                entry.primary = {columns, mode, 8, uint8_t(editor ? 7 : 3)};
                 check(4, grid, grid, supported);
                 entry.alternate = {1, uint8_t(4 - mode), 0, uint8_t(editor ? 5 : 1)};
                 check(4, rail, list, supported);
@@ -173,7 +184,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
                 header.console = 1;
                 entry = original;
             }
-            for (const auto bad : {Layout{1, 4, 0, 1}, Layout{1, 255, 2, 3}, Layout{2, 1, 0, 1},
+            for (const auto bad : {Layout{1, 4, 0, 1}, Layout{1, 255, 2, 3}, Layout{uint8_t(columns + 1), 1, 0, 1},
                                    Layout{1, 1, 0, uint8_t(editor ? 9 : 5)}, Layout{1, 1, 0, 0}, Layout{1, 2, 9, 3}})
             {
                 entry.alternate = bad;
@@ -187,7 +198,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         }
         entry = original;
     }
-    if (supported) assert(interactions == (profile == 7 ? 24U : 27U));
+    if (supported) assert(interactions == (profile == 7 ? 31U : 34U));
     if (!supported) return;
 
     const uint8_t columns = profile == 1 ? 4 : 6;

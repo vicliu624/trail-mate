@@ -50,6 +50,7 @@ int chat_scroll_y();
 void team_fixture(int);
 void settings_fixture(int);
 void extensions_fixture(int);
+void chooser_activate();
 void populate_extensions(int);
 int extension_probe(bool restored = false);
 void probe_fixture(int);
@@ -120,7 +121,8 @@ static void subpage(int route, std::string state)
     {
         if (route != 9 && route != 68) schedule_preview();
         extensions_fixture(route);
-        if (route == 10) click("Menu");
+        if (route == 10 && ui::skin::layout(Route::ThemeActivate).interaction()) chooser_activate();
+        else if (route == 10) click("Menu");
     }
     else if ((route == 4 || route == 85) && state != "conversation") delivery_fixture(state);
     else if (route == 44 || route == 45 || route == 47 || route == 83)
@@ -208,6 +210,7 @@ static void settle()
 #include "agenda_fixture.h"
 #include "candidate_steps.inc"
 #include "catalog_steps.inc"
+#include "chooser_fixture.h"
 #include "geocaching_fixture.h"
 #include "ime_steps.inc"
 #include "music_fixture.h"
@@ -216,6 +219,11 @@ static void settle()
 #include "settings_steps.inc"
 #include "tracker_fixture.h"
 void populate_route_detail();
+void settings_choices_fixture(int route);
+void probe_input_fixture(int);
+int probe_input_state(int);
+lv_obj_t* probe_input_target(int);
+void probe_input_update();
 int route_detail_state();
 int gps_status_state();
 void gps_status_fix(bool valid);
@@ -248,6 +256,9 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     }
     if (route == 54) network_reader_fixture();
     if (route == 8 || route == 9) populate_extensions(route);
+    if (route == 10 || route == 67 || route == 68) chooser_fixture(route);
+    if (route == 55 || route == 56) probe_input_fixture(route);
+    if (route == 58 || route == 60) settings_choices_fixture(route);
     lv_obj_t* draft = nullptr;
     if (route == 5 || route == 46) draft = input_fixture(route);
     if (route == 39 || route == 40)
@@ -315,10 +326,13 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
     };
 #include "agenda_steps.inc"
 #include "calculator_steps.inc"
+#include "chooser_steps.inc"
 #include "geocaching_steps.inc"
 #include "music_steps.inc"
 #include "node_info_steps.inc"
+#include "probe_steps.inc"
 #include "tracker_steps.inc"
+#include "wifi_steps.inc"
     if (wheel)
     {
         const auto wheel_page = native_page_value();

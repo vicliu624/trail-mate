@@ -139,10 +139,17 @@ class SdkTests(unittest.TestCase):
             "node_info.summary": ["inspect", "pages", "numbered"],
             "music.player": ["transport", "shelf", "jump"],
             "geocaching.list": ["inspect", "pages", "commands"],
+            "themes.activate": ["inspect", "pages", "numbered"],
+            "protocol_probe.overview": ["inspect", "pages", "numbered"],
+            "protocol_probe.detail": ["inspect", "pages", "numbered"],
+            "settings.option_detail": ["inspect", "pages", "numbered"],
+            "settings.wifi_scan": ["inspect", "pages", "numbered"],
+            "themes.preview": ["inspect", "pages", "numbered"],
+            "themes.revert_builtin": ["inspect", "pages", "numbered"],
         })
         self.assertFalse(spec["required"])
         self.assertEqual(spec["field"], "interaction")
-        self.assertEqual(spec["kinds"], ["Row", "Column", "Editor"])
+        self.assertEqual(spec["kinds"], ["Row", "Column", "Editor", "Actions"])
         self.assertEqual(spec["variants"], ["layouts", "alternate"])
         self.assertEqual(spec["appearance"], "custom")
         self.assertEqual(spec["supported_profile_ids"], [1, 3, 4, 7, 8, 9])
@@ -167,7 +174,7 @@ class SdkTests(unittest.TestCase):
             self.assertEqual(item["contract_sha256"], sdk.bundle.contract(profile).hex())
             self.assertEqual(item["required_routes"], [r["id"] for r in sdk.layout.registry(i)])
             options = item["interaction_routes"]
-            self.assertEqual(len(options), {1: 27, 3: 27, 4: 27, 7: 24, 8: 27, 9: 27}.get(i, 0))
+            self.assertEqual(len(options), {1: 34, 3: 34, 4: 34, 7: 31, 8: 34, 9: 34}.get(i, 0))
             enabled = {r["route"] for r in sdk.layout.registry(i)}
             modes = caps["layout"]["interaction"]
             expected = {name: values for name, values in modes["routes"].items()

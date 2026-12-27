@@ -242,7 +242,7 @@ def sdk_files():
                        "theme_api": "3.2", "tmtb_version": design.INPUT_VERSION,
                        "receipt_version": 3, "index_minor": 2, "appearance": "custom",
                        "supported_profile_ids": design.PROFILE_IDS,
-                       "routes": layout.INTERACTIONS, "kinds": ["Row", "Column", "Editor"],
+                       "routes": layout.INTERACTIONS, "kinds": ["Row", "Column", "Editor", "Actions"],
                        "variants": ["layouts", "alternate"],
                        "field": "interaction", "required": False,
                        "source": "Firmware-defined modes only. No custom handlers.",

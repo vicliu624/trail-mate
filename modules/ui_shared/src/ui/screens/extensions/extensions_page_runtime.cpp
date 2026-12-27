@@ -142,6 +142,10 @@ void on_focus_scroll(lv_event_t*);
 #include "extension_interaction.inc"
 #if defined(TRAIL_MATE_THEME_RUNTIME)
 void show_theme(const char* result);
+void theme_chooser_bind();
+void theme_chooser_paint();
+bool theme_reviewing();
+bool theme_chooser_key(uint32_t key);
 #endif
 
 void on_back(void*)
@@ -154,7 +158,8 @@ void on_back(void*)
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_runtime.view == MainView::Theme)
     {
-        show_list_view();
+        if (theme_reviewing()) show_theme(nullptr);
+        else show_list_view();
         return;
     }
 #endif
@@ -173,6 +178,14 @@ void on_key(lv_event_t* event)
         return;
     }
     const uint32_t key = lv_event_get_key(event);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme && theme_chooser_key(key))
+    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        return;
+    }
+#endif
     if (package_key(lv_event_get_target_obj(event), key))
     {
         lv_event_stop_processing(event);
@@ -595,6 +608,8 @@ void commit_body_transaction()
         const auto* view = ::ui::skin::preview();
         const bool restore = view ? view->selected : ::ui::skin::next_console();
         content = ::ui::skin::layout(restore ? Route::Restore : Route::Preview);
+        if (view && view->can_change_layout() && (content.interaction() || plan.interaction()))
+            theme_chooser_bind();
     }
 #endif
     if (!plan.native() || !content.native())
@@ -627,6 +642,10 @@ void commit_body_transaction()
             }
         }
     }
+#endif
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme && lv_obj_get_user_data(s_runtime.body_panel))
+        theme_chooser_paint();
 #endif
     lv_obj_clear_flag(s_runtime.body_panel, LV_OBJ_FLAG_HIDDEN);
     if (s_runtime.visible_body_panel != nullptr)
@@ -1663,6 +1682,10 @@ void on_theme_open(lv_event_t* event)
 }
 #endif
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "theme_chooser.inc"
+#endif
+
 void create_filter_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
@@ -1709,7 +1732,7 @@ void create_filter_panel(lv_obj_t* parent)
     s_runtime.theme_btn = create_filter_button("Theme", PackageFilter::Installed, false);
     lv_obj_remove_event_cb(s_runtime.theme_btn, on_filter_clicked);
     lv_obj_remove_flag(s_runtime.theme_btn, LV_OBJ_FLAG_CHECKABLE);
-    lv_obj_add_event_cb(s_runtime.theme_btn, on_theme_open, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(s_runtime.theme_btn, theme_chooser_menu, LV_EVENT_CLICKED, nullptr);
 #endif
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (::platform::ui::aprs::available())

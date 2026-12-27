@@ -16,7 +16,10 @@ constexpr bool has_interactions(Route route)
            route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
            route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps ||
            route == Route::Tracker || route == Route::Calculator || route == Route::Agenda ||
-           route == Route::Node || route == Route::Music || route == Route::Geocaching;
+           route == Route::Node || route == Route::Music || route == Route::Geocaching ||
+           route == Route::Probe || route == Route::ProbeDetail || route == Route::SettingsDetail ||
+           route == Route::WifiScan || route == Route::Preview || route == Route::Restore ||
+           route == Route::ThemeActivate;
 }
 } // namespace wire
 
@@ -26,10 +29,13 @@ struct LayoutDirectory
 {
     // Dashboard has 6 * 5 * 7 grid combinations. Its kind occupies the
     // unused route-zero byte. Single-row rails need only 8 * 7 codes.
-    // Each interactive flow has one column. Its low nibble stores two order
+    // Each interactive flow stores two order
     // bits and two mode bits. Offset the whole code by one to reserve zero
     // for native layout even when the gap and both orders are zero.
-    uint8_t words[unsigned(Route::Count)]{};
+    // The activation pair also supports two columns. Its independent width
+    // fits in the alignment byte before visual, outside the route indices.
+    static constexpr unsigned activation_width = unsigned(Route::Count);
+    uint8_t words[activation_width + 1]{};
     // Only the active directory owns a destination. Browsing a candidate
     // validates the same data but cannot change the running presentation.
     Design* visual = nullptr;
@@ -46,7 +52,10 @@ struct LayoutDirectory
         }
         else if (value.native()) word = 0;
         else if (wire::has_interactions(route))
+        {
+            if (route == Route::ThemeActivate) words[activation_width] = value.width;
             word = uint8_t(1 + (value.flags >> 1) + (value.interaction() << 2) + (value.spacing << 4));
+        }
         else
             word = uint8_t(value.flags | ((value.width - 1) << 3) | (value.spacing << 4));
     }
@@ -65,12 +74,14 @@ struct LayoutDirectory
         if (wire::has_interactions(route))
         {
             const unsigned code = w - 1;
-            return {1, uint8_t((code >> 2) & 3), uint8_t(code >> 4), uint8_t(1 | ((code & 3) << 1))};
+            const auto width = route == Route::ThemeActivate ? words[activation_width] : uint8_t(1);
+            return {width, uint8_t((code >> 2) & 3), uint8_t(code >> 4), uint8_t(1 | ((code & 3) << 1))};
         }
         return {uint8_t(1 + ((w >> 3) & 1)), 0, uint8_t(w >> 4), uint8_t(w & 7)};
     }
 };
 static_assert(sizeof(LayoutDirectory) <= 96, "Resident layout directory budget");
+static_assert(sizeof(void*) != 4 || sizeof(LayoutDirectory) == 92, "Keep the ESP directory within 92 bytes");
 
 namespace wire
 {
@@ -131,7 +142,7 @@ inline bool legal(Layout value, Kind kind, unsigned profile, unsigned version = 
         return value.width <= columns && value.height >= 2 && value.height <= rows;
     }
     const bool actions = kind == Kind::Editor || kind == Kind::Actions;
-    if (value.height && (version != 4 || !custom_profile(profile) || kind == Kind::Actions || value.height > 3 ||
+    if (value.height && (version != 4 || !custom_profile(profile) || value.height > 3 ||
                          !has_interactions(route) || rules[unsigned(route)].kind != kind))
         return false;
     return (value.flags & 1) && value.flags <= (actions ? 7 : 3) &&

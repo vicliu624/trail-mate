@@ -41,6 +41,13 @@ INTERACTIONS = {
     "node_info.summary": ("inspect", "pages", "numbered"),
     "music.player": ("transport", "shelf", "jump"),
     "geocaching.list": ("inspect", "pages", "commands"),
+    "themes.activate": ("inspect", "pages", "numbered"),
+    "protocol_probe.overview": ("inspect", "pages", "numbered"),
+    "protocol_probe.detail": ("inspect", "pages", "numbered"),
+    "settings.option_detail": ("inspect", "pages", "numbered"),
+    "settings.wifi_scan": ("inspect", "pages", "numbered"),
+    "themes.preview": ("inspect", "pages", "numbered"),
+    "themes.revert_builtin": ("inspect", "pages", "numbered"),
 }
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")
@@ -134,7 +141,7 @@ def dashboard_modes(record):
 
 
 def interaction_options(number, route, *, custom):
-    if (custom and route["kind"] in ("Row", "Column", "Editor")
+    if (custom and route["kind"] in ("Row", "Column", "Editor", "Actions")
             and MASKS["standard"] & (1 << (number - 1))):
         return INTERACTIONS.get(route["route"], ())
     return ()

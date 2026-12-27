@@ -1,6 +1,42 @@
 #include "../../../modules/ui_shared/src/ui/screens/settings/settings_page_components.cpp"
 #include <cassert>
 
+// Navigation uses the real options and selection callback. No backing
+// Wi-Fi scan exists, so a synthetic selection cannot load or save a profile.
+void settings_choices_fixture(int route)
+{
+    using namespace settings::ui;
+    using namespace settings::ui::components;
+    static ItemWidget row;
+    if (route == 58)
+    {
+        g_settings.gps_init_baud = 38400;
+        open_option_modal(kLocationItems[1], row);
+    }
+    else if (route == 60)
+    {
+        static const SettingOption networks[] = {
+            {"Ridge shelter (-43 dBm, lock)", 0},
+            {"Lake camp (-52 dBm)", 1},
+            {"Upper station (-54 dBm, lock)", 2},
+            {"North gate (-60 dBm)", 3},
+            {"Summit lodge (-64 dBm, lock)", 4},
+            {"Mountain observatory research 02 (-75 dBm, lock)", 5},
+        };
+        static SettingItem item = kWifiItems[3];
+        assert(!kWifiNetworkOptionCount);
+        item.options = networks;
+        item.option_count = sizeof(networks) / sizeof(networks[0]);
+        g_settings.wifi_network_index = 2;
+        open_option_modal(item, row);
+    }
+    else
+    {
+        assert(route == 0);
+        open_gps_diagnostics_modal();
+    }
+}
+
 void settings_fixture(int route)
 {
     using namespace settings::ui;

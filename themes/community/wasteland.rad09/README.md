@@ -8,6 +8,8 @@ Step through calendar months and open an entry by number. In Tracker, use F to l
 
 Select node data with 1–3. In Geocaching, 1–3 change the source, 4 opens the selected cache, 5 opens the hint, 6 and 7 jump to the ends. On the player, 0–3 seek to the beginning or a quarter boundary. The highlighted button indicates focus. The bar shows actual progress.
 
+Use numbers to locate a network, a diagnostic field or an observed protocol. On a probe detail, 3 only focuses Review. In the theme browser, 1 and 2 focus the back and primary actions. Check the target again before pressing Enter.
+
 ## Edit this extension
 
 The extension ID is `wasteland.rad09`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

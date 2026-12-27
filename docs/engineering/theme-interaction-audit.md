@@ -4,17 +4,17 @@ This source review covers theme API 3.2. The inventory uses `scripts/theme_sdk.p
 
 | Profile number | Target | Routes | Input mode | Layout | Style only | No consumer found | Fixed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | tdeck_full | 61 | 28 | 29 | 0 | 0 | 4 |
-| 3 | pager_compact_sx1262 | 61 | 28 | 29 | 0 | 0 | 4 |
-| 4 | pager_compact_lr1121 | 61 | 28 | 29 | 0 | 0 | 4 |
-| 7 | tab5_touch | 59 | 25 | 30 | 0 | 0 | 4 |
-| 8 | p4_tft_touch | 62 | 28 | 30 | 0 | 0 | 4 |
-| 9 | p4_amoled_touch | 62 | 28 | 30 | 0 | 0 | 4 |
-| All | Distinct union | 62 | 28 | 30 | 0 | 0 | 4 |
+| 1 | tdeck_full | 61 | 35 | 22 | 0 | 0 | 4 |
+| 3 | pager_compact_sx1262 | 61 | 35 | 22 | 0 | 0 | 4 |
+| 4 | pager_compact_lr1121 | 61 | 35 | 22 | 0 | 0 | 4 |
+| 7 | tab5_touch | 59 | 32 | 23 | 0 | 0 | 4 |
+| 8 | p4_tft_touch | 62 | 35 | 23 | 0 | 0 | 4 |
+| 9 | p4_amoled_touch | 62 | 35 | 23 | 0 | 0 | 4 |
+| All | Distinct union | 62 | 35 | 23 | 0 | 0 | 4 |
 
 ## Scope
 
-- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 27 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. Both Pager radios run the same 27 routes with keys and the wheel. For the exact set on each target use `interaction_routes` in `targets.json`. The other 30 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
+- Input means a choice of navigation mechanics implemented by the firmware. The launcher and 34 opt-in `interaction` routes have input modes. `tests/theme_parity/color/interactions.py` drives the latter with identical-palette packages on T-Deck, in both layout slots. Both Pager radios run the same 34 routes with keys and the wheel. For the exact set on each target use `interaction_routes` in `targets.json`. The other 23 adaptable routes support placement of existing components. No theme can register handlers, redefine hardware keys or change the navigation graph.
 - Layout means the implementation can reposition at least one existing element. This includes a moved label or header. Counts do not imply whole-page redesigns. Result capacity in probe views and scrolling in diagnostics can affect interaction indirectly.
 - All non-fixed routes have a consumer. Some implement only part of their nominal grouping, particularly Wi-Fi selection and extension views. Reachability on every board and every state is untested here.
 - Styling is shared across routes through `modules/ui_shared/include/ui/theme/design_style.h` and `draw_bindings.h`. Colors, strokes, icons, decorative meters and bubble tails do not create new input. `chat_conversation_components.cpp::arrange_content` and `create_meta_chip` also affect metadata order and sender initials.
@@ -50,7 +50,7 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 7 | `settings.filters` | all | Input | `switcher` browses a horizontal strip with live preview. `tabs` uses two columns and remembers an option per category. `commands` numbers the currently available categories. | `screens/settings/settings_page_input.cpp` |
 | 8 | `extensions.list` | all | Input | `preview` uses R to skip blocked entries. `tiles` uses K to isolate the current package type. `ledger` uses S to compare archive sizes to the chosen package. | `screens/extensions/extension_interaction.inc` |
 | 9 | `extensions.detail` | all | Input | Read continuous sections, switch sections or use a command column. Back receives initial focus. | `screens/extensions/extension_interaction.inc` |
-| 10 | `themes.activate` | all | Layout | Order the confirm and cancel pair, optionally side by side. Back retains default focus. | `screens/extensions/extensions_page_runtime.cpp#L585` `commit_body_transaction` |
+| 10 | `themes.activate` | all | Input | Inspect shows the request and checks the pending value with I. Pages cycles through the review cards. Numbered uses 1 to focus Cancel and 2 to focus Confirm. | `screens/extensions/theme_chooser.inc` |
 | 11 | `shell.status_bar` | all | Layout | Reverse the common top bar and adjust spacing on screens using that widget. | `widgets/top_bar.cpp#L156` `top_bar_init` |
 | 31 | `shell.boot` | all | Layout | Align the boot diagnostic line above or below the splash. | `ui_boot.cpp#L168` `show` |
 | 32 | `shell.navigation` | all | Fixed | Native only. Global routing, Back and shortcut dispatch remain with firmware. | `include/ui/theme/layout_reader.h` `wire::legal` |
@@ -75,18 +75,18 @@ Paths in the table start at `modules/ui_shared/src/ui/` except `include/` paths,
 | 52 | `tracker.confirm_stop` | all | Fixed | Reserved. The color tracker calls the stop service directly. The separate delete dialog is route 86. | `screens/tracker/tracker_page_components.cpp` `on_start_stop_clicked` |
 | 53 | `network.status` | all | Input | `preview` uses W to find a Web entry and return. `tiles` uses G to isolate the current service group. `ledger` uses X to switch between names and full addresses. | `screens/network/network_page_shell.cpp` |
 | 54 | `network.detail` | all | Input | Read by partial screen, full viewport or line. Toggle browser tools without changing history. | `screens/network/network_page_shell.cpp` |
-| 55 | `protocol_probe.overview` | all | Layout | Move the top bar. Available height can indirectly change visible rows and result focus membership. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L490` `resolve_layout` |
-| 56 | `protocol_probe.detail` | all | Layout | Move the action bar on the same results view. Row capacity can change. The probe event mapping stays fixed. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L2176` `build_bottom_bar` |
+| 55 | `protocol_probe.overview` | all | Input | Inspect expands the current observation without leaving the list. Pages turns four-result pages while keeping the cell where possible. Numbered jumps to observations 1–8. | `screens/energy_sweep/probe_interaction.inc` |
+| 56 | `protocol_probe.detail` | all | Input | Inspect switches observations while reading. Pages switches between profile and signal evidence. Numbered uses 1 and 2 for fields and 3 to focus Review. | `screens/energy_sweep/probe_interaction.inc` |
 | 57 | `protocol_probe.confirm_apply` | all | Layout | Move the summary and action pair as units. The dialog keeps Cancel focused first. | `screens/energy_sweep/energy_sweep_page_runtime.cpp#L1685` `open_confirmation` |
-| 58 | `settings.option_detail` | all | Layout | Move diagnostic actions or Back. A themed diagnostic panel also permits vertical overflow scrolling. | `screens/settings/settings_page_components.cpp#L3064` `open_gps_diagnostics_modal` |
+| 58 | `settings.option_detail` | all | Input | Inspect uses S to return to the checked choice or steps through GPS lines. Pages turns a 2 × 2 choice page or a GPS field group. Numbered focuses choices or diagnostic lines by number. | `screens/settings/choice_navigation.inc` |
 | 59 | `settings.editor` | all | Layout | Move text or manual-time controls and their action row. | `screens/settings/settings_page_components.cpp#L2217` `open_text_modal` |
-| 60 | `settings.wifi_scan` | all | Layout | Move Back in the Wi-Fi network choices. The network scan itself stays unchanged. | `screens/settings/settings_page_components.cpp#L3554` `open_option_modal` |
+| 60 | `settings.wifi_scan` | all | Input | Inspect uses S to return to the checked network. Pages uses [ and ] to turn four-network pages. Numbered uses 1–9 to focus a network without connecting. | `screens/settings/choice_navigation.inc` |
 | 61 | `settings.wifi_connect` | all | Layout | Move the SSID input and action row. Password handling follows the protected editor. | `screens/settings/settings_page_components.cpp#L2216` `open_text_modal` |
 | 62 | `settings.maintenance` | all | Layout | Move content and heading for the firmware maintenance category. | `screens/settings/settings_page_components.cpp#L4332` `commit_list_transaction` |
 | 63 | `settings.confirm` | all | Layout | Move warning and actions on the reset modal. Cancel retains initial focus. | `screens/settings/settings_page_components.cpp#L2924` `open_factory_reset_modal` |
 | 66 | `extensions.install_progress` | all | Layout | Reorder title versus installation status and value in the shared overlay. | `widgets/busy_overlay.cpp#L249` `arrange` |
-| 67 | `themes.preview` | all | Layout | Move the activation pair relative to content on the Theme screen when not selected. | `screens/extensions/extensions_page_runtime.cpp#L578` `commit_body_transaction` |
-| 68 | `themes.revert_builtin` | all | Layout | Move the same pair on the selected Theme screen. This does not add a new confirmation flow. | `screens/extensions/extensions_page_runtime.cpp#L578` `commit_body_transaction` |
+| 67 | `themes.preview` | all | Input | Inspect switches between the current plan and requested change with I. Pages pages between the candidate, next start and layout. Numbered uses numbers to focus Back, Use theme and eligible removal. | `screens/extensions/theme_chooser.inc` |
+| 68 | `themes.revert_builtin` | all | Input | Inspect inspects the planned change to Default before selecting it. Pages compares the selected release and the boot plan. Numbered uses 2 to focus Use Default. | `screens/extensions/theme_chooser.inc` |
 | 69 | `usb_storage.status` | all | Layout | Reverse the USB status page root. | `screens/usb/usb_page_runtime.cpp#L235` `enter` |
 | 70 | `usb_storage.confirm` | all | Fixed | Reserved. The color USB page starts and stops the service without a separate dialog. | `screens/usb/usb_page_runtime.cpp` |
 | 71 | `walkie.status` | all | Layout | Reverse the walkie-talkie page root. Radio controls retain their behavior. | `screens/walkie_talkie/walkie_talkie_page_runtime.cpp#L479` `enter` |
