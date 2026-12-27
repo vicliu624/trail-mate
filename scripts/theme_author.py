@@ -64,34 +64,12 @@ def initialize(directory, profiles, appearance, identity, version, menu=None):
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def png_asset(path, width, height):
-    from PIL import Image
-    with Image.open(path, formats=["PNG"]) as image:
-        if image.size != (width, height) or getattr(image, "is_animated", False):
-            raise ValueError(f"{path.name} requires one {width}x{height} frame")
-        rgba = image.convert("RGBA").tobytes()
-    rgb = bytearray()
-    for i in range(0, len(rgba), 4):
-        r, g, b = rgba[i:i + 3]
-        rgb.extend(((r >> 3 << 11) | (g >> 2 << 5) | (b >> 3)).to_bytes(2, "little"))
-    return theme_assets._header(width, height) + rgb + rgba[3::4]
+png_asset = bundle.release.png_asset
 
 
 def import_png(directory, output, appearance):
     """Convert only explicitly supplied PNG slots into a fresh, flat directory."""
-    sizes = {str(i): size for i, size in enumerate(theme_assets.SD_GEOMETRY, 1)}
-    if appearance == "native":
-        sizes["18"] = (bundle.release.native.WIDTH, bundle.release.native.HEIGHT)
-    if appearance == "custom":
-        sizes["hero"] = (64, 64)
-    assets = {}
-    for path in sorted(directory.iterdir()):
-        if (not path.is_file() or bundle._is_link(path) or path.suffix != ".png"
-                or path.stem not in sizes):
-            raise ValueError(f"Unexpected PNG asset {path.name}")
-        assets[path.stem + ".bin"] = png_asset(path, *sizes[path.stem])
-    if not assets:
-        raise ValueError("No PNGs found")
+    assets = bundle.release.read_png_set(directory, appearance)
     output.mkdir(parents=True, exist_ok=False)
     for name, data in assets.items():
         (output / name).write_bytes(data)
@@ -106,7 +84,8 @@ def check(directory, images=None, require_all=False):
     images = images if images is not None else directory / "images"
     if not images.is_dir():
         raise ValueError("Missing images directory. Use an empty directory to inherit all images.")
-    inherited = [i for i in range(1, 41) if not (images / f"{i}.bin").is_file()]
+    supplied = {p.stem for p in images.iterdir() if p.suffix in (".png", ".bin") and p.is_file()}
+    inherited = [i for i in range(1, 41) if str(i) not in supplied]
     if inherited and require_all:
         raise ValueError(f"Missing image slots {inherited}")
     names = sorted(p.name for p in profiles.iterdir())
@@ -148,7 +127,7 @@ def check(directory, images=None, require_all=False):
                            "archive_bytes": archive.stat().st_size, "layout_bytes": len(tmb),
                            "layout_sha256": bundle.sha(tmb).hex(),
                            "inherited_art": "factory" if data["appearance"] == "native" else "Term",
-                           "inherited_slots": inherited, "hero": (images / "hero.bin").is_file()})
+                           "inherited_slots": inherited, "hero": "hero" in supplied})
     identity, version = releases.pop()
     return {"theme": identity, "version": version, "profiles": report,
             "scope": "Host packaging and disposable SD lifecycle only. No device or visual acceptance."}

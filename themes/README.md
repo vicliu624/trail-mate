@@ -1,5 +1,15 @@
 # ESP offline themes
 
+## Editable projects
+
+| Collection | Source |
+| --- | --- |
+| Factory | [Default](factory/builtin.default/) |
+| Official | [Term](official/trailmate.term/) |
+| [Community](community/) | [Bluegum Picnic](community/bluegum.picnic/) · [Grove Quest](community/grove.quest/) · [Wasteland RAD-09](community/wasteland.rad09/) · [Dispatch 950 for Pager](community/dispatch.950/) |
+
+Each community directory contains its own profiles, editable PNGs, preview and build instructions. Check or pack the numbered PNG directory directly with Pillow. A separate conversion step is optional. Use one image format per directory.
+
 **Author a third-party extension** using the [command-line workflow](#create-a-theme-with-an-ai-assistant), [field reference](DESIGN.md) or [Chinese author guide](../docs/locales/zh-Hans/ui-theme-extension/21-AI-制作第三方主题扩展.md). Use a checkout with the same capabilities as the target firmware. A theme is managed under **Extensions → Menu → Theme**.
 
 ## Create a theme with an AI assistant

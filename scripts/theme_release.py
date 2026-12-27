@@ -139,6 +139,39 @@ def package(data, profile, identity, version, key):
     return data, b._zip(members)
 
 
+def png_asset(path, width, height):
+    from PIL import Image
+    with Image.open(path, formats=["PNG"]) as image:
+        if image.size != (width, height) or getattr(image, "is_animated", False):
+            raise ValueError(f"{path.name} requires one {width}x{height} frame")
+        rgba = image.convert("RGBA").tobytes()
+    rgb = bytearray()
+    for i in range(0, len(rgba), 4):
+        r, g, b = rgba[i:i + 3]
+        rgb.extend(((r >> 3 << 11) | (g >> 2 << 5) | (b >> 3)).to_bytes(2, "little"))
+    return assets._header(width, height) + rgb + rgba[3::4]
+
+
+def read_png_set(directory, appearance):
+    """Convert one flat source directory without mixing compiled and editable art."""
+    if b._is_link(directory) or not directory.is_dir():
+        raise ValueError("Invalid asset directory")
+    sizes = {str(i): size for i, size in enumerate(assets.SD_GEOMETRY, 1)}
+    if appearance == "native":
+        sizes["18"] = (native.WIDTH, native.HEIGHT)
+    if appearance == "custom":
+        sizes["hero"] = (64, 64)
+    result = {}
+    for path in sorted(directory.iterdir()):
+        if (not path.is_file() or b._is_link(path) or path.suffix != ".png"
+                or path.stem not in sizes):
+            raise ValueError(f"Unexpected PNG asset {path.name}")
+        result[path.stem + ".bin"] = png_asset(path, *sizes[path.stem])
+    if not result:
+        raise ValueError("No PNGs found")
+    return result
+
+
 def pack_source(path, profile, key, destination, images=None):
     source = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=profiles.unique)
     identity, version = source["theme"], source["version"]
@@ -150,19 +183,23 @@ def pack_source(path, profile, key, destination, images=None):
         if b._is_link(images) or not images.is_dir():
             raise ValueError("Invalid asset directory")
         whole_logo = extra_tile = False
-        for file in images.iterdir():
-            target = "assets/" + file.name
+        files = list(images.iterdir())
+        converted = (read_png_set(images, source.get("appearance", "console"))
+                     if any(p.suffix == ".png" for p in files) else {})
+        for file in files:
             if b._is_link(file) or not file.is_file():
                 raise ValueError("Invalid image file")
-            size = file.stat().st_size
-            if file.name == "hero.bin" and size == design.HERO_BYTES:
-                hero = file.read_bytes()
-            elif original and file.name == "18.bin" and size == native.FULL_BYTES:
+            name = file.stem + ".bin" if converted else file.name
+            target = "assets/" + name
+            size = len(converted[name]) if converted else file.stat().st_size
+            if name == "hero.bin" and size == design.HERO_BYTES:
+                hero = converted[name] if converted else file.read_bytes()
+            elif original and name == "18.bin" and size == native.FULL_BYTES:
                 whole_logo = True
-                native.set_logo(data, file.read_bytes())
+                native.set_logo(data, converted[name] if converted else file.read_bytes())
             elif target in data and size == len(data[target]):
                 extra_tile |= target in native.EXTRA
-                data[target] = file.read_bytes()
+                data[target] = converted[name] if converted else file.read_bytes()
             else:
                 raise ValueError("Unknown or oversized asset")
         if whole_logo and extra_tile:

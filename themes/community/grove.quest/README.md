@@ -1,0 +1,34 @@
+# Grove Quest
+
+A warm paper palette and pixel artwork accompany a paged launcher. Choose inbox tabs by read state, select a contact by its visible number and remember a separate option in each settings category.
+
+![T-Deck primary launcher in the LVGL host](preview.png)
+
+## Edit this extension
+
+The extension ID is `grove.quest`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.
+
+- [tdeck_full](profiles/tdeck_full/theme.json)
+- [pager_compact_lr1121](profiles/pager_compact_lr1121/theme.json)
+- [pager_compact_sx1262](profiles/pager_compact_sx1262/theme.json)
+- [tab5_touch](profiles/tab5_touch/theme.json)
+- [p4_tft_touch](profiles/p4_tft_touch/theme.json)
+- [p4_amoled_touch](profiles/p4_amoled_touch/theme.json)
+
+[Images](images/) contains all 40 original SD slots as editable PNGs. These were losslessly exported at the tested RGB565A8 precision. For example, [8](images/8.png) is Chat, [18](images/18.png) is the startup logo and [29](images/29.png) is the sky plot icon. Preserve each canvas size and alpha channel. The preview is a host capture and stays outside the package.
+
+## Check and pack
+
+Run from the repository root with Python 3.10+, cryptography and Pillow. The check uses a disposable key and never installs anything on hardware.
+
+```sh
+python -B scripts/theme_author.py check themes/community/grove.quest --require-all-images
+```
+
+For a signed offline release use an authorized key outside the checkout. This example builds one target. Change both profile arguments together for another board.
+
+```sh
+python -B scripts/theme_bundle.py pack --profile tdeck_full --source themes/community/grove.quest/profiles/tdeck_full/theme.json --images themes/community/grove.quest/images --private-key "$PRIVATE_KEY" --out .codex-build/grove.quest-release
+```
+
+Follow the [offer, installation and removal instructions](../README.md#install-and-remove). See [the author contract](../../DESIGN.md) for the matching API 3.2 reader. These source examples carry no signing credentials or hardware qualification.
