@@ -1,4 +1,5 @@
 #include "ui_aprs_runtime/pages.h"
+#include "aprs_runtime/conversation_projection.h"
 #include "aprs_runtime/settings_editor.h"
 #include "platform/ui/aprs_runtime.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
@@ -67,6 +68,7 @@ struct State
     communication::Provenance received_source;
     lv_group_t* group = nullptr;
     lv_group_t* previous = nullptr;
+    lv_group_t* previous_default = nullptr;
     lv_obj_t* previous_focus = nullptr;
     lv_timer_t* timer = nullptr;
     ::ui::widgets::TopBar top;
@@ -772,6 +774,10 @@ void draw()
         title = stationName(state->selected) + " / APRS";
         const communication::ConversationKey conversation = state->has_conversation ? state->conversation : communication::ConversationKey{{communication::Protocol::Aprs, state->settings.local_station}, {communication::Protocol::Aprs, state->selected}};
         const bool direct = std::holds_alternative<communication::AprsStationId>(conversation.peer.value);
+        const communication::Address active{communication::Protocol::Aprs, state->settings.local_station};
+        const bool historical = direct && !::aprs::runtime::sameAddress(conversation.local, active);
+        if (const auto* local = std::get_if<communication::AprsStationId>(&conversation.local.value); historical && local)
+            title += " (" + stationName(*local) + ")";
         if (const auto* group = std::get_if<communication::AprsGroupAddress>(&conversation.peer.value)) title = std::string(group->addressee.bytes.data(), group->addressee.size) + " / APRS";
         api::service()->requestMarkRead(++state->request, conversation);
         ::aprs::PageResult count;
@@ -861,9 +867,23 @@ void draw()
                 lv_group_focus_obj(state->symbol_menu.button());
             } },
                                 nullptr, {false, true});
-        if (direct) button(state->body, "Compose message", [](lv_event_t*)
-                           {
-                   lv_group_remove_all_objs(state->group);state->controls.clear();state->editor=lv_obj_create(state->root);lv_obj_set_size(state->editor,LV_PCT(96),LV_PCT(80));lv_obj_center(state->editor);lv_obj_set_flex_flow(state->editor,LV_FLEX_FLOW_COLUMN);lv_obj_set_style_pad_all(state->editor,5,0);label(state->editor,"APRS message / maximum 67 bytes");state->input=lv_textarea_create(state->editor);lv_obj_set_size(state->input,LV_PCT(100),30);lv_textarea_set_one_line(state->input,true);lv_textarea_set_max_length(state->input,67);focusable(state->input);
+        if (direct)
+        {
+            auto* compose = button(state->body, "Compose message", [](lv_event_t*)
+                                   {
+                   lv_group_remove_all_objs(state->group);
+                   state->controls.clear();
+                   state->editor = lv_obj_create(state->root);
+                   lv_obj_set_size(state->editor, LV_PCT(96), LV_PCT(80));
+                   lv_obj_center(state->editor);
+                   lv_obj_set_flex_flow(state->editor, LV_FLEX_FLOW_COLUMN);
+                   lv_obj_set_style_pad_all(state->editor, 5, 0);
+                   label(state->editor, "APRS message / maximum 67 bytes");
+                   state->input = lv_textarea_create(state->editor);
+                   lv_obj_set_size(state->input, LV_PCT(100), 30);
+                   lv_textarea_set_one_line(state->input, true);
+                   lv_textarea_set_max_length(state->input, 67);
+                   focusable(state->input);
                    button(state->editor, "Send", [](lv_event_t*)
                           {
                               ::aprs::MessageRequest request;
@@ -886,6 +906,12 @@ void draw()
                    button(state->editor, "Cancel", [](lv_event_t*)
                           { later([](void*) { if (state) back(); }); });
                    lv_group_focus_obj(state->input); });
+            if (historical)
+            {
+                const auto caption = std::string(::ui::i18n::tr("Compose message")) + " (" + stationName(state->settings.local_station) + ")";
+                ::ui::i18n::set_label_text_raw(lv_obj_get_child(compose, 0), caption.c_str());
+            }
+        }
     }
     else if (state->page == "node-info")
     {
@@ -1146,7 +1172,14 @@ void timer(lv_timer_t*)
         if (message && state->message_request && message->request == state->message_request)
         {
             state->message_request = 0;
-            if (!message->local_id && message->error != radio_link::Error::None && state->page == "conversation")
+            if (message->local_id && state->page == "conversation")
+            {
+                // New replies belong to the active identity. A rejected or
+                // cancelled draft must leave the original history in view.
+                state->has_conversation = false;
+                state->message_page_end = MessagePage::latest;
+            }
+            else if (!message->local_id && message->error != radio_link::Error::None && state->page == "conversation")
                 state->notice = "Message request rejected";
         }
         if (message || std::holds_alternative<::aprs::ReadModelChanged>(event.value))
@@ -1238,7 +1271,19 @@ bool open(lv_obj_t* parent, const char* page)
     state->previous_overlay = ui_is_overlay_active();
     ui_set_overlay_active(true);
     state->page = page;
-    state->previous = lv_group_get_default();
+    // Page navigation keeps the keypad bound but clears the default group
+    // so newly created widgets are not enrolled in the page's focus order.
+    state->previous_default = lv_group_get_default();
+    state->previous = state->previous_default;
+    for (auto* device = lv_indev_get_next(nullptr); device; device = lv_indev_get_next(device))
+    {
+        if (lv_indev_get_type(device) != LV_INDEV_TYPE_KEYPAD) continue;
+        if (auto* group = lv_indev_get_group(device))
+        {
+            state->previous = group;
+            break;
+        }
+    }
     if (state->previous) state->previous_focus = lv_group_get_focused(state->previous);
     state->group = lv_group_create();
     set_default_group(state->group);
@@ -1249,13 +1294,24 @@ bool open(lv_obj_t* parent, const char* page)
     lv_obj_set_style_bg_opa(state->root, LV_OPA_COVER, 0);
     lv_obj_remove_flag(state->root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_update_layout(state->root);
-    draw();
+    // The caller installs the station or conversation before the first
+    // draw, which also marks the displayed conversation as read.
     state->timer = lv_timer_create(timer, 100, nullptr);
     return true;
 }
 } // namespace
-bool openSettings(lv_obj_t* parent) { return open(parent, "aprs"); }
-bool openRadio(lv_obj_t* parent) { return open(parent, "radio"); }
+bool openSettings(lv_obj_t* parent)
+{
+    if (!open(parent, "aprs")) return false;
+    draw();
+    return true;
+}
+bool openRadio(lv_obj_t* parent)
+{
+    if (!open(parent, "radio")) return false;
+    draw();
+    return true;
+}
 bool openPositionInfo(lv_obj_t* parent, const communication::PositionView& position)
 {
     const auto* owner = std::get_if<communication::AprsStationId>(&position.station.value);
@@ -1266,12 +1322,19 @@ bool openPositionInfo(lv_obj_t* parent, const communication::PositionView& posit
     draw();
     return true;
 }
-bool openContactActions(lv_obj_t* parent, const communication::ContactView& contact)
+bool openContactActions(lv_obj_t* parent, const communication::ContactView& contact,
+                        const communication::ConversationKey* conversation)
 {
     const auto* station = std::get_if<communication::AprsStationId>(&contact.address.value);
+    if (conversation && !::aprs::runtime::sameAddress(contact.address, conversation->peer)) return false;
     if (!station || !open(parent, "contact-actions")) return false;
     state->selected = *station;
     state->selected_contact = contact;
+    if (conversation)
+    {
+        state->conversation = *conversation;
+        state->has_conversation = true;
+    }
     draw();
     return true;
 }
@@ -1306,15 +1369,25 @@ void close()
     lv_group_remove_all_objs(state->group);
     lv_obj_delete(state->root);
     auto* previous = state->previous;
+    auto* previous_default = state->previous_default;
     const bool previous_overlay = state->previous_overlay;
     auto* focus = state->previous_focus;
     lv_group_delete(state->group);
     state.reset();
     ui_set_overlay_active(previous_overlay);
-    if (previous)
+    const auto live_group = [](lv_group_t* group) -> lv_group_t*
     {
-        set_default_group(previous);
-        if (focus && lv_obj_is_valid(focus)) lv_group_focus_obj(focus);
+        if (group)
+            for (uint32_t i = 0; i < lv_group_get_count(); ++i)
+                if (lv_group_by_index(i) == group) return group;
+        return nullptr;
+    };
+    previous = live_group(previous);
+    set_default_group(previous);
+    lv_group_set_default(live_group(previous_default));
+    if (previous && focus && lv_obj_is_valid(focus) && lv_obj_get_group(focus) == previous)
+    {
+        lv_group_focus_obj(focus);
     }
 }
 } // namespace ui::aprs_runtime

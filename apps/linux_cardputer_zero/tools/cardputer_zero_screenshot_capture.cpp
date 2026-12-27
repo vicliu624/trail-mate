@@ -125,6 +125,91 @@ void press_action(ShellSession& shell,
 {
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (aprsEditorInteractionCheck(shell, host, action)) return;
+    if (action == "aprs-ssid-history")
+    {
+        auto* service = ::platform::ui::aprs::service();
+        ::aprs::Settings settings;
+        std::uint64_t revision = 0;
+        if (!std::getenv("TRAIL_MATE_SETTINGS_ROOT") || !service ||
+            service->settings(settings, revision) != radio_link::Error::None || settings.radio_tx_permitted || settings.local_station.ssid != 7)
+            throw std::runtime_error("Expected private --ssid-fixture with RF TX disabled");
+        auto find = [](auto&& self, lv_obj_t* object, const char* text) -> lv_obj_t*
+        {
+            if (lv_obj_check_type(object, &lv_label_class) && std::strcmp(lv_label_get_text(object), text) == 0) return object;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+                if (auto* found = self(self, lv_obj_get_child(object, i), text)) return found;
+            return nullptr;
+        };
+        auto click = [&](lv_obj_t* root, const char* text)
+        {
+            auto* object = find(find, root, text);
+            while (object && !lv_obj_has_flag(object, LV_OBJ_FLAG_CLICKABLE)) object = lv_obj_get_parent(object);
+            if (!object) throw std::runtime_error(std::string("Missing message action: ") + text);
+            lv_obj_send_event(object, LV_EVENT_CLICKED, nullptr);
+            tick_for(shell, host, std::chrono::milliseconds(350));
+        };
+        auto check = [&](const char* selected, const char* other, unsigned unread)
+        {
+            click(lv_screen_active(), selected);
+            auto* overlay = lv_obj_get_child(lv_screen_active(), -1);
+            click(overlay, "Message");
+            if (!find(find, overlay, selected) || find(find, overlay, other) || find(find, overlay, "No messages"))
+                throw std::runtime_error(std::string("Wrong APRS thread: ") + selected);
+            ::aprs::ConversationView rows[2]{};
+            ::aprs::PageResult result;
+            if (service->conversations({0, 2}, rows, 2, result) != radio_link::Error::None || result.written != 2 ||
+                rows[0].unread + rows[1].unread != unread)
+                throw std::runtime_error("Read state leaked between APRS identities");
+        };
+        check("OLD SSID", "NEW SSID", 1);
+        auto* history = lv_obj_get_child(lv_screen_active(), -1);
+        click(history, "Compose message (BI8TCX-7)");
+        click(history, "Cancel");
+        if (!find(find, history, "OLD SSID") || find(find, history, "NEW SSID"))
+            throw std::runtime_error("Cancelling a draft switched APRS identities");
+        click(history, "Compose message (BI8TCX-7)");
+        press_char(shell, 'x');
+        tick_for(shell, host, std::chrono::milliseconds(150));
+        click(history, "Send");
+        for (unsigned i = 0; i < 40 && !find(find, history, "Message request rejected"); ++i)
+            tick_for(shell, host, std::chrono::milliseconds(50));
+        if (!find(find, history, "Message request rejected") || !find(find, history, "OLD SSID"))
+            throw std::runtime_error("Rejected send lost the historical APRS thread");
+        for (int i = 0; i < 2; ++i)
+        {
+            press(shell, InputKey::Backspace);
+            tick_for(shell, host, std::chrono::milliseconds(250));
+        }
+        if (ui_is_overlay_active()) throw std::runtime_error("Message overlay did not return to the list");
+        check("NEW SSID", "OLD SSID", 0);
+        return;
+    }
+    if (action == "aprs-return-focus")
+    {
+        auto* keypad = lv_indev_get_next(nullptr);
+        while (keypad && lv_indev_get_type(keypad) != LV_INDEV_TYPE_KEYPAD)
+            keypad = lv_indev_get_next(keypad);
+        auto* group = keypad ? lv_indev_get_group(keypad) : nullptr;
+        auto* focus = group ? lv_group_get_focused(group) : nullptr;
+        if (!focus) throw std::runtime_error("Expected a focused page before opening APRS");
+        auto* previous_default = lv_group_get_default();
+        for (auto* initial : {static_cast<lv_group_t*>(nullptr), group})
+        {
+            lv_group_set_default(initial);
+            for (int i = 0; i < 3; ++i)
+            {
+                if (!::ui::aprs_runtime::openSettings(lv_screen_active())) throw std::runtime_error("Cannot open APRS settings");
+                if (!lv_indev_get_group(keypad) || lv_indev_get_group(keypad) == group)
+                    throw std::runtime_error("APRS did not take keyboard focus");
+                ::ui::aprs_runtime::close();
+                host.tick();
+                if (lv_indev_get_group(keypad) != group || lv_group_get_default() != initial || lv_group_get_focused(group) != focus)
+                    throw std::runtime_error("APRS did not restore the page keypad, default group and focus");
+            }
+        }
+        lv_group_set_default(previous_default);
+        return;
+    }
     if (action == "aprs-locale-failure-fallback")
     {
         const char* configured = std::getenv("TRAIL_MATE_RESOURCE_PACK_ROOT");

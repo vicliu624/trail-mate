@@ -16,7 +16,9 @@ void text(communication::Text<N>& out, const std::string& value)
 }
 int main(int argc, char** argv)
 {
-    if (argc != 3 || (std::string(argv[1]) != "--fixture-only" && std::string(argv[1]) != "--display-fixture" && std::string(argv[1]) != "--private-radio" && std::string(argv[1]) != "--private-report" && std::string(argv[1]) != "--message-fixture")) return 2;
+    if (argc != 3) return 2;
+    const std::string mode(argv[1]);
+    if (mode != "--fixture-only" && mode != "--display-fixture" && mode != "--private-radio" && mode != "--private-report" && mode != "--message-fixture" && mode != "--ssid-fixture") return 2;
     const bool private_radio = std::string(argv[1]) == "--private-radio" || std::string(argv[1]) == "--private-report";
     const std::filesystem::path directory(argv[2]);
     bool occupied = false;
@@ -77,6 +79,18 @@ int main(int argc, char** argv)
     message.state = aprs::MessageState::Incoming;
     text(message.text, "UI fixture: APRS source test");
     text(message.aprs_message_id, "F0001");
+    if (mode == "--ssid-fixture")
+    {
+        text(message.text, "OLD SSID");
+        if (store.append(message) != Error::None) return 1;
+        config.local_station.ssid = 7;
+        if (store.compareExchange(revision, config, revision) != Error::None) return 1;
+        message.conversation.local.value = config.local_station;
+        message.local_id = 0;
+        text(message.text, "NEW SSID");
+        text(message.aprs_message_id, "F0002");
+        return store.append(message) == Error::None ? 0 : 1;
+    }
     if (std::string(argv[1]) == "--message-fixture")
     {
         message.unread = false;

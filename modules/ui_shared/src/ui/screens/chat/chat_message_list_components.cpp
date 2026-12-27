@@ -758,7 +758,7 @@ bool ChatMessageListScreen::openAprsSelection(bool information, bool actions)
                                   if(service->contacts({0,256},contacts.data(),contacts.size(),result)==radio_link::Error::None)
                                       for(std::size_t i=0;i<result.written;++i)if(::aprs::runtime::sameAddress(contacts[i].address,p->key.peer)){contact=contacts[i];break;}
                               }
-                              ::ui::aprs_runtime::openContactActions(p->parent,contact);
+                              ::ui::aprs_runtime::openContactActions(p->parent,contact,&p->key);
                           }
                           else ::ui::aprs_runtime::openConversation(p->parent,p->key);
                       }
