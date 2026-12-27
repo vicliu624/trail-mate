@@ -14,21 +14,17 @@
 #include <new>
 #include <string>
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "board/BoardBase.h"
 #include "chat/domain/chat_types.h"
 #include "chat/infra/mesh_protocol_utils.h"
 #include "chat/infra/meshcore/mc_region_presets.h"
 #include "chat/infra/meshtastic/mt_region.h"
-#include "chat/ports/i_mesh_adapter.h"
 #include "meshtastic/config.pb.h"
 #include "platform/memory/psram_ptr.h"
 #include "platform/ui/auto_reply_settings.h"
 #include "platform/ui/device_runtime.h"
 #include "platform/ui/firmware_update_runtime.h"
 #include "platform/ui/gps_runtime.h"
-#include "platform/ui/reticulum_network_config_runtime.h"
 #include "platform/ui/screen_brightness_steps.h"
 #include "platform/ui/screen_runtime.h"
 #include "platform/ui/settings_reset_policy.h"
@@ -46,16 +42,20 @@
 #include "ui/localization.h"
 #include "ui/menu/menu_layout.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/runtime_settings_admin.h"
+#include "ui/presentation_sources/runtime_settings_fields.h"
 #include "ui/presentation_sources/runtime_settings_source.h"
+#include "ui/presentation_sources/wifi_settings_commands.h"
 #include "ui/runtime/ui_feedback.h"
-#include "ui/screens/settings/settings_channel_actions.h"
 #include "ui/screens/settings/settings_item_layout.h"
+#include "ui/screens/settings/settings_modal_layout.h"
 #include "ui/screens/settings/settings_page_components.h"
 #include "ui/screens/settings/settings_page_input.h"
 #include "ui/screens/settings/settings_page_layout.h"
 #include "ui/screens/settings/settings_page_styles.h"
 #include "ui/screens/settings/settings_spec.h"
 #include "ui/screens/settings/settings_state.h"
+#include "ui/theme/layout.h"
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "platform/ui/aprs_runtime.h"
 #include "ui_aprs_runtime/pages.h"
@@ -96,6 +96,7 @@ namespace spi_diagnostics_runtime = ::platform::ui::spi_diagnostics;
 #endif
 namespace wireless_companion_runtime = ::platform::ui::wireless_companion;
 namespace wifi_runtime = ::platform::ui::wifi;
+namespace wifi_commands = ::ui::presentation_sources::wifi_settings;
 
 constexpr size_t kMaxItems = 48;
 constexpr size_t kMaxOptions = 40;
@@ -108,8 +109,9 @@ constexpr const char* kPrefsNs = "settings";
 constexpr int kChatContactAlertsNone = 0;
 constexpr int kChatContactAlertsContacts = 1;
 constexpr int kChatContactAlertsAll = 2;
-constexpr int kNetTxPowerMin = app::AppConfig::kTxPowerMinDbm;
-constexpr int kNetTxPowerMax = app::AppConfig::kTxPowerMaxDbm;
+using ::ui::presentation_sources::RuntimeSettingsFields;
+constexpr int kNetTxPowerMin = RuntimeSettingsFields::kNetTxPowerMin;
+constexpr int kNetTxPowerMax = RuntimeSettingsFields::kNetTxPowerMax;
 constexpr size_t kTxPowerOptionCapacity =
     static_cast<size_t>(kNetTxPowerMax - kNetTxPowerMin + 1);
 #if defined(ARDUINO_T_DECK_PRO)
@@ -185,8 +187,7 @@ static ImeToggleClick s_ime_toggle_clicks[kMaxImeOptions]{};
 static size_t s_option_click_count = 0;
 static size_t s_ime_toggle_count = 0;
 static lv_group_t* s_modal_prev_group = nullptr;
-static int s_pending_category = -1;
-static bool s_category_update_scheduled = false;
+static lv_obj_t* s_pending_category = nullptr;
 static bool s_building_list = false;
 static size_t kChatRegionOptionCount = 0;
 static size_t kMeshCoreRegionPresetOptionCount = 0;
@@ -195,7 +196,6 @@ static size_t kLocaleOptionCount = 0;
 static size_t kTimeZoneOptionCount = 0;
 static size_t kWifiNetworkOptionCount = 0;
 static lv_timer_t* s_firmware_update_timer = nullptr;
-static firmware_update_runtime::Phase s_last_firmware_phase = firmware_update_runtime::Phase::Unsupported;
 static bool s_last_firmware_busy = false;
 static std::uint32_t s_settings_busy_generation = 0;
 static lv_obj_t* s_gps_diagnostics_label = nullptr;
@@ -343,62 +343,7 @@ static bool is_runtime_position_option(settings::ui::SettingId id)
 
 static const char* runtime_command_key(settings::ui::SettingId id)
 {
-    using Id = settings::ui::SettingId;
-    const auto protocol = app::configFacade().readConfig().mesh_protocol;
-    const bool reticulum = chat::infra::isReticulumMeshProtocol(protocol);
-    switch (id)
-    {
-    case Id::MeshProtocol:
-        return "mesh_protocol";
-    case Id::ChatChannel:
-        return "chat_channel";
-    case Id::ChatRegion:
-        return "mt_region";
-    case Id::RtBearer:
-        return "rt_bearer";
-    case Id::NetUsePreset:
-        return "mt_use_preset";
-    case Id::NetPreset:
-        return "mt_modem_preset";
-    case Id::NetBw:
-        return reticulum ? "rt_bandwidth" : "mt_bandwidth";
-    case Id::NetSf:
-        return reticulum ? "rt_sf" : "mt_sf";
-    case Id::NetCr:
-        return reticulum ? "rt_cr" : "mt_cr";
-    case Id::NetTxPower:
-        return reticulum ? "rt_power" : "mt_power";
-    case Id::NetHopLimit:
-        return "mt_hop_limit";
-    case Id::NetChannelNum:
-        return "mt_channel_num";
-    case Id::McRegionPreset:
-        return "mc_region_preset";
-    case Id::McSf:
-        return "mc_sf";
-    case Id::McCr:
-        return "mc_cr";
-    case Id::McTxPower:
-        return "mc_power";
-    case Id::McFloodMax:
-        return "mc_flood_max";
-    case Id::McChannelSlot:
-        return "mc_channel_slot";
-    case Id::McSendProfile:
-        return "mc_send_profile";
-    case Id::McForwardProfile:
-        return "mc_forward_profile";
-    case Id::NetUtil:
-        return "net_channel_util";
-    case Id::PrivacyEncrypt:
-        return "privacy_encrypt";
-    case Id::ScreenBrightness:
-        return "screen_brightness";
-    case Id::SpeakerVolume:
-        return "speaker_volume";
-    default:
-        return nullptr;
-    }
+    return RuntimeSettingsFields::commandKey(id);
 }
 
 static bool apply_settings_text_patch(const char* key, const char* value)
@@ -642,9 +587,8 @@ static void firmware_status_summary(const firmware_update_runtime::Status& statu
     copy_bounded(out, out_len, message);
 }
 
-static void refresh_firmware_update_state_from_runtime()
+static void refresh_firmware_update_state_from_runtime(const firmware_update_runtime::Status& status)
 {
-    const firmware_update_runtime::Status status = firmware_update_runtime::status();
     copy_bounded(g_settings.fw_current_version,
                  sizeof(g_settings.fw_current_version),
                  status.current_version[0] != '\0' ? status.current_version : "unknown");
@@ -659,6 +603,20 @@ static void refresh_firmware_update_state_from_runtime()
                      status.checked ? g_settings.fw_current_version : "Not checked");
     }
     firmware_status_summary(status, g_settings.fw_update_status, sizeof(g_settings.fw_update_status));
+}
+
+// Keep the large platform status out of every other settings-load path.
+[[gnu::noinline]] static void load_firmware_fields()
+{
+    const auto status = firmware_update_runtime::status();
+    refresh_firmware_update_state_from_runtime(status);
+}
+
+[[gnu::noinline]] static void show_firmware_error(const firmware_update_runtime::Status& status, uint32_t duration)
+{
+    char summary[160];
+    firmware_status_summary(status, summary, sizeof(summary));
+    ::ui::feedback::show_notice(summary, duration);
 }
 
 static void refresh_wireless_companion_state_from_runtime()
@@ -928,10 +886,10 @@ static const char* firmware_overlay_title(const firmware_update_runtime::Status&
     return status.message[0] != '\0' ? status.message : "Working...";
 }
 
-static void sync_firmware_update_ui(bool notify_completion)
+static void sync_firmware_update_ui(bool notify_completion, const char* start_failure = nullptr)
 {
     const firmware_update_runtime::Status status = firmware_update_runtime::status();
-    refresh_firmware_update_state_from_runtime();
+    refresh_firmware_update_state_from_runtime(status);
     refresh_visible_item_values();
 
     if (status.busy)
@@ -952,7 +910,16 @@ static void sync_firmware_update_ui(bool notify_completion)
             ::ui::widgets::foreground_operation::Slot::FirmwareUpdate);
     }
 
-    if (notify_completion && s_last_firmware_busy && !status.busy)
+    if (start_failure)
+    {
+        if (status.busy)
+            ::ui::feedback::show_notice("Update task already running", 3000);
+        else if (status.message[0])
+            show_firmware_error(status, 3000);
+        else
+            ::ui::feedback::show_notice(start_failure, 3000);
+    }
+    else if (notify_completion && s_last_firmware_busy && !status.busy)
     {
         switch (status.phase)
         {
@@ -964,9 +931,7 @@ static void sync_firmware_update_ui(bool notify_completion)
             break;
         case firmware_update_runtime::Phase::Error:
         {
-            char summary[160];
-            firmware_status_summary(status, summary, sizeof(summary));
-            ::ui::feedback::show_notice(summary, 3800);
+            show_firmware_error(status, 3800);
             break;
         }
         default:
@@ -975,7 +940,6 @@ static void sync_firmware_update_ui(bool notify_completion)
     }
 
     s_last_firmware_busy = status.busy;
-    s_last_firmware_phase = status.phase;
 }
 
 static void firmware_update_timer_cb(lv_timer_t* /*timer*/)
@@ -1071,11 +1035,6 @@ static uint32_t prefs_get_uint_ns(const char* ns, const char* key, uint32_t defa
     return settings_store::get_uint(ns, key, default_value);
 }
 
-static void prefs_remove_keys(const char* ns, const char* const* keys, size_t key_count)
-{
-    settings_store::remove_keys(ns, keys, key_count);
-}
-
 static void prefs_clear_ns(const char* ns)
 {
     settings_store::clear_namespace(ns);
@@ -1123,126 +1082,9 @@ static int clamp_screen_brightness(int level)
     return platform::ui::screen_brightness_steps::clampLevel(level, kScreenBrightnessMax);
 }
 
-static void bytes_to_wrapped_hash(const uint8_t* data, char* out, size_t out_len)
-{
-    if (!out || out_len == 0)
-    {
-        return;
-    }
-    out[0] = '\0';
-    if (!data || out_len < 35)
-    {
-        copy_bounded(out, out_len, "--");
-        return;
-    }
-
-    static const char* kHex = "0123456789ABCDEF";
-    size_t cursor = 0;
-    for (size_t index = 0; index < chat::kReticulumPeerHashSize; ++index)
-    {
-        if (index == 8)
-        {
-            out[cursor++] = '\n';
-        }
-        const uint8_t b = data[index];
-        out[cursor++] = kHex[b >> 4];
-        out[cursor++] = kHex[b & 0x0F];
-    }
-    out[cursor] = '\0';
-}
-
-static void refresh_reticulum_identity_fields(app::IAppFacade& app_ctx,
-                                              const app::AppConfig& cfg)
-{
-    copy_bounded(g_settings.rt_announce_state, sizeof(g_settings.rt_announce_state), "--");
-    copy_bounded(g_settings.rt_identity_hash,
-                 sizeof(g_settings.rt_identity_hash),
-                 "--");
-    copy_bounded(g_settings.rt_lxmf_address,
-                 sizeof(g_settings.rt_lxmf_address),
-                 "--");
-    copy_bounded(g_settings.rt_display_name,
-                 sizeof(g_settings.rt_display_name),
-                 "--");
-    if (!chat::infra::isReticulumMeshProtocol(cfg.mesh_protocol))
-    {
-        return;
-    }
-
-    const chat::IMeshAdapter* adapter = app_ctx.getMeshAdapter();
-    chat::ReticulumLocalIdentityInfo info{};
-    if (!adapter || !adapter->getReticulumLocalIdentityInfo(&info) || !info.ready)
-    {
-        return;
-    }
-
-    const char* announce_state = "Announcements pending";
-    if (info.anonymous_peer) announce_state = "Disabled in anonymous mode";
-    else switch (info.announce_state)
-        {
-        case chat::ReticulumAnnounceState::Ready:
-            announce_state = "Ready to announce";
-            break;
-        case chat::ReticulumAnnounceState::WaitingForTime:
-            announce_state = "Waiting for time sync";
-            break;
-        case chat::ReticulumAnnounceState::StorageUnavailable:
-            announce_state = "Clock storage unavailable";
-            break;
-        case chat::ReticulumAnnounceState::NeedsRepair:
-            announce_state = "Clock history needs repair";
-            break;
-        default:
-            break;
-        }
-    copy_bounded(g_settings.rt_announce_state, sizeof(g_settings.rt_announce_state), announce_state);
-
-    bytes_to_wrapped_hash(info.identity_hash,
-                          g_settings.rt_identity_hash,
-                          sizeof(g_settings.rt_identity_hash));
-    bytes_to_wrapped_hash(info.lxmf_address,
-                          g_settings.rt_lxmf_address,
-                          sizeof(g_settings.rt_lxmf_address));
-    copy_bounded(g_settings.rt_display_name,
-                 sizeof(g_settings.rt_display_name),
-                 info.display_name[0] != '\0' ? info.display_name : "--");
-}
-
 static void refresh_reticulum_identity_fields_from_runtime()
 {
-    if (!app::hasAppFacade())
-    {
-        return;
-    }
-    app::IAppFacade& app_ctx = app::appFacade();
-    refresh_reticulum_identity_fields(app_ctx, app_ctx.readConfig());
-}
-
-static void float_to_text(float value, char* out, size_t out_len, uint8_t decimals = 2)
-{
-    if (!out || out_len == 0)
-    {
-        return;
-    }
-    char fmt[16];
-    snprintf(fmt, sizeof(fmt), "%%.%uf", static_cast<unsigned>(decimals));
-    snprintf(out, out_len, fmt, static_cast<double>(value));
-}
-
-static bool parse_float_text(const char* text, float* out_value)
-{
-    if (!text || !out_value)
-    {
-        return false;
-    }
-    char* end = nullptr;
-    float value = strtof(text, &end);
-    if (end == text || (end && *end != '\0') || !std::isfinite(value))
-    {
-        return false;
-    }
-    *out_value = value;
-    return true;
+    RuntimeSettingsFields::readIdentity(g_settings);
 }
 
 static chat::MeshProtocol selected_protocol()
@@ -1265,27 +1107,6 @@ static chat::ReticulumInterfacePolicy reticulum_bearer_policy_from_value(int val
     }
 }
 
-static int reticulum_bearer_policy_to_value(chat::ReticulumInterfacePolicy policy)
-{
-    return static_cast<int>(reticulum_bearer_policy_from_value(static_cast<int>(policy)));
-}
-
-template <typename Mutator>
-static bool commit_app_config(app::IAppFacade& app_ctx,
-                              app::AppConfigChangeSet changes,
-                              Mutator mutator)
-{
-    auto edit = app_ctx.beginConfigEdit();
-    if (!edit)
-    {
-        return false;
-    }
-
-    mutator(edit.config());
-    edit.commit(changes);
-    return true;
-}
-
 static bool reticulum_wifi_settings_visible()
 {
     return reticulum_bearer_policy_from_value(g_settings.rt_bearer_policy) !=
@@ -1300,147 +1121,11 @@ static bool reticulum_lora_settings_visible()
 
 static void reset_mesh_settings()
 {
-    app::IAppFacade& app_ctx = app::appFacade();
-    if (!commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::mesh(),
-            [](app::AppConfig& config)
-            {
-                config.meshtastic_config = chat::MeshConfig();
-                config.meshtastic_config.region =
-                    app::AppConfig::kDefaultRegionCode;
-                config.applyMeshtasticMqttFactoryDefaults();
-                config.meshcore_config = chat::MeshConfig();
-                config.applyMeshCoreFactoryDefaults();
-                config.reticulumConfig() = chat::MeshConfig();
-                config.applyReticulumFactoryDefaults();
-                config.meshcore_config.resetMeshCoreChannels();
-            }))
+    if (!::ui::presentation_sources::runtime_settings_action_sink().resetMesh(g_settings).ok)
     {
+        ::ui::feedback::show_notice(::ui::i18n::tr("Unable to reset configuration"), 3500);
         return;
     }
-    app_ctx.applyMeshConfig();
-
-    g_settings.chat_protocol = static_cast<int>(app_ctx.readConfig().mesh_protocol);
-    g_settings.chat_region = app_ctx.readConfig().meshtastic_config.region;
-    g_settings.chat_channel = 0;
-    g_settings.chat_psk[0] = '\0';
-    ::settings::ui::channel::sync_meshtastic_channel_fields(app_ctx.readConfig(), g_settings);
-    g_settings.net_use_preset = app_ctx.readConfig().meshtastic_config.use_preset;
-    g_settings.net_modem_preset = app_ctx.readConfig().meshtastic_config.modem_preset;
-    g_settings.net_tx_power = app_ctx.readConfig().activeMeshConfig().tx_power;
-    g_settings.net_hop_limit = app_ctx.readConfig().meshtastic_config.hop_limit;
-    const chat::MeshConfig& active_cfg = app_ctx.readConfig().activeMeshConfig();
-    g_settings.net_tx_enabled = active_cfg.tx_enabled;
-    g_settings.net_relay = app_ctx.readConfig().meshtastic_config.enable_relay;
-    g_settings.net_duty_cycle = true;
-    g_settings.net_channel_util = 0;
-    g_settings.rt_bearer_policy =
-        reticulum_bearer_policy_to_value(app_ctx.readConfig().reticulumConfig().reticulum_interface_policy);
-    g_settings.rt_lora_enabled = app_ctx.readConfig().reticulumConfig().reticulum_lora_enabled;
-    g_settings.rt_wifi_gateway_enabled =
-        app_ctx.readConfig().reticulumConfig().reticulum_wifi_gateway_enabled;
-    g_settings.rt_wifi_auto_connect =
-        app_ctx.readConfig().reticulumConfig().reticulum_wifi_auto_connect;
-    g_settings.rt_anonymous_peer =
-        app_ctx.readConfig().reticulumConfig().reticulum_anonymous_peer;
-    g_settings.rt_location_requests =
-        app_ctx.readConfig().reticulumConfig().reticulum_allow_location_requests;
-    g_settings.mt_mqtt_enabled = app_ctx.readConfig().meshtastic_mqtt_enabled;
-    g_settings.mt_mqtt_uplink = app_ctx.readConfig().meshtastic_mqtt_uplink_enabled;
-    g_settings.mt_mqtt_downlink = app_ctx.readConfig().meshtastic_mqtt_downlink_enabled;
-    copy_bounded(g_settings.mt_mqtt_host,
-                 sizeof(g_settings.mt_mqtt_host),
-                 app_ctx.readConfig().meshtastic_mqtt_host);
-    std::snprintf(g_settings.mt_mqtt_port,
-                  sizeof(g_settings.mt_mqtt_port),
-                  "%u",
-                  static_cast<unsigned>(app_ctx.readConfig().meshtastic_mqtt_port));
-    copy_bounded(g_settings.mt_mqtt_root,
-                 sizeof(g_settings.mt_mqtt_root),
-                 app_ctx.readConfig().meshtastic_mqtt_root);
-    copy_bounded(g_settings.mt_mqtt_user,
-                 sizeof(g_settings.mt_mqtt_user),
-                 app_ctx.readConfig().meshtastic_mqtt_username);
-    copy_bounded(g_settings.mt_mqtt_pass,
-                 sizeof(g_settings.mt_mqtt_pass),
-                 app_ctx.readConfig().meshtastic_mqtt_password);
-    g_settings.mc_region_preset = app_ctx.readConfig().meshcore_config.meshcore_region_preset;
-
-    static const char* kResetKeys[] = {
-        "mesh_protocol",
-        "chat_channel",
-        "chat_psk",
-        "mt_primary_enabled",
-        "mt_primary_name",
-        "mt_primary_key",
-        "mt_primary_uplink",
-        "mt_primary_downlink",
-        "mt_secondary_enabled",
-        "mt_secondary_name",
-        "mt_secondary_key",
-        "mt_secondary_uplink",
-        "mt_secondary_downlink",
-        "mt_mqtt_enabled",
-        "mt_mqtt_uplink",
-        "mt_mqtt_downlink",
-        "mt_mqtt_host",
-        "mt_mqtt_port",
-        "mt_mqtt_root",
-        "mt_mqtt_user",
-        "mt_mqtt_pass",
-        "mc_channel_name",
-        "mc_channel_key",
-        "mc_channel_clear",
-        "mc_mqtt_enabled",
-        "mc_mqtt_uplink",
-        "mc_mqtt_downlink",
-        "mc_mqtt_host",
-        "mc_mqtt_port",
-        "mc_mqtt_root",
-        "mc_mqtt_user",
-        "mc_mqtt_pass",
-        "mc_ch_name",
-        "mc_ch_key",
-        "net_preset",
-        "net_use_preset",
-        "net_bw",
-        "net_sf",
-        "net_cr",
-        "net_tx_power",
-        "net_hop_limit",
-        "net_tx_enabled",
-        "net_channel_num",
-        "net_freq_offset",
-        "net_relay",
-        "net_duty_cycle",
-        "net_util",
-        "mc_freq",
-        "mc_bw",
-        "mc_sf",
-        "mc_cr",
-        "mc_tx_power",
-        "mc_tx",
-        "mc_repeat",
-        "mc_rx_delay",
-        "mc_airtime",
-        "mc_flood_max",
-        "mc_multi_acks",
-        "mc_send_prof",
-        "mc_fwd_prof",
-        "mc_channel_slot",
-        "mc_channel_enabled",
-        "mc_ch_slot",
-        "rt_bearer",
-        "rt_lora_enabled",
-        "rt_wifi_gateway",
-        "rt_wifi_host",
-        "rt_wifi_port",
-        "rt_wifi_auto",
-        "rt_anonymous_peer",
-    };
-    prefs_remove_keys(kPrefsNs, kResetKeys, sizeof(kResetKeys) / sizeof(kResetKeys[0]));
-
     build_item_list();
     ::ui::feedback::show_notice(::ui::i18n::tr("Resetting..."), 1500);
     platform_delay_ms(300);
@@ -1449,18 +1134,13 @@ static void reset_mesh_settings()
 
 static void reset_node_db()
 {
-    app::IAppFacade& app_ctx = app::appFacade();
-    app_ctx.clearNodeDb();
-    prefs_clear_ns("chat_pki");
-    prefs_clear_ns("mc_peers");
-    prefs_clear_ns("lxmf_peers");
+    ::ui::presentation_sources::RuntimeSettingsAdmin().resetNodes();
     ::ui::feedback::show_notice(::ui::i18n::tr("Node DB reset"), 3000);
 }
 
 static void clear_message_db()
 {
-    app::IAppFacade& app_ctx = app::appFacade();
-    app_ctx.clearMessageDb();
+    ::ui::presentation_sources::RuntimeSettingsAdmin().clearMessages();
     ::ui::feedback::show_notice(::ui::i18n::tr("Message DB cleared"), 3000);
 }
 
@@ -1500,45 +1180,7 @@ static bool perform_factory_reset()
 
 static void refresh_reticulum_tcp_fields()
 {
-#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
-    const auto& network = ::platform::ui::reticulum_network_config::active();
-    size_t ordinal = 0;
-    g_settings.rt_wifi_gateway_host[0] = '\0';
-    copy_bounded(g_settings.rt_wifi_gateway_port, sizeof(g_settings.rt_wifi_gateway_port), "4242");
-    for (size_t i = 0; i < network.interface_count; ++i)
-    {
-        const auto& entry = network.interfaces[i];
-        if (entry.type != chat::reticulum::NetworkInterfaceType::TcpClient) continue;
-        if (ordinal++ != static_cast<size_t>(g_settings.rt_tcp_slot)) continue;
-        copy_bounded(g_settings.rt_wifi_gateway_host, sizeof(g_settings.rt_wifi_gateway_host), entry.target_host);
-        std::snprintf(g_settings.rt_wifi_gateway_port, sizeof(g_settings.rt_wifi_gateway_port), "%u", static_cast<unsigned>(entry.target_port));
-        break;
-    }
-#endif
-}
-
-static bool save_reticulum_tcp_fields()
-{
-#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
-    char* end = nullptr;
-    const long port = std::strtol(g_settings.rt_wifi_gateway_port, &end, 10);
-    if (!end || *end || port < 1 || port > 65535 ||
-        !::platform::ui::reticulum_network_config::updateTcpEndpoint(
-            static_cast<size_t>(g_settings.rt_tcp_slot), g_settings.rt_wifi_gateway_host, static_cast<uint16_t>(port)))
-    {
-        ::ui::feedback::show_notice(::ui::i18n::tr("Invalid TCP entry; fill earlier slots first"), 3500);
-        refresh_reticulum_tcp_fields();
-        return false;
-    }
-    auto& app_ctx = app::appFacade();
-    app_ctx.requestSaveConfig(app::AppConfigChangeSet::mesh());
-    // The platform network owner applies its new snapshot. Reapplying the
-    // entire mesh here would also reset an otherwise unchanged live bearer.
-    refresh_reticulum_tcp_fields();
-    return true;
-#else
-    return false;
-#endif
+    ::ui::presentation_sources::runtime_settings_source().readTcpEndpoint(g_settings);
 }
 
 static void settings_load()
@@ -1548,10 +1190,7 @@ static void settings_load()
 #endif
     bind_dynamic_option_storage_to_items();
     auto& options = dynamic_options();
-    app::IAppFacade& app_ctx = app::appFacade();
-    g_settings.chat_protocol = static_cast<int>(app_ctx.readConfig().mesh_protocol);
-    std::snprintf(g_settings.device_node_id, sizeof(g_settings.device_node_id), "!%08lX",
-                  static_cast<unsigned long>(app_ctx.getSelfNodeId()));
+    RuntimeSettingsFields::readDevice(g_settings);
 
     if (kChatRegionOptionCount == 0)
     {
@@ -1608,49 +1247,8 @@ static void settings_load()
 
     refresh_language_pack_options();
 
-    app_ctx.getEffectiveUserInfo(g_settings.user_name,
-                                 sizeof(g_settings.user_name),
-                                 g_settings.short_name,
-                                 sizeof(g_settings.short_name));
-    const app::AppConfig& cfg = app_ctx.readConfig();
-    const chat::MeshConfig& mt_cfg = cfg.meshtastic_config;
-    const chat::MeshConfig& mc_cfg = cfg.meshcore_config;
-    const chat::MeshConfig& reticulum_cfg = cfg.reticulumConfig();
-
-    uint32_t gps_interval_seconds = cfg.gps_interval_ms / 1000U;
-    if (gps_interval_seconds == 0)
-    {
-        gps_interval_seconds = 1;
-    }
-    g_settings.gps_enabled = cfg.gps_enabled;
-    g_settings.gps_init_baud = static_cast<int>(cfg.gps_init_baud);
-    g_settings.gps_init_probe_ms = static_cast<int>(cfg.gps_init_probe_ms);
-    g_settings.gps_init_profile = cfg.gps_init_profile;
-    g_settings.gps_init_rxm_policy = cfg.gps_init_rxm_policy;
-    g_settings.gps_init_gnss_policy = cfg.gps_init_gnss_policy;
-    g_settings.gps_init_nmea_policy = cfg.gps_init_nmea_policy;
-    g_settings.gps_mode = cfg.gps_mode;
-    g_settings.gps_sat_mask = cfg.gps_sat_mask;
-    g_settings.gps_strategy = cfg.gps_strategy;
-    g_settings.gps_interval = static_cast<int>(gps_interval_seconds);
-    g_settings.gps_alt_ref = cfg.gps_alt_ref;
-    g_settings.gps_coord_format = cfg.gps_coord_format;
-    g_settings.external_nmea_output_hz = cfg.external_nmea_output_hz;
-    g_settings.external_nmea_sentence_mask = cfg.external_nmea_sentence_mask;
-
-    g_settings.map_coord_system = cfg.map_coord_system;
-    g_settings.map_source = cfg.map_source;
-    if (g_settings.map_source < 0 || g_settings.map_source > 2)
-    {
-        g_settings.map_source = 0;
-    }
-    g_settings.map_contour_enabled = cfg.map_contour_enabled;
-    g_settings.map_track_enabled = cfg.map_track_enabled;
-    g_settings.map_track_interval = cfg.map_track_interval;
-    g_settings.map_track_format = cfg.map_track_format;
-
-    g_settings.chat_region = mt_cfg.region;
-    g_settings.chat_channel = cfg.chat_channel;
+    RuntimeSettingsFields::load(g_settings);
+    RuntimeSettingsFields::readIdentity(g_settings);
     g_settings.chat_message_alerts = prefs_get_int("chat_message_alerts", 1) ? 1 : 0;
     g_settings.chat_contact_alerts = prefs_get_int("chat_contact_alerts", kChatContactAlertsContacts);
     g_settings.chat_auto_reply_enabled = prefs_get_bool(
@@ -1673,167 +1271,6 @@ static void settings_load()
     {
         g_settings.chat_contact_alerts = kChatContactAlertsContacts;
     }
-    ::settings::ui::channel::sync_meshtastic_channel_fields(cfg, g_settings);
-    const uint8_t* active_psk = nullptr;
-    size_t active_psk_len = 0;
-    if (cfg.mesh_protocol == chat::MeshProtocol::MeshCore)
-    {
-        const chat::MeshCoreChannelConfig& active_channel =
-            mc_cfg.meshCoreChannel(mc_cfg.meshcore_channel_slot);
-        active_psk = active_channel.key;
-        active_psk_len = chat::kMeshCoreChannelKeyLen;
-    }
-    else if (cfg.mesh_protocol == chat::MeshProtocol::Meshtastic)
-    {
-        active_psk = mt_cfg.secondary_key;
-        active_psk_len = chat::normalizeMeshtasticChannelKeyLen(mt_cfg.secondary_key,
-                                                                sizeof(mt_cfg.secondary_key),
-                                                                mt_cfg.secondary_key_len);
-    }
-    if (!active_psk || active_psk_len == 0 ||
-        ::settings::ui::channel::is_zero_key(active_psk, active_psk_len))
-    {
-        g_settings.chat_psk[0] = '\0';
-    }
-    else
-    {
-        ::settings::ui::channel::bytes_to_hex(active_psk,
-                                              active_psk_len,
-                                              g_settings.chat_psk,
-                                              sizeof(g_settings.chat_psk));
-    }
-    refresh_reticulum_identity_fields(app_ctx, cfg);
-    refresh_reticulum_tcp_fields();
-
-    if (chat::infra::isReticulumMeshProtocol(cfg.mesh_protocol))
-    {
-        g_settings.net_use_preset = 0;
-        g_settings.net_modem_preset = 0;
-        g_settings.net_manual_bw = static_cast<int>(std::lround(reticulum_cfg.bandwidth_khz));
-        g_settings.net_manual_sf = reticulum_cfg.spread_factor;
-        g_settings.net_manual_cr = reticulum_cfg.coding_rate;
-        float_to_text(reticulum_cfg.override_frequency_mhz, g_settings.net_override_freq,
-                      sizeof(g_settings.net_override_freq), 3);
-        g_settings.rt_bearer_policy =
-            reticulum_bearer_policy_to_value(reticulum_cfg.reticulum_interface_policy);
-        g_settings.rt_lora_enabled = reticulum_cfg.reticulum_lora_enabled;
-        g_settings.rt_wifi_gateway_enabled = reticulum_cfg.reticulum_wifi_gateway_enabled;
-        g_settings.rt_wifi_auto_connect = reticulum_cfg.reticulum_wifi_auto_connect;
-        g_settings.rt_anonymous_peer = reticulum_cfg.reticulum_anonymous_peer;
-        g_settings.rt_location_requests =
-            reticulum_cfg.reticulum_allow_location_requests;
-        copy_bounded(g_settings.rt_wifi_gateway_host,
-                     sizeof(g_settings.rt_wifi_gateway_host),
-                     reticulum_cfg.reticulum_wifi_gateway_host);
-        std::snprintf(g_settings.rt_wifi_gateway_port,
-                      sizeof(g_settings.rt_wifi_gateway_port),
-                      "%u",
-                      static_cast<unsigned>(
-                          reticulum_cfg.reticulum_wifi_gateway_port != 0
-                              ? reticulum_cfg.reticulum_wifi_gateway_port
-                              : 4242));
-        refresh_reticulum_tcp_fields();
-    }
-    else
-    {
-        g_settings.net_use_preset = mt_cfg.use_preset;
-        g_settings.net_modem_preset = mt_cfg.modem_preset;
-        g_settings.net_manual_bw = static_cast<int>(std::lround(mt_cfg.bandwidth_khz));
-        g_settings.net_manual_sf = mt_cfg.spread_factor;
-        g_settings.net_manual_cr = mt_cfg.coding_rate;
-        float_to_text(mt_cfg.override_frequency_mhz, g_settings.net_override_freq,
-                      sizeof(g_settings.net_override_freq), 3);
-    }
-
-    int tx_power = cfg.activeMeshConfig().tx_power;
-    if (tx_power < kNetTxPowerMin) tx_power = kNetTxPowerMin;
-    if (tx_power > kNetTxPowerMax) tx_power = kNetTxPowerMax;
-    g_settings.net_tx_power = tx_power;
-    g_settings.net_hop_limit = mt_cfg.hop_limit;
-    g_settings.net_tx_enabled = cfg.activeMeshConfig().tx_enabled;
-    g_settings.net_override_duty_cycle = mt_cfg.override_duty_cycle;
-    g_settings.net_channel_num = mt_cfg.channel_num;
-    g_settings.net_relay = mt_cfg.enable_relay;
-    float_to_text(mt_cfg.frequency_offset_mhz, g_settings.net_freq_offset, sizeof(g_settings.net_freq_offset), 3);
-    g_settings.net_duty_cycle = cfg.net_duty_cycle;
-    g_settings.net_channel_util = cfg.net_channel_util;
-    g_settings.mt_mqtt_enabled = cfg.meshtastic_mqtt_enabled;
-    g_settings.mt_mqtt_uplink = cfg.meshtastic_mqtt_uplink_enabled;
-    g_settings.mt_mqtt_downlink = cfg.meshtastic_mqtt_downlink_enabled;
-    copy_bounded(g_settings.mt_mqtt_host,
-                 sizeof(g_settings.mt_mqtt_host),
-                 cfg.meshtastic_mqtt_host);
-    std::snprintf(g_settings.mt_mqtt_port,
-                  sizeof(g_settings.mt_mqtt_port),
-                  "%u",
-                  static_cast<unsigned>(
-                      cfg.meshtastic_mqtt_port != 0
-                          ? cfg.meshtastic_mqtt_port
-                          : 1883));
-    copy_bounded(g_settings.mt_mqtt_root,
-                 sizeof(g_settings.mt_mqtt_root),
-                 cfg.meshtastic_mqtt_root[0]
-                     ? cfg.meshtastic_mqtt_root
-                     : app::AppConfig::kDefaultMeshtasticMqttRoot);
-    copy_bounded(g_settings.mt_mqtt_user,
-                 sizeof(g_settings.mt_mqtt_user),
-                 cfg.meshtastic_mqtt_username);
-    copy_bounded(g_settings.mt_mqtt_pass,
-                 sizeof(g_settings.mt_mqtt_pass),
-                 cfg.meshtastic_mqtt_password);
-
-    if (chat::meshcore::isValidRegionPresetId(mc_cfg.meshcore_region_preset))
-    {
-        g_settings.mc_region_preset = mc_cfg.meshcore_region_preset;
-    }
-    else
-    {
-        g_settings.mc_region_preset = 0;
-    }
-    float_to_text(mc_cfg.meshcore_freq_mhz, g_settings.mc_freq, sizeof(g_settings.mc_freq), 3);
-    float_to_text(mc_cfg.meshcore_bw_khz, g_settings.mc_bw, sizeof(g_settings.mc_bw), 3);
-    g_settings.mc_sf = mc_cfg.meshcore_sf;
-    g_settings.mc_cr = mc_cfg.meshcore_cr;
-    int mc_tx_power = mc_cfg.tx_power;
-    if (mc_tx_power < kNetTxPowerMin) mc_tx_power = kNetTxPowerMin;
-    if (mc_tx_power > kNetTxPowerMax) mc_tx_power = kNetTxPowerMax;
-    g_settings.mc_tx_power = mc_tx_power;
-    g_settings.mc_client_repeat = mc_cfg.meshcore_client_repeat;
-    float_to_text(mc_cfg.meshcore_rx_delay_base, g_settings.mc_rx_delay, sizeof(g_settings.mc_rx_delay), 3);
-    float_to_text(mc_cfg.meshcore_airtime_factor, g_settings.mc_airtime, sizeof(g_settings.mc_airtime), 3);
-    g_settings.mc_flood_max = mc_cfg.meshcore_flood_max;
-    g_settings.mc_multi_acks = mc_cfg.meshcore_multi_acks;
-    g_settings.mc_send_profile = static_cast<int>(static_cast<uint8_t>(mc_cfg.meshcore_send_profile));
-    g_settings.mc_forward_profile = static_cast<int>(static_cast<uint8_t>(mc_cfg.meshcore_forward_profile));
-    g_settings.mc_channel_slot =
-        chat::normalizeMeshCoreChannelSlot(mc_cfg.meshcore_channel_slot);
-    ::settings::ui::channel::sync_meshcore_channel_fields(cfg, g_settings);
-    g_settings.mc_mqtt_enabled = mc_cfg.meshcore_mqtt_enabled;
-    g_settings.mc_mqtt_uplink = mc_cfg.meshcore_mqtt_uplink_enabled;
-    g_settings.mc_mqtt_downlink = mc_cfg.meshcore_mqtt_downlink_enabled;
-    copy_bounded(g_settings.mc_mqtt_host,
-                 sizeof(g_settings.mc_mqtt_host),
-                 mc_cfg.meshcore_mqtt_host);
-    std::snprintf(g_settings.mc_mqtt_port,
-                  sizeof(g_settings.mc_mqtt_port),
-                  "%u",
-                  static_cast<unsigned>(
-                      mc_cfg.meshcore_mqtt_port != 0
-                          ? mc_cfg.meshcore_mqtt_port
-                          : 1883));
-    copy_bounded(g_settings.mc_mqtt_root,
-                 sizeof(g_settings.mc_mqtt_root),
-                 mc_cfg.meshcore_mqtt_root[0]
-                     ? mc_cfg.meshcore_mqtt_root
-                     : app::AppConfig::kDefaultMeshCoreMqttRoot);
-    copy_bounded(g_settings.mc_mqtt_user,
-                 sizeof(g_settings.mc_mqtt_user),
-                 mc_cfg.meshcore_mqtt_username);
-    copy_bounded(g_settings.mc_mqtt_pass,
-                 sizeof(g_settings.mc_mqtt_pass),
-                 mc_cfg.meshcore_mqtt_password);
-
-    g_settings.privacy_encrypt_mode = cfg.privacy_encrypt_mode;
 
     g_settings.screen_timeout_ms = static_cast<int>(screen_runtime::timeout_ms());
     g_settings.screen_brightness = clamp_screen_brightness(
@@ -1857,7 +1294,7 @@ static void settings_load()
 
     g_settings.vibration_enabled = prefs_get_bool("vibration_enabled", true);
     refresh_wifi_state_from_runtime();
-    refresh_firmware_update_state_from_runtime();
+    load_firmware_fields();
     refresh_wireless_companion_state_from_runtime();
 
     g_settings.advanced_debug_logs = prefs_get_bool("adv_debug", false);
@@ -2029,6 +1466,7 @@ static void modal_prepare_group()
         return;
     }
     s_modal_prev_group = settings::ui::input::get_group();
+    modal_layout::reserve_header(g_state.content, g_state.top_bar.container, true);
     g_state.modal_group = lv_group_create();
     set_default_group(g_state.modal_group);
     // The visible header belongs to the active modal's navigation scope.
@@ -2069,6 +1507,7 @@ static void modal_close(bool restore_focus = true)
     {
         lv_obj_del_async(g_state.modal_root);
         g_state.modal_root = nullptr;
+        modal_layout::reserve_header(g_state.content, g_state.top_bar.container, false);
     }
     g_state.modal_textarea = nullptr;
     g_state.modal_error = nullptr;
@@ -2217,8 +1656,8 @@ static void on_password_visibility_clicked(lv_event_t* e)
     const bool masked = lv_textarea_get_password_mode(textarea);
     lv_textarea_set_password_mode(textarea, !masked);
 
-    lv_obj_t* button = lv_event_get_target_obj(e);
-    lv_obj_t* label = button ? lv_obj_get_child(button, 0) : nullptr;
+    lv_obj_t* button = lv_event_get_current_target_obj(e);
+    auto* label = button ? static_cast<lv_obj_t*>(lv_obj_get_user_data(button)) : nullptr;
     if (label != nullptr)
     {
         lv_label_set_text(label, masked ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
@@ -2299,8 +1738,9 @@ static lv_coord_t resolve_text_modal_height(
            resolve_text_modal_button_height(profile, touch_ime_layout);
 }
 
-static lv_obj_t* create_modal_root(lv_coord_t width, lv_coord_t height)
+static lv_obj_t* create_modal_root(lv_coord_t width, lv_coord_t height, lv_obj_t*& root)
 {
+    root = nullptr;
     const auto& profile = ::ui::page_profile::current();
     const lv_coord_t top_bar_height = profile.top_bar_height > 0 ? profile.top_bar_height
                                                                  : static_cast<lv_coord_t>(::ui::widgets::kTopBarHeight);
@@ -2309,7 +1749,7 @@ static lv_obj_t* create_modal_root(lv_coord_t width, lv_coord_t height)
     lv_obj_t* bg = lv_obj_create(g_state.root);
     lv_obj_add_flag(bg, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_size(bg, LV_PCT(100), content_height);
-    lv_obj_set_pos(bg, 0, top_bar_height);
+    lv_obj_set_pos(bg, 0, modal_layout::origin(g_state.content, top_bar_height));
     style::apply_modal_bg(bg);
     lv_obj_set_style_border_width(bg, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bg, 0, LV_PART_MAIN);
@@ -2324,7 +1764,8 @@ static lv_obj_t* create_modal_root(lv_coord_t width, lv_coord_t height)
     lv_obj_set_style_pad_all(win, ::ui::page_profile::resolve_modal_pad(), LV_PART_MAIN);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
 
-    return bg;
+    root = bg;
+    return win;
 }
 
 static void on_text_modal_changed(lv_event_t*)
@@ -2380,170 +1821,33 @@ static void on_text_save_clicked(lv_event_t* e)
         }
         if (broadcast_nodeinfo)
         {
-            app::appFacade().getEffectiveUserInfo(g_settings.user_name, sizeof(g_settings.user_name),
-                                                  g_settings.short_name, sizeof(g_settings.short_name));
+            ::ui::presentation_sources::RuntimeSettingsAdmin().publishIdentity(g_settings);
             update_item_value(*g_state.editing_widget);
-            app::appFacade().broadcastNodeInfo();
         }
-        if (id == settings::ui::SettingId::MtPrimaryName)
+        const auto channel_result = ::ui::presentation_sources::runtime_settings_action_sink().applyChannelText(
+            id, g_state.editing_item->text_value, g_settings);
+        if (!channel_result.ok && channel_result.failure != ::ui::UiActionFailure::Unsupported)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::channels(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshtastic_config.primary_channel_name,
-                                 sizeof(config.meshtastic_config.primary_channel_name),
-                                 g_state.editing_item->text_value);
-                });
-            app_ctx.applyMeshConfig();
-        }
-        if (id == settings::ui::SettingId::MtSecondaryName)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::channels(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(config.meshtastic_config.secondary_channel_name,
-                                 sizeof(config.meshtastic_config.secondary_channel_name),
-                                 g_state.editing_item->text_value);
-                });
-            app_ctx.applyMeshConfig();
-        }
-        if (id == settings::ui::SettingId::MtPrimaryKey)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            auto edit = app_ctx.beginConfigEdit();
-            if (!edit ||
-                !::settings::ui::channel::parse_meshtastic_key_text(
-                    g_state.editing_item->text_value,
-                    edit.config().meshtastic_config.primary_key,
-                    sizeof(edit.config().meshtastic_config.primary_key),
-                    &edit.config().meshtastic_config.primary_key_len))
-            {
-                ::ui::feedback::show_notice(::ui::i18n::tr("PSK must be 32/64 hex or 16/32 chars"), 4000);
-                modal_close();
-                return;
-            }
-            edit.commit(app::AppConfigChangeSet::channels());
-            app_ctx.applyMeshConfig();
-        }
-        if (id == settings::ui::SettingId::MtSecondaryKey)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            auto edit = app_ctx.beginConfigEdit();
-            if (!edit ||
-                !::settings::ui::channel::parse_meshtastic_key_text(
-                    g_state.editing_item->text_value,
-                    edit.config().meshtastic_config.secondary_key,
-                    sizeof(edit.config().meshtastic_config.secondary_key),
-                    &edit.config().meshtastic_config.secondary_key_len))
-            {
-                ::ui::feedback::show_notice(::ui::i18n::tr("PSK must be 32/64 hex or 16/32 chars"), 4000);
-                modal_close();
-                return;
-            }
-            edit.commit(app::AppConfigChangeSet::channels());
-            app_ctx.applyMeshConfig();
-        }
-        if (id == settings::ui::SettingId::ChatPsk)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            uint8_t key[chat::kMeshtasticChannelKeyMaxLen] = {};
-            size_t parsed_key_len = 0;
-            const size_t key_capacity =
-                (app_ctx.readConfig().mesh_protocol == chat::MeshProtocol::MeshCore)
-                    ? chat::kMeshCoreChannelKeyLen
-                    : chat::kMeshtasticChannelKeyMaxLen;
-            if (!::settings::ui::channel::parse_psk(g_state.editing_item->text_value,
-                                                    key,
-                                                    key_capacity,
-                                                    &parsed_key_len))
-            {
-                ::ui::feedback::show_notice(::ui::i18n::tr("PSK must be 32/64 hex or 16/32 chars"), 4000);
-                modal_close();
-                return;
-            }
-            auto edit = app_ctx.beginConfigEdit();
-            if (!edit)
-            {
-                modal_close();
-                return;
-            }
-            if (edit.config().mesh_protocol == chat::MeshProtocol::MeshCore)
-            {
-                chat::MeshConfig& mesh = edit.config().meshcore_config;
-                const uint8_t slot =
-                    chat::normalizeMeshCoreChannelSlot(mesh.meshcore_channel_slot);
-                chat::MeshCoreChannelConfig& channel = mesh.meshCoreChannel(slot);
-                memset(channel.key, 0, sizeof(channel.key));
-                memcpy(channel.key, key, chat::kMeshCoreChannelKeyLen);
-                if (slot != 0)
-                {
-                    channel.enabled = true;
-                }
-                mesh.syncMeshCoreLegacyChannelMirror();
-            }
+            if (channel_result.failure != ::ui::UiActionFailure::InvalidInput)
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+            else if (id == settings::ui::SettingId::McChannelKey)
+                ::ui::feedback::show_notice(::ui::i18n::tr("Key must be 32 hex or 16 chars"), 3000);
             else
-            {
-                auto& mesh = edit.config().meshtastic_config;
-                memset(mesh.secondary_key, 0, sizeof(mesh.secondary_key));
-                memcpy(mesh.secondary_key, key, parsed_key_len);
-                mesh.secondary_key_len =
-                    chat::normalizeMeshtasticChannelKeyLen(mesh.secondary_key,
-                                                           sizeof(mesh.secondary_key),
-                                                           static_cast<uint8_t>(parsed_key_len));
-            }
-            edit.commit(app::AppConfigChangeSet::channels());
-            app_ctx.applyMeshConfig();
+                ::ui::feedback::show_notice(::ui::i18n::tr("PSK must be 32/64 hex or 16/32 chars"), 4000);
+            modal_close();
+            return;
         }
-        if (id == settings::ui::SettingId::NetFreqOffset)
+        if (id == settings::ui::SettingId::NetFreqOffset || id == settings::ui::SettingId::NetOverrideFreq)
         {
-            app::IAppFacade& app_ctx = app::appFacade();
-            float value = 0.0f;
-            if (!parse_float_text(g_state.editing_item->text_value, &value))
+            if (!apply_settings_text_patch(g_state.editing_item->pref_key, g_state.editing_item->text_value))
             {
-                ::ui::feedback::show_notice(::ui::i18n::tr("Invalid frequency offset"), 3000);
+                const auto* message = id == settings::ui::SettingId::NetFreqOffset
+                                          ? ::ui::i18n::tr("Invalid frequency offset")
+                                          : ::ui::i18n::tr("Invalid frequency value");
+                ::ui::feedback::show_notice(message, 3000);
                 modal_close();
                 return;
             }
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.meshtastic_config.frequency_offset_mhz = value;
-                });
-            app_ctx.applyMeshConfig();
-        }
-        if (id == settings::ui::SettingId::NetOverrideFreq)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            float value = 0.0f;
-            if (!parse_float_text(g_state.editing_item->text_value, &value))
-            {
-                ::ui::feedback::show_notice(::ui::i18n::tr("Invalid frequency value"), 3000);
-                modal_close();
-                return;
-            }
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    if (chat::infra::isReticulumMeshProtocol(config.mesh_protocol))
-                    {
-                        config.reticulumConfig().override_frequency_mhz = value;
-                    }
-                    else
-                    {
-                        config.meshtastic_config.override_frequency_mhz = value;
-                    }
-                });
-            app_ctx.applyMeshConfig();
         }
         if (id == settings::ui::SettingId::McFreq)
         {
@@ -2583,65 +1887,6 @@ static void on_text_save_clicked(lv_event_t* e)
                 return;
             }
         }
-        if (id == settings::ui::SettingId::McChannelName)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            const uint8_t slot =
-                chat::normalizeMeshCoreChannelSlot(static_cast<uint8_t>(g_settings.mc_channel_slot));
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::channels(),
-                [&](app::AppConfig& config)
-                {
-                    chat::MeshConfig& mesh = config.meshcore_config;
-                    chat::MeshCoreChannelConfig& channel = mesh.meshCoreChannel(slot);
-                    copy_bounded(channel.name,
-                                 sizeof(channel.name),
-                                 g_state.editing_item->text_value);
-                    if (slot != 0 && channel.name[0] != '\0')
-                    {
-                        channel.enabled = true;
-                    }
-                    mesh.meshcore_channel_slot = slot;
-                    mesh.syncMeshCoreLegacyChannelMirror();
-                    ::settings::ui::channel::sync_meshcore_channel_fields(config,
-                                                                          g_settings);
-                });
-            app_ctx.applyMeshConfig();
-        }
-        if (id == settings::ui::SettingId::McChannelKey)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            uint8_t key[16] = {};
-            if (!::settings::ui::channel::parse_psk(g_state.editing_item->text_value,
-                                                    key,
-                                                    sizeof(key)))
-            {
-                ::ui::feedback::show_notice(::ui::i18n::tr("Key must be 32 hex or 16 chars"), 3000);
-                modal_close();
-                return;
-            }
-            const uint8_t slot =
-                chat::normalizeMeshCoreChannelSlot(static_cast<uint8_t>(g_settings.mc_channel_slot));
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::channels(),
-                [&](app::AppConfig& config)
-                {
-                    chat::MeshConfig& mesh = config.meshcore_config;
-                    chat::MeshCoreChannelConfig& channel = mesh.meshCoreChannel(slot);
-                    memcpy(channel.key, key, sizeof(key));
-                    if (slot != 0)
-                    {
-                        channel.enabled = true;
-                    }
-                    mesh.meshcore_channel_slot = slot;
-                    mesh.syncMeshCoreLegacyChannelMirror();
-                    ::settings::ui::channel::sync_meshcore_channel_fields(config,
-                                                                          g_settings);
-                });
-            app_ctx.applyMeshConfig();
-        }
         if (id == settings::ui::SettingId::GaugeDesignMah)
         {
             // Update gauge design capacity (mAh) in the shared "power" settings namespace.
@@ -2670,56 +1915,19 @@ static void on_text_save_clicked(lv_event_t* e)
             prefs_put_uint_ns("power", "gauge_full_mah", static_cast<uint32_t>(value));
             device_runtime::reload_configurable_battery_gauge();
         }
-        if (id == settings::ui::SettingId::RtWifiHost)
+        if (id == settings::ui::SettingId::RtWifiHost || id == settings::ui::SettingId::RtWifiPort)
         {
-#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
-            save_reticulum_tcp_fields();
-            refresh_visible_item_values();
-#else
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [&](app::AppConfig& config)
-                {
-                    copy_bounded(
-                        config.reticulumConfig().reticulum_wifi_gateway_host,
-                        sizeof(config.reticulumConfig().reticulum_wifi_gateway_host),
-                        g_state.editing_item->text_value);
-                });
-            app_ctx.applyMeshConfig();
-#endif
-        }
-        if (id == settings::ui::SettingId::RtWifiPort)
-        {
-#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
-            save_reticulum_tcp_fields();
-            refresh_visible_item_values();
-#else
-            char* end = nullptr;
-            long value = strtol(g_state.editing_item->text_value, &end, 10);
-            if (end == g_state.editing_item->text_value || (end && *end != '\0') ||
-                value <= 0 || value > 65535)
+            if (!::ui::presentation_sources::runtime_settings_action_sink().applyTcpEndpoint(id, g_settings).ok)
             {
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
+                ::ui::feedback::show_notice(::ui::i18n::tr("Invalid TCP entry; fill earlier slots first"), 3500);
+#else
                 ::ui::feedback::show_notice(::ui::i18n::tr("Invalid gateway port"), 3000);
                 modal_close();
                 return;
-            }
-            app::IAppFacade& app_ctx = app::appFacade();
-            commit_app_config(
-                app_ctx,
-                app::AppConfigChangeSet::mesh(),
-                [value](app::AppConfig& config)
-                {
-                    config.reticulumConfig().reticulum_wifi_gateway_port =
-                        static_cast<uint16_t>(value);
-                });
-            app_ctx.applyMeshConfig();
-            std::snprintf(g_settings.rt_wifi_gateway_port,
-                          sizeof(g_settings.rt_wifi_gateway_port),
-                          "%u",
-                          static_cast<unsigned>(value));
 #endif
+            }
+            refresh_visible_item_values();
         }
         if (id == settings::ui::SettingId::MtMqttHost)
         {
@@ -2738,7 +1946,7 @@ static void on_text_save_clicked(lv_event_t* e)
                 modal_close();
                 return;
             }
-            std::snprintf(g_settings.mt_mqtt_port, sizeof(g_settings.mt_mqtt_port), "%u", static_cast<unsigned>(app::configFacade().readConfig().meshtastic_mqtt_port));
+            RuntimeSettingsFields::refresh(id, g_settings);
         }
         if (id == settings::ui::SettingId::MtMqttRoot)
         {
@@ -2748,7 +1956,7 @@ static void on_text_save_clicked(lv_event_t* e)
                 modal_close();
                 return;
             }
-            copy_bounded(g_settings.mt_mqtt_root, sizeof(g_settings.mt_mqtt_root), app::configFacade().readConfig().meshtastic_mqtt_root);
+            RuntimeSettingsFields::refresh(id, g_settings);
         }
         if (id == settings::ui::SettingId::MtMqttUser)
         {
@@ -2785,7 +1993,7 @@ static void on_text_save_clicked(lv_event_t* e)
                 modal_close();
                 return;
             }
-            std::snprintf(g_settings.mc_mqtt_port, sizeof(g_settings.mc_mqtt_port), "%u", static_cast<unsigned>(app::configFacade().readConfig().meshcore_config.meshcore_mqtt_port));
+            RuntimeSettingsFields::refresh(id, g_settings);
         }
         if (id == settings::ui::SettingId::McMqttRoot)
         {
@@ -2795,7 +2003,7 @@ static void on_text_save_clicked(lv_event_t* e)
                 modal_close();
                 return;
             }
-            copy_bounded(g_settings.mc_mqtt_root, sizeof(g_settings.mc_mqtt_root), app::configFacade().readConfig().meshcore_config.meshcore_mqtt_root);
+            RuntimeSettingsFields::refresh(id, g_settings);
         }
         if (id == settings::ui::SettingId::McMqttUser)
         {
@@ -2823,7 +2031,8 @@ static void on_text_save_clicked(lv_event_t* e)
             config.enabled = g_settings.wifi_enabled;
             copy_bounded(config.ssid, sizeof(config.ssid), g_settings.wifi_ssid);
             copy_bounded(config.password, sizeof(config.password), g_settings.wifi_password);
-            (void)wifi_runtime::save_config(config);
+            if (!wifi_commands::save(config))
+                ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
             refresh_wifi_state_from_runtime();
             update_item_value(*g_state.editing_widget);
         }
@@ -2850,9 +2059,9 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
         resolve_text_modal_ime_host_height(profile, touch_ime_layout);
     const lv_coord_t button_height =
         resolve_text_modal_button_height(profile, touch_ime_layout);
-    g_state.modal_root = create_modal_root(resolve_text_modal_width(profile, touch_ime_layout),
-                                           resolve_text_modal_height(profile, touch_ime_layout));
-    lv_obj_t* win = lv_obj_get_child(g_state.modal_root, 0);
+    lv_obj_t* win = create_modal_root(resolve_text_modal_width(profile, touch_ime_layout),
+                                      resolve_text_modal_height(profile, touch_ime_layout),
+                                      g_state.modal_root);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(win, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(win,
@@ -2928,6 +2137,7 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
         lv_obj_t* visibility_label = lv_label_create(password_visibility_btn);
         lv_label_set_text(visibility_label, LV_SYMBOL_EYE_OPEN);
         lv_obj_center(visibility_label);
+        lv_obj_set_user_data(password_visibility_btn, visibility_label);
         lv_obj_add_event_cb(password_visibility_btn,
                             on_password_visibility_clicked,
                             LV_EVENT_CLICKED,
@@ -3000,6 +2210,11 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
     lv_obj_center(cancel_label);
     lv_obj_add_event_cb(cancel_btn, on_text_cancel_clicked, LV_EVENT_CLICKED, nullptr);
 
+    using ::ui::skin::Route;
+    modal_layout::arrange(win, btn_row,
+                          item.mask_text                                       ? Route::Secret
+                          : item_id(item) == settings::ui::SettingId::WifiSsid ? Route::WifiConnect
+                                                                               : Route::SettingsEditor);
     g_state.editing_item = &item;
     g_state.editing_widget = &widget;
 
@@ -3273,8 +2488,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     modal_prepare_group();
     reset_manual_datetime_focus_order();
     const bool dense = ::ui::page_profile::is_dense();
-    g_state.modal_root = create_modal_root(dense ? 344 : 368, dense ? 176 : 190);
-    lv_obj_t* win = lv_obj_get_child(g_state.modal_root, 0);
+    lv_obj_t* win = create_modal_root(dense ? 344 : 368, dense ? 176 : 190, g_state.modal_root);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(win, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(win, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -3407,6 +2621,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     lv_obj_center(cancel_label);
     lv_obj_add_event_cb(cancel_btn, on_manual_datetime_cancel_clicked, LV_EVENT_CLICKED, nullptr);
 
+    modal_layout::arrange(win, btn_row, ::ui::skin::Route::SettingsEditor);
     g_state.editing_widget = &widget;
     for (lv_obj_t* roller : s_manual_time_rollers)
     {
@@ -3493,13 +2708,13 @@ static void on_option_clicked(lv_event_t* e)
                 dynamic_options().wifi_scan_results[static_cast<size_t>(payload->value)];
             copy_bounded(g_settings.wifi_ssid, sizeof(g_settings.wifi_ssid), result.ssid);
             wifi_runtime::Config saved_config{};
-            if (wifi_runtime::find_saved_config(g_settings.wifi_ssid, saved_config))
+            if (wifi_commands::selectProfile(g_settings.wifi_ssid, g_settings.wifi_enabled, saved_config))
             {
                 copy_bounded(g_settings.wifi_password,
                              sizeof(g_settings.wifi_password),
                              saved_config.password);
-                saved_config.enabled = g_settings.wifi_enabled;
-                (void)wifi_runtime::save_config(saved_config);
+                if (!wifi_commands::save(saved_config))
+                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
                 refresh_wifi_state_from_runtime();
             }
             else
@@ -3512,10 +2727,7 @@ static void on_option_clicked(lv_event_t* e)
     }
     if (id == settings::ui::SettingId::RtBearer)
     {
-        const auto& config = app::configFacade().readConfig().reticulumConfig();
-        g_settings.rt_bearer_policy = reticulum_bearer_policy_to_value(config.reticulum_interface_policy);
-        g_settings.rt_lora_enabled = config.reticulum_lora_enabled;
-        g_settings.rt_wifi_gateway_enabled = config.reticulum_wifi_gateway_enabled;
+        RuntimeSettingsFields::refresh(id, g_settings);
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::MeshProtocol)
@@ -3535,7 +2747,7 @@ static void on_option_clicked(lv_event_t* e)
     }
     if (id == settings::ui::SettingId::ChatRegion)
     {
-        g_settings.net_tx_power = app::configFacade().readConfig().meshtastic_config.tx_power;
+        RuntimeSettingsFields::refresh(id, g_settings);
     }
     if (id == settings::ui::SettingId::NetUsePreset)
     {
@@ -3546,19 +2758,9 @@ static void on_option_clicked(lv_event_t* e)
         g_settings.net_use_preset = true;
         rebuild_list = true;
     }
-    if (id == settings::ui::SettingId::NetBw)
+    if (id == settings::ui::SettingId::NetBw || id == settings::ui::SettingId::NetSf || id == settings::ui::SettingId::NetCr)
     {
-        g_settings.net_use_preset = app::configFacade().readConfig().meshtastic_config.use_preset;
-        rebuild_list = true;
-    }
-    if (id == settings::ui::SettingId::NetSf)
-    {
-        g_settings.net_use_preset = app::configFacade().readConfig().meshtastic_config.use_preset;
-        rebuild_list = true;
-    }
-    if (id == settings::ui::SettingId::NetCr)
-    {
-        g_settings.net_use_preset = app::configFacade().readConfig().meshtastic_config.use_preset;
+        RuntimeSettingsFields::refresh(id, g_settings);
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::ScreenTimeout)
@@ -3581,16 +2783,7 @@ static void on_option_clicked(lv_event_t* e)
     }
     if (id == settings::ui::SettingId::McRegionPreset)
     {
-        const auto& config = app::configFacade().readConfig().meshcore_config;
-        g_settings.mc_region_preset = config.meshcore_region_preset;
-        if (config.meshcore_region_preset != 0)
-        {
-            float_to_text(config.meshcore_freq_mhz, g_settings.mc_freq, sizeof(g_settings.mc_freq), 3);
-            float_to_text(config.meshcore_bw_khz, g_settings.mc_bw, sizeof(g_settings.mc_bw), 3);
-            g_settings.mc_sf = config.meshcore_sf;
-            g_settings.mc_cr = config.meshcore_cr;
-            g_settings.mc_tx_power = config.tx_power;
-        }
+        RuntimeSettingsFields::refresh(id, g_settings);
         rebuild_list = true;
     }
     if (id == settings::ui::SettingId::McSf)
@@ -3607,7 +2800,7 @@ static void on_option_clicked(lv_event_t* e)
     }
     if (id == settings::ui::SettingId::McChannelSlot)
     {
-        ::settings::ui::channel::sync_meshcore_channel_fields(app::configFacade().readConfig(), g_settings);
+        RuntimeSettingsFields::refresh(id, g_settings);
         refresh_visible_item_values();
     }
     if (id == settings::ui::SettingId::TimezoneProfile)
@@ -3687,8 +2880,7 @@ static void open_factory_reset_modal()
     }
 
     modal_prepare_group();
-    g_state.modal_root = create_modal_root(300, 170);
-    lv_obj_t* win = lv_obj_get_child(g_state.modal_root, 0);
+    lv_obj_t* win = create_modal_root(300, 170, g_state.modal_root);
 
     lv_obj_t* title = lv_label_create(win);
     ::ui::i18n::set_label_text(title, "Factory Reset");
@@ -3716,23 +2908,20 @@ static void open_factory_reset_modal()
     lv_obj_clear_flag(btn_row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* cancel_btn = lv_btn_create(btn_row);
-    lv_obj_set_size(cancel_btn,
-                    ::ui::page_profile::resolve_control_button_min_width(),
-                    ::ui::page_profile::resolve_control_button_height());
+    lv_obj_set_size(cancel_btn, LV_PCT(40), ::ui::page_profile::resolve_control_button_height());
     lv_obj_t* cancel_label = lv_label_create(cancel_btn);
     ::ui::i18n::set_label_text(cancel_label, "Cancel");
     lv_obj_center(cancel_label);
     lv_obj_add_event_cb(cancel_btn, on_factory_reset_cancel_clicked, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t* confirm_btn = lv_btn_create(btn_row);
-    lv_obj_set_size(confirm_btn,
-                    ::ui::page_profile::resolve_control_button_min_width(),
-                    ::ui::page_profile::resolve_control_button_height());
+    lv_obj_set_size(confirm_btn, LV_PCT(54), ::ui::page_profile::resolve_control_button_height());
     lv_obj_t* confirm_label = lv_label_create(confirm_btn);
     ::ui::i18n::set_label_text(confirm_label, "Factory Reset");
     lv_obj_center(confirm_label);
     lv_obj_add_event_cb(confirm_btn, on_factory_reset_confirm_clicked, LV_EVENT_CLICKED, nullptr);
 
+    modal_layout::arrange(win, btn_row, ::ui::skin::Route::SettingsConfirm);
     modal_add_focus_obj(cancel_btn);
     modal_add_focus_obj(confirm_btn);
     lv_group_focus_obj(cancel_btn);
@@ -3827,8 +3016,7 @@ static void open_gps_diagnostics_modal()
     }
 
     modal_prepare_group();
-    g_state.modal_root = create_modal_root(300, 220);
-    lv_obj_t* win = lv_obj_get_child(g_state.modal_root, 0);
+    lv_obj_t* win = create_modal_root(300, 220, g_state.modal_root);
 
     lv_obj_t* title = lv_label_create(win);
     ::ui::i18n::set_label_text(title, "GPS Diagnostics");
@@ -3873,6 +3061,7 @@ static void open_gps_diagnostics_modal()
     lv_obj_center(close_label);
     lv_obj_add_event_cb(close_btn, on_gps_diagnostics_close_clicked, LV_EVENT_CLICKED, nullptr);
 
+    modal_layout::arrange(win, btn_row, ::ui::skin::Route::SettingsDetail);
     modal_add_focus_obj(refresh_btn);
     modal_add_focus_obj(close_btn);
     lv_group_focus_obj(refresh_btn);
@@ -4054,8 +3243,7 @@ static void open_spi_diagnostics_modal()
     }
 
     modal_prepare_group();
-    g_state.modal_root = create_modal_root(300, 240);
-    lv_obj_t* win = lv_obj_get_child(g_state.modal_root, 0);
+    lv_obj_t* win = create_modal_root(300, 240, g_state.modal_root);
 
     lv_obj_t* title = lv_label_create(win);
     ::ui::i18n::set_label_text(title, "SPI & SD Diagnostics");
@@ -4100,6 +3288,7 @@ static void open_spi_diagnostics_modal()
     lv_obj_center(close_label);
     lv_obj_add_event_cb(close_btn, on_spi_diagnostics_close_clicked, LV_EVENT_CLICKED, nullptr);
 
+    modal_layout::arrange(win, btn_row, ::ui::skin::Route::SettingsDetail);
     modal_add_focus_obj(refresh_btn);
     modal_add_focus_obj(close_btn);
     lv_group_focus_obj(refresh_btn);
@@ -4154,6 +3343,21 @@ static void on_ime_toggle_clicked(lv_event_t* e)
     update_item_value(*payload->widget);
 }
 
+static lv_obj_t* create_option_back_button(lv_obj_t* list, lv_event_cb_t callback)
+{
+    lv_obj_t* back_btn = lv_btn_create(list);
+    lv_obj_set_size(back_btn, LV_PCT(100), ::ui::page_profile::resolve_control_button_height());
+    style::apply_btn_modal(back_btn);
+    lv_obj_t* back_label = lv_label_create(back_btn);
+    ::ui::i18n::set_label_text(back_label, "Back");
+    style::apply_label_primary(back_label);
+    lv_obj_center(back_label);
+    lv_obj_add_event_cb(back_btn, callback, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(back_btn, option_modal_focused_cb, LV_EVENT_FOCUSED, nullptr);
+    modal_add_focus_obj(back_btn);
+    return back_btn;
+}
+
 static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
 {
     if (g_state.modal_root)
@@ -4183,7 +3387,7 @@ static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
     g_state.modal_root = lv_obj_create(g_state.root);
     lv_obj_add_flag(g_state.modal_root, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_size(g_state.modal_root, LV_PCT(100), content_h);
-    lv_obj_set_pos(g_state.modal_root, 0, top_bar_h);
+    lv_obj_set_pos(g_state.modal_root, 0, modal_layout::origin(g_state.content, top_bar_h));
     style::apply_modal_bg(g_state.modal_root);
     style::apply_modal_panel(g_state.modal_root);
     lv_obj_set_style_border_width(g_state.modal_root, 0, LV_PART_MAIN);
@@ -4202,6 +3406,7 @@ static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
     lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
 
+    lv_obj_t* first_choice = nullptr;
     s_ime_toggle_count = 0;
     for (std::size_t index = 0; index < ime_total && s_ime_toggle_count < kMaxImeOptions; ++index)
     {
@@ -4251,28 +3456,14 @@ static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
             lv_obj_add_state(btn, LV_STATE_CHECKED);
         }
         modal_add_focus_obj(btn);
+        if (!first_choice) first_choice = btn;
         ++s_ime_toggle_count;
     }
 
-    lv_obj_t* back_btn = lv_btn_create(list);
-    lv_obj_set_size(back_btn, LV_PCT(100), ::ui::page_profile::resolve_control_button_height());
-    style::apply_btn_modal(back_btn);
-    lv_obj_t* back_label = lv_label_create(back_btn);
-    ::ui::i18n::set_label_text(back_label, "Back");
-    style::apply_label_primary(back_label);
-    lv_obj_center(back_label);
-    lv_obj_add_event_cb(back_btn, on_enabled_imes_back_clicked, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(back_btn, option_modal_focused_cb, LV_EVENT_FOCUSED, nullptr);
-    modal_add_focus_obj(back_btn);
+    lv_obj_t* back_btn = create_option_back_button(list, on_enabled_imes_back_clicked);
+    modal_layout::choices(list, back_btn, ::ui::skin::Route::SettingsDetail);
 
-    if (s_ime_toggle_count > 0)
-    {
-        lv_group_focus_obj(lv_obj_get_child(list, 0));
-    }
-    else
-    {
-        lv_group_focus_obj(back_btn);
-    }
+    lv_group_focus_obj(first_choice ? first_choice : back_btn);
 }
 
 static void open_option_modal(const settings::ui::SettingItem& item, settings::ui::ItemWidget& widget)
@@ -4288,7 +3479,7 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
     }
     modal_prepare_group();
 
-    // Overlay only below top bar; list starts 3px under top bar, no title
+    // Cover only the list, leaving the page's Back action accessible.
     const auto& profile = ::ui::page_profile::current();
     const lv_coord_t kTopBarH = profile.top_bar_height > 0 ? profile.top_bar_height
                                                            : static_cast<lv_coord_t>(::ui::widgets::kTopBarHeight);
@@ -4298,7 +3489,7 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
     g_state.modal_root = lv_obj_create(g_state.root);
     lv_obj_add_flag(g_state.modal_root, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_size(g_state.modal_root, LV_PCT(100), content_h);
-    lv_obj_set_pos(g_state.modal_root, 0, kTopBarH);
+    lv_obj_set_pos(g_state.modal_root, 0, modal_layout::origin(g_state.content, kTopBarH));
     style::apply_modal_bg(g_state.modal_root);
     style::apply_modal_panel(g_state.modal_root);
     lv_obj_set_style_border_width(g_state.modal_root, 0, LV_PART_MAIN);
@@ -4307,7 +3498,7 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
     lv_obj_clear_flag(g_state.modal_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(g_state.modal_root, LV_OBJ_FLAG_CLICKABLE);
 
-    // Single scrollable list: options + Back as last item, 3px from top bar
+    // The choices and Back share a scroll container.
     lv_obj_t* list = lv_obj_create(g_state.modal_root);
     lv_obj_set_size(list, LV_PCT(100), content_h - kGapFromTopBar);
     lv_obj_set_pos(list, 0, kGapFromTopBar);
@@ -4318,6 +3509,7 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
     lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
 
+    lv_obj_t* first_choice = nullptr;
     s_option_click_count = 0;
     for (size_t i = 0; i < item.option_count && s_option_click_count < kMaxOptions; ++i)
     {
@@ -4353,29 +3545,15 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
         }
         lv_obj_add_event_cb(btn, option_modal_focused_cb, LV_EVENT_FOCUSED, nullptr);
         modal_add_focus_obj(btn);
+        if (!first_choice) first_choice = btn;
         s_option_click_count++;
     }
 
-    // Back as last item inside the list
-    lv_obj_t* back_btn = lv_btn_create(list);
-    lv_obj_set_size(back_btn, LV_PCT(100), ::ui::page_profile::resolve_control_button_height());
-    style::apply_btn_modal(back_btn);
-    lv_obj_t* back_label = lv_label_create(back_btn);
-    ::ui::i18n::set_label_text(back_label, "Back");
-    style::apply_label_primary(back_label);
-    lv_obj_center(back_label);
-    lv_obj_add_event_cb(back_btn, on_option_modal_back_clicked, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(back_btn, option_modal_focused_cb, LV_EVENT_FOCUSED, nullptr);
-    modal_add_focus_obj(back_btn);
+    lv_obj_t* back_btn = create_option_back_button(list, on_option_modal_back_clicked);
+    using ::ui::skin::Route;
+    modal_layout::choices(list, back_btn, item_id(item) == settings::ui::SettingId::WifiNetwork ? Route::WifiScan : Route::SettingsDetail);
 
-    if (s_option_click_count > 0)
-    {
-        lv_group_focus_obj(lv_obj_get_child(list, 0));
-    }
-    else
-    {
-        lv_group_focus_obj(back_btn);
-    }
+    lv_group_focus_obj(first_choice ? first_choice : back_btn);
 }
 
 static void on_item_clicked(lv_event_t* e);
@@ -4936,6 +4114,13 @@ static settings::ui::ItemWidget* find_item_widget(lv_obj_t* button)
     return nullptr;
 }
 
+static void cancel_pending_category()
+{
+    if (!s_pending_category) return;
+    s_pending_category = nullptr;
+    lv_async_call_cancel(apply_pending_category_cb, nullptr);
+}
+
 static bool select_filter_index(int idx)
 {
     if (idx < 0 || static_cast<size_t>(idx) >= g_state.filter_count)
@@ -4948,6 +4133,7 @@ static bool select_filter_index(int idx)
     }
     if (!g_state.filter_buttons[idx] || lv_obj_has_flag(g_state.filter_buttons[idx], LV_OBJ_FLAG_HIDDEN)) return false;
 
+    cancel_pending_category();
     g_state.current_category = idx;
     update_filter_styles();
     build_item_list();
@@ -5063,8 +4249,9 @@ static lv_obj_t* create_staged_list_content(lv_obj_t* parent)
     lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(content, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(content, 0, LV_PART_MAIN);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::SettingsList);
     lv_obj_set_style_pad_row(content,
-                             ::ui::page_profile::current().list_panel_pad_row,
+                             plan.native() ? ::ui::page_profile::current().list_panel_pad_row : plan.gap(),
                              LV_PART_MAIN);
     lv_obj_clear_flag(content, LV_OBJ_FLAG_SCROLLABLE);
     return content;
@@ -5136,6 +4323,17 @@ static void commit_list_transaction()
         lv_obj_del(g_state.visible_list_content);
     }
     g_state.visible_list_content = g_state.list_content;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    // Both the filter and content objects survive category transitions.
+    // Restore the list's layout when leaving the Maintenance section.
+    using ::ui::skin::Route;
+    const auto& category = kCategories[g_state.current_category];
+    const bool maintenance = category.item_count && item_id(category.items[0]) == settings::ui::SettingId::FwCurrent;
+    const auto plan = ::ui::skin::layout(maintenance ? Route::Maintenance : Route::SettingsList);
+    lv_obj_move_to_index(g_state.content, plan.reverse() ? 0 : 1);
+    lv_obj_set_style_pad_row(g_state.root, maintenance && !plan.native() ? plan.gap() : ::ui::page_profile::current().top_content_gap,
+                             LV_PART_MAIN);
+#endif
 #if defined(ESP_PLATFORM)
     ESP_LOGI(kLogTag,
              "[UI][Txn] settings kind=structure visible_clean=0 staging_commit=1 items=%u",
@@ -5246,6 +4444,19 @@ static void build_item_list()
         create_item_content(widget, btn);
 
         widget.btn = btn;
+        // The companion has two settings rows. Keep action bindings and the
+        // transaction's widget table in stable order when changing visual order.
+        if (item_id(*widget.def) == settings::ui::SettingId::C6EnterDownload && g_state.item_count)
+        {
+            auto& status = g_state.item_widgets[g_state.item_count - 1];
+            const auto companion = ::ui::skin::layout(::ui::skin::Route::Companion);
+            if (!companion.native() && status.def && status.btn &&
+                item_id(*status.def) == settings::ui::SettingId::C6CompanionStatus)
+            {
+                if (companion.reverse()) lv_obj_move_to_index(btn, lv_obj_get_index(status.btn));
+                lv_obj_set_style_margin_bottom(companion.reverse() ? btn : status.btn, companion.gap(), 0);
+            }
+        }
         if (!use_touch_first_settings_mode())
         {
             lv_obj_add_event_cb(btn, on_item_clicked, LV_EVENT_CLICKED, &widget);
@@ -5282,71 +4493,6 @@ static void build_item_list()
              static_cast<unsigned>(g_state.item_count),
              g_state.list_back_btn ? 1 : 0);
 #endif
-}
-
-static void generate_meshtastic_channel_key(bool primary)
-{
-    app::IAppFacade& app_ctx = app::appFacade();
-    auto edit = app_ctx.beginConfigEdit();
-    if (!edit ||
-        !::settings::ui::channel::generate_meshtastic_channel_key(
-            edit.config(), g_settings, primary))
-    {
-        ::ui::feedback::show_notice(::ui::i18n::tr("PSK generation failed"), 3000);
-        return;
-    }
-    edit.commit(app::AppConfigChangeSet::channels());
-    app_ctx.applyMeshConfig();
-    refresh_visible_item_values();
-    ::ui::feedback::show_notice(::ui::i18n::tr("Channel PSK generated"), 2200);
-}
-
-static void generate_meshcore_channel_key()
-{
-    app::IAppFacade& app_ctx = app::appFacade();
-    auto edit = app_ctx.beginConfigEdit();
-    if (!edit ||
-        !::settings::ui::channel::generate_meshcore_channel_key(edit.config(),
-                                                                g_settings))
-    {
-        ::ui::feedback::show_notice(::ui::i18n::tr("Key generation failed"), 3000);
-        return;
-    }
-    edit.commit(app::AppConfigChangeSet::channels());
-    app_ctx.applyMeshConfig();
-    refresh_visible_item_values();
-    ::ui::feedback::show_notice(::ui::i18n::tr("Channel key generated"), 2200);
-}
-
-static void clear_meshcore_channel()
-{
-    app::IAppFacade& app_ctx = app::appFacade();
-    const uint8_t slot =
-        chat::normalizeMeshCoreChannelSlot(static_cast<uint8_t>(g_settings.mc_channel_slot));
-    if (!commit_app_config(
-            app_ctx,
-            app::AppConfigChangeSet::channels(),
-            [slot](app::AppConfig& config)
-            {
-                chat::MeshConfig& mesh = config.meshcore_config;
-                chat::MeshCoreChannelConfig& channel = mesh.meshCoreChannel(slot);
-                channel = chat::MeshCoreChannelConfig();
-                if (slot == 0)
-                {
-                    channel.enabled = true;
-                    copy_bounded(channel.name, sizeof(channel.name), "Public");
-                }
-                mesh.meshcore_channel_slot = slot;
-                mesh.syncMeshCoreLegacyChannelMirror();
-                ::settings::ui::channel::sync_meshcore_channel_fields(config,
-                                                                      g_settings);
-            }))
-    {
-        return;
-    }
-    app_ctx.applyMeshConfig();
-    refresh_visible_item_values();
-    ::ui::feedback::show_notice(::ui::i18n::tr("Channel cleared"), 1800);
 }
 
 static bool activate_item_widget(settings::ui::ItemWidget& widget)
@@ -5409,10 +4555,7 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
                 const char* key = item.pref_key;
                 if (id == settings::ui::SettingId::NetTxEnabled)
                 {
-                    const auto protocol = app::configFacade().readConfig().mesh_protocol;
-                    key = protocol == chat::MeshProtocol::MeshCore         ? "mc_tx"
-                          : chat::infra::isReticulumMeshProtocol(protocol) ? "rt_tx"
-                                                                           : "mt_tx";
+                    key = runtime_command_key(id);
                 }
                 if (!apply_settings_bool_patch(key, *item.bool_value))
                 {
@@ -5442,43 +4585,26 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
             }
             case settings::ui::SettingId::McChannelEnabled:
             {
-                app::IAppFacade& app_ctx = app::appFacade();
-                const uint8_t slot =
-                    chat::normalizeMeshCoreChannelSlot(static_cast<uint8_t>(g_settings.mc_channel_slot));
-                commit_app_config(
-                    app_ctx,
-                    app::AppConfigChangeSet::channels(),
-                    [slot, value = *item.bool_value](app::AppConfig& config)
-                    {
-                        chat::MeshConfig& mesh = config.meshcore_config;
-                        chat::MeshCoreChannelConfig& channel =
-                            mesh.meshCoreChannel(slot);
-                        channel.enabled = (slot == 0) ? true : value;
-                        mesh.meshcore_channel_slot = slot;
-                        mesh.syncMeshCoreLegacyChannelMirror();
-                        ::settings::ui::channel::sync_meshcore_channel_fields(
-                            config, g_settings);
-                    });
-                app_ctx.applyMeshConfig();
+                if (!::ui::presentation_sources::runtime_settings_action_sink().applyChannelAction(id, g_settings).ok)
+                {
+                    *item.bool_value = !*item.bool_value;
+                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
+                }
                 refresh_visible_item_values();
                 break;
             }
             case settings::ui::SettingId::WifiEnabled:
             {
-                wifi_runtime::Config config{};
-                config.enabled = *item.bool_value;
-                copy_bounded(config.ssid, sizeof(config.ssid), g_settings.wifi_ssid);
-                copy_bounded(config.password, sizeof(config.password), g_settings.wifi_password);
-                (void)wifi_runtime::save_config(config);
+                const bool enabled = *item.bool_value;
                 ScopedSettingsBusyOverlay busy(
-                    ::ui::i18n::tr(config.enabled ? "Starting Wi-Fi..." : "Stopping Wi-Fi..."),
-                    config.enabled ? g_settings.wifi_ssid : nullptr,
-                    config.enabled ? 25 : 60);
-                if (!wifi_runtime::apply_enabled(config.enabled) && config.enabled)
+                    ::ui::i18n::tr(enabled ? "Starting Wi-Fi..." : "Stopping Wi-Fi..."),
+                    enabled ? g_settings.wifi_ssid : nullptr,
+                    enabled ? 25 : 60);
+                if (!wifi_commands::setEnabled(enabled))
                 {
-                    ::ui::feedback::show_notice(::ui::i18n::tr("Wi-Fi start failed"), 3000);
+                    ::ui::feedback::show_notice(::ui::i18n::tr(enabled ? "Wi-Fi start failed" : "Unable to apply setting"), 3000);
                 }
-                if (!config.enabled)
+                else if (!enabled)
                 {
                     clear_wifi_scan_options();
                 }
@@ -5526,26 +4652,31 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
         switch (id)
         {
         case settings::ui::SettingId::MtPrimaryKeyGenerate:
-            generate_meshtastic_channel_key(true);
-            break;
         case settings::ui::SettingId::MtSecondaryKeyGenerate:
-            generate_meshtastic_channel_key(false);
-            break;
         case settings::ui::SettingId::McChannelKeyGenerate:
-            generate_meshcore_channel_key();
-            break;
         case settings::ui::SettingId::McChannelClear:
-            clear_meshcore_channel();
+        {
+            const auto result = ::ui::presentation_sources::runtime_settings_action_sink().applyChannelAction(id, g_settings);
+            const bool clear = id == SettingId::McChannelClear;
+            const bool meshcore = id == SettingId::McChannelKeyGenerate;
+            if (!result.ok)
+            {
+                if (!clear)
+                {
+                    ::ui::feedback::show_notice(::ui::i18n::tr(meshcore ? "Key generation failed" : "PSK generation failed"), 3000);
+                }
+                break;
+            }
+            refresh_visible_item_values();
+            const char* notice = clear ? "Channel cleared" : (meshcore ? "Channel key generated" : "Channel PSK generated");
+            ::ui::feedback::show_notice(::ui::i18n::tr(notice), clear ? 1800 : 2200);
             break;
+        }
         case settings::ui::SettingId::RtTcpDefaults:
         {
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
-            if (::platform::ui::reticulum_network_config::restoreDefaultTcpEndpoints())
+            if (::ui::presentation_sources::runtime_settings_action_sink().applyTcpEndpoint(id, g_settings).ok)
             {
-                auto& app_ctx = app::appFacade();
-                app_ctx.requestSaveConfig(app::AppConfigChangeSet::mesh());
-                g_settings.rt_tcp_slot = 0;
-                refresh_reticulum_tcp_fields();
                 refresh_visible_item_values();
                 ::ui::feedback::show_notice(::ui::i18n::tr("Reticulum TCP defaults restored"), 3000);
             }
@@ -5618,7 +4749,7 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
             clear_wifi_scan_options();
             auto& options = dynamic_options();
             size_t result_count = 0;
-            if (!wifi_runtime::scan(options.wifi_scan_results, kMaxWifiNetworks, result_count))
+            if (!wifi_commands::scan(options.wifi_scan_results, kMaxWifiNetworks, result_count))
             {
                 refresh_wifi_state_from_runtime();
             }
@@ -5649,12 +4780,14 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
             copy_bounded(config.ssid, sizeof(config.ssid), g_settings.wifi_ssid);
             copy_bounded(config.password, sizeof(config.password), g_settings.wifi_password);
             g_settings.wifi_enabled = true;
-            (void)wifi_runtime::save_config(config);
             ScopedSettingsBusyOverlay busy(::ui::i18n::tr("Connecting Wi-Fi..."),
                                            config.ssid,
                                            30);
-            if (!wifi_runtime::apply_enabled(true) || !wifi_runtime::connect(&config))
+            const auto result = wifi_commands::connect(config);
+            if (result != wifi_commands::Result::Applied)
             {
+                if (result == wifi_commands::Result::SaveFailed)
+                    ::ui::feedback::show_notice(::ui::i18n::tr("Unable to apply setting"), 3000);
                 refresh_wifi_state_from_runtime();
             }
             else
@@ -5673,65 +4806,25 @@ static bool activate_item_widget(settings::ui::ItemWidget& widget)
             ScopedSettingsBusyOverlay busy(::ui::i18n::tr("Disconnecting Wi-Fi..."),
                                            g_settings.wifi_ssid,
                                            55);
-            wifi_runtime::disconnect();
+            wifi_commands::disconnect();
             refresh_wifi_state_from_runtime();
             build_item_list();
             break;
         }
         case settings::ui::SettingId::FwCheck:
-        {
-            if (!firmware_update_runtime::start_check())
-            {
-                sync_firmware_update_ui(false);
-                const firmware_update_runtime::Status status = firmware_update_runtime::status();
-                char message[160];
-                if (status.busy)
-                {
-                    copy_bounded(message, sizeof(message), "Update task already running");
-                }
-                else if (status.message[0] != '\0')
-                {
-                    firmware_status_summary(status, message, sizeof(message));
-                }
-                else
-                {
-                    copy_bounded(message, sizeof(message), "Unable to start update check");
-                }
-                ::ui::feedback::show_notice(message, 3000);
-            }
-            else
-            {
-                sync_firmware_update_ui(false);
-            }
-            break;
-        }
         case settings::ui::SettingId::FwInstall:
-        {
-            if (!firmware_update_runtime::start_install())
+#if !defined(ARDUINO_T_DECK_PRO)
+            if (!s_firmware_update_timer)
             {
-                sync_firmware_update_ui(false);
-                const firmware_update_runtime::Status status = firmware_update_runtime::status();
-                char message[160];
-                if (status.busy)
-                {
-                    copy_bounded(message, sizeof(message), "Update task already running");
-                }
-                else if (status.message[0] != '\0')
-                {
-                    firmware_status_summary(status, message, sizeof(message));
-                }
-                else
-                {
-                    copy_bounded(message, sizeof(message), "Unable to start OTA install");
-                }
-                ::ui::feedback::show_notice(message, 3000);
+                ::ui::feedback::show_notice("Not enough memory", 3000);
+                break;
             }
+#endif
+            if (id == settings::ui::SettingId::FwCheck)
+                sync_firmware_update_ui(false, firmware_update_runtime::start_check() ? nullptr : "Unable to start update check");
             else
-            {
-                sync_firmware_update_ui(false);
-            }
+                sync_firmware_update_ui(false, firmware_update_runtime::start_install() ? nullptr : "Unable to start OTA install");
             break;
-        }
         default:
             break;
         }
@@ -5754,7 +4847,7 @@ static void on_item_clicked(lv_event_t* e)
 
 static void on_filter_clicked(lv_event_t* e)
 {
-    intptr_t idx = reinterpret_cast<intptr_t>(lv_event_get_user_data(e));
+    const int idx = find_filter_index(lv_event_get_target_obj(e));
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (idx >= 0 && static_cast<std::size_t>(idx) < std::size(kCategories) &&
         std::strcmp(kCategories[idx].label, "APRS") == 0)
@@ -5769,7 +4862,7 @@ static void on_filter_clicked(lv_event_t* e)
     {
         return;
     }
-    if (select_filter_index(static_cast<int>(idx)))
+    if (select_filter_index(idx))
     {
         settings::ui::input::focus_to_list();
     }
@@ -5777,26 +4870,18 @@ static void on_filter_clicked(lv_event_t* e)
 
 static void on_filter_focused(lv_event_t* e)
 {
-    intptr_t idx = reinterpret_cast<intptr_t>(lv_event_get_user_data(e));
-    if (idx < 0) return;
-    if (s_building_list) return;
-    s_pending_category = static_cast<int>(idx);
-    if (!s_category_update_scheduled)
-    {
-        s_category_update_scheduled = true;
-        lv_async_call(apply_pending_category_cb, nullptr);
-    }
+    auto* button = lv_event_get_target_obj(e);
+    if (s_building_list || find_filter_index(button) < 0) return;
+    if (!s_pending_category && lv_async_call(apply_pending_category_cb, nullptr) != LV_RESULT_OK) return;
+    s_pending_category = button;
 }
 
 static void apply_pending_category_cb(void* /*user_data*/)
 {
-    s_category_update_scheduled = false;
-    if (s_pending_category < 0)
-    {
-        return;
-    }
-    const int idx = s_pending_category;
-    s_pending_category = -1;
+    auto* button = s_pending_category;
+    s_pending_category = nullptr;
+    const int idx = find_filter_index(button);
+    if (idx < 0 || !g_state.list_panel || !lv_obj_is_valid(g_state.list_panel)) return;
     lv_obj_clear_flag(g_state.list_panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(g_state.list_panel, LV_SCROLLBAR_MODE_OFF);
     (void)select_filter_index(idx);
@@ -5936,8 +5021,8 @@ void create(lv_obj_t* parent)
         style::apply_btn_filter(btn);
         if (!use_touch_first_settings_mode())
         {
-            lv_obj_add_event_cb(btn, on_filter_clicked, LV_EVENT_CLICKED, reinterpret_cast<void*>(i));
-            lv_obj_add_event_cb(btn, on_filter_focused, LV_EVENT_FOCUSED, reinterpret_cast<void*>(i));
+            lv_obj_add_event_cb(btn, on_filter_clicked, LV_EVENT_CLICKED, nullptr);
+            lv_obj_add_event_cb(btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
         }
         lv_obj_t* label = lv_label_create(btn);
         ::ui::i18n::set_label_text(label, kCategories[i].label);
@@ -5957,7 +5042,6 @@ void create(lv_obj_t* parent)
 #if defined(ESP_PLATFORM)
     ESP_LOGI(kLogTag, "create sync_firmware_update_ui");
 #endif
-    sync_firmware_update_ui(false);
     if (s_firmware_update_timer)
     {
         lv_timer_del(s_firmware_update_timer);
@@ -5968,13 +5052,11 @@ void create(lv_obj_t* parent)
     if (s_firmware_update_timer)
     {
         lv_timer_set_repeat_count(s_firmware_update_timer, -1);
+        sync_firmware_update_ui(false);
     }
+#else
+    sync_firmware_update_ui(false);
 #endif
-    {
-        const firmware_update_runtime::Status status = firmware_update_runtime::status();
-        s_last_firmware_phase = status.phase;
-        s_last_firmware_busy = status.busy;
-    }
 
     // Restore previous default group before initializing input.
     set_default_group(prev_group);
@@ -6003,6 +5085,7 @@ void destroy()
     ::ui::widgets::foreground_operation::clear(
         ::ui::widgets::foreground_operation::Slot::SettingsAction);
     settings::ui::input::cleanup();
+    cancel_pending_category();
     if (g_state.root)
     {
         lv_obj_del_async(g_state.root);

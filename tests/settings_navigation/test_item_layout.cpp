@@ -22,6 +22,9 @@ int main()
     assert(lv_obj_has_flag(row, LV_OBJ_FLAG_CLICKABLE));
     assert(!lv_obj_has_flag(title, LV_OBJ_FLAG_CLICKABLE));
     assert(!lv_obj_has_flag(value, LV_OBJ_FLAG_CLICKABLE));
+    auto* decoration = lv_label_create(row);
+    lv_obj_add_flag(decoration, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_move_to_index(decoration, 0);
     for (int width : {220, 360, 180, 360, 220})
     {
         lv_obj_set_width(row, width);

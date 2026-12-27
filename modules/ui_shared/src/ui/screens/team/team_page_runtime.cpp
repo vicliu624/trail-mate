@@ -2,6 +2,7 @@
 
 #include "app/app_facade_access.h"
 #include "team/usecase/team_controller.h"
+#include "ui/chat_ui_runtime.h"
 #include "ui/screens/team/team_page_components.h"
 
 namespace team::ui::runtime
@@ -10,6 +11,15 @@ namespace team::ui::runtime
 bool is_available()
 {
     return app::hasAppFacade();
+}
+
+bool is_team_chat_visible()
+{
+    auto* chat_ui = app::runtimeFacade().getChatUiRuntime();
+    if (!chat_ui) return false;
+    const auto state = chat_ui->getState();
+    return (state == chat::ui::ChatUiState::Conversation || state == chat::ui::ChatUiState::Compose) &&
+           chat_ui->isTeamConversationActive();
 }
 
 void enter(const shell::Host* host, lv_obj_t* parent)
@@ -26,12 +36,8 @@ void enter(const shell::Host* host, lv_obj_t* parent)
 void exit(lv_obj_t* parent)
 {
     (void)parent;
-    if (!is_available())
-    {
-        return;
-    }
-
-    team::TeamController* controller = app::teamFacade().getTeamController();
+    // LVGL resources belong to the page even after the service was unbound.
+    auto* controller = is_available() ? app::teamFacade().getTeamController() : nullptr;
     if (controller)
     {
         controller->resetUiState();

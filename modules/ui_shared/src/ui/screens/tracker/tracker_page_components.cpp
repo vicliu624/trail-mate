@@ -1,6 +1,4 @@
 #include "ui/screens/tracker/tracker_page_components.h"
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "gps/kml/image_sources.h"
 #include "platform/ui/device_runtime.h"
 #include "platform/ui/navigation_runtime.h"
@@ -15,6 +13,7 @@
 #include "ui/components/dialog_frame.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/tracker/tracker_item_card_view.h"
 #include "ui/screens/tracker/tracker_navigation_dialog.h"
@@ -33,6 +32,7 @@
 #include "ui/support/route_segment_sampling.h"
 #include "ui/support/tmroute_map.h"
 #include "ui/support/tmroute_preview.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/map/map_viewport.h"
 #include "ui/widgets/route_elevation_profile.h"
@@ -69,8 +69,6 @@ namespace components
 namespace
 {
 constexpr int kBottomBarButtonWidth = 70;
-constexpr uintptr_t kListUserDataOffset = 1;
-static constexpr intptr_t kBackListItemUserData = -2;
 std::vector<std::string> s_route_names;
 std::vector<std::string> s_record_names;
 std::string s_record_empty_text = "No tracks yet";
@@ -182,7 +180,6 @@ lv_group_t* tracker_group();
 const ::ui::page_profile::PageLayoutProfile& page_profile();
 lv_coord_t filter_panel_width();
 lv_coord_t filter_button_height();
-lv_coord_t list_item_height();
 lv_coord_t modal_button_width();
 lv_coord_t action_menu_button_height();
 lv_coord_t action_menu_row_gap();
@@ -230,17 +227,12 @@ void on_route_preview_download_clicked(lv_event_t* e);
 void on_route_preview_load_clicked(lv_event_t* e);
 void open_delete_confirm_modal();
 void on_list_item_clicked(lv_event_t* e);
-void on_list_item_focused(lv_event_t* e);
-void on_list_item_defocused(lv_event_t* e);
 void on_backspace_key(lv_event_t* e);
 lv_obj_t* create_action_menu_button(lv_obj_t* parent, const char* text);
 void on_action_menu_key(lv_event_t* e);
 void on_action_menu_item_clicked(lv_event_t* e);
 void open_action_menu_modal();
 void focus_main_panel();
-std::string format_list_name(const std::string& name);
-void clear_list_items();
-lv_obj_t* create_list_item_button(const std::string& text, intptr_t user_data, bool checked, bool disabled);
 
 void on_back(void*)
 {
@@ -275,11 +267,6 @@ lv_coord_t filter_panel_width()
 lv_coord_t filter_button_height()
 {
     return page_profile().filter_button_height;
-}
-
-lv_coord_t list_item_height()
-{
-    return page_profile().list_item_height;
 }
 
 lv_coord_t modal_button_width()
@@ -429,23 +416,6 @@ void apply_action_button(lv_obj_t* btn, lv_obj_t* label)
     }
 }
 
-void apply_list_button(lv_obj_t* btn)
-{
-    if (!btn)
-    {
-        return;
-    }
-    init_button_styles();
-    lv_obj_add_style(btn, &s_btn_main, LV_PART_MAIN);
-    lv_obj_add_style(btn, &s_btn_focused, LV_PART_MAIN | LV_STATE_FOCUSED);
-    lv_obj_add_style(btn, &s_btn_focused, LV_PART_MAIN | LV_STATE_CHECKED);
-    lv_obj_add_style(btn, &s_btn_disabled, LV_PART_MAIN | LV_STATE_DISABLED);
-    if (lv_obj_t* label = lv_obj_get_child(btn, -1))
-    {
-        lv_obj_add_style(label, &s_btn_label, LV_PART_MAIN);
-    }
-}
-
 void style_mode_button(lv_obj_t* btn, lv_obj_t* label, bool active)
 {
     if (!btn)
@@ -478,11 +448,6 @@ std::string path_basename(const std::string& path)
         return std::string(base + 1);
     }
     return path;
-}
-
-bool route_path_looks_degraded(const std::string& path)
-{
-    return path.find('?') != std::string::npos;
 }
 
 bool can_delete_selected_item()
@@ -551,36 +516,11 @@ std::string route_path_for_name(const std::string& route_name)
 bool repair_degraded_active_route_from_list()
 {
     auto& state = g_tracker_state;
-    app::IAppFacade& app_ctx = app::appFacade();
-    const auto& cfg = app_ctx.readConfig();
-    if (!cfg.route_enabled || cfg.route_path[0] == '\0')
-    {
+    if (s_route_names.size() != 1 || !::ui::presentation_sources::readRouteSelection().degraded())
         return false;
-    }
-
-    const std::string saved_path = cfg.route_path;
-    if (!route_path_looks_degraded(saved_path))
-    {
-        return false;
-    }
-    if (s_route_names.size() != 1)
-    {
-        return false;
-    }
-
     const std::string repaired_name = s_route_names.front();
-    const std::string repaired_path = route_path_for_name(repaired_name);
-    auto edit = app_ctx.beginConfigEdit();
-    if (!edit)
-    {
+    if (!::ui::presentation_sources::setActiveRoute(route_path_for_name(repaired_name)).ok)
         return false;
-    }
-    std::strncpy(edit.config().route_path,
-                 repaired_path.c_str(),
-                 sizeof(edit.config().route_path) - 1);
-    edit.config().route_path[sizeof(edit.config().route_path) - 1] = '\0';
-    edit.config().route_enabled = true;
-    edit.commit(app::AppConfigChangeSet::route());
     state.active_route = repaired_name;
     return true;
 }
@@ -967,7 +907,7 @@ bool preview_model_fits_bounds(lv_obj_t* viewport_root,
     const auto layers = ::ui::widgets::map::current_layer_state();
     model.map_source = layers.map_source;
     model.contour_enabled = layers.contour_enabled;
-    model.coord_system = app::configFacade().readConfig().map_coord_system;
+    model.coord_system = ::ui::presentation_sources::readMapLayers().coord_system;
     model.zoom = ::ui::widgets::map::kDefaultZoom;
     model.focus_point.valid = bounds.valid;
     model.focus_point.lat = bounds.valid ? (bounds.min_lat + bounds.max_lat) / 2.0 : 0.0;
@@ -1143,7 +1083,7 @@ void sync_preview_native_view()
     view.height = static_cast<float>(lv_obj_get_content_height(host));
     if (view.width <= 0 || view.height <= 0) return;
     s_preview_native_route->setViewport(view, project_preview_native_route, nullptr,
-                                        app::configFacade().readConfig().map_coord_system ? 200000 : 0);
+                                        ::ui::presentation_sources::readMapLayers().coord_system ? 200000 : 0);
 }
 
 void preview_map_gesture(const ::ui::widgets::map::GestureEvent& event, void*)
@@ -1875,11 +1815,13 @@ void update_route_preview_status()
 lv_obj_t* create_preview_page_button(lv_obj_t* parent,
                                      const char* text,
                                      lv_event_cb_t cb,
-                                     lv_coord_t width)
+                                     lv_coord_t width,
+                                     lv_obj_t** caption = nullptr)
 {
     lv_obj_t* btn = lv_btn_create(parent);
     lv_obj_set_size(btn, width, action_menu_button_height());
     lv_obj_t* label = lv_label_create(btn);
+    if (caption) *caption = label;
     ::ui::i18n::set_label_text(label, text);
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
@@ -1908,6 +1850,12 @@ void preview_map_control(lv_event_t* event)
 
 void create_preview_map_controls()
 {
+    struct Action
+    {
+        const char* text;
+        int delta;
+    };
+    static constexpr Action zoom_in{"+", 1}, zoom_out{"-", -1}, fit{"Fit", 0};
     auto* host = g_tracker_state.route_preview_map_host;
     if (!host || !lv_obj_is_valid(host)) return;
     if (!s_preview_map_controls || !lv_obj_is_valid(s_preview_map_controls))
@@ -1925,29 +1873,34 @@ void create_preview_map_controls()
         lv_obj_set_style_border_width(s_preview_map_controls, 0, 0);
         lv_obj_set_style_pad_all(s_preview_map_controls, 0, 0);
         lv_obj_set_style_pad_column(s_preview_map_controls, dense ? 3 : 4, 0);
-        const char* labels[] = {"+", "-", "Fit"};
-        for (int index = 0; index < 3; ++index)
+        for (const auto* action : {&zoom_in, &zoom_out, &fit})
         {
-            auto* button = create_preview_page_button(s_preview_map_controls, labels[index], nullptr,
-                                                      dense ? (index == 2 ? 36 : 24) : 38);
+            lv_obj_t* caption = nullptr;
+            auto* button = create_preview_page_button(s_preview_map_controls, action->text, nullptr,
+                                                      dense ? (action->delta ? 24 : 36) : 38, &caption);
             lv_obj_set_height(button, height);
             lv_obj_set_style_pad_all(button, 2, 0);
             if (dense)
             {
                 lv_obj_set_style_radius(button, 4, 0);
-                lv_obj_set_style_text_font(lv_obj_get_child(button, 0), profile.tiny_font, 0);
+                lv_obj_set_style_text_font(caption, profile.tiny_font, 0);
             }
+            // LVGL stores a non-const pointer. Only compare identity during refresh.
+            lv_obj_set_user_data(button, const_cast<Action*>(action));
             lv_obj_add_event_cb(button, preview_map_control, LV_EVENT_CLICKED,
-                                reinterpret_cast<void*>(intptr_t(index == 0 ? 1 : index == 1 ? -1
-                                                                                             : 0)));
+                                reinterpret_cast<void*>(intptr_t(action->delta)));
         }
     }
-    auto* zoom_in = lv_obj_get_child(s_preview_map_controls, 0);
-    auto* zoom_out = lv_obj_get_child(s_preview_map_controls, 1);
-    if (s_preview_view.zoom >= ::ui::widgets::map::kMaxZoom) lv_obj_add_state(zoom_in, LV_STATE_DISABLED);
-    else lv_obj_clear_state(zoom_in, LV_STATE_DISABLED);
-    if (s_preview_view.zoom <= ::ui::widgets::map::kMinZoom) lv_obj_add_state(zoom_out, LV_STATE_DISABLED);
-    else lv_obj_clear_state(zoom_out, LV_STATE_DISABLED);
+    const auto count = lv_obj_get_child_count(s_preview_map_controls);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        auto* control = lv_obj_get_child(s_preview_map_controls, i);
+        const auto* action = lv_obj_get_user_data(control);
+        if (action == &zoom_in)
+            lv_obj_set_state(control, LV_STATE_DISABLED, s_preview_view.zoom >= ::ui::widgets::map::kMaxZoom);
+        else if (action == &zoom_out)
+            lv_obj_set_state(control, LV_STATE_DISABLED, s_preview_view.zoom <= ::ui::widgets::map::kMinZoom);
+    }
     lv_obj_move_foreground(s_preview_map_controls);
 }
 
@@ -2293,12 +2246,12 @@ void on_route_preview_load_clicked(lv_event_t*)
     if (preview_selected_route_is_active())
     {
         on_route_unload_clicked(nullptr);
-        s_preview_status_text = "Route off";
+        s_preview_status_text = state.active_route.empty() ? "Route off" : "Navigation settings busy; retry";
     }
     else if (state.active_route.empty())
     {
         on_route_load_clicked(nullptr);
-        s_preview_status_text = "Route loaded";
+        s_preview_status_text = preview_selected_route_is_active() ? "Route loaded" : "Load unavailable";
     }
     else
     {
@@ -2688,10 +2641,10 @@ void render_route_preview_page()
         std::max<lv_coord_t>(46, (page_w - (kPreviewButtonGap * 3)) / 2);
     const lv_coord_t button_w = std::min<lv_coord_t>(base_button_w, max_button_w);
     lv_obj_t* download_btn = create_preview_page_button(row, "Down", on_route_preview_download_clicked, button_w);
-    lv_obj_t* load_btn = create_preview_page_button(row, "Load", on_route_preview_load_clicked, button_w);
+    lv_obj_t* load_btn = create_preview_page_button(row, "Load", on_route_preview_load_clicked, button_w,
+                                                    &state.route_preview_load_label);
     state.route_preview_download_btn = download_btn;
     state.route_preview_load_btn = load_btn;
-    state.route_preview_load_label = lv_obj_get_child(load_btn, 0);
     update_route_preview_load_button();
 
     lv_obj_t* help_hint = lv_label_create(state.route_preview_page);
@@ -2821,101 +2774,6 @@ lv_group_t* tracker_group()
     return ::app_g;
 }
 
-void clear_list_items()
-{
-    auto& state = g_tracker_state;
-    if (!state.list_container)
-    {
-        return;
-    }
-    while (lv_obj_get_child_count(state.list_container) > 0)
-    {
-        lv_obj_del(lv_obj_get_child(state.list_container, 0));
-    }
-}
-
-lv_obj_t* create_list_item_button(const std::string& text, intptr_t user_data, bool checked, bool disabled)
-{
-    auto& state = g_tracker_state;
-    if (!state.list_container)
-    {
-        return nullptr;
-    }
-
-    lv_obj_t* btn = lv_btn_create(state.list_container);
-    lv_obj_set_size(btn, LV_PCT(100), list_item_height());
-    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    apply_list_button(btn);
-
-    lv_obj_t* label = lv_label_create(btn);
-    lv_obj_align(label, LV_ALIGN_LEFT_MID, page_profile().dense ? 6 : 10, 0);
-    lv_obj_add_style(label, &s_btn_label, LV_PART_MAIN);
-    lv_obj_set_width(label, LV_PCT(100));
-    ::ui::i18n::set_content_label_text_raw(label, text.c_str());
-    ::ui::i18n::log_direct_text_route("tracker_list_item", label, text.c_str());
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-
-    lv_obj_set_user_data(btn, reinterpret_cast<void*>(user_data));
-    if (checked)
-    {
-        lv_obj_add_state(btn, LV_STATE_CHECKED);
-    }
-    else
-    {
-        lv_obj_clear_state(btn, LV_STATE_CHECKED);
-    }
-    if (disabled)
-    {
-        lv_obj_add_state(btn, LV_STATE_DISABLED);
-    }
-    else
-    {
-        lv_obj_clear_state(btn, LV_STATE_DISABLED);
-    }
-
-    lv_obj_add_event_cb(btn, on_list_item_clicked, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(btn, on_list_item_focused, LV_EVENT_FOCUSED, nullptr);
-    lv_obj_add_event_cb(btn, on_list_item_defocused, LV_EVENT_DEFOCUSED, nullptr);
-    return btn;
-}
-
-void sync_list_item_checked_states()
-{
-    auto& state = g_tracker_state;
-    if (!state.list_container)
-    {
-        return;
-    }
-
-    const int selected_idx =
-        (state.mode == TrackerPageState::Mode::Record) ? state.selected_record_idx : state.selected_route_idx;
-    const uint32_t child_count = lv_obj_get_child_count(state.list_container);
-    for (uint32_t index = 0; index < child_count; ++index)
-    {
-        lv_obj_t* btn = lv_obj_get_child(state.list_container, index);
-        if (!btn)
-        {
-            continue;
-        }
-        const intptr_t raw = reinterpret_cast<intptr_t>(lv_obj_get_user_data(btn));
-        const bool checked = raw >= static_cast<intptr_t>(kListUserDataOffset) &&
-                             static_cast<int>(raw - static_cast<intptr_t>(kListUserDataOffset)) == selected_idx;
-        if (checked)
-        {
-            lv_obj_add_state(btn, LV_STATE_CHECKED);
-        }
-        else
-        {
-            lv_obj_clear_state(btn, LV_STATE_CHECKED);
-        }
-    }
-}
-
-void focus_mode_panel()
-{
-    tracker::ui::input::tracker_focus_to_filter();
-}
-
 void focus_main_panel()
 {
     tracker::ui::input::tracker_focus_to_list();
@@ -2986,92 +2844,6 @@ void update_start_stop_button()
     else lv_obj_add_flag(state.start_stop_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
-size_t utf8_count_chars(const std::string& text)
-{
-    size_t count = 0;
-    const size_t len = text.length();
-    size_t i = 0;
-    while (i < len)
-    {
-        uint8_t c = static_cast<uint8_t>(text[i]);
-        size_t advance = 1;
-        if ((c & 0x80) == 0x00)
-        {
-            advance = 1;
-        }
-        else if ((c & 0xE0) == 0xC0)
-        {
-            advance = 2;
-        }
-        else if ((c & 0xF0) == 0xE0)
-        {
-            advance = 3;
-        }
-        else if ((c & 0xF8) == 0xF0)
-        {
-            advance = 4;
-        }
-        i += advance;
-        ++count;
-    }
-    return count;
-}
-
-std::string utf8_truncate(const std::string& text, size_t max_chars)
-{
-    if (max_chars == 0)
-    {
-        return std::string("...");
-    }
-    size_t count = 0;
-    const size_t len = text.length();
-    size_t i = 0;
-    while (i < len)
-    {
-        uint8_t c = static_cast<uint8_t>(text[i]);
-        size_t advance = 1;
-        if ((c & 0x80) == 0x00)
-        {
-            advance = 1;
-        }
-        else if ((c & 0xE0) == 0xC0)
-        {
-            advance = 2;
-        }
-        else if ((c & 0xF0) == 0xE0)
-        {
-            advance = 3;
-        }
-        else if ((c & 0xF8) == 0xF0)
-        {
-            advance = 4;
-        }
-        if (count + 1 > max_chars)
-        {
-            break;
-        }
-        i += advance;
-        ++count;
-    }
-    if (i >= len)
-    {
-        return text;
-    }
-    std::string out = text.substr(0, i);
-    out += "...";
-    return out;
-}
-
-std::string format_list_name(const std::string& name)
-{
-    const size_t max_chars = page_profile().dense ? 18U : 20U;
-    if (utf8_count_chars(name) <= max_chars)
-    {
-        return name;
-    }
-    return utf8_truncate(name, max_chars);
-}
-
 void update_item_card();
 
 void update_card_location()
@@ -3117,7 +2889,8 @@ void update_item_card()
         const auto view = item_card_view::create(state.list_container,
                                                  ::ui::page_profile::resolve_body_font(), ::ui::page_profile::resolve_caption_font(),
                                                  ::ui::page_profile::resolve_title_font(),
-                                                 page_profile().compact_touch_keyboard ? 36 : page_profile().control_button_height, page_profile().dense);
+                                                 page_profile().compact_touch_keyboard ? 36 : page_profile().control_button_height, page_profile().dense,
+                                                 ::ui::i18n::set_label_text);
         auto* card = state.item_card = view.root;
         state.card_name = view.name;
         state.card_distance = view.distance;
@@ -3127,7 +2900,6 @@ void update_item_card()
         state.card_counter = view.counter;
         state.card_next = view.next;
         state.card_actions = view.actions;
-        ::ui::i18n::set_label_text(lv_obj_get_child(view.actions, 0), "Actions");
         state.card_storage_ready = platform::ui::device::sd_ready();
         state.card_timer = lv_timer_create([](lv_timer_t*)
                                            {
@@ -3159,10 +2931,7 @@ void update_item_card()
                 { step_item_card(static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)))); },
                 LV_EVENT_CLICKED, reinterpret_cast<void*>(static_cast<intptr_t>(direction)));
         }
-        lv_obj_add_event_cb(
-            state.card_actions, [](lv_event_t*)
-            { open_action_menu_modal(); },
-            LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(state.card_actions, on_list_item_clicked, LV_EVENT_CLICKED, nullptr);
     }
     const bool recording = state.mode == TrackerPageState::Mode::Record;
     const auto& names = recording ? s_record_names : s_route_names;
@@ -3175,7 +2944,6 @@ void update_item_card()
     {
         selected.clear();
         if (state.card_location_model) state.card_location_model->file.clear();
-        lv_obj_set_user_data(state.item_card, nullptr);
         lv_obj_add_state(state.item_card, LV_STATE_DISABLED);
         ::ui::i18n::set_content_label_text_raw(state.card_name, (recording ? s_record_empty_text : s_route_empty_text).c_str());
         ::ui::i18n::set_label_text(state.card_format, recording ? "Tracks" : "Routes");
@@ -3184,7 +2952,6 @@ void update_item_card()
     else
     {
         selected = names[static_cast<size_t>(index)];
-        lv_obj_set_user_data(state.item_card, reinterpret_cast<void*>(static_cast<intptr_t>(index) + kListUserDataOffset));
         lv_obj_clear_state(state.item_card, LV_STATE_DISABLED);
         const auto extension = selected.find_last_of('.');
         std::string format = extension == std::string::npos ? "" : selected.substr(extension + 1);
@@ -3388,25 +3155,7 @@ void refresh_route_list()
 
 void sync_active_route_from_config()
 {
-    auto& state = g_tracker_state;
-    app::IAppFacade& app_ctx = app::appFacade();
-    const auto& cfg = app_ctx.readConfig();
-    if (cfg.route_enabled && cfg.route_path[0] != '\0')
-    {
-        const char* base = strrchr(cfg.route_path, '/');
-        if (base && base[1] != '\0')
-        {
-            state.active_route = base + 1;
-        }
-        else
-        {
-            state.active_route = cfg.route_path;
-        }
-    }
-    else
-    {
-        state.active_route.clear();
-    }
+    g_tracker_state.active_route = ::ui::presentation_sources::readRouteSelection().name();
 }
 
 void on_start_stop_clicked(lv_event_t*)
@@ -3483,7 +3232,7 @@ void on_category_action(lv_event_t* event)
     }
     else
     {
-        state.selected_route = path_basename(app::appFacade().readConfig().route_path);
+        state.selected_route = ::ui::presentation_sources::readRouteSelection().name();
         update_route_page();
         open_route_preview_page();
     }
@@ -3493,8 +3242,9 @@ void show_category_menu(TrackerPageState::Mode mode)
 {
     auto* panel = lv_obj_create(g_tracker_state.root);
     const bool recording = platform::ui::tracker::is_recording();
-    const auto& cfg = app::appFacade().readConfig();
-    const bool current = mode == TrackerPageState::Mode::Record ? recording : cfg.route_enabled && std::string(cfg.route_path).find(std::string(platform::ui::navigation::directory()) + "/") == 0;
+    const bool current = mode == TrackerPageState::Mode::Record
+                             ? recording
+                             : ::ui::presentation_sources::readRouteSelection().inDirectory(platform::ui::navigation::directory());
     const char* labels[] = {"View", "New", "Current"};
     for (unsigned i = 0; i < 3; ++i)
     {
@@ -3524,63 +3274,21 @@ void on_mode_navigation(lv_event_t*)
 
 void on_list_item_clicked(lv_event_t* e)
 {
-    if (!e)
-    {
-        return;
-    }
     auto& state = g_tracker_state;
-    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    void* ud = lv_obj_get_user_data(target);
-    if (!ud)
+    if (!e) return;
+    auto* target = lv_event_get_current_target_obj(e);
+    if (target != state.item_card && target != state.card_actions) return;
+    const bool recording = state.mode == TrackerPageState::Mode::Record;
+    const auto& names = recording ? s_record_names : s_route_names;
+    const int index = recording ? state.selected_record_idx : state.selected_route_idx;
+    const auto& selected = recording ? state.selected_record : state.selected_route;
+    if (index < 0 || static_cast<size_t>(index) >= names.size() || selected != names[index]) return;
+    if (target == state.item_card)
     {
-        return;
+        if (recording) update_record_status();
+        else update_route_status();
+        lv_obj_add_state(state.item_card, LV_STATE_CHECKED);
     }
-    const intptr_t raw = reinterpret_cast<intptr_t>(ud);
-    if (raw == kBackListItemUserData)
-    {
-        if (state.mode == TrackerPageState::Mode::Record)
-        {
-            state.selected_record_idx = -1;
-            state.selected_record.clear();
-            update_record_status();
-        }
-        else
-        {
-            state.selected_route_idx = -1;
-            state.selected_route.clear();
-            update_route_status();
-        }
-        sync_list_item_checked_states();
-        focus_mode_panel();
-        return;
-    }
-    if (raw < static_cast<intptr_t>(kListUserDataOffset))
-    {
-        return;
-    }
-    const size_t idx = static_cast<size_t>(raw - static_cast<intptr_t>(kListUserDataOffset));
-
-    if (state.mode == TrackerPageState::Mode::Record)
-    {
-        if (idx >= s_record_names.size())
-        {
-            return;
-        }
-        state.selected_record_idx = static_cast<int>(idx);
-        state.selected_record = s_record_names[idx].c_str();
-        update_record_status();
-    }
-    else
-    {
-        if (idx >= s_route_names.size())
-        {
-            return;
-        }
-        state.selected_route_idx = static_cast<int>(idx);
-        state.selected_route = s_route_names[idx].c_str();
-        update_route_status();
-    }
-    sync_list_item_checked_states();
     open_action_menu_modal();
 }
 
@@ -3654,15 +3362,6 @@ void open_action_menu_modal()
         return;
     }
 
-    const bool has_item = state.mode == TrackerPageState::Mode::Record
-                              ? state.selected_record_idx >= 0 && state.selected_record_idx < static_cast<int>(s_record_names.size())
-                              : state.selected_route_idx >= 0 && state.selected_route_idx < static_cast<int>(s_route_names.size());
-
-    if (!has_item)
-    {
-        return;
-    }
-
     modal_prepare_group();
     const char* title = (state.mode == TrackerPageState::Mode::Record) ? "Track Actions" : "Route Actions";
     const auto frame = ::ui::components::dialog_frame::create(lv_screen_active(),
@@ -3721,93 +3420,6 @@ void open_action_menu_modal()
     }
 }
 
-void on_list_item_focused(lv_event_t* e)
-{
-    if (!e)
-    {
-        return;
-    }
-    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    void* ud = lv_obj_get_user_data(target);
-    if (!ud)
-    {
-        return;
-    }
-    lv_obj_scroll_to_view(target, LV_ANIM_OFF);
-    const intptr_t raw = reinterpret_cast<intptr_t>(ud);
-    if (raw == kBackListItemUserData)
-    {
-        if (lv_obj_t* label = lv_obj_get_child(target, -1))
-        {
-            ::ui::i18n::set_label_text(label, "Back");
-            lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-        }
-        return;
-    }
-    if (raw < static_cast<intptr_t>(kListUserDataOffset))
-    {
-        return;
-    }
-    const size_t idx = static_cast<size_t>(raw - static_cast<intptr_t>(kListUserDataOffset));
-    const auto& names =
-        (g_tracker_state.mode == TrackerPageState::Mode::Record) ? s_record_names : s_route_names;
-    if (idx >= names.size())
-    {
-        return;
-    }
-    lv_obj_t* label = lv_obj_get_child(target, -1);
-    if (!label)
-    {
-        return;
-    }
-    ::ui::i18n::set_content_label_text_raw(label, names[idx].c_str());
-    lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
-}
-
-void on_list_item_defocused(lv_event_t* e)
-{
-    if (!e)
-    {
-        return;
-    }
-    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    void* ud = lv_obj_get_user_data(target);
-    if (!ud)
-    {
-        return;
-    }
-    const intptr_t raw = reinterpret_cast<intptr_t>(ud);
-    if (raw == kBackListItemUserData)
-    {
-        if (lv_obj_t* label = lv_obj_get_child(target, -1))
-        {
-            lv_label_set_text(label, ::ui::i18n::tr("Back"));
-            lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-        }
-        return;
-    }
-    if (raw < static_cast<intptr_t>(kListUserDataOffset))
-    {
-        return;
-    }
-    const size_t idx = static_cast<size_t>(raw - static_cast<intptr_t>(kListUserDataOffset));
-    const auto& names =
-        (g_tracker_state.mode == TrackerPageState::Mode::Record) ? s_record_names : s_route_names;
-    if (idx >= names.size())
-    {
-        return;
-    }
-    lv_obj_t* label = lv_obj_get_child(target, -1);
-    if (!label)
-    {
-        return;
-    }
-    std::string display_name = format_list_name(names[idx]);
-    lv_obj_add_style(label, &s_btn_label, LV_PART_MAIN);
-    ::ui::i18n::set_content_label_text_raw(label, display_name.c_str());
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-}
-
 void on_mode_route_focused(lv_event_t*)
 {
     set_mode(TrackerPageState::Mode::Route);
@@ -3824,21 +3436,12 @@ void on_route_load_clicked(lv_event_t*)
         }
         return;
     }
-    state.active_route = state.selected_route;
+    if (!::ui::presentation_sources::setActiveRoute(route_path_for_name(state.selected_route)).ok)
     {
-        app::IAppFacade& app_ctx = app::appFacade();
-        auto edit = app_ctx.beginConfigEdit();
-        if (!edit)
-        {
-            return;
-        }
-        edit.config().route_enabled = true;
-        char path[96];
-        snprintf(path, sizeof(path), "%s", route_path_for_name(state.active_route).c_str());
-        strncpy(edit.config().route_path, path, sizeof(edit.config().route_path) - 1);
-        edit.config().route_path[sizeof(edit.config().route_path) - 1] = '\0';
-        edit.commit(app::AppConfigChangeSet::route());
+        if (state.status_label) ::ui::i18n::set_label_text(state.status_label, "Load unavailable");
+        return;
     }
+    state.active_route = state.selected_route;
     update_route_status();
 }
 
@@ -3850,17 +3453,7 @@ void on_route_unload_clicked(lv_event_t*)
         update_route_status();
         return;
     }
-    state.active_route.clear();
-    {
-        app::IAppFacade& app_ctx = app::appFacade();
-        auto edit = app_ctx.beginConfigEdit();
-        if (edit)
-        {
-            edit.config().route_enabled = false;
-            edit.config().route_path[0] = '\0';
-            edit.commit(app::AppConfigChangeSet::route());
-        }
-    }
+    if (::ui::presentation_sources::clearActiveRoute().ok) state.active_route.clear();
     update_route_status();
 }
 
@@ -3906,19 +3499,8 @@ void on_del_confirm_clicked(lv_event_t*)
     }
     else
     {
-        if (!state.active_route.empty() && state.active_route == state.pending_delete_name)
-        {
-            app::IAppFacade& app_ctx = app::appFacade();
-            auto edit = app_ctx.beginConfigEdit();
-            if (edit)
-            {
-                edit.config().route_enabled = false;
-                edit.config().route_path[0] = '\0';
-                edit.commit(app::AppConfigChangeSet::route());
-            }
-            state.active_route.clear();
-        }
-        ok = platform::ui::route_storage::remove_route(path);
+        ok = ::ui::presentation_sources::deleteStoredRoute(path, platform::ui::route_storage::remove_route).ok;
+        sync_active_route_from_config();
         if (ok)
         {
             state.selected_route_idx = -1;
@@ -3998,6 +3580,12 @@ void open_delete_confirm_modal()
                                                                }});
     state.del_confirm_modal = frame.overlay;
     lv_obj_t* win = frame.body;
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::TrackerDelete);
+    if (!plan.native())
+    {
+        if (plan.reverse()) lv_obj_set_flex_flow(win, LV_FLEX_FLOW_COLUMN_REVERSE);
+        lv_obj_set_style_pad_row(win, plan.gap(), 0);
+    }
     lv_group_add_obj(state.modal_group, frame.close);
 
     const std::string msg = ::ui::i18n::format("Delete %s?", state.pending_delete_name.c_str());
@@ -4114,8 +3702,13 @@ void init_page(lv_obj_t* parent)
     lv_obj_set_scrollbar_mode(state.list_container, LV_SCROLLBAR_MODE_AUTO);
 
     state.bottom_bar = ::ui::components::bottom_bar::create(state.root);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Tracker);
+    if (!plan.native())
+    {
+        lv_obj_set_style_pad_row(state.root, plan.gap(), 0);
+        if (plan.reverse()) lv_obj_move_to_index(state.bottom_bar, 1);
+    }
     state.start_stop_btn = ::ui::components::bottom_bar::add_button(state.bottom_bar, "Stop recording", on_start_stop_clicked);
-    state.start_stop_label = lv_obj_get_child(state.start_stop_btn, 0);
 
     ::ui::widgets::TopBarConfig cfg;
     cfg.height = page_profile().top_bar_height;

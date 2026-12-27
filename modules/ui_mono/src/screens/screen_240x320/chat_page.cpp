@@ -15,37 +15,36 @@ namespace
 
 struct ChatRuntime
 {
-    ::chat::ChatService* service = nullptr;
-    std::unique_ptr<::ui::presentation_sources::ChatPresentationSource> source;
-    std::unique_ptr<::ui::presentation_sources::RuntimeChatActionSink> sink;
-    std::unique_ptr<::ui::chat::ChatWorkspaceModel> model;
+    // References in the model must never outlive the adapters. The page owns
+    // the whole binding, including the identity of the active mesh adapter.
+    struct Binding
+    {
+        ::chat::ChatService& service;
+        ::chat::contacts::ContactService* contacts;
+        const ::chat::IMeshAdapter* adapter;
+        ::ui::presentation_sources::ChatPresentationSource source{service, contacts, nullptr, adapter};
+        ::ui::presentation_sources::RuntimeChatActionSink sink{service};
+        ::ui::chat::ChatWorkspaceModel model{source, sink};
+    };
+    std::unique_ptr<Binding> binding;
 
     ::ui::chat::ChatWorkspaceModel* ensure()
     {
         if (!::app::hasAppFacade())
         {
+            binding.reset();
             return nullptr;
         }
-
         auto& facade = ::app::messagingFacade();
-        ::chat::ChatService& current_service = facade.getChatService();
-        if (model && service == &current_service)
+        auto& service = facade.getChatService();
+        auto* contacts = &facade.getContactService();
+        auto* adapter = facade.getMeshAdapter();
+        if (!binding || &binding->service != &service || binding->contacts != contacts || binding->adapter != adapter)
         {
-            return model.get();
+            binding.reset();
+            binding.reset(new (std::nothrow) Binding{service, contacts, adapter});
         }
-
-        service = &current_service;
-        source = std::unique_ptr<::ui::presentation_sources::ChatPresentationSource>(
-            new ::ui::presentation_sources::ChatPresentationSource(
-                current_service,
-                &facade.getContactService(),
-                nullptr,
-                facade.getMeshAdapter()));
-        sink = std::unique_ptr<::ui::presentation_sources::RuntimeChatActionSink>(
-            new ::ui::presentation_sources::RuntimeChatActionSink(current_service));
-        model = std::unique_ptr<::ui::chat::ChatWorkspaceModel>(
-            new ::ui::chat::ChatWorkspaceModel(*source, *sink));
-        return model.get();
+        return binding ? &binding->model : nullptr;
     }
 };
 
@@ -249,6 +248,7 @@ bool ensure_team_chat_flow()
 void reset_direct_chat_flow()
 {
     release_chat_flow(s_direct_chat_flow);
+    s_chat_runtime.binding.reset();
 }
 
 void reset_team_chat_flow()

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "ui/localization.h"
+#include "ui/theme/layout.h"
 
 namespace
 {
@@ -181,6 +182,16 @@ void watch_face_event_cb(lv_event_t* e)
         }
     }
 }
+void arrange_watch_face()
+{
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::WatchFace);
+    const lv_coord_t inset = 8 + plan.gap();
+    const lv_coord_t status_y = plan.native() ? 10 : (plan.reverse() ? -inset : inset);
+    const lv_coord_t date_y = plan.native() ? -18 : -status_y;
+    lv_obj_align(s_ui.node_id_label, plan.reverse() ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_TOP_LEFT, 10, status_y);
+    lv_obj_align(s_ui.battery_label, plan.reverse() ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_TOP_RIGHT, -10, status_y);
+    lv_obj_align(s_ui.date_label, plan.reverse() ? LV_ALIGN_TOP_MID : LV_ALIGN_BOTTOM_MID, 0, date_y);
+}
 } // namespace
 
 void watch_face_create(lv_obj_t* parent)
@@ -209,14 +220,12 @@ void watch_face_create(lv_obj_t* parent)
     apply_label_style(s_ui.node_id_label, &lv_font_montserrat_14, kColorTextDim);
     lv_obj_set_width(s_ui.node_id_label, LV_SIZE_CONTENT);
     lv_obj_set_style_text_align(s_ui.node_id_label, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_align(s_ui.node_id_label, LV_ALIGN_TOP_LEFT, 10, 10);
     ::ui::i18n::set_label_text(s_ui.node_id_label, "ID: -");
 
     s_ui.battery_label = lv_label_create(s_ui.root);
     apply_label_style(s_ui.battery_label, &lv_font_montserrat_14, kColorTextDim);
     lv_obj_set_width(s_ui.battery_label, LV_SIZE_CONTENT);
     lv_obj_set_style_text_align(s_ui.battery_label, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(s_ui.battery_label, LV_ALIGN_TOP_RIGHT, -10, 10);
     lv_label_set_text(s_ui.battery_label, "--");
 
     s_ui.hour_label = lv_label_create(s_ui.root);
@@ -246,8 +255,8 @@ void watch_face_create(lv_obj_t* parent)
     apply_label_style(s_ui.date_label, &lv_font_montserrat_18, kColorTextDim);
     lv_obj_set_width(s_ui.date_label, LV_PCT(100));
     lv_obj_set_style_text_align(s_ui.date_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_ui.date_label, LV_ALIGN_BOTTOM_MID, 0, -18);
     lv_label_set_text(s_ui.date_label, "--.-- ---");
+    arrange_watch_face();
 }
 
 void watch_face_set_time(int hour, int minute, int month, int day, const char* weekday, int battery_percent)
@@ -346,6 +355,7 @@ void watch_face_show(bool show)
     }
     if (show)
     {
+        arrange_watch_face();
         lv_obj_clear_flag(s_ui.root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_pos(s_ui.root, 0, 0);
         lv_obj_move_foreground(s_ui.root);

@@ -14,6 +14,7 @@
 #include <map>
 #include <new>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -320,6 +321,70 @@ bool starts_with(const std::string& value, const char* prefix)
     }
     const std::size_t prefix_len = std::strlen(prefix);
     return value.size() >= prefix_len && value.compare(0, prefix_len, prefix) == 0;
+}
+
+// This repository serves ordinary language, font and IME packs. Themes
+// belong to the signed, target-specific SD library, even on a matching board.
+bool contains_ascii(std::string_view text, std::string_view lower)
+{
+    return std::search(text.begin(), text.end(), lower.begin(), lower.end(),
+                       [](unsigned char c, char expected)
+                       { return std::tolower(c) == expected; }) != text.end();
+}
+
+bool ordinary_archive(std::string_view path)
+{
+    return !contains_ascii(path, ".tmt") && !contains_ascii(path, "%2etmt");
+}
+
+bool ordinary_package(const PackageRecord& package)
+{
+    return !contains_ascii(package.package_type, "theme") &&
+           !contains_ascii(package.package_type, "tmt") &&
+           ordinary_archive(package.archive_path) && ordinary_archive(package.download_url);
+}
+
+bool valid_component(std::string_view part)
+{
+    return !part.empty() && part.back() != '.' && part.back() != ' ' &&
+           part.find_first_of("/\\:") == std::string_view::npos &&
+           std::none_of(part.begin(), part.end(), [](unsigned char c)
+                        { return c < 32; });
+}
+
+bool validate_ordinary_package(const PackageRecord& package, std::string& error)
+{
+    if (!ordinary_package(package))
+    {
+        error = "Themes require the signed SD theme library";
+        return false;
+    }
+    // These values are used as path components for staging and cleanup.
+    if (!valid_component(package.id) || (!package.version.empty() && !valid_component(package.version)) ||
+        !std::all_of(package.provided_locale_ids.begin(), package.provided_locale_ids.end(), valid_component) ||
+        !std::all_of(package.provided_font_ids.begin(), package.provided_font_ids.end(), valid_component) ||
+        !std::all_of(package.provided_ime_ids.begin(), package.provided_ime_ids.end(), valid_component))
+    {
+        error = "Invalid package identifier";
+        return false;
+    }
+    return true;
+}
+
+bool ordinary_payload(std::string_view path)
+{
+    if (path.empty()) return true; // The payload/ directory itself.
+    const auto group = path.substr(0, path.find('/'));
+    if (group != "locales" && group != "fonts" && group != "ime") return false;
+    while (!path.empty())
+    {
+        const auto slash = path.find('/');
+        const auto component = path.substr(0, slash);
+        if (!valid_component(component)) return false;
+        if (slash == std::string_view::npos) return ordinary_archive(component);
+        path.remove_prefix(slash + 1);
+    }
+    return true;
 }
 
 std::string trim_trailing_slash(std::string value)
@@ -2768,6 +2833,14 @@ bool enumerate_zip_entries(RandomAccessFile& file,
             out_error = "Read zip central entry name failed";
             return false;
         }
+        // Validate the entire central directory before creating the first
+        // payload file. A renamed ZIP must never write themes or their index.
+        if (starts_with(entry.name, "payload/") &&
+            !ordinary_payload(std::string_view(entry.name).substr(8)))
+        {
+            out_error = "Unsupported package payload";
+            return false;
+        }
         entry.method = method;
         entry.compressed_size = compressed_size;
         entry.uncompressed_size = uncompressed_size;
@@ -3313,6 +3386,20 @@ bool fetch_catalog(std::vector<PackageRecord>& out_packages, std::string& out_er
         PackageRecord package{};
         package.id = json_string(item, "id");
         package.package_type = json_string(item, "package_type");
+        cJSON* archive = cJSON_GetObjectItemCaseSensitive(item, "archive");
+        cJSON* provides = cJSON_GetObjectItemCaseSensitive(item, "provides");
+        package.archive_path = json_string(archive, "path");
+        const auto declares = [provides](const char* key)
+        {
+            cJSON* group = cJSON_GetObjectItemCaseSensitive(provides, key);
+            return group && !cJSON_IsNull(group) && (!cJSON_IsArray(group) || group->child);
+        };
+        if (!ordinary_package(package) || contains_ascii(json_string(item, "kind"), "theme") ||
+            contains_ascii(json_string(archive, "layout"), "theme") ||
+            declares("themes") || declares("theme"))
+        {
+            continue;
+        }
         package.version = json_string(item, "version");
         package.display_name = json_string(item, "display_name");
         package.summary = json_string(item, "summary");
@@ -3327,13 +3414,10 @@ bool fetch_catalog(std::vector<PackageRecord>& out_packages, std::string& out_er
         package.estimated_unique_font_ram_bytes =
             json_size_t(runtime, "estimated_unique_font_ram_bytes");
 
-        cJSON* archive = cJSON_GetObjectItemCaseSensitive(item, "archive");
-        package.archive_path = json_string(archive, "path");
         package.archive_size_bytes = json_size_t(archive, "size_bytes");
         package.archive_sha256 = json_string(archive, "sha256");
         package.download_url = join_url(kCatalogBaseUrl, package.archive_path);
 
-        cJSON* provides = cJSON_GetObjectItemCaseSensitive(item, "provides");
         collect_provided_ids(provides, "locales", "id", package.provided_locale_ids);
         collect_provided_ids(provides, "fonts", "id", package.provided_font_ids);
         collect_provided_ids(provides, "ime", "id", package.provided_ime_ids);
@@ -3373,6 +3457,7 @@ bool fetch_catalog(std::vector<PackageRecord>& out_packages, std::string& out_er
 bool start_install_package(const PackageRecord& package, std::string& out_error)
 {
     out_error.clear();
+    if (!validate_ordinary_package(package, out_error)) return false;
 
     if (!ensure_install_mutex())
     {
@@ -3478,6 +3563,7 @@ bool install_package_impl(const PackageRecord& package,
                           bool reload_language_after_install)
 {
     out_error.clear();
+    if (!validate_ordinary_package(package, out_error)) return false;
 
     std::printf("[Packs][Install] begin id=%s version=%s url=%s root=%s\n",
                 package.id.c_str(),
@@ -3673,6 +3759,7 @@ bool install_package(const PackageRecord& package, std::string& out_error)
 bool uninstall_package(const PackageRecord& package, std::string& out_error)
 {
     out_error.clear();
+    if (!validate_ordinary_package(package, out_error)) return false;
 
     std::printf("[Packs][Uninstall] begin id=%s version=%s\n",
                 package.id.c_str(),

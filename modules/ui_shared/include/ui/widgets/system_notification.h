@@ -41,6 +41,7 @@ class SystemNotification
     static bool isVisible();
 
   private:
+    static bool has_container();
     static void hideTimerCallback(lv_timer_t* timer);
     static void animReadyCallback(lv_anim_t* anim);
 

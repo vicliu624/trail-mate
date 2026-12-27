@@ -20,6 +20,7 @@
 #define LV_ATTRIBUTE_IMAGE_ALERT
 #endif
 
+#if !defined(TRAIL_MATE_THEME_RUNTIME)
 const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_ALERT uint8_t alert_map[] = {
     0x00,
     0x00,
@@ -3096,6 +3097,8 @@ const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_ALERT u
     0x00,
 };
 
+#endif
+
 const lv_image_dsc_t alert = {
     .header.magic = LV_IMAGE_HEADER_MAGIC,
     .header.cf = LV_COLOR_FORMAT_RGB565A8,
@@ -3103,6 +3106,10 @@ const lv_image_dsc_t alert = {
     .header.w = 32,
     .header.h = 32,
     .header.stride = 64,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    .header.reserved_2 = 0x5400u + 2u,
+#else
     .data_size = sizeof(alert_map),
     .data = alert_map,
+#endif
 };

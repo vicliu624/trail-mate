@@ -6,6 +6,7 @@
 #include "platform/ui/usb_support_runtime.h"
 #include "ui/app_runtime.h"
 #include "ui/localization.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 
@@ -231,11 +232,13 @@ void enter(const shell::Host* host, lv_obj_t* parent)
 
     s_root = lv_obj_create(parent);
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Usb);
+    lv_obj_set_flex_flow(s_root, plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_bg_color(s_root, lv_color_hex(0xFFF3DF), 0);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_root, 0, 0);
     lv_obj_set_style_pad_all(s_root, 0, 0);
+    if (!plan.native()) lv_obj_set_style_pad_row(s_root, plan.gap(), 0);
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_root, root_key_event_cb, LV_EVENT_KEY, nullptr);
 

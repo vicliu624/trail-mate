@@ -1,5 +1,6 @@
 #include "ui/screens/calculator/calculator_page_layout.h"
 
+#include "ui/theme/layout.h"
 #include "ui/top_bar_metrics.h"
 #include <algorithm>
 
@@ -66,6 +67,21 @@ Geometry resolve(lv_obj_t* parent)
         geometry.keypad_button_height = std::max<lv_coord_t>(12,
                                                              (geometry.height - geometry.keypad_y - geometry.footer_height - 7) / 5);
         geometry.footer_y = geometry.keypad_y + geometry.keypad_button_height * 5 + 7;
+    }
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Calculator);
+    if (!plan.native())
+    {
+        const auto top = geometry.top_bar_height;
+        const auto key_gap = geometry.keypad_y - geometry.function_y - geometry.function_height;
+        const auto keys = geometry.function_height + key_gap + geometry.keypad_button_height * 5 +
+                          geometry.keypad_gap * 4;
+        const auto bottom = geometry.height - geometry.footer_height;
+        const auto margin = std::max<lv_coord_t>(0, (bottom - top - keys - geometry.display_height - plan.gap()) / 2);
+        geometry.display_height = std::min<lv_coord_t>(geometry.display_height, bottom - top - keys - plan.gap());
+        geometry.display_y = top + margin + (plan.reverse() ? keys + plan.gap() : 0);
+        geometry.function_y = top + margin + (plan.reverse() ? 0 : geometry.display_height + plan.gap());
+        geometry.keypad_y = geometry.function_y + geometry.function_height + key_gap;
+        geometry.footer_y = bottom;
     }
     return geometry;
 }

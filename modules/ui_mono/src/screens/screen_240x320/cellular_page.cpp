@@ -1,6 +1,7 @@
 #include "cellular_page_internal.h"
 
 #include "ui/mono/screens/screen_240x320/cellular_page.h"
+#include "ui/mono/screens/screen_240x320/page_layout.h"
 
 #include "ui/app_runtime.h"
 
@@ -85,6 +86,39 @@ void rebuildTimer(lv_timer_t*)
     rebuildPage(state().page);
 }
 
+::ui::skin::Route layoutRoute(Page page)
+{
+    using ::ui::skin::Route;
+    switch (page)
+    {
+    case Page::Phone:
+    case Page::CallSettings:
+    case Page::Recents:
+    case Page::BlockNumber:
+    case Page::Blocked:
+    case Page::Recordings:
+    case Page::Recording:
+    case Page::DeleteRecording:
+        return Route::CellularPhone;
+    case Page::Messages:
+    case Page::SmsSettings:
+    case Page::Sms:
+    case Page::Inbox:
+        return Route::CellularSms;
+    case Page::Email:
+        return Route::CellularEmail;
+    case Page::RadioSettings:
+        return Route::CellularRadioSettings;
+    case Page::MailSettings:
+        return Route::CellularMailSettings;
+    case Page::Wireless:
+    case Page::Voicemail:
+    case Page::Airplane:
+        return Route::CellularStatus;
+    }
+    return Route::Invalid;
+}
+
 void createBase(Page page)
 {
     State& current = state();
@@ -130,7 +164,7 @@ void createBase(Page page)
 
     current.notice = createText(current.root, kContentWidth);
     lv_obj_set_pos(current.notice, kMargin, 239);
-    current.bar = bottom_controls::create(current.root);
+    current.bar = page_layout::create_controls(current.root, layoutRoute(page));
 }
 
 } // namespace

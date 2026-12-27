@@ -6,6 +6,7 @@
 #include "ui/screens/agenda/agenda_editor_runtime.h"
 #include "ui/screens/agenda/agenda_page_input.h"
 #include "ui/screens/agenda/agenda_page_runtime.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/top_bar_power_presenter.h"
 
@@ -136,6 +137,7 @@ void home(lv_coord_t width, lv_coord_t height)
             char text[32];
             formatCountdown(entry.occurrence.start, now.calendar_seconds, now.valid, text, sizeof(text));
             auto* countdown = label(row, text, false, true);
+            lv_obj_set_user_data(countdown, row);
             lv_obj_set_width(countdown, countdown_width - 4);
             lv_obj_set_style_text_align(countdown, LV_TEXT_ALIGN_RIGHT, 0);
             lv_obj_align(countdown, LV_ALIGN_RIGHT_MID, -2, 0);
@@ -324,14 +326,16 @@ void create(lv_obj_t* parent)
     s.body = lv_obj_create(s.root);
     plain(s.body);
     const int top = ::ui::page_profile::current().top_bar_height;
-    lv_obj_set_pos(s.body, 0, top);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Agenda);
+    lv_obj_set_pos(s.body, 0, plan.reverse() ? 0 : top + plan.gap());
     lv_obj_set_size(s.body, LV_PCT(100), LV_PCT(100));
     lv_obj_update_layout(s.root);
-    lv_obj_set_height(s.body, lv_obj_get_height(s.root) - top
+    int available = lv_obj_get_height(s.root) - top;
 #if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
-                                  - ::ui::components::bottom_bar::kHeight
+    available -= ::ui::components::bottom_bar::kHeight;
 #endif
-    );
+    lv_obj_set_height(s.body, available - plan.gap());
+    if (plan.reverse()) lv_obj_set_y(s.top_bar.container, available);
 #if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
     auto* footer = ::ui::components::bottom_bar::create(s.root);
     lv_obj_align(footer, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -388,8 +392,18 @@ void updateCountdowns()
     {
         auto* row = lv_obj_get_child(s->body, i);
         const auto index = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(row));
-        if (!index || index > s->snapshot.page.count || lv_obj_get_child_count(row) != 3) continue;
-        auto* value = lv_obj_get_child(row, 2);
+        if (!index || index > s->snapshot.page.count) continue;
+        lv_obj_t* value = nullptr;
+        for (uint32_t j = 0; j < lv_obj_get_child_count(row); ++j)
+        {
+            auto* child = lv_obj_get_child(row, j);
+            if (lv_obj_get_user_data(child) == row && lv_obj_check_type(child, &lv_label_class))
+            {
+                value = child;
+                break;
+            }
+        }
+        if (!value) continue;
         char text[32];
         formatCountdown(s->snapshot.page.rows[index - 1].occurrence.start,
                         now.calendar_seconds, now.valid, text, sizeof(text));

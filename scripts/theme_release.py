@@ -1,0 +1,184 @@
+"""Build and verify independently installable, data-only SD theme releases.
+
+The device verifies an Ed25519 receipt covering the four payload roots. The
+asset index authenticates each image. The host additionally verifies the
+complete canonical archive and manifest before touching the card.
+"""
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+import re
+import struct
+import zipfile
+import zlib
+
+if __package__:
+    from . import theme_bundle as b, theme_profiles as profiles, theme_assets as assets
+else:
+    import theme_bundle as b
+    import theme_profiles as profiles
+    import theme_assets as assets
+
+AUTH = struct.Struct("<4sHH48s24s32s4I128s")
+RECEIPT = "release.bin"
+IDENTITY = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*")
+SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+
+
+def validate_name(identity, version):
+    if (not isinstance(identity, str) or not isinstance(version, str)
+            or len(identity) > 47 or len(version) > 23 or not IDENTITY.fullmatch(identity)
+            or identity.startswith("builtin.") or not SEMVER.fullmatch(version)
+            or identity.split(".")[0] in {"con", "prn", "aux", "nul", "clock$"}
+            or re.match(r"(?:com|lpt)[1-9](?:\.|$)", identity)):
+        raise ValueError("Invalid external theme ID or version")
+
+
+def metadata(profile, identity, version):
+    validate_name(identity, version)
+    common = (f"target_profile_id={profile}\ntheme_api=3.0\ncapability_contract=3.0\n"
+              f"contract_sha256={b.contract(profile).hex()}\n")
+    package = (f"kind=package\nid={identity}\nsource_theme_id={identity}\nversion={version}\n"
+               f"package_type=theme-bundle\n{common}coverage=full\n")
+    theme = (f"kind=theme\nid={identity}\n{common}engine=lvgl-v9\n"
+             "layout_binary=theme.tmb\nasset_index=assets.index\ndefault_variant=console\n")
+    return {"package.ini": package.encode("ascii"), "theme.ini": theme.encode("ascii")}
+
+
+def validate_layout(profile, raw):
+    sdk = profiles.layout
+    number = profiles.PROFILES.index(profile) + 1
+    routes = sdk.registry(number)
+    if (len(raw) != 80 + len(routes) * 12
+            or raw[:8] != b"TMTB\x02" + bytes([number, 1, int(number in (5, 6))])
+            or raw[38:44] != struct.pack("<BBHH", len(routes), 12, 80, len(raw))
+            or raw[44:76] != sdk.CONTRACT or raw[:80] != b.with_crc(raw[:76])):
+        raise ValueError("Invalid layout header")
+    # Check contrast and binary ink with the same policy used by the compiler.
+    colors = {key: "#" + raw[8+3*i:11+3*i].hex() for i, key in enumerate(profiles.TOKENS)}
+    profiles.validate_colors(colors, number in (5, 6))
+    for route, entry in zip(routes, sdk.DIRECTORY.iter_unpack(raw[80:])):
+        uid, count, tag, primary, alternate = entry
+        if (uid != route["id"] or count != len(sdk.slots(route))
+                or tag != int.from_bytes(sdk.wire_hash(route)[:2], "big")):
+            raise ValueError("Route directory mismatch")
+        for value in (primary, alternate):
+            if value == bytes(4):
+                continue
+            width, height, gap, flags = value
+            kind = route["kind"]
+            if kind == "Grid":
+                cols, rows = sdk.GRID_MAX[number - 1]
+                if number in (5, 6) and width > 1:
+                    rows = 4
+                if flags == 8 and 1 <= width <= cols and 2 <= height <= rows and gap <= 6:
+                    continue
+            elif (kind != "Fixed" and flags & 1 and flags <= (7 if kind in ("Actions", "Editor") else 3)
+                  and 1 <= width <= (2 if kind == "Actions" else 1) and height == 0 and gap <= 8):
+                continue
+            raise ValueError("Invalid layout operands for " + route["route"])
+
+
+def asset_index(data):
+    records = bytearray()
+    for i, name in enumerate(assets.ASSET_NAMES, 1):
+        # Geometry is part of the SDK and cannot be set by the archive.
+        w, h = assets.SD_GEOMETRY[i - 1]
+        blob = data[f"assets/{i}.bin"]
+        if len(blob) != 12 + 3*w*h or blob[:12] != assets._header(w, h) or len(blob) > 16384:
+            raise ValueError(f"Unsupported image geometry for {name}")
+        records += assets._record(i, w, h, blob)
+    return assets.INDEX.pack(*assets.INDEX_FIELDS, zlib.crc32(records)) + records
+
+
+def receipt(profile, identity, version, data):
+    return AUTH.pack(b"TMRA", 1, b.PROFILES.index(profile) + 1,
+                     identity.encode("ascii"), version.encode("ascii"), b.contract(profile),
+                     *(len(data[n]) for n in b.CORE), b"".join(b.sha(data[n]) for n in b.CORE))
+
+
+def package(data, profile, identity, version, key):
+    data = dict(data)
+    data.update(metadata(profile, identity, version))
+    validate_layout(profile, data["theme.tmb"])
+    if asset_index(data) != data["assets.index"]:
+        raise ValueError("Asset index mismatch")
+    proof = receipt(profile, identity, version, data)
+    data[RECEIPT] = proof + key.sign(proof)
+    members = b._members(data, identity)
+    members[b.SIGNATURE] = key.sign(members[b.MANIFEST])
+    return data, b._zip(members)
+
+
+def pack_source(path, profile, key, destination, images=None):
+    source = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=profiles.unique)
+    identity, version = source["theme"], source["version"]
+    validate_name(identity, version)
+    data = dict(b._assets(True))
+    data["theme.tmb"] = profiles.compile_profile(profile, True, source, external=True)
+    if images:
+        if b._is_link(images) or not images.is_dir():
+            raise ValueError("Invalid asset directory")
+        for file in images.iterdir():
+            target = "assets/" + file.name
+            if (target not in data or b._is_link(file) or not file.is_file()
+                    or file.stat().st_size != len(data[target])):
+                raise ValueError("Unknown or oversized asset")
+            data[target] = file.read_bytes()
+        data["assets.index"] = asset_index(data)
+    _, raw = package(data, profile, identity, version, key)
+    name = f"{identity}-{version}-{profile}.tmt"
+    b._write_tree(destination, {name: raw})
+    return destination / name
+
+
+def load(archive: Path, profile: str, key):
+    with archive.open("rb") as stream:
+        raw = stream.read(b.ARCHIVE_LIMIT + 1)
+    if not raw or len(raw) > b.ARCHIVE_LIMIT:
+        raise ValueError("Archive size limit")
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as z:
+            entries = z.infolist()
+            names = [item.filename for item in entries]
+            if (len(names) != len(b.CORE) + len(assets.ASSET_NAMES) + 3
+                    or sorted(set(names)) != names or "package.ini" not in names
+                    or b.SIGNATURE not in names or b.MANIFEST not in names):
+                raise ValueError("Invalid archive directory")
+            for item in entries:
+                if (item.compress_type != zipfile.ZIP_STORED or item.flag_bits
+                        or item.file_size != item.compress_size or item.file_size > 16384
+                        or item.external_attr != 0o100644 << 16 or item.extra):
+                    raise ValueError("Unsupported ZIP entry")
+            members = {item.filename: z.read(item) for item in entries}
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError) as error:
+        raise ValueError("Invalid ZIP") from error
+    if raw != b._zip(members):
+        raise ValueError("Noncanonical archive")
+    signature = members.pop(b.SIGNATURE)
+    manifest = members.pop(b.MANIFEST)
+    if manifest != b.manifest(members):
+        raise ValueError("Manifest mismatch")
+    b._check_signature(key, signature, manifest)
+    fields = members["package.ini"].decode("ascii").splitlines()
+    if len(fields) < 4:
+        raise ValueError("Incomplete package metadata")
+    identity, version = fields[1].removeprefix("id="), fields[3].removeprefix("version=")
+    expected = metadata(profile, identity, version)
+    prefix = "payload/themes/" + identity + "/"
+    required = set(b.CORE[1:]) | {RECEIPT} | {f"assets/{i}.bin" for i in range(1, 41)}
+    if set(members) != {"package.ini"} | {prefix+n for n in required}:
+        raise ValueError("Unknown or missing archive members")
+    data = {"package.ini": members["package.ini"], **{n: members[prefix+n] for n in required}}
+    if any(data[n] != value for n, value in expected.items()):
+        raise ValueError("Contract or identity mismatch")
+    validate_layout(profile, data["theme.tmb"])
+    if asset_index(data) != data["assets.index"]:
+        raise ValueError("Invalid asset index")
+    proof = receipt(profile, identity, version, data)
+    if len(data[RECEIPT]) != 320 or data[RECEIPT][:256] != proof:
+        raise ValueError("Invalid release receipt")
+    b._check_signature(key, data[RECEIPT][256:], proof)
+    return identity, version, data, raw

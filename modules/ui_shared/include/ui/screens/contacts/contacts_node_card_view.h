@@ -19,7 +19,8 @@ struct View
 };
 
 inline View create(lv_obj_t* parent, const lv_font_t* body, const lv_font_t* caption,
-                   const lv_font_t* heading, lv_obj_t* action_bar = nullptr)
+                   const lv_font_t* heading, lv_obj_t* action_bar = nullptr,
+                   void (*set_action_text)(lv_obj_t*, const char*) = nullptr)
 {
     View view{};
     view.root = lv_obj_create(parent);
@@ -112,16 +113,17 @@ inline View create(lv_obj_t* parent, const lv_font_t* body, const lv_font_t* cap
         auto* text_label = lv_label_create(result);
         lv_obj_set_style_text_font(text_label, caption, 0);
         lv_obj_set_style_text_color(text_label, lv_color_hex(0x6B4A1E), 0);
-        lv_label_set_text(text_label, text);
+        if (set_action_text) set_action_text(text_label, text);
+        else lv_label_set_text(text_label, text);
         lv_obj_center(text_label);
         return result;
     };
-    view.previous = button(30, LV_SYMBOL_LEFT);
+    view.previous = button(30, set_action_text ? "Prev" : LV_SYMBOL_LEFT);
     view.counter = label(controls, true);
     lv_obj_set_width(view.counter, 0);
     lv_obj_set_flex_grow(view.counter, 1);
     lv_obj_set_style_text_align(view.counter, LV_TEXT_ALIGN_CENTER, 0);
-    view.next = button(30, LV_SYMBOL_RIGHT);
+    view.next = button(30, set_action_text ? "Next" : LV_SYMBOL_RIGHT);
     view.details = button(48, "Info");
     lv_obj_set_style_bg_color(view.details, lv_color_hex(0xEBA341), 0);
     return view;

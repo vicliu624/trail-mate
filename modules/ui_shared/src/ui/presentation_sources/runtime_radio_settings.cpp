@@ -43,6 +43,8 @@ enum class Key : uint8_t
     RtCr,
     Utilization,
     Privacy,
+    Offset,
+    Override,
     Unknown,
 };
 
@@ -82,6 +84,8 @@ Key resolve(const char* key)
         {"rt_cr", Key::RtCr},
         {"net_channel_util", Key::Utilization},
         {"privacy_encrypt", Key::Privacy},
+        {"net_freq_offset", Key::Offset},
+        {"net_override_freq", Key::Override},
     };
     for (const auto& entry : keys)
         if (!std::strcmp(key, entry.name)) return entry.key;
@@ -124,6 +128,8 @@ bool exactValue(Key key, const char* text, float& value)
     if (end == text || !end || *end || !std::isfinite(value)) return false;
     switch (key)
     {
+    case Key::Offset:
+    case Key::Override:
     case Key::McFrequency:
     case Key::McBandwidth:
     case Key::McDelay:
@@ -278,7 +284,7 @@ ui::UiActionResult applyRadioSetting(app::IAppConfigFacade& facade,
                                                          : ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
     }
     // The page has no relative controls for these exact-only keys.
-    if (direction && (key == Key::McSend || key == Key::McForward || key == Key::RtBandwidth || key == Key::RtSf || key == Key::RtCr))
+    if (direction && (key == Key::Offset || key == Key::Override || key == Key::McSend || key == Key::McForward || key == Key::RtBandwidth || key == Key::RtSf || key == Key::RtCr))
         return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
     auto edit = facade.beginConfigEdit();
     if (!edit) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
@@ -402,6 +408,15 @@ ui::UiActionResult applyRadioSetting(app::IAppConfigFacade& facade,
         break;
     case Key::Utilization:
         config.net_channel_util = value;
+        break;
+    case Key::Offset:
+        mt.frequency_offset_mhz = value;
+        break;
+    case Key::Override:
+        if (chat::infra::isReticulumMeshProtocol(config.mesh_protocol))
+            config.reticulumConfig().override_frequency_mhz = value;
+        else
+            mt.override_frequency_mhz = value;
         break;
     case Key::Privacy:
         config.privacy_encrypt_mode = value;

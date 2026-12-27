@@ -302,6 +302,28 @@ jobs:
       - name: Verify shared/platform UI boundaries
         run: python3 scripts/check_platform_ui_boundaries.py
 
+      - name: Validate offline themes and failover without release credentials
+        run: |
+          python3 -m pip install cryptography
+          python3 -B scripts/theme_layout.py
+          python3 -B tests/theme/test_profiles.py
+          python3 -B tests/theme_assets/test_assets.py
+          python3 -B -m unittest discover -s tests/theme_bundle
+          python3 -B -m unittest discover -s tests/theme_sdk
+          python3 -B tests/theme_store/check.py
+
+      - name: Verify UI entry mapping, actions and runtime bindings
+        run: |
+          python3 tests/esp_ui_catalog/test_guard.py
+          python3 tests/esp_ui_catalog/check.py
+          python3 tests/extension_actions/check.py
+          python3 tests/network_links/check.py
+          for suite in settings_commands team_runtime_binding; do
+            cmake -S "tests/$suite" -B ".codex-build/$suite" -DCMAKE_BUILD_TYPE=Debug
+            cmake --build ".codex-build/$suite" --parallel 2
+            ctest --test-dir ".codex-build/$suite" --output-on-failure
+          done
+
       - name: Verify shared SPI direct-call boundaries
         run: python3 scripts/check_shared_spi_direct_calls.py
 
@@ -517,6 +539,29 @@ jobs:
               --firmware "${BUILD_DIR}/firmware.bin" \
               --partitions "${BUILD_DIR}/partitions.bin"
           fi
+
+      - name: Exercise the offline theme runtime and page previews
+        if: matrix.env == 'tdeck'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmbedtls-dev ninja-build
+          python3 -m pip install cryptography
+          python3 -B tests/theme_integration/check.py --lvgl-dir "$PWD/.pio/libdeps/tdeck/lvgl" --build .codex-build/theme-integration
+          python3 -B tests/theme_integration/check.py --signed --lvgl-dir "$PWD/.pio/libdeps/tdeck/lvgl" --build .codex-build/theme-integration
+          python3 -B tests/theme_integration/shared_card.py --lvgl-dir "$PWD/.pio/libdeps/tdeck/lvgl" --build .codex-build/theme-integration
+          python3 -B tests/theme_shell/check_boot.py --lvgl-dir "$PWD/.pio/libdeps/tdeck/lvgl" --build .codex-build/theme-boot
+          for suite in theme_tools theme_shell; do
+            cmake -S "tests/$suite" -B ".codex-build/$suite" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+              -DLVGL_SOURCE_DIR="$PWD/.pio/libdeps/tdeck/lvgl" \
+              -DNANOPB_SOURCE_DIR="$PWD/.pio/libdeps/tdeck/Nanopb" \
+              -DFETCHCONTENT_SOURCE_DIR_TRAILMATE_TMAP="$PWD/.pio/libdeps/tdeck/tmap"
+            cmake --build ".codex-build/$suite" --parallel 2
+            ctest --test-dir ".codex-build/$suite" --output-on-failure
+          done
+          cmake -S modules/ui_shared/tests/geocaching -B .codex-build/theme-preview -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug -DTRAIL_MATE_THEME_PREVIEW=ON -DLVGL_SOURCE_DIR="$PWD/.pio/libdeps/tdeck/lvgl"
+          cmake --build .codex-build/theme-preview --parallel 2
+          ctest --test-dir .codex-build/theme-preview --output-on-failure
 
       - name: Verify compact touch editor with LVGL
         if: matrix.env == 'wio_tracker_l2'

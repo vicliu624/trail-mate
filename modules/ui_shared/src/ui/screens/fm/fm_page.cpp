@@ -50,7 +50,7 @@ struct State
         if (value) lv_obj_add_state(object, LV_STATE_DISABLED);
         else lv_obj_remove_state(object, LV_STATE_DISABLED);
     }
-    lv_obj_t* button(const char* caption, void (*call)(State&))
+    lv_obj_t* button(const char* caption, void (*call)(State&), lv_obj_t** out_label = nullptr)
     {
         auto* b = lv_button_create(controls);
         lv_obj_set_size(b, LV_SIZE_CONTENT, 44);
@@ -61,6 +61,7 @@ struct State
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_set_style_bg_color(b, ::ui::theme::accent(), LV_STATE_FOCUSED);
         auto* label = lv_label_create(b);
+        if (out_label) *out_label = label;
         lv_label_set_text(label, caption);
         lv_obj_center(label);
         auto& action = actions[action_count++];
@@ -274,9 +275,10 @@ struct State
                       { s.step(-1); });
         start = button("Start", [](State& s)
                        { s.begin(); });
-        stop = button("Stop", [](State& s)
-                      { s.halt(); });
-        stop_label = lv_obj_get_child(stop, 0);
+        stop = button(
+            "Stop", [](State& s)
+            { s.halt(); },
+            &stop_label);
         up = button("] +0.1 MHz", [](State& s)
                     { s.step(1); });
         button("Vol -", [](State& s)
@@ -285,9 +287,10 @@ struct State
         lv_obj_set_width(volume, 105);
         button("Vol +", [](State& s)
                { s.gain(5); });
-        calibration = button("Calibration: strict", [](State& s)
-                             { const auto state = runtime::snapshot(); if (!state.active && !state.cleanup_failed && !s.pending_start) s.exception = !s.exception; s.refresh(); });
-        calibration_label = lv_obj_get_child(calibration, 0);
+        calibration = button(
+            "Calibration: strict", [](State& s)
+            { const auto state = runtime::snapshot(); if (!state.active && !state.cleanup_failed && !s.pending_start) s.exception = !s.exception; s.refresh(); },
+            &calibration_label);
         button("H Help", [](State& s)
                { s.show_help(); });
         button("Back", [](State&)

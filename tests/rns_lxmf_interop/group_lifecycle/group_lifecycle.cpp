@@ -6,6 +6,7 @@
 #include "platform/linux/settings_reset_storage.h"
 #include "platform/ui/reticulum_group_edit.h"
 #include "platform/ui/reticulum_group_keys.h"
+#include "ui/presentation_sources/contacts_group_commands.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>

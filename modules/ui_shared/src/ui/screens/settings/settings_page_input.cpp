@@ -8,6 +8,7 @@
 #include "ui/components/page_navigation.h"
 #include "ui/screens/settings/settings_page_components.h"
 #include "ui/screens/settings/settings_state.h"
+#include "ui/theme/layout.h"
 
 namespace settings
 {
@@ -119,6 +120,16 @@ static Adapter make_adapter()
 void init()
 {
     s_controller.init(make_adapter());
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::SettingsFilters);
+    auto* anchor = s_controller.menu().button();
+    if (!plan.native() && anchor)
+    {
+        // The menu positions itself relative to this button when opened.
+        auto* bar = lv_obj_get_parent(anchor);
+        lv_obj_set_flex_align(bar, plan.reverse() ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_END,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(bar, plan.gap(), LV_PART_MAIN);
+    }
 }
 
 void cleanup()

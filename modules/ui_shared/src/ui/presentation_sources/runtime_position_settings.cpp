@@ -1,6 +1,6 @@
 #include "ui/presentation_sources/runtime_position_settings.h"
 
-#include "app/app_facades.h"
+#include "app/app_facade_access.h"
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/tracker_runtime.h"
 
@@ -217,7 +217,89 @@ bool targetValue(Key key, const app::AppConfig& config, const char* text, int di
     return true;
 }
 
+void commitMapLayer(app::AppConfigEdit& edit, MapLayerField field, uint8_t value)
+{
+    if (field == MapLayerField::Source)
+        edit.config().map_source = value;
+    else
+        edit.config().map_contour_enabled = value != 0;
+    edit.commit(app::AppConfigChangeSet::map());
+}
+
 } // namespace
+
+const char* RouteSelection::name() const
+{
+    if (!enabled) return "";
+    const char* slash = std::strrchr(path, '/');
+    return slash && slash[1] ? slash + 1 : path;
+}
+
+bool RouteSelection::inDirectory(const char* directory) const
+{
+    if (!enabled || !directory) return false;
+    const auto length = std::strlen(directory);
+    return std::strncmp(path, directory, length) == 0 && path[length] == '/';
+}
+
+bool RouteSelection::degraded() const
+{
+    return enabled && std::strchr(path, '?') != nullptr;
+}
+
+bool gpsEnabled()
+{
+    return app::hasAppFacade() && app::configFacade().readConfig().gps_enabled;
+}
+
+RouteSelection readRouteSelection()
+{
+    const auto& config = app::configFacade().readConfig();
+    return {config.route_path, config.route_enabled && config.route_path[0] != 0};
+}
+
+static ui::UiActionResult saveRouteSelection(std::string_view path, void (*beforeCommit)())
+{
+    if (path.size() >= sizeof(app::AppConfig::route_path) || path.find('\0') != std::string_view::npos)
+        return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
+    auto edit = app::configFacade().beginConfigEdit();
+    if (!edit) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
+    auto& config = edit.config();
+    config.route_enabled = !path.empty();
+    if (!path.empty()) std::memmove(config.route_path, path.data(), path.size());
+    config.route_path[path.size()] = '\0';
+    if (beforeCommit) beforeCommit();
+    edit.commit(app::AppConfigChangeSet::route());
+    return ui::UiActionResult::success();
+}
+
+ui::UiActionResult setActiveRoute(std::string_view path, void (*beforeCommit)())
+{
+    if (path.empty()) return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
+    return saveRouteSelection(path, beforeCommit);
+}
+
+ui::UiActionResult clearActiveRoute()
+{
+    return saveRouteSelection({}, nullptr);
+}
+
+MapLayerSettings readMapLayers()
+{
+    const auto& config = app::configFacade().readConfig();
+    return {config.map_source, config.map_contour_enabled, config.map_coord_system, config.gps_coord_format};
+}
+
+ui::UiActionResult setMapLayer(MapLayerField field, uint8_t value)
+{
+    if ((field != MapLayerField::Source && field != MapLayerField::Contour) ||
+        value > (field == MapLayerField::Source ? 2 : 1))
+        return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
+    auto edit = app::configFacade().beginConfigEdit();
+    if (!edit) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
+    commitMapLayer(edit, field, value);
+    return ui::UiActionResult::success();
+}
 
 ui::UiActionResult applyPositionSetting(app::IAppConfigFacade& facade,
                                         const ui::settings::SettingsPatchView& patch)
@@ -281,13 +363,11 @@ ui::UiActionResult applyPositionSetting(app::IAppConfigFacade& facade,
         config.external_nmea_sentence_mask = value;
         break;
     case Key::MapSource:
-        config.map_source = value;
-        break;
+    case Key::Contour:
+        commitMapLayer(edit, key == Key::MapSource ? MapLayerField::Source : MapLayerField::Contour, value);
+        return ui::UiActionResult::success();
     case Key::MapCoordinates:
         config.map_coord_system = value;
-        break;
-    case Key::Contour:
-        config.map_contour_enabled = value;
         break;
     case Key::Track:
         config.map_track_enabled = value;

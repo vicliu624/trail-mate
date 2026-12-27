@@ -68,6 +68,7 @@ class ImeWidget
     bool restoreEditState(const char* text, const ImeEditState& state);
 
     lv_obj_t* container() const { return container_; }
+    lv_obj_t* action_toolbar() const { return top_row_ ? top_row_ : container_; }
     lv_obj_t* toggle_btn() const { return toggle_btn_; }
     lv_obj_t* focus_obj() const { return focus_proxy_; }
 

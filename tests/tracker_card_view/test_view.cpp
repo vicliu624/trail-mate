@@ -1,9 +1,25 @@
 #include "ui/screens/tracker/tracker_item_card_view.h"
+#include "ui/screens/tracker/tracker_state.h"
 #include "ui/support/card_file_location.h"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
 #include <vector>
+
+namespace fixture
+{
+using tracker::ui::TrackerPageState;
+TrackerPageState g_tracker_state;
+std::vector<std::string> s_record_names, s_route_names;
+unsigned menus = 0, record_updates = 0, route_updates = 0;
+auto open_action_menu_modal = []
+{ ++menus; };
+auto update_record_status = []
+{ ++record_updates; };
+auto update_route_status = []
+{ ++route_updates; };
+#include "tracker_click.inc"
+} // namespace fixture
 
 static std::string title(const std::string& xml)
 {
@@ -99,6 +115,49 @@ int main()
             frame.write(reinterpret_cast<const char*>(rgb), 3);
         }
         std::printf("Tracker card %dx%d passed\n", width, height);
+        // Reorder the format row and insert a decoration outside the flex flow.
+        auto* decoration = lv_obj_create(card.root);
+        lv_obj_add_flag(decoration, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_height(decoration, 300);
+        lv_obj_move_to_index(card.format, 0);
+        lv_obj_set_height(parent, 80);
+        lv_obj_update_layout(parent);
+        assert(lv_obj_has_flag(card.format, LV_OBJ_FLAG_HIDDEN));
+        assert(!lv_obj_has_flag(card.name, LV_OBJ_FLAG_HIDDEN));
+        lv_obj_set_height(parent, 240);
+        lv_obj_update_layout(parent);
+        assert(!lv_obj_has_flag(card.format, LV_OBJ_FLAG_HIDDEN));
+        assert(lv_obj_get_height(card.name) == 2 * lv_font_get_line_height(&lv_font_montserrat_14) + 2);
+        using namespace fixture;
+        auto& state = g_tracker_state;
+        state.item_card = card.root;
+        state.card_actions = card.actions;
+        for (auto* target : {card.root, card.actions, decoration})
+            lv_obj_add_event_cb(target, on_list_item_clicked, LV_EVENT_CLICKED, nullptr);
+        using Mode = TrackerPageState::Mode;
+        for (auto mode : {Mode::Record, Mode::Route, Mode::Navigation})
+        {
+            state.mode = mode;
+            auto& names = mode == Mode::Record ? s_record_names : s_route_names;
+            auto& index = mode == Mode::Record ? state.selected_record_idx : state.selected_route_idx;
+            auto& name = mode == Mode::Record ? state.selected_record : state.selected_route;
+            names.clear();
+            index = -1;
+            menus = record_updates = route_updates = 0;
+            lv_obj_send_event(card.root, LV_EVENT_CLICKED, nullptr);
+            index = 0;
+            names.push_back("new");
+            name = "stale";
+            lv_obj_send_event(card.actions, LV_EVENT_CLICKED, nullptr);
+            lv_obj_send_event(card.root, LV_EVENT_CLICKED, nullptr);
+            name = "new";
+            lv_obj_send_event(decoration, LV_EVENT_CLICKED, nullptr);
+            assert(!menus && !record_updates && !route_updates);
+            lv_obj_send_event(card.actions, LV_EVENT_CLICKED, nullptr);
+            assert(menus == 1 && !record_updates && !route_updates);
+            lv_obj_send_event(card.root, LV_EVENT_CLICKED, nullptr);
+            assert(menus == 2 && record_updates == (mode == Mode::Record) && route_updates == (mode != Mode::Record));
+        }
         lv_display_delete(display);
     }
     lv_deinit();

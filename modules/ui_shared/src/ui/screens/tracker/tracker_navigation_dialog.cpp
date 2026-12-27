@@ -25,8 +25,8 @@ struct State
     nav::Request request{};
     nav::Snapshot snapshot{};
     lv_obj_t* root = nullptr;
-    lv_obj_t* origin = nullptr;
-    lv_obj_t* destination = nullptr;
+    lv_obj_t* origin_label = nullptr;
+    lv_obj_t* destination_label = nullptr;
     lv_obj_t* status = nullptr;
     lv_obj_t* calculate = nullptr;
     lv_obj_t* save = nullptr;
@@ -37,12 +37,18 @@ struct State
     void* context = nullptr;
     bool current_origin = true;
     bool destination_set = false;
-    bool choosing_origin = false;
     bool calculating = false;
 };
 State* s_state = nullptr;
+void key(lv_event_t* event);
 bool activate(lv_event_t* event)
 {
+    if (lv_event_get_code(event) == LV_EVENT_KEY && lv_event_get_key(event) != LV_KEY_ENTER)
+    {
+        key(event);
+        return false;
+    }
+    if (!s_state || s_state->calculating) return false;
     if (lv_event_get_code(event) == LV_EVENT_CLICKED) return true;
     if (lv_event_get_code(event) != LV_EVENT_KEY || lv_event_get_key(event) != LV_KEY_ENTER) return false;
     lv_event_stop_bubbling(event);
@@ -54,41 +60,43 @@ void message(const char* key)
     nav::trace("[Navigation][UI] event=message text=%s\n", key ? key : "");
     if (s_state) ::ui::i18n::set_label_text(s_state->status, key);
 }
-void selected(const platform::ui::map_search::Result& result, void*)
+void selected(const platform::ui::map_search::Result& result, void* context)
 {
     if (!s_state) return;
     auto& state = *s_state;
-    auto& endpoint = state.choosing_origin ? state.request.origin : state.request.destination;
+    auto* label = static_cast<lv_obj_t*>(context);
+    if (label != state.origin_label && label != state.destination_label) return;
+    const bool origin = label == state.origin_label;
+    auto& endpoint = origin ? state.request.origin : state.request.destination;
     endpoint.latitude_e7 = result.latitude_e7;
     endpoint.longitude_e7 = result.longitude_e7;
     std::memcpy(endpoint.name, result.name, sizeof(endpoint.name));
     endpoint.name[sizeof(endpoint.name) - 1] = 0;
-    auto* label = lv_obj_get_child(state.choosing_origin ? state.origin : state.destination, 0);
     ::ui::i18n::set_content_label_text_raw(label, endpoint.name);
-    if (state.choosing_origin) state.current_origin = false;
+    if (origin) state.current_origin = false;
     else state.destination_set = true;
     lv_obj_add_state(state.save, LV_STATE_DISABLED);
 }
 void search(lv_event_t* event)
 {
-    if (!s_state || s_state->calculating || !activate(event)) return;
+    if (!activate(event)) return;
     auto& state = *s_state;
-    state.choosing_origin = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event)) == 0;
+    auto* label = lv_event_get_user_data(event);
     const auto fix = platform::ui::gps::get_data();
     const double latitude = fix.valid ? fix.lat : state.request.origin.latitude_e7 / 1e7;
     const double longitude = fix.valid ? fix.lng : state.request.origin.longitude_e7 / 1e7;
-    if (!::ui::components::map_poi_search::open(state.root, latitude, longitude, selected)) message("Search unavailable");
+    if (!::ui::components::map_poi_search::open(state.root, latitude, longitude, selected, label)) message("Search unavailable");
 }
 void current(lv_event_t* event)
 {
-    if (!s_state || s_state->calculating || !activate(event)) return;
+    if (!activate(event)) return;
     s_state->current_origin = true;
-    ::ui::i18n::set_label_text(lv_obj_get_child(s_state->origin, 0), "Current location");
+    ::ui::i18n::set_label_text(s_state->origin_label, "Current location");
     lv_obj_add_state(s_state->save, LV_STATE_DISABLED);
 }
 void calculate(lv_event_t* event)
 {
-    if (!s_state || s_state->calculating || !activate(event)) return;
+    if (!activate(event)) return;
     auto& state = *s_state;
     nav::trace("[Navigation][UI] event=calculate current_origin=%u destination_set=%u\n",
                unsigned(state.current_origin), unsigned(state.destination_set));
@@ -168,7 +176,7 @@ void poll(lv_timer_t*)
 }
 void save(lv_event_t* event)
 {
-    if (!s_state || s_state->calculating || !activate(event)) return;
+    if (!activate(event)) return;
     if (!nav::save())
     {
         message("Save failed");
@@ -190,7 +198,7 @@ void key(lv_event_t* event)
         close();
     }
 }
-lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uintptr_t data = 0)
+lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, lv_obj_t** caption = nullptr)
 {
     auto* object = lv_btn_create(parent);
     ::ui::components::widget_styles::apply_btn_basic(object);
@@ -200,9 +208,9 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uin
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
     ::ui::i18n::set_label_text(label, text);
     lv_obj_center(label);
-    lv_obj_add_event_cb(object, callback, LV_EVENT_CLICKED, reinterpret_cast<void*>(data));
-    lv_obj_add_event_cb(object, callback, LV_EVENT_KEY, reinterpret_cast<void*>(data));
-    lv_obj_add_event_cb(object, key, LV_EVENT_KEY, nullptr);
+    if (caption) *caption = label;
+    lv_obj_add_event_cb(object, callback, LV_EVENT_CLICKED, label);
+    lv_obj_add_event_cb(object, callback, LV_EVENT_KEY, label);
     lv_group_add_obj(s_state->group, object);
     return object;
 }
@@ -211,18 +219,21 @@ bool is_open() { return s_state != nullptr; }
 bool open(lv_obj_t* parent, Completed completed, void* context)
 {
     if (s_state || !parent || !nav::supported()) return false;
-    s_state = ::platform::memory::createPsram<State>();
-    if (!s_state) return false;
-    auto& state = *s_state;
+    auto* pending = ::platform::memory::createPsram<State>();
+    if (!pending) return false;
+    auto& state = *pending;
     state.completed = completed;
     state.context = context;
     state.previous_focus.capture();
     state.group = lv_group_create();
-    if (!state.group)
+    if (state.group) state.timer = lv_timer_create(poll, 150, nullptr);
+    if (!state.timer)
     {
-        close();
+        if (state.group) lv_group_del(state.group);
+        ::platform::memory::destroyPsram(pending);
         return false;
     }
+    s_state = pending;
     ::set_default_group(state.group);
     const auto frame = ::ui::components::dialog_frame::create(parent,
                                                               {"New navigation", lv_obj_get_width(parent), lv_obj_get_height(parent),
@@ -230,11 +241,18 @@ bool open(lv_obj_t* parent, Completed completed, void* context)
                                                                { close(); },
                                                                key});
     state.root = frame.overlay;
+    lv_obj_add_event_cb(
+        state.root, [](lv_event_t* event)
+        {
+            if (!s_state || s_state->root != lv_event_get_current_target_obj(event)) return;
+            s_state->root = nullptr;
+            close(); },
+        LV_EVENT_DELETE, nullptr);
     lv_group_add_obj(state.group, frame.close);
     auto* body = frame.body;
     auto* origin_title = lv_label_create(body);
     ::ui::i18n::set_label_text(origin_title, "Origin");
-    state.origin = button(body, "Current location", search, 0);
+    button(body, "Current location", search, &state.origin_label);
     button(body, "Use current location", current);
     auto* origin_hint = lv_label_create(body);
     lv_obj_set_width(origin_hint, LV_PCT(100));
@@ -242,28 +260,27 @@ bool open(lv_obj_t* parent, Completed completed, void* context)
     ::ui::i18n::set_label_text(origin_hint, "Tap the origin to search for a place");
     auto* destination_title = lv_label_create(body);
     ::ui::i18n::set_label_text(destination_title, "Destination");
-    state.destination = button(body, "Choose destination", search, 1);
+    auto* destination = button(body, "Choose destination", search, &state.destination_label);
     state.status = lv_label_create(body);
     lv_obj_set_width(state.status, LV_PCT(100));
     lv_label_set_long_mode(state.status, LV_LABEL_LONG_WRAP);
     state.calculate = button(body, "Calculate route", calculate);
     state.save = button(body, "Save and preview", save);
     lv_obj_add_state(state.save, LV_STATE_DISABLED);
-    state.timer = lv_timer_create(poll, 150, nullptr);
     platform::ui::gps::acquire_power_lease("navigation");
     ::ui::components::dialog_frame::bind_close_shortcuts(frame, state.group);
-    lv_group_focus_obj(state.destination);
+    lv_group_focus_obj(destination);
     return true;
 }
 void close()
 {
     if (!s_state) return;
-    ::ui::components::map_poi_search::close();
     auto* state = s_state;
     s_state = nullptr;
+    if (state->timer) lv_timer_del(state->timer);
+    ::ui::components::map_poi_search::close();
     nav::cancel();
     platform::ui::gps::release_power_lease("navigation");
-    if (state->timer) lv_timer_del(state->timer);
     if (state->root && lv_obj_is_valid(state->root)) lv_obj_del(state->root);
     state->previous_focus.restore(state->group);
     if (state->group) lv_group_del(state->group);

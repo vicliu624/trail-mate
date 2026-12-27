@@ -35,14 +35,18 @@ def rel(path: Path) -> str:
 def main() -> int:
     failures: list[str] = []
 
-    for path in ROOT.rglob("*"):
-        path_rel = rel(path)
-        normalized = path_rel.lower()
-        if normalized.startswith("docs/") or normalized.startswith("tools/"):
+    # Ignore local SDK caches and temporary source mirrors at the repository
+    # root only. Still check untracked files and every production subtree.
+    excluded = {".git", ".tmp", ".codex-build", ".pio", "docs", "tools"}
+    for root in ROOT.iterdir():
+        if root.name in excluded:
             continue
-        for token in FORBIDDEN_PATH_PARTS:
-            if token in normalized:
-                failures.append(f"forbidden intermediate UI path token `{token}` in {path_rel}")
+        for path in (root, *root.rglob("*")):
+            path_rel = rel(path)
+            normalized = path_rel.lower()
+            for token in FORBIDDEN_PATH_PARTS:
+                if token in normalized:
+                    failures.append(f"forbidden intermediate UI path token `{token}` in {path_rel}")
 
     for root_name in CONTENT_ROOTS:
         root = ROOT / root_name

@@ -39,7 +39,6 @@ struct Widget
     std::vector<Item> items{};
     std::vector<std::string> image_sources{};
     std::vector<std::string> fullscreen_sources{};
-    std::vector<lv_obj_t*> item_buttons{};
     std::string rendered_source{};
     std::string fullscreen_source{};
     std::size_t selected_index = 0;

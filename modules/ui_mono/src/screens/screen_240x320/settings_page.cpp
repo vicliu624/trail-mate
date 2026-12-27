@@ -1,5 +1,7 @@
 #include "platform/ui/wifi_runtime.h"
 #include "screen_app_internal.h"
+#include "ui/presentation_sources/wifi_settings_commands.h"
+#include "ui/support/deferred_ui_call.h"
 #if TRAIL_MATE_PHONE_UI
 #include "platform/ui/airplane_mode.h"
 #endif
@@ -73,6 +75,8 @@ struct SettingsEditorState
     lv_obj_t* textarea = nullptr;
 };
 
+void launch_cellular_settings_async();
+
 struct SettingsPageState
 {
     enum class Route : unsigned char
@@ -87,6 +91,7 @@ struct SettingsPageState
     SettingsEditorState editor{};
     size_t selected_option = 0;
     SettingsFilter selected_filter = SettingsFilter::Profile;
+    ::ui::support::DeferredUiCall<launch_cellular_settings_async> cellular_launch;
     const ::ui::settings::SettingsOption* filtered_options[kMaxFilteredOptions]{};
     size_t filtered_option_count = 0;
     ::ui::settings::SettingsOption wifi_options[8]{};
@@ -159,7 +164,6 @@ void release_settings_page_state()
 
 bool load_settings_snapshot()
 {
-    s_settings_page_state.snapshot = {};
     return ::ui::presentation_sources::runtime_settings_source().buildSettingsSnapshot(
         s_settings_page_state.snapshot);
 }
@@ -519,11 +523,61 @@ bool wifi_key_equals(const ::ui::settings::SettingsOption& option, const char* k
     return std::strcmp(option.key.c_str(), key) == 0;
 }
 
+#if TRAIL_MATE_PHONE_UI
+bool is_secret(const ::ui::settings::SettingsOption& option)
+{
+    return std::strcmp(option.value_label.c_str(), "HIDDEN") == 0 ||
+           wifi_key_equals(option, "wifi_password") || wifi_key_equals(option, "mqtt_password");
+}
+
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+void arrange_settings(const SettingsPageState& page)
+{
+    using ::ui::skin::Route;
+    using View = SettingsPageState::Route;
+    // Maintenance has its own title and list ordering inside the usual
+    // 260 px viewport. Reuse the rows even on targets with an empty list.
+    const bool maintenance = page.route == View::OptionList && page.selected_filter == SettingsFilter::Maintenance;
+    const auto plan = maintenance ? ::ui::skin::layout(Route::Maintenance) : ::ui::skin::Layout{};
+    const int top = plan.native() ? kBodyTop : plan.reverse() ? 0
+                                                              : kHeaderRuleY + plan.gap();
+    const int header_top = plan.reverse() ? kMaxLines * kLineHeight + plan.gap() : 0;
+    auto* header = lv_obj_get_parent(s_state.title);
+    if (lv_obj_get_style_y(header, LV_PART_MAIN) != header_top)
+        lv_obj_set_y(header, header_top);
+    if (lv_obj_get_style_y(s_state.lines[0], LV_PART_MAIN) != top)
+    {
+        for (size_t i = 0; i < kMaxLines; ++i)
+            lv_obj_set_y(s_state.lines[i], top + i * kLineHeight);
+    }
+
+    auto route = Route::MonoSettings;
+    if (page.route == View::OptionDetail || page.route == View::TextEdit)
+    {
+        const auto* option = selected_option();
+        const bool editing = page.route == View::TextEdit;
+        route = editing ? Route::SettingsEditor : Route::SettingsDetail;
+        if (option && editing && is_secret(*option))
+            route = Route::Secret;
+        else if (is_wifi_option(option))
+        {
+            if (wifi_key_equals(*option, "wifi_scan") || wifi_key_equals(*option, "wifi_network"))
+                route = Route::WifiScan;
+            else if (wifi_key_equals(*option, "wifi_ssid") || wifi_key_equals(*option, "wifi_connect"))
+                route = Route::WifiConnect;
+        }
+    }
+    apply_subpage_layout(route);
+}
+#endif
+#endif
+
 bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
                         const char* value,
                         const char* success_notice)
 {
     using ::platform::ui::wifi::Config;
+    namespace wifi_commands = ::ui::presentation_sources::wifi_settings;
 
 #if TRAIL_MATE_PHONE_UI
     if (::platform::ui::airplane_mode::active() &&
@@ -541,23 +595,22 @@ bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
     if (wifi_key_equals(option, "wifi_enabled"))
     {
         config.enabled = !::platform::ui::wifi::status().enabled;
-        const bool saved = ::platform::ui::wifi::save_config(config);
-        const bool applied = ::platform::ui::wifi::apply_enabled(config.enabled);
-        if (!config.enabled)
+        const bool applied = wifi_commands::setEnabled(config.enabled);
+        if (applied && !config.enabled)
         {
             s_settings_page_state.wifi_scan_count = 0;
             s_settings_page_state.selected_wifi_network = 0;
         }
-        set_notice(saved && (applied || !config.enabled) ? success_notice : "WI-FI CHANGE FAILED");
+        set_notice(applied ? success_notice : "WI-FI CHANGE FAILED");
         return true;
     }
 
     if (wifi_key_equals(option, "wifi_scan"))
     {
         size_t result_count = 0;
-        const bool scanned = ::platform::ui::wifi::scan(s_settings_page_state.wifi_scan_results,
-                                                        kMaxWifiNetworks,
-                                                        result_count);
+        const bool scanned = wifi_commands::scan(s_settings_page_state.wifi_scan_results,
+                                                 kMaxWifiNetworks,
+                                                 result_count);
         s_settings_page_state.wifi_scan_count = scanned ? result_count : 0;
         s_settings_page_state.selected_wifi_network = 0;
         if (scanned)
@@ -593,14 +646,8 @@ bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
                                                                  : s_settings_page_state.selected_wifi_network - 1U)
                                                           : (s_settings_page_state.selected_wifi_network + 1U) % count;
         const auto& result = s_settings_page_state.wifi_scan_results[s_settings_page_state.selected_wifi_network];
-        std::snprintf(config.ssid, sizeof(config.ssid), "%s", result.ssid);
-        Config saved_profile{};
-        if (::platform::ui::wifi::find_saved_config(config.ssid, saved_profile))
-        {
-            saved_profile.enabled = config.enabled;
-            config = saved_profile;
-        }
-        const bool saved = ::platform::ui::wifi::save_config(config);
+        wifi_commands::selectProfile(result.ssid, config.enabled, config);
+        const bool saved = wifi_commands::save(config);
         set_notice(saved ? "NETWORK SELECTED" : "NETWORK SAVE FAILED");
         return true;
     }
@@ -614,7 +661,7 @@ bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
             return false;
         }
         std::snprintf(config.ssid, sizeof(config.ssid), "%s", safe_value);
-        const bool saved = ::platform::ui::wifi::save_config(config);
+        const bool saved = wifi_commands::save(config);
         set_notice(saved ? success_notice : "Wi-Fi save failed");
         return saved;
     }
@@ -627,7 +674,7 @@ bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
             return false;
         }
         std::snprintf(config.password, sizeof(config.password), "%s", safe_value);
-        const bool saved = ::platform::ui::wifi::save_config(config);
+        const bool saved = wifi_commands::save(config);
         set_notice(saved ? success_notice : "Wi-Fi save failed");
         return saved;
 #else
@@ -637,14 +684,14 @@ bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
             return true;
         }
         std::snprintf(config.ssid, sizeof(config.ssid), "%s", safe_value);
-        set_notice(::platform::ui::wifi::save_config(config) ? success_notice : "WI-FI SAVE FAILED");
+        set_notice(wifi_commands::save(config) ? success_notice : "WI-FI SAVE FAILED");
         return true;
     }
 
     if (wifi_key_equals(option, "wifi_password"))
     {
         std::snprintf(config.password, sizeof(config.password), "%s", safe_value);
-        set_notice(::platform::ui::wifi::save_config(config) ? success_notice : "WI-FI SAVE FAILED");
+        set_notice(wifi_commands::save(config) ? success_notice : "WI-FI SAVE FAILED");
         return true;
 #endif
     }
@@ -656,17 +703,14 @@ bool apply_wifi_setting(const ::ui::settings::SettingsOption& option,
             set_notice("SSID REQUIRED");
             return true;
         }
-        config.enabled = true;
-        const bool saved = ::platform::ui::wifi::save_config(config);
-        const bool enabled = ::platform::ui::wifi::apply_enabled(true);
-        const bool connected = enabled && ::platform::ui::wifi::connect(&config);
-        set_notice(saved && connected ? "WI-FI CONNECTING" : "WI-FI CONNECT FAILED");
+        const auto result = wifi_commands::connect(config);
+        set_notice(result == wifi_commands::Result::Applied ? "WI-FI CONNECTING" : "WI-FI CONNECT FAILED");
         return true;
     }
 
     if (wifi_key_equals(option, "wifi_disconnect"))
     {
-        ::platform::ui::wifi::disconnect();
+        wifi_commands::disconnect();
         set_notice("WI-FI DISCONNECTED");
         return true;
     }
@@ -747,8 +791,7 @@ void render_text_editor(const ::ui::settings::SettingsOption& option)
 
         // Never preload credentials.  Other editable values are safe to show
         // and starting with the current value makes a small correction useful.
-        const bool hidden = std::strcmp(option.value_label.c_str(), "HIDDEN") == 0 ||
-                            wifi_key_equals(option, "wifi_password") || wifi_key_equals(option, "mqtt_password");
+        const bool hidden = is_secret(option);
         const bool unset = std::strcmp(option.value_label.c_str(), "UNSET") == 0;
         lv_textarea_set_password_mode(s_settings_editor.textarea, hidden);
         lv_textarea_set_text(s_settings_editor.textarea, (hidden || unset) ? "" : option.value_label.c_str());
@@ -817,7 +860,7 @@ bool apply_selected_setting(const char* value, const char* success_notice)
 #endif
 }
 
-void launch_cellular_settings_async(void*)
+void launch_cellular_settings_async()
 {
     if (!::ui::menu_layout::launchAppByStableId("cellular"))
     {
@@ -829,6 +872,7 @@ void launch_cellular_settings_async(void*)
 
 void reset_settings_page_state()
 {
+    if (s_settings_page_state_storage) s_settings_page_state.cellular_launch.cancel();
     release_settings_page_state();
 }
 
@@ -874,6 +918,9 @@ void render_settings()
     const char* scoped_title = settings_title(settings_owner());
     if (scoped_title && page.route == SettingsPageState::Route::SectionList)
         page.route = SettingsPageState::Route::OptionList;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    arrange_settings(page);
+#endif
     if (page.route == SettingsPageState::Route::SectionList)
     {
         destroy_settings_editor();
@@ -1201,7 +1248,7 @@ bool handle_settings_action(Action action)
     }
     if (is_cellular_configuration(option) && action == Action::SettingsOpen)
     {
-        if (lv_async_call(launch_cellular_settings_async, nullptr) != LV_RESULT_OK)
+        if (!s_settings_page_state.cellular_launch.request())
         {
             set_notice("4G SETTINGS UNAVAILABLE");
         }
@@ -1225,7 +1272,7 @@ bool handle_settings_action(Action action)
     }
     if (action == Action::OpenCellularSettings)
     {
-        if (lv_async_call(launch_cellular_settings_async, nullptr) != LV_RESULT_OK)
+        if (!s_settings_page_state.cellular_launch.request())
         {
             set_notice("4G SETTINGS UNAVAILABLE");
         }

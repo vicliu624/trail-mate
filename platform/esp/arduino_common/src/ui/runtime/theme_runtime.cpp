@@ -1,0 +1,533 @@
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+
+#include "theme_io.h"
+#if TM_SIGNED_LIBRARY
+#include "theme_library.h"
+#endif
+#include "ui/theme/draw_bindings.h"
+#include "ui/theme/images.h"
+#include "ui/theme/selection.h"
+#if __has_include("src/misc/cache/instance/lv_image_cache.h")
+#include "src/draw/lv_image_decoder_private.h"
+#include "src/misc/cache/instance/lv_image_cache.h"
+#else
+#include "lvgl/src/draw/lv_image_decoder_private.h"
+#include "lvgl/src/misc/cache/instance/lv_image_cache.h"
+#endif
+
+#include <cstdio>
+#include <new>
+
+namespace ui::skin
+{
+namespace
+{
+Record active{};
+LayoutDirectory page_layouts{};
+Choice choice = Choice::Rescue;
+bool initialized = false;
+bool pending = false;
+bool use_alternate = false;
+bool pending_alternate = false;
+bool failed = false;
+uint32_t media_id = 0;
+lv_fs_drv_t drive{};
+
+const char* prefix()
+{
+#if TM_SIGNED_LIBRARY
+    if (console()) return library::provider.prefix;
+#endif
+    return nullptr;
+}
+
+// LVGL owns the open/close pair for each decoder. File paths can only
+// address numbered assets. The driver never accepts a filesystem path.
+constexpr char paths[][10] = {
+    "T:/01.bin",
+    "T:/02.bin",
+    "T:/03.bin",
+    "T:/04.bin",
+    "T:/05.bin",
+    "T:/06.bin",
+    "T:/07.bin",
+    "T:/08.bin",
+    "T:/09.bin",
+    "T:/10.bin",
+    "T:/11.bin",
+    "T:/12.bin",
+    "T:/13.bin",
+    "T:/14.bin",
+    "T:/15.bin",
+    "T:/16.bin",
+    "T:/17.bin",
+    "T:/18.bin",
+    "T:/19.bin",
+    "T:/20.bin",
+    "T:/21.bin",
+    "T:/22.bin",
+    "T:/23.bin",
+    "T:/24.bin",
+    "T:/25.bin",
+    "T:/26.bin",
+    "T:/27.bin",
+    "T:/28.bin",
+    "T:/29.bin",
+    "T:/30.bin",
+    "T:/31.bin",
+    "T:/32.bin",
+    "T:/33.bin",
+    "T:/34.bin",
+    "T:/35.bin",
+    "T:/36.bin",
+    "T:/37.bin",
+    "T:/38.bin",
+    "T:/39.bin",
+    "T:/40.bin",
+};
+
+void* open_image(lv_fs_drv_t*, const char* path, lv_fs_mode_t mode)
+{
+    if (!path || mode != LV_FS_MODE_RD || rescue()) return nullptr;
+    if (*path == '/') ++path;
+    if (std::strlen(path) != 6 || path[0] < '0' || path[0] > '4' || path[1] < '0' ||
+        path[1] > '9' || std::strcmp(path + 2, ".bin"))
+        return nullptr;
+    unsigned id = (path[0] - '0') * 10 + (path[1] - '0');
+    if (!id || id > 40) return nullptr;
+    auto* file = new (std::nothrow) AssetFile;
+    if (!file) return nullptr;
+    if (file->open(console() ? Root::SD : Root::FFat, id, media_id, prefix()))
+        return file;
+    delete file;
+    failed = true;
+    return nullptr;
+}
+
+// The stock streaming decoder supplies one row at a time. LVGL's transform
+// engine requires neighboring rows for CONTAIN and direct image scaling.
+// Keep large splash images streaming. Only small theme icons can enter the
+// existing LVGL cache. A noncached buffer belongs to the decoder until close.
+unsigned icon_id(const lv_image_decoder_dsc_t& dsc)
+{
+    if (dsc.src_type != LV_IMAGE_SRC_FILE) return 0;
+    const auto* path = static_cast<const char*>(dsc.src);
+    if (*path != 'T' || std::strlen(path) != 9) return 0;
+    const unsigned id = (path[3] - '0') * 10 + (path[4] - '0');
+    if (!id || id > 40 || id == 18 || std::strcmp(path, paths[id - 1])) return 0;
+    return id;
+}
+
+lv_result_t icon_info(lv_image_decoder_t*, lv_image_decoder_dsc_t* dsc, lv_image_header_t* header)
+{
+    const unsigned id = icon_id(*dsc);
+    if (!id) return LV_RESULT_INVALID;
+    const auto& pin = kAssets[console()][id - 1];
+    header->magic = LV_IMAGE_HEADER_MAGIC;
+    header->cf = LV_COLOR_FORMAT_RGB565A8;
+    header->w = pin.w;
+    header->h = pin.h;
+    header->stride = pin.w * 2;
+    return LV_RESULT_OK;
+}
+
+lv_result_t decode_icon(lv_image_decoder_t* decoder, lv_image_decoder_dsc_t* dsc)
+{
+    const unsigned id = icon_id(*dsc);
+    if (!id || rescue()) return LV_RESULT_INVALID;
+    const auto& pin = kAssets[console()][id - 1];
+    const unsigned size = 3u * pin.w * pin.h;
+    if (!size || size > 12288) return LV_RESULT_INVALID;
+    AssetFile file;
+    Digest expected = pin.hash;
+#if TM_SIGNED_LIBRARY
+    if (console() && !library::asset_hash(media_id, id, expected))
+    {
+        failed = true;
+        return LV_RESULT_INVALID;
+    }
+#endif
+    if (!file.open(console() ? Root::SD : Root::FFat, id, media_id, prefix()))
+    {
+        failed = true;
+        return LV_RESULT_INVALID;
+    }
+    auto* buf = lv_draw_buf_create_ex(lv_draw_buf_get_image_handlers(), pin.w, pin.h,
+                                      LV_COLOR_FORMAT_RGB565A8, 2 * pin.w);
+    if (!buf) return LV_RESULT_INVALID;
+    uint8_t header[12];
+    media::Hash hash;
+    if (buf->data_size < size || file.read(header, sizeof(header)) != sizeof(header) ||
+        file.read(buf->data, size) != size || !hash.add(header, sizeof(header)) ||
+        !hash.add(buf->data, size) || !hash.finish(expected))
+    {
+        lv_draw_buf_destroy(buf);
+        failed = true;
+        return LV_RESULT_INVALID;
+    }
+    dsc->decoded = buf;
+    if (!dsc->args.no_cache && lv_image_cache_is_enabled())
+    {
+        lv_image_cache_data_t key{};
+        key.src_type = LV_IMAGE_SRC_FILE;
+        key.src = dsc->src;
+        key.slot.size = buf->data_size;
+        dsc->cache_entry = lv_image_decoder_add_to_cache(decoder, &key, buf, nullptr);
+    }
+    return LV_RESULT_OK;
+}
+
+void register_drive()
+{
+    lv_fs_drv_init(&drive);
+    drive.letter = 'T';
+    drive.open_cb = open_image;
+    drive.close_cb = [](lv_fs_drv_t*, void* p)
+    {
+        delete static_cast<AssetFile*>(p);
+        return LV_FS_RES_OK;
+    };
+    drive.read_cb = [](lv_fs_drv_t*, void* p, void* buffer, uint32_t bytes, uint32_t* count)
+    {
+        auto& file = *static_cast<AssetFile*>(p);
+        unsigned left = file.size() - file.position();
+        *count = file.read(buffer, bytes);
+        if (*count < bytes && *count < left)
+        {
+            failed = true;
+            return LV_FS_RES_FS_ERR;
+        }
+        return LV_FS_RES_OK;
+    };
+    drive.seek_cb = [](lv_fs_drv_t*, void* p, uint32_t pos, lv_fs_whence_t whence)
+    {
+        auto& file = *static_cast<AssetFile*>(p);
+        const uint32_t start = whence == LV_FS_SEEK_CUR ? file.position() : whence == LV_FS_SEEK_END ? file.size()
+                                                                                                     : 0;
+        return file.seek(start + pos) ? LV_FS_RES_OK : LV_FS_RES_FS_ERR;
+    };
+    drive.tell_cb = [](lv_fs_drv_t*, void* p, uint32_t* pos)
+    {
+        *pos = static_cast<AssetFile*>(p)->position();
+        return LV_FS_RES_OK;
+    };
+    lv_fs_drv_register(&drive);
+    auto* decoder = lv_image_decoder_create();
+    if (!decoder)
+    {
+        failed = true;
+        return;
+    }
+    decoder->name = "Trail Mate icon";
+    lv_image_decoder_set_info_cb(decoder, icon_info);
+    lv_image_decoder_set_open_cb(decoder, decode_icon);
+    lv_image_decoder_set_close_cb(decoder, [](lv_image_decoder_t*, lv_image_decoder_dsc_t* dsc)
+                                  {
+                                     if (!dsc->cache_entry && dsc->decoded)
+                                         lv_draw_buf_destroy(const_cast<lv_draw_buf_t*>(dsc->decoded)); });
+}
+
+void show_recovery()
+{
+    auto* panel = lv_obj_create(lv_layer_sys());
+    lv_obj_set_size(panel, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(panel, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(panel, 0, 0);
+    lv_obj_set_style_border_width(panel, 0, 0);
+    auto* label = lv_label_create(panel);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_set_style_text_color(label, lv_color_white(), 0);
+    lv_label_set_text_fmt(label, "TRAIL MATE / RESCUE\n%s\n\nFFat theme unavailable.\nRestore matching factory files via maintenance, then restart.", kProfile);
+    lv_obj_center(label);
+}
+
+void drop_images()
+{
+    // Both supported LVGL versions also invalidate the matching header.
+    for (const auto& path : paths) lv_image_cache_drop(path);
+}
+
+// A live image stores its own dimensions independently of LVGL's header
+// cache. The splash is the only variable-size slot. Refresh it in place
+// during the hand-off without retaining any widget beyond its lifetime.
+void refresh_splash()
+{
+    const auto refresh = [](lv_obj_t* obj, void*)
+    {
+        if (lv_obj_check_type(obj, &lv_image_class))
+        {
+            const void* src = lv_image_get_src(obj);
+            if (src && lv_image_src_get_type(src) == LV_IMAGE_SRC_FILE &&
+                std::strcmp(static_cast<const char*>(src), paths[17]) == 0)
+            {
+                lv_image_set_src(obj, src);
+                lv_obj_send_event(obj, LV_EVENT_REFRESH, nullptr);
+            }
+        }
+        return LV_OBJ_TREE_WALK_NEXT;
+    };
+    lv_obj_tree_walk(lv_layer_top(), refresh, nullptr);
+    lv_obj_tree_walk(lv_screen_active(), refresh, nullptr);
+}
+
+void check_media(lv_event_t*)
+{
+    if (rescue() || (!failed && (!console() || media::current(media_id)))) return;
+    // Never swap the resource source in the middle of an active draw.
+    failed = false;
+    drop_images();
+    if (console())
+    {
+        ThemeIO io;
+        choice = store::bundle(io, kPins, false, active, &page_layouts) ? Choice::Default : Choice::Rescue;
+        pending = pending_alternate = use_alternate = false;
+    }
+    else
+        choice = Choice::Rescue;
+    if (rescue())
+        show_recovery();
+    else
+        refresh_splash();
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+}
+} // namespace
+
+void initialize(bool menu)
+{
+    if (!initialized)
+    {
+        initialized = true;
+        register_drive();
+        ThemeIO io;
+#if TM_SIGNED_LIBRARY
+        choice = store::bundle(io, kPins, false, active, &page_layouts)
+                     ? library::restore(io, active, page_layouts, use_alternate)
+                     : Choice::Rescue;
+#else
+        choice = boot(io, kPins, active, &page_layouts, &use_alternate);
+#endif
+        pending_alternate = use_alternate;
+        media_id = io.current() ? io.session() : 0;
+        pending = console();
+        if (rescue())
+            show_recovery();
+        lv_display_add_event_cb(lv_display_get_default(), check_media, LV_EVENT_REFR_START, nullptr);
+    }
+    // Some targets bring up their card after the first splash frame.
+    if (menu && !rescue() && !media_id)
+    {
+        ThemeIO io;
+        if (io.current())
+        {
+            media_id = io.session();
+#if TM_SIGNED_LIBRARY
+            choice = library::restore(io, active, page_layouts, use_alternate);
+            if (console())
+            {
+                drop_images();
+                pending = true;
+                pending_alternate = use_alternate;
+                refresh_splash();
+            }
+            else if (rescue()) show_recovery();
+#else
+            store::Snapshot state;
+            if (store::recover(io, kPins, state) && state.term)
+            {
+                Record term;
+                if (store::bundle(io, kPins, true, term, &page_layouts, state.alternate))
+                {
+                    drop_images();
+                    active = term;
+                    choice = Choice::Term;
+                    pending = true;
+                    pending_alternate = use_alternate = state.alternate;
+                    refresh_splash();
+                }
+                else if (!io.readTheme(Root::FFat, kPins.factory.theme_tmb, kPins.profile, active, &page_layouts, false))
+                {
+                    choice = Choice::Rescue;
+                    show_recovery();
+                }
+            }
+#endif
+        }
+    }
+}
+
+bool rescue() { return choice == Choice::Rescue; }
+Layout layout(Route route)
+{
+    if (rescue()) return {};
+    if constexpr (kPins.profile == 2)
+    {
+        if (route == Route::ChatInbox) route = Route::WatchInbox;
+        if (route == Route::ChatConversation) route = Route::WatchConversation;
+    }
+    return page_layouts.get(route);
+}
+bool console() { return choice == Choice::Term; }
+bool next_console() { return pending; }
+bool alternate() { return console() && use_alternate; }
+bool next_alternate() { return pending && pending_alternate; }
+const Record* active_console() { return console() ? &active : nullptr; }
+const char* image_path(unsigned id) { return rescue() || !id || id > 40 ? nullptr : paths[id - 1]; }
+
+#if TM_SIGNED_LIBRARY
+namespace
+{
+// One review surface at a time. Never keep file handles or one object per
+// stored theme. Bind Apply to the reviewed digest, not its list position.
+struct Review
+{
+    ThemePreview text;
+    Digest chosen;
+    unsigned row = 0;
+    uint32_t session = 0;
+};
+Review review;
+
+void format_choice(char (&dest)[30], const char* name, unsigned length, unsigned mode)
+{
+    if (!mode) std::snprintf(dest, sizeof(dest), "Default");
+    else std::snprintf(dest, sizeof(dest), "%.*s %s", int(length > 22 ? 22 : length), name, mode == 2 ? "Grid" : "List");
+}
+} // namespace
+#endif
+
+const ThemePreview* preview()
+{
+#if TM_SIGNED_LIBRARY
+    return review.text.active[0] ? &review.text : nullptr;
+#else
+    return nullptr;
+#endif
+}
+
+void browse(int direction)
+{
+#if TM_SIGNED_LIBRARY
+    const auto old_row = review.row;
+    review = {};
+    auto& text = review.text;
+    format_choice(text.active, "", 0, 0);
+    format_choice(text.next, "", 0, 0);
+    if (console())
+    {
+        auto* id = library::provider.prefix + std::strlen(library::root);
+        auto* sep = std::strchr(id, '/');
+        if (sep) format_choice(text.active, id, unsigned(sep - id), alternate() ? 2 : 1);
+    }
+    ThemeIO io;
+    std::unique_ptr<library::Session> s(new (std::nothrow) library::Session(io));
+    if (!s || !s->recover())
+    {
+        std::snprintf(text.release, sizeof(text.release), "SD unavailable");
+        return;
+    }
+    review.session = io.session();
+    if (s->state.mode && s->find(&s->state.current, 0, true))
+        format_choice(text.next, s->selected.id, 47, s->state.mode);
+    else if (!s->find(nullptr, 0, true))
+    {
+        std::snprintf(text.release, sizeof(text.release), "No compatible themes");
+        return;
+    }
+    if (direction)
+    {
+        unsigned index = direction == 2 ? old_row : (old_row + s->count + (direction > 0 ? 1 : -1)) % s->count;
+        if (!s->find(nullptr, index, true)) return;
+    }
+    review.row = s->position;
+    if (!s->selected.reference(review.chosen)) return;
+    text.multiple = s->count > 1;
+    text.selected = library::same(s->state.current, review.chosen);
+    std::snprintf(text.release, sizeof(text.release), "%u/%u %.15s %.14s", s->position + 1, s->count, s->selected.id, s->selected.version);
+    Record trial;
+    std::unique_ptr<LayoutDirectory> plans(new (std::nothrow) LayoutDirectory);
+    const bool grid = text.selected && next_alternate();
+    if (!plans || !s->verify(trial, plans.get(), grid))
+    {
+        std::snprintf(text.summary, sizeof(text.summary), "Verification failed");
+        return;
+    }
+    const auto menu = plans->get(Route::Dashboard);
+    text.valid = true;
+    std::snprintf(text.summary, sizeof(text.summary), "%s | %ux%u | %u routes",
+                  !text.selected && library::same(s->state.previous, review.chosen) ? "Previous" : "Verified", menu.columns(), menu.rows(), trial.count);
+#else
+    (void)direction;
+#endif
+}
+
+const char* layout_label()
+{
+    if (const auto* view = preview())
+        return view->selected && next_alternate() ? "Use List" : "Use Grid";
+    return next_alternate() ? "Use Term List" : "Use Term Grid";
+}
+
+const char* selection_label()
+{
+    if (const auto* view = preview())
+        return view->selected ? "Use Default" : view->valid ? "Use theme"
+                                                            : "Recheck";
+    return pending ? "Use Default" : "Use Term";
+}
+
+const char* toggle()
+{
+    ThemeIO io;
+    if (!io.current()) return "SD unavailable";
+#if TM_SIGNED_LIBRARY
+    if (const auto* view = preview())
+    {
+        const bool restore = view->selected;
+        if (!restore && !view->valid)
+        {
+            browse(2);
+            return preview()->valid ? "Verified. Select Use theme." : "Check theme files and SD";
+        }
+        if (review.session != io.session() || !library::select(io, restore ? 0 : 1, &review.chosen))
+            return "Check theme files and SD";
+        pending = !restore;
+        pending_alternate = false;
+        browse(2);
+        return restore ? "Default on restart" : "Theme saved for restart";
+    }
+    if (!library::select(io, !pending)) return "Check theme files and SD";
+#else
+    if (!select(io, kPins, !pending)) return "Check theme files and SD";
+#endif
+    pending = !pending;
+    pending_alternate = false;
+    return pending ? "Term on restart" : "Default on restart";
+}
+const char* toggle_layout()
+{
+    ThemeIO io;
+    if (!io.current()) return "SD unavailable";
+    const bool grid = !next_alternate();
+#if TM_SIGNED_LIBRARY
+    if (const auto* view = preview())
+    {
+        const bool use_grid = !view->selected || grid;
+        if (!view->valid || review.session != io.session() || !library::select(io, use_grid ? 2 : 1, &review.chosen))
+            return "Check theme files and SD";
+        pending = true;
+        pending_alternate = use_grid;
+        browse(2);
+        return use_grid ? "Grid saved for restart" : "List saved for restart";
+    }
+    if (!library::select(io, grid ? 2 : 1)) return "Check theme files and SD";
+#else
+    if (!select(io, kPins, true, grid)) return "Check theme files and SD";
+#endif
+    pending = true;
+    pending_alternate = grid;
+    return grid ? "Term Grid on restart" : "Term List on restart";
+}
+} // namespace ui::skin
+#endif

@@ -137,7 +137,7 @@ class UiController : public IChatUiRefreshSink
 
     void switchToChannelList();
     void switchToConversation(chat::ConversationId conv);
-    void switchToCompose(chat::ConversationId conv);
+    bool switchToCompose(chat::ConversationId conv);
     void appendVoiceMessagesToConversation();
     uint64_t currentVoiceProjectionSignature();
     uint64_t currentVoiceListSignature();
@@ -154,6 +154,7 @@ class UiController : public IChatUiRefreshSink
     void refreshUnreadCounts();
     void refreshUnreadCounts(bool force_reload);
     void cleanupComposeIme();
+    void prepareComposeScreen(bool same_conversation);
     bool isTeamConversation(const chat::ConversationId& conv) const;
     bool loadChatSnapshot();
     bool loadTeamChatSnapshot();

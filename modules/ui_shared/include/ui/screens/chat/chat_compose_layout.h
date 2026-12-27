@@ -1,5 +1,6 @@
 #pragma once
 #include "lvgl.h"
+#include "ui/theme/layout.h"
 #include "ui/widgets/top_bar.h"
 
 namespace chat::ui::compose::layout
@@ -36,6 +37,6 @@ struct Widgets
     ::ui::widgets::TopBar top_bar;
 };
 
-void create(lv_obj_t* parent, const Spec& spec, Widgets& w);
+void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout plan);
 
 } // namespace chat::ui::compose::layout

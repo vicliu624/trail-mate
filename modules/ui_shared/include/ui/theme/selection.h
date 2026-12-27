@@ -1,0 +1,37 @@
+#pragma once
+
+namespace ui::skin
+{
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+void initialize(bool menu);
+bool rescue();
+bool next_console();
+bool alternate();
+bool next_alternate();
+// Filled only while reviewing a signed SD library. Browsing never commits a choice.
+struct ThemePreview
+{
+    char active[30]{};
+    char next[30]{};
+    char release[40]{};
+    char summary[42]{};
+    bool selected = false;
+    bool valid = false;
+    bool multiple = false;
+};
+void browse(int direction);
+const ThemePreview* preview();
+const char* layout_label();
+const char* toggle_layout();
+const char* selection_label();
+const char* toggle();
+#endif
+#if defined(TRAIL_MATE_THEME_TEST) || defined(TRAIL_MATE_THEME_RUNTIME)
+bool console();
+#else
+inline constexpr bool console()
+{
+    return false;
+}
+#endif
+} // namespace ui::skin

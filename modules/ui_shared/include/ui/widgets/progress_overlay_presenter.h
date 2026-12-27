@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/theme/layout.h"
 #include <cstdint>
 
 namespace ui::widgets
@@ -16,7 +17,8 @@ class ProgressOverlayPresenter
     ProgressOverlayPresenter(const ProgressOverlayPresenter&) = delete;
     ProgressOverlayPresenter& operator=(const ProgressOverlayPresenter&) = delete;
 
-    void show_or_update(const char* title, const char* detail = nullptr, int progress_percent = -1);
+    void show_or_update(const char* title, const char* detail = nullptr, int progress_percent = -1,
+                        ::ui::skin::Route route = ::ui::skin::Route::Invalid);
     void hide();
     bool active() const;
 

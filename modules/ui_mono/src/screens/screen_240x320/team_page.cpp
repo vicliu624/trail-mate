@@ -1,4 +1,7 @@
 #include "screen_app_internal.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
+#include <new>
+#include <optional>
 
 namespace ui::mono::screens::screen_240x320::detail
 {
@@ -25,10 +28,13 @@ TeamPageState s_team_page_state;
 
 } // namespace
 
+static void release_team_chat_binding();
+
 void reset_team_page_state()
 {
     s_team_page_state = TeamPageState{};
     reset_team_chat_flow();
+    release_team_chat_binding();
 }
 
 struct TeamActionScratch
@@ -44,49 +50,47 @@ TeamActionScratch s_team_action_scratch;
 
 struct TeamChatRuntime
 {
-    ::team::TeamController* controller = nullptr;
-    std::unique_ptr<::ui::presentation_sources::TeamChatPresentationSource> source;
-    std::unique_ptr<::ui::presentation_sources::ITeamChatCommandPort> command_port;
-    std::unique_ptr<::ui::presentation_sources::TeamChatActionSink> sink;
-    std::unique_ptr<::ui::chat::ChatWorkspaceModel> model;
+    struct Binding
+    {
+        ::team::TeamController* controller;
+        ::ui::presentation_sources::TeamChatPresentationSource source;
+        std::optional<::ui::team_actions::TeamControllerChatCommandPort> port;
+        ::ui::presentation_sources::TeamChatActionSink sink;
+        ::ui::chat::ChatWorkspaceModel model{source, sink};
+
+        explicit Binding(::team::TeamController* current)
+            : controller(current),
+              source(::team::ui::team_ui_snapshot_store(), ::team::ui::team_ui_chat_log_store()),
+              sink(::team::ui::team_ui_snapshot_store(), ::team::ui::team_ui_chat_log_store(),
+                   current ? &port.emplace(*current) : nullptr)
+        {
+        }
+    };
+    std::unique_ptr<Binding> binding;
 
     ::ui::chat::ChatWorkspaceModel* ensure()
     {
         if (!::app::hasAppFacade())
         {
+            binding.reset();
             return nullptr;
         }
-
-        ::team::TeamController* const current_controller =
-            ::app::teamFacade().getTeamController();
-        if (model && controller == current_controller)
+        auto* current = ::app::teamFacade().getTeamController();
+        if (!binding || binding->controller != current)
         {
-            return model.get();
+            binding.reset();
+            binding.reset(new (std::nothrow) Binding(current));
         }
-
-        controller = current_controller;
-        source = std::unique_ptr<::ui::presentation_sources::TeamChatPresentationSource>(
-            new ::ui::presentation_sources::TeamChatPresentationSource(
-                ::team::ui::team_ui_snapshot_store(),
-                ::team::ui::team_ui_chat_log_store()));
-        command_port.reset();
-        if (controller != nullptr)
-        {
-            command_port = std::unique_ptr<::ui::presentation_sources::ITeamChatCommandPort>(
-                new ::ui::team_actions::TeamControllerChatCommandPort(*controller));
-        }
-        sink = std::unique_ptr<::ui::presentation_sources::TeamChatActionSink>(
-            new ::ui::presentation_sources::TeamChatActionSink(
-                ::team::ui::team_ui_snapshot_store(),
-                ::team::ui::team_ui_chat_log_store(),
-                command_port.get()));
-        model = std::unique_ptr<::ui::chat::ChatWorkspaceModel>(
-            new ::ui::chat::ChatWorkspaceModel(*source, *sink));
-        return model.get();
+        return binding ? &binding->model : nullptr;
     }
 };
 
 TeamChatRuntime s_team_chat_runtime;
+
+static void release_team_chat_binding()
+{
+    s_team_chat_runtime.binding.reset();
+}
 
 class TeamRandom final : public ::team::ui::ITeamPageCreateTeamRandom
 {
@@ -178,11 +182,11 @@ void save_team_command_state(const ::team::ui::TeamPageCommandState& state,
     static ::team::ui::TeamPageKeyStorePortAdapter key_store;
     static ::team::ui::TeamPageControllerPortAdapter controller(nullptr);
     static ::team::ui::TeamPagePairingPortAdapter pairing(nullptr);
-    controller = ::team::ui::TeamPageControllerPortAdapter(
-        ::app::teamFacade().getTeamController());
-    pairing = ::team::ui::TeamPagePairingPortAdapter(
-        ::app::teamFacade().getTeamPairing());
-    return ::team::ui::TeamPageRuntimePort(&controller, &pairing, &key_store);
+    auto* control = ::app::hasAppFacade() ? ::app::teamFacade().getTeamController() : nullptr;
+    auto* pair = ::app::hasAppFacade() ? ::app::teamFacade().getTeamPairing() : nullptr;
+    controller = ::team::ui::TeamPageControllerPortAdapter(control);
+    pairing = ::team::ui::TeamPagePairingPortAdapter(pair);
+    return ::team::ui::TeamPageRuntimePort(control ? &controller : nullptr, pair ? &pairing : nullptr, &key_store);
 }
 
 void apply_team_runtime_effects(const ::team::ui::TeamPageCommandEffects& effects,
@@ -474,9 +478,7 @@ void render_team()
 #endif
     if (snapshot.pending_join)
     {
-        const ::team::TeamPairingStatus pairing = ::app::teamFacade().getTeamPairing() != nullptr
-                                                      ? ::app::teamFacade().getTeamPairing()->getStatus()
-                                                      : ::team::TeamPairingStatus{};
+        const auto pairing = team_runtime_port().pairingStatus();
 #if TRAIL_MATE_PHONE_UI
         set_field(4, "Pairing", pairing_state_text(pairing.state));
     }
@@ -790,7 +792,7 @@ bool handle_team_action(Action action)
             s_team_action_scratch.command_state.security_round;
 
         const ::team::ui::TeamPageCommandContext context{
-            team_now_s(), ::app::messagingFacade().getSelfNodeId()};
+            team_now_s(), ::ui::presentation_sources::selfNodeId()};
         const ::team::ui::TeamPageCommandReducer reducer(context);
         const ::team::ui::TeamPageRuntimePort runtime = team_runtime_port();
         static TeamKeyEventWriter event_writer;
@@ -803,7 +805,7 @@ bool handle_team_action(Action action)
             runtime,
             event_log,
             random,
-            ::app::messagingFacade().getSelfNodeId());
+            context.self_node_id);
         save_team_command_state(s_team_action_scratch.command_state,
                                 s_team_page_state.snapshot.team_chat_unread);
         if (s_team_action_scratch.create_effects.command.clear_keys ||
@@ -833,7 +835,7 @@ bool handle_team_action(Action action)
         }
         copy_team_command_state(s_team_page_state.snapshot, s_team_action_scratch.command_state);
         const ::team::ui::TeamPageCommandContext context{
-            team_now_s(), ::app::messagingFacade().getSelfNodeId()};
+            team_now_s(), ::ui::presentation_sources::selfNodeId()};
 
         const ::team::ui::TeamPageCommandReducer reducer(context);
         const ::team::ui::TeamPageRuntimePort runtime = team_runtime_port();
@@ -843,7 +845,7 @@ bool handle_team_action(Action action)
                 reducer,
                 runtime,
                 ::team::ui::TeamPagePairingCommandRole::Member,
-                ::app::messagingFacade().getSelfNodeId());
+                context.self_node_id);
         save_team_command_state(s_team_action_scratch.command_state,
                                 s_team_page_state.snapshot.team_chat_unread);
         set_notice(s_team_action_scratch.pairing_effects.started_pairing
@@ -853,6 +855,11 @@ bool handle_team_action(Action action)
     }
     case Action::TeamLeave:
     {
+        if (!::app::hasAppFacade())
+        {
+            set_notice("TEAM RUNTIME UNAVAILABLE");
+            return true;
+        }
         if (!::team::ui::team_ui_snapshot_store().load(s_team_page_state.snapshot))
         {
             set_notice("NO TEAM TO LEAVE");
@@ -860,7 +867,7 @@ bool handle_team_action(Action action)
         }
         copy_team_command_state(s_team_page_state.snapshot, s_team_action_scratch.command_state);
         const ::team::ui::TeamPageCommandContext context{
-            team_now_s(), ::app::messagingFacade().getSelfNodeId()};
+            team_now_s(), ::ui::presentation_sources::selfNodeId()};
         const ::team::ui::TeamPageCommandReducer reducer(context);
         const ::team::ui::TeamPageRuntimePort runtime = team_runtime_port();
         s_team_action_scratch.command_effects =

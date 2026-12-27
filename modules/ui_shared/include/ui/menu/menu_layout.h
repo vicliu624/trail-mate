@@ -19,6 +19,8 @@ struct InitOptions
 };
 
 void init(const InitOptions& options);
+bool hasPendingLaunch();
+bool cancelPendingLaunch(AppScreen* app = nullptr);
 lv_obj_t* menuPanel();
 // Performs a full app lifecycle transition using a catalog stable id. This is
 // used when one app hands the user to another app-owned screen.

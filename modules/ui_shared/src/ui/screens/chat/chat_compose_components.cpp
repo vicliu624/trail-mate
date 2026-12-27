@@ -1,9 +1,11 @@
 #if !defined(ARDUINO_T_WATCH_S3)
 #include "ui/screens/chat/chat_compose_components.h"
+#include "ui/support/queued_chat_action.h"
 
 #include "ui/input/keyboard_shortcuts.h"
 #include "ui/screens/chat/chat_compose_input.h"
 #include "ui/screens/chat/chat_compose_layout.h"
+#include "ui/screens/chat/chat_compose_route.h"
 #include "ui/screens/chat/chat_compose_styles.h"
 
 #include "ui/assets/fonts/font_utils.h"
@@ -55,19 +57,10 @@ struct ChatComposeScreen::Impl
     lv_obj_t* emoji_btn = nullptr;
 };
 
-static void set_btn_label_white(lv_obj_t* btn)
-{
-    lv_obj_t* child = lv_obj_get_child(btn, 0);
-    if (child && lv_obj_check_type(child, &lv_label_class))
-    {
-        lv_obj_set_style_text_color(child, lv_color_hex(0x3A2A1A), 0);
-    }
-}
-
 static void set_btn_label_text(lv_obj_t* btn, const char* text)
 {
     if (!btn || !text) return;
-    lv_obj_t* child = lv_obj_get_child(btn, 0);
+    auto* child = static_cast<lv_obj_t*>(lv_obj_get_user_data(btn));
     if (child && lv_obj_check_type(child, &lv_label_class))
     {
         ::ui::i18n::set_label_text(child, text);
@@ -77,7 +70,7 @@ static void set_btn_label_text(lv_obj_t* btn, const char* text)
 static void fit_btn_to_label(lv_obj_t* btn, int pad_lr)
 {
     if (!btn) return;
-    lv_obj_t* child = lv_obj_get_child(btn, 0);
+    auto* child = static_cast<lv_obj_t*>(lv_obj_get_user_data(btn));
     if (!child || !lv_obj_check_type(child, &lv_label_class)) return;
     lv_obj_update_layout(child);
     int label_w = lv_obj_get_width(child);
@@ -147,7 +140,7 @@ ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv
 
     using namespace chat::ui::compose;
 
-    layout::create(parent, impl_->spec, impl_->w);
+    layout::create(parent, impl_->spec, impl_->w, editor_layout(conv_));
     styles::apply_all(impl_->w);
 
     if (impl_->w.container)
@@ -188,9 +181,6 @@ ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv
     lv_obj_add_event_cb(impl_->w.position_btn, on_key, LV_EVENT_KEY, this);
     lv_obj_add_event_cb(impl_->w.cancel_btn, on_key, LV_EVENT_KEY, this);
 
-    set_btn_label_white(impl_->w.send_btn);
-    set_btn_label_white(impl_->w.position_btn);
-    set_btn_label_white(impl_->w.cancel_btn);
     if (impl_->w.position_btn)
     {
         lv_obj_add_flag(impl_->w.position_btn, LV_OBJ_FLAG_HIDDEN);
@@ -382,8 +372,8 @@ void ChatComposeScreen::attachImeWidget(::ui::widgets::ImeWidget* widget)
     }
 
     lv_obj_t* ime_toggle = widget->toggle_btn();
-    lv_obj_t* toolbar = ime_toggle && lv_obj_is_valid(ime_toggle) ? lv_obj_get_parent(ime_toggle) : nullptr;
-    if (!toolbar || !lv_obj_is_valid(toolbar))
+    lv_obj_t* toolbar = widget->action_toolbar();
+    if (!ime_toggle || !lv_obj_is_valid(ime_toggle) || !toolbar || !lv_obj_is_valid(toolbar))
     {
         impl_->sym_btn = nullptr;
         impl_->emoji_btn = nullptr;
@@ -393,6 +383,7 @@ void ChatComposeScreen::attachImeWidget(::ui::widgets::ImeWidget* widget)
     // Keep the invisible IME proxy out of the rotary sequence.  Hardware-key
     // input is routed through the visible textarea instead of the mode button:
     // a candidate-confirm key must never also activate the focused IME toggle.
+    lv_obj_remove_event_cb_with_user_data(ime_toggle, on_key, this);
     lv_obj_add_event_cb(ime_toggle, on_key, LV_EVENT_KEY, this);
 
     lv_group_t* group = lv_group_get_default();
@@ -543,18 +534,7 @@ void ChatComposeScreen::refresh_len()
 
 void ChatComposeScreen::release_async_guard(LifetimeGuard* guard)
 {
-    if (!guard)
-    {
-        return;
-    }
-    if (guard->pending_async > 0)
-    {
-        guard->pending_async--;
-    }
-    if (!guard->alive && guard->pending_async == 0)
-    {
-        delete guard;
-    }
+    ::ui::support::release_chat_guard(guard);
 }
 
 void ChatComposeScreen::async_action_cb(void* user_data)
@@ -595,17 +575,13 @@ void ChatComposeScreen::schedule_action_async(ActionIntent intent)
     {
         return;
     }
-    auto* payload = new ActionPayload();
+    auto* payload = new (std::nothrow) ActionPayload();
+    if (!payload) return;
     payload->guard = impl_->guard;
     payload->action_cb = action_cb_;
     payload->user_data = action_cb_user_data_;
     payload->intent = intent;
-    impl_->guard->pending_async++;
-    if (lv_async_call(async_action_cb, payload) != LV_RESULT_OK)
-    {
-        release_async_guard(payload->guard);
-        delete payload;
-    }
+    ::ui::support::queue_chat_action(async_action_cb, payload);
 }
 
 void ChatComposeScreen::schedule_back_async()
@@ -614,16 +590,12 @@ void ChatComposeScreen::schedule_back_async()
     {
         return;
     }
-    auto* payload = new BackPayload();
+    auto* payload = new (std::nothrow) BackPayload();
+    if (!payload) return;
     payload->guard = impl_->guard;
     payload->back_cb = back_cb_;
     payload->user_data = back_cb_user_data_;
-    impl_->guard->pending_async++;
-    if (lv_async_call(async_back_cb, payload) != LV_RESULT_OK)
-    {
-        release_async_guard(payload->guard);
-        delete payload;
-    }
+    ::ui::support::queue_chat_action(async_back_cb, payload);
 }
 
 void ChatComposeScreen::on_action_click(lv_event_t* e)

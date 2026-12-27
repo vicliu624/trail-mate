@@ -26,6 +26,9 @@
 #include "ui/app_runtime.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/radio_profile_command.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 
@@ -97,17 +100,7 @@ constexpr uint32_t kColorFocus = 0xD59A36;
 
 const Host* s_host = nullptr;
 
-struct AirProfile
-{
-    float frequency_mhz = 0.0f;
-    float bw_khz = 125.0f;
-    uint8_t sf = 11;
-    uint8_t cr = 5;
-    int8_t tx_power = 14;
-    uint16_t preamble_len = 16;
-    uint8_t sync_word = 0x12;
-    uint8_t crc_len = 2;
-};
+using ::ui::presentation_sources::AirProfile;
 
 enum class CandidateOrigin : uint8_t
 {
@@ -342,13 +335,21 @@ int clamp_observation_index(int index)
 
 int visible_result_capacity()
 {
+    if (s_page_state && (!::ui::skin::layout(::ui::skin::Route::Probe).native() ||
+                         !::ui::skin::layout(::ui::skin::Route::ProbeDetail).native()))
+    {
+        const auto available = s_layout.work_bottom - s_layout.work_top -
+                               (s_layout.compact ? 28 + 22 : 34 + 30);
+        const auto row_height = s_layout.pager ? 24 : (s_layout.compact ? 30 : 44);
+        const auto gap = s_layout.pager ? 3 : (s_layout.compact ? 4 : 6);
+        return std::clamp<int>((available + gap) / (row_height + gap), 1, 4);
+    }
     return 4;
 }
 
 chat::MeshProtocol normalize_probe_protocol(chat::MeshProtocol protocol)
 {
-    return protocol == chat::MeshProtocol::RNode ? chat::MeshProtocol::Reticulum
-                                                 : protocol;
+    return ::ui::presentation_sources::probeProtocol(protocol);
 }
 
 const char* protocol_tag(chat::MeshProtocol protocol)
@@ -484,8 +485,14 @@ PacketProbeLayout resolve_layout(lv_obj_t* parent)
     layout.screen_h = pager ? kPagerHeight : parent_h;
     layout.topbar_h = compact ? kPagerTopBarHeight : ::ui::page_profile::current().top_bar_height;
     layout.bottom_bar_h = compact ? kPagerBottomBarHeight : 34;
-    layout.work_top = layout.topbar_h;
-    layout.work_bottom = layout.screen_h - layout.bottom_bar_h;
+    // Overview and selected-profile actions occupy independent bands around
+    // the same results area. Do not change the indices used for radio events.
+    const auto overview = ::ui::skin::layout(::ui::skin::Route::Probe);
+    const auto detail = ::ui::skin::layout(::ui::skin::Route::ProbeDetail);
+    const auto title = layout.topbar_h + overview.gap();
+    const auto actions = layout.bottom_bar_h + detail.gap();
+    layout.work_top = (overview.reverse() ? 0 : title) + (detail.reverse() ? actions : 0);
+    layout.work_bottom = layout.work_top + layout.screen_h - title - actions;
 
     const lv_coord_t margin = compact ? kPagerOuterMargin : 18;
     layout.content_x = margin;
@@ -770,7 +777,7 @@ bool is_matching_meshtastic_ack(const chat::meshtastic::PacketHeaderWire& header
     const ProbeVerification& verification = s_state.verification;
     if (verification.kind != VerificationKind::MeshtasticAck ||
         header.from != verification.target_node ||
-        header.to != app::appFacade().getSelfNodeId() ||
+        header.to != ::ui::presentation_sources::selfNodeId() ||
         header.channel != verification.channel_hash ||
         !cipher || cipher_size == 0)
     {
@@ -976,7 +983,7 @@ void stop_probe()
 
 uint32_t make_verification_ticket()
 {
-    const uint32_t node_id = app::appFacade().getSelfNodeId();
+    const uint32_t node_id = ::ui::presentation_sources::selfNodeId();
     uint32_t ticket = sys::millis_now() ^ node_id ^
                       (static_cast<uint32_t>(s_state.candidate_index + 1) * 0x45D9F3BU);
     return ticket == 0 ? 1 : ticket;
@@ -1049,7 +1056,7 @@ const ProbeObservation* find_meshtastic_observation(const AirProfile& profile)
 bool begin_meshtastic_ack_verification(const ProbeObservation& observation)
 {
     const app::AppConfig& config = app::configFacade().readConfig();
-    const uint32_t self_node = app::appFacade().getSelfNodeId();
+    const uint32_t self_node = ::ui::presentation_sources::selfNodeId();
     if (self_node == 0 || !config.meshtastic_config.tx_enabled)
     {
         return false;
@@ -1635,50 +1642,12 @@ bool apply_selected_profile()
         s_state.observations[clamp_observation_index(s_state.selected_observation)].profile;
     stop_probe();
 
-    app::IAppFacade& app_ctx = app::appFacade();
-    auto edit = app_ctx.beginConfigEdit();
-    if (!edit || normalize_probe_protocol(edit.config().mesh_protocol) != s_radio.protocol)
+    const auto result = ::ui::presentation_sources::applyObservedProfile(app::configFacade(), s_radio.protocol, profile);
+    if (!result.ok)
     {
-        s_state.radio_error = true;
+        s_state.radio_error = result.failure != ::ui::UiActionFailure::Unsupported;
         return false;
     }
-
-    if (s_radio.protocol == chat::MeshProtocol::Meshtastic)
-    {
-        chat::MeshConfig& mesh = edit.config().meshtastic_config;
-        mesh.use_preset = false;
-        mesh.bandwidth_khz = profile.bw_khz;
-        mesh.spread_factor = profile.sf;
-        mesh.coding_rate = profile.cr;
-        mesh.override_frequency_mhz = profile.frequency_mhz;
-        mesh.frequency_offset_mhz = 0.0f;
-    }
-    else if (s_radio.protocol == chat::MeshProtocol::MeshCore)
-    {
-        chat::MeshConfig& mesh = edit.config().meshcore_config;
-        mesh.meshcore_region_preset = 0;
-        mesh.meshcore_freq_mhz = profile.frequency_mhz;
-        mesh.meshcore_bw_khz = profile.bw_khz;
-        mesh.meshcore_sf = profile.sf;
-        mesh.meshcore_cr = profile.cr;
-    }
-    else if (s_radio.protocol == chat::MeshProtocol::Reticulum)
-    {
-        chat::MeshConfig& mesh = edit.config().reticulumConfig();
-        mesh.use_preset = false;
-        mesh.bandwidth_khz = profile.bw_khz;
-        mesh.spread_factor = profile.sf;
-        mesh.coding_rate = profile.cr;
-        mesh.override_frequency_mhz = profile.frequency_mhz;
-        mesh.frequency_offset_mhz = 0.0f;
-    }
-    else
-    {
-        return false;
-    }
-
-    edit.commit(app::AppConfigChangeSet::mesh());
-    app_ctx.applyMeshConfig();
     // The next manual probe must start from the profile just committed, not
     // from the candidate queue captured when this page was entered.
     setup_radio_context();
@@ -1713,10 +1682,22 @@ void open_confirmation()
     lv_obj_set_style_pad_all(s_ui.confirmation, 0, 0);
     lv_obj_clear_flag(s_ui.confirmation, LV_OBJ_FLAG_SCROLLABLE);
 
-    const lv_coord_t requested_panel_w = s_layout.pager ? 236 : 340;
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Apply);
+    const lv_coord_t requested_panel_w = plan.native() && s_layout.pager ? 236 : 340;
     const lv_coord_t panel_w =
         std::min<lv_coord_t>(requested_panel_w, s_layout.screen_w - (s_layout.compact ? 20 : 32));
-    const lv_coord_t panel_h = s_layout.pager ? 126 : (s_layout.compact ? 148 : 168);
+    const lv_coord_t original_h = s_layout.pager ? 126 : (s_layout.compact ? 148 : 168);
+    const lv_coord_t panel_h = plan.native() ? original_h : std::min<lv_coord_t>(original_h, s_layout.screen_h);
+    const lv_coord_t button_h = s_layout.compact ? 24 : 34;
+    // Keep the title and the cancel-first focus order fixed. The summary's
+    // three lines and the action pair move as units inside the panel border.
+    const lv_coord_t summary_h = 54;
+    const lv_coord_t first_y = 28 + (panel_h - 4 - 28 - summary_h - button_h - plan.gap()) / 2;
+    const lv_coord_t summary_y = plan.native() ? 30 : first_y + (plan.reverse() ? button_h + plan.gap() : 0);
+    const lv_coord_t button_y = plan.native() ? panel_h - (s_layout.compact ? 32 : 46)
+                                              : first_y + (plan.reverse() ? 0 : summary_h + plan.gap());
+    const lv_coord_t inner_w = plan.native() ? panel_w : panel_w - 4;
+    const lv_coord_t button_w = (inner_w - 24) / 2;
     lv_obj_t* panel = lv_obj_create(s_ui.confirmation);
     lv_obj_set_size(panel, panel_w, panel_h);
     lv_obj_center(panel);
@@ -1725,7 +1706,7 @@ void open_confirmation()
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_border_color(panel, lv_color_hex(kColorAmberDark), 0);
     lv_obj_set_style_radius(panel, 8, 0);
-    lv_obj_set_style_pad_all(panel, s_layout.compact ? 8 : 14, 0);
+    lv_obj_set_style_pad_all(panel, plan.native() ? (s_layout.compact ? 8 : 14) : 0, 0);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* title = lv_label_create(panel);
@@ -1749,13 +1730,13 @@ void open_confirmation()
     lv_label_set_text(detail, frequency);
     lv_obj_set_style_text_font(detail, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(detail, lv_color_hex(kColorInfo), 0);
-    lv_obj_set_pos(detail, 8, 30);
+    lv_obj_set_pos(detail, 8, summary_y);
 
     lv_obj_t* detail_params = lv_label_create(panel);
     lv_label_set_text(detail_params, params);
     lv_obj_set_style_text_font(detail_params, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(detail_params, lv_color_hex(kColorTextDim), 0);
-    lv_obj_set_pos(detail_params, 8, 50);
+    lv_obj_set_pos(detail_params, 8, summary_y + 20);
 
     lv_obj_t* evidence = lv_label_create(panel);
     ::ui::i18n::set_label_text(evidence,
@@ -1768,11 +1749,8 @@ void open_confirmation()
                                                  ? kColorOk
                                                  : kColorInfo),
                                 0);
-    lv_obj_set_pos(evidence, 8, 69);
+    lv_obj_set_pos(evidence, 8, summary_y + 39);
 
-    const lv_coord_t button_y = panel_h - (s_layout.compact ? 32 : 46);
-    const lv_coord_t button_h = s_layout.compact ? 24 : 34;
-    const lv_coord_t button_w = (panel_w - 24) / 2;
     s_ui.confirm_cancel = lv_btn_create(panel);
     lv_obj_set_pos(s_ui.confirm_cancel, 8, button_y);
     lv_obj_set_size(s_ui.confirm_cancel, button_w, button_h);
@@ -1794,7 +1772,7 @@ void open_confirmation()
     lv_obj_add_event_cb(s_ui.confirm_cancel, control_key_event_cb, LV_EVENT_KEY, nullptr);
 
     s_ui.confirm_apply = lv_btn_create(panel);
-    lv_obj_set_pos(s_ui.confirm_apply, panel_w - button_w - 8, button_y);
+    lv_obj_set_pos(s_ui.confirm_apply, inner_w - button_w - 8, button_y);
     lv_obj_set_size(s_ui.confirm_apply, button_w, button_h);
     lv_obj_set_style_bg_color(s_ui.confirm_apply, lv_color_hex(kColorAmber), 0);
     lv_obj_set_style_bg_opa(s_ui.confirm_apply, LV_OPA_COVER, 0);
@@ -2036,7 +2014,8 @@ void build_topbar(lv_obj_t* root)
     ::ui::widgets::top_bar_set_back_callback(s_ui.top_bar, top_bar_back_requested, nullptr);
     if (s_ui.top_bar.container)
     {
-        lv_obj_set_pos(s_ui.top_bar.container, 0, 0);
+        const auto overview = ::ui::skin::layout(::ui::skin::Route::Probe);
+        lv_obj_set_pos(s_ui.top_bar.container, 0, overview.reverse() ? s_layout.screen_h - s_layout.topbar_h : 0);
     }
     if (s_ui.top_bar.back_btn)
     {
@@ -2194,7 +2173,8 @@ void build_bottom_bar(lv_obj_t* root)
 {
     const bool short_screen = s_layout.screen_w <= 320 && s_layout.screen_h <= 200;
     s_ui.bottom_bar = lv_obj_create(root);
-    lv_obj_set_pos(s_ui.bottom_bar, 0, s_layout.work_bottom);
+    const auto detail = ::ui::skin::layout(::ui::skin::Route::ProbeDetail);
+    lv_obj_set_pos(s_ui.bottom_bar, 0, detail.reverse() ? s_layout.work_top - detail.gap() - s_layout.bottom_bar_h : s_layout.work_bottom + detail.gap());
     lv_obj_set_size(s_ui.bottom_bar, s_layout.screen_w, s_layout.bottom_bar_h);
     lv_obj_set_style_bg_color(s_ui.bottom_bar, lv_color_hex(kColorWarmBg), 0);
     lv_obj_set_style_bg_opa(s_ui.bottom_bar, LV_OPA_90, 0);
@@ -2212,12 +2192,13 @@ void build_bottom_bar(lv_obj_t* root)
         ;
     const lv_coord_t first_width = (available * 30) / 100;
     const lv_coord_t action_width = (available - first_width) / 3;
+    const bool compact_hint = short_screen || (!detail.native() && first_width < 100);
     lv_coord_t x = gap;
     if (platform::ui::radio_iq::is_supported())
-        s_ui.iq_button = create_bottom_control(s_ui.bottom_bar, x, first_width, short_screen ? "I  IQ" : "I  IQ SNAPSHOT", on_iq_clicked, nullptr);
+        s_ui.iq_button = create_bottom_control(s_ui.bottom_bar, x, first_width, compact_hint ? "I  IQ" : "I  IQ SNAPSHOT", on_iq_clicked, nullptr);
     else
     {
-        auto* navigation_hint = create_bottom_control(s_ui.bottom_bar, x, first_width, short_screen ? "Up/Down" : "UP/DN  SELECT", nullptr, nullptr);
+        auto* navigation_hint = create_bottom_control(s_ui.bottom_bar, x, first_width, compact_hint ? "Up/Down" : "UP/DN  SELECT", nullptr, nullptr);
         lv_obj_clear_flag(navigation_hint, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE));
         lv_obj_set_style_border_width(navigation_hint, 0, 0);
         lv_obj_set_style_bg_opa(navigation_hint, LV_OPA_TRANSP, 0);

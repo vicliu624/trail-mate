@@ -326,7 +326,7 @@ void add_info_row(lv_obj_t* parent, const char* label, const char* value)
     lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
 }
 
-lv_obj_t* create_info_modal_root(lv_obj_t* parent, int width, int height)
+lv_obj_t* create_info_modal_root(lv_obj_t* parent, lv_obj_t*& backdrop, int width, int height)
 {
     lv_obj_t* root_parent = parent ? parent : lv_screen_active();
     if (!root_parent)
@@ -369,7 +369,8 @@ lv_obj_t* create_info_modal_root(lv_obj_t* parent, int width, int height)
     lv_obj_set_style_pad_all(win, ::ui::page_profile::resolve_modal_pad(), LV_PART_MAIN);
     lv_obj_set_style_pad_row(win, 4, LV_PART_MAIN);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
-    return bg;
+    backdrop = bg;
+    return win;
 }
 
 chat::ConversationId teamConversationId()
@@ -1464,7 +1465,7 @@ void UiController::switchToConversation(chat::ConversationId conv)
                 static_cast<unsigned long>(lv_tick_elaps(started_ms)));
 }
 
-void UiController::switchToCompose(chat::ConversationId conv)
+bool UiController::switchToCompose(chat::ConversationId conv)
 {
     closeConversationInfoModal(true);
     closeTeamPositionPicker(true);
@@ -1472,20 +1473,21 @@ void UiController::switchToCompose(chat::ConversationId conv)
     if (!is_team_conv && conv.protocol != chat_support::active_mesh_protocol())
     {
         ::ui::feedback::show_notice("Conversation protocol mismatch", 2000);
-        return;
+        return false;
     }
     if (!is_team_conv && !supports_text_for_conversation(conv))
     {
         ::ui::feedback::show_notice(
             text_unavailable_message_for_conversation(conv), 2200);
-        return;
+        return false;
     }
     if (is_team_conv && !chat_support::supports_team_chat())
     {
         ::ui::feedback::show_notice(chat_support::team_chat_unavailable_message(), 2200);
-        return;
+        return false;
     }
 
+    const bool same_conversation = current_conv_ == conv;
     state_ = State::Compose;
     current_channel_ = conv.channel;
     current_conv_ = conv;
@@ -1521,28 +1523,7 @@ void UiController::switchToCompose(chat::ConversationId conv)
         conversation_.reset();
     }
 
-    if (!compose_)
-    {
-        compose_.reset(new ChatComposeScreen(parent_, conv));
-        compose_->setActionCallback(handle_compose_action, this);
-        compose_->setBackCallback(handle_compose_back, this);
-    }
-
-    lv_obj_t* compose_content = compose_->getContent();
-    lv_obj_t* compose_textarea = compose_->getTextarea();
-    if (compose_content && compose_textarea)
-    {
-        if (compose_ime_)
-        {
-            compose_ime_->detach();
-        }
-        else
-        {
-            compose_ime_.reset(new ::ui::widgets::ImeWidget());
-        }
-        compose_ime_->init(compose_content, compose_textarea);
-        compose_->attachImeWidget(compose_ime_.get());
-    }
+    prepareComposeScreen(same_conversation);
 
     std::string title = resolveConversationDisplayName(conv);
     if (team_conv_active_)
@@ -1559,7 +1540,7 @@ void UiController::switchToCompose(chat::ConversationId conv)
         compose_->setHeaderText(title.c_str(), nullptr);
         compose_->setActionLabels("Send", "Cancel");
         compose_->setPositionButton("Position", true);
-        return;
+        return true;
     }
 
     if (conv.peer != 0)
@@ -1583,7 +1564,10 @@ void UiController::switchToCompose(chat::ConversationId conv)
             }
         }
     }
-    std::string header = "[" + std::string(protocol_short_label(conv.protocol)) + "] " + title;
+    const char* protocol = protocol_short_label(conv.protocol);
+    std::string header;
+    header.reserve(title.size() + std::strlen(protocol) + 3);
+    header.append("[").append(protocol).append("] ").append(title);
     compose_->setHeaderText(header.c_str(), nullptr);
 #if !defined(ARDUINO_T_WATCH_S3)
     // Durable VMP attachment recovery happens after the main UI is usable.
@@ -1603,6 +1587,28 @@ void UiController::switchToCompose(chat::ConversationId conv)
 #else
     compose_->setPositionButton(nullptr, false);
 #endif
+    return true;
+}
+
+// Keep the screen construction in the caller's stack frame on ESP.
+[[gnu::always_inline]] inline void UiController::prepareComposeScreen(bool same_conversation)
+{
+    // Pending actions and text belong to one conversation. Reuse its widget
+    // tree on repeated entry, but retire it before changing the recipient.
+    if (compose_ && compose_->getObj() && same_conversation) return;
+    cleanupComposeIme();
+    compose_.reset();
+    compose_.reset(new ChatComposeScreen(parent_, current_conv_));
+    compose_->setActionCallback(handle_compose_action, this);
+    compose_->setBackCallback(handle_compose_back, this);
+    auto* content = compose_->getContent();
+    auto* textarea = compose_->getTextarea();
+    if (content && textarea)
+    {
+        compose_ime_.reset(new ::ui::widgets::ImeWidget());
+        compose_ime_->init(content, textarea);
+        compose_->attachImeWidget(compose_ime_.get());
+    }
 }
 
 bool UiController::openComposeForConversation(const chat::ConversationId& conv)
@@ -1611,8 +1617,7 @@ bool UiController::openComposeForConversation(const chat::ConversationId& conv)
                 static_cast<unsigned>(conv.protocol),
                 static_cast<unsigned>(conv.channel),
                 static_cast<unsigned long>(conv.peer));
-    switchToCompose(conv);
-    return state_ == State::Compose;
+    return switchToCompose(conv);
 }
 
 void UiController::handleChannelSelected(const chat::ConversationId& conv)
@@ -1657,6 +1662,7 @@ void UiController::prepareConversationInfoGroup()
     if (!conversation_info_group_)
     {
         conversation_info_group_ = lv_group_create();
+        if (!conversation_info_group_) return;
     }
     lv_group_remove_all_objs(conversation_info_group_);
     conversation_info_prev_group_ = lv_group_get_default();
@@ -1676,8 +1682,9 @@ void UiController::closeConversationInfoModal(bool restore_group)
 {
     if (conversation_info_modal_)
     {
-        lv_obj_del(conversation_info_modal_);
+        auto* closing = conversation_info_modal_;
         conversation_info_modal_ = nullptr;
+        lv_obj_del(closing);
     }
     if (restore_group)
     {
@@ -1772,8 +1779,8 @@ void UiController::openConversationInfoModal(const chat::ConversationId& conv)
                           sizeof(identity_hash));
 
     prepareConversationInfoGroup();
-    conversation_info_modal_ = create_info_modal_root(parent_, 288, 214);
-    lv_obj_t* win = conversation_info_modal_ ? lv_obj_get_child(conversation_info_modal_, 0) : nullptr;
+    if (!conversation_info_group_) return;
+    lv_obj_t* win = create_info_modal_root(parent_, conversation_info_modal_, 288, 214);
     if (!win)
     {
         closeConversationInfoModal(true);

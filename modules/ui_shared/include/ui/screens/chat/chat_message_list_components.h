@@ -87,7 +87,6 @@ class ChatMessageListScreen
     {
         bool alive = false;
         int pending_async = 0;
-        bool owner_dead = false;
     };
 
     struct ActionPayload

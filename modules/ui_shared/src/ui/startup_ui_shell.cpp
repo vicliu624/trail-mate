@@ -1,4 +1,5 @@
 #include "ui/startup_ui_shell.h"
+#include "ui/theme/selection.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -177,6 +178,14 @@ bool initializeMenuSkeleton(const Hooks& hooks)
         return false;
     }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    ui::skin::initialize(true);
+    if (ui::skin::rescue())
+    {
+        unlock_ui(hooks);
+        return false;
+    }
+#endif
     lv_obj_t* active_screen = lv_screen_active();
     lv_obj_set_style_bg_color(active_screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_radius(active_screen, 0, 0);

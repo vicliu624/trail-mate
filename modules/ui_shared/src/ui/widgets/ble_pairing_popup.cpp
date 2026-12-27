@@ -7,6 +7,7 @@
 
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
+#include "ui/theme/layout.h"
 
 namespace ui
 {
@@ -171,7 +172,13 @@ void BlePairingPopup::applyLayout()
     const lv_coord_t panel_h = std::min<lv_coord_t>(screen_h - 20, compact ? 180 : 380);
     lv_obj_set_style_pad_top(panel_, compact ? 8 : 16, 0);
     lv_obj_set_style_pad_bottom(panel_, compact ? 8 : 14, 0);
-    lv_obj_set_style_pad_row(panel_, compact ? 4 : 8, 0);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Pairing);
+    lv_obj_set_style_pad_row(panel_, plan.native() ? (compact ? 4 : 8) : plan.gap(), 0);
+    // Device identity can precede the status group. The PIN, hints and
+    // automatic dismissal remain owned by the pairing controller.
+    const int identity_index = plan.reverse() ? 1 : 4;
+    if (lv_obj_get_index(device_label_) != identity_index)
+        lv_obj_move_to_index(device_label_, identity_index);
     if (compact)
     {
         lv_obj_add_flag(hint_label_, LV_OBJ_FLAG_HIDDEN);

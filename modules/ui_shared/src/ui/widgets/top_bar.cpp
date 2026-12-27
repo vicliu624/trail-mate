@@ -16,6 +16,7 @@
 #include "ui/input/pager_navigation.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/top_bar_power_presenter.h"
 
@@ -150,9 +151,10 @@ void top_bar_init(TopBar& bar, lv_obj_t* parent, const TopBarConfig& config)
     lv_obj_clear_flag(bar.container, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(bar.container, LV_SCROLLBAR_MODE_OFF);
 
-    lv_obj_set_flex_flow(bar.container, LV_FLEX_FLOW_ROW);
+    const auto layout = ui::skin::layout(ui::skin::Route::StatusBar);
+    lv_obj_set_flex_flow(bar.container, layout.reverse() ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar.container, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(bar.container, large_touch ? 12 : 6, 0);
+    lv_obj_set_style_pad_column(bar.container, layout.native() ? (large_touch ? 12 : 6) : layout.gap(), 0);
 
     if (config.back_btn_override != nullptr)
     {

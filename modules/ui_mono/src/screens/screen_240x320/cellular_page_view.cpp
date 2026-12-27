@@ -452,7 +452,7 @@ void addSoftkey(const char* label, ButtonAction action)
     button.action = action;
     const auto slot = action == ButtonAction::Back ? bottom_controls::Slot::Back : bottom_controls::Slot::Primary;
     button.object = bottom_controls::add(current.bar, slot, label, nullptr, nullptr, true);
-    button.label = lv_obj_get_child(button.object, 0);
+    button.label = static_cast<lv_obj_t*>(lv_obj_get_user_data(button.object));
     lv_obj_add_event_cb(button.object, onButtonEvent, LV_EVENT_ALL, nullptr);
     if (app_g) lv_group_add_obj(app_g, button.object);
 }

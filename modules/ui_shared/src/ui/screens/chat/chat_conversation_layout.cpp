@@ -41,6 +41,8 @@
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/input/pager_navigation.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/layout.h"
+#include "ui/theme/selection.h"
 
 namespace chat::ui::layout
 {
@@ -125,8 +127,9 @@ ConversationWidgets create_conversation_base(lv_obj_t* parent)
     lv_obj_set_width(w.right_column, 1);
     lv_obj_set_height(w.right_column, LV_PCT(100));
     lv_obj_set_flex_grow(w.right_column, 1);
-    lv_obj_set_flex_flow(w.right_column, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(w.right_column, 0, 0);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatConversation);
+    lv_obj_set_flex_flow(w.right_column, plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(w.right_column, plan.gap(), 0);
     make_plain_container(w.right_column);
 
     // Msg list (scrollable, grow=1)
@@ -171,7 +174,8 @@ ConversationWidgets create_conversation_base(lv_obj_t* parent)
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     lv_label_set_text(w.help_label, "Help");
 #else
-    lv_label_set_text(w.help_label, "#D00000 H#elp");
+    // Inline recolor spans bypass the display's label color mapping.
+    lv_label_set_text(w.help_label, ::ui::skin::console() ? "#FFC766 H#elp" : "#D00000 H#elp");
 #endif
     lv_obj_center(w.help_label);
 

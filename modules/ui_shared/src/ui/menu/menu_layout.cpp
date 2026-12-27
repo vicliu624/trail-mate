@@ -20,6 +20,10 @@
 #include "ui/menu/menu_dashboard.h"
 #include "ui/menu/menu_profile.h"
 #include "ui/menu/menu_runtime.h"
+#include "ui/support/app_panel.h"
+#include "ui/support/item_caption.h"
+#include "ui/theme/layout.h"
+#include "ui/theme/selection.h"
 #include "ui/ui_common.h"
 #include "ui/ui_status.h"
 #include "ui/ui_theme.h"
@@ -60,7 +64,6 @@ struct MenuAppUi
     lv_obj_t* icon = nullptr;
     lv_obj_t* button = nullptr;
     lv_obj_t* label = nullptr;
-    std::string rendered_name;
 };
 
 struct BottomBarChipUi
@@ -88,7 +91,6 @@ uint32_t s_name_change_id = 0;
 #endif
 AppScreen* s_pending_app_launch = nullptr;
 std::string s_last_refresh_locale;
-std::string s_desc_rendered_name;
 
 void syncFocusedDescLabel();
 
@@ -363,23 +365,11 @@ lv_anim_enable_t transition_anim()
 void enterPendingApp(void* user_data)
 {
     auto* target_app = static_cast<AppScreen*>(user_data);
-    if (target_app == nullptr || target_app != s_pending_app_launch || s_app_panel == nullptr)
-    {
-#if defined(ESP_PLATFORM)
-        ESP_LOGW(kTag,
-                 "enterPendingApp skipped target=%s pending=%s app_panel=%d",
-                 target_app ? target_app->name() : "(null)",
-                 s_pending_app_launch ? s_pending_app_launch->name() : "(null)",
-                 s_app_panel ? 1 : 0);
-#endif
-        return;
-    }
-
-#if defined(ESP_PLATFORM)
-    ESP_LOGI(kTag, "enterPendingApp target=%s", target_app->name());
-#endif
+    if (!target_app || target_app != s_pending_app_launch) return;
     s_pending_app_launch = nullptr;
-    ui_switch_to_app(target_app, s_app_panel);
+    auto* panel = ui_app_panel();
+    if (!panel || panel != s_app_panel) return;
+    ui_switch_to_app(target_app, panel);
 }
 
 void menuHidden()
@@ -541,7 +531,7 @@ void menuButtonKeyCallback(lv_event_t* e)
 
 void menuButtonClickCallback(lv_event_t* e)
 {
-    if (ui::menu::dashboard::isFeedOpen()) return;
+    if (s_pending_app_launch || ui::menu::dashboard::isFeedOpen()) return;
     if (lv_event_get_code(e) != LV_EVENT_CLICKED || s_app_panel == nullptr)
     {
         return;
@@ -572,21 +562,23 @@ void menuButtonClickCallback(lv_event_t* e)
         return;
     }
 
-    set_default_group(nullptr);
     if (ui::menu_profile::current().input_mode == ui::menu_profile::InputMode::TouchPrimary)
     {
+        // Leave the launcher and its focus intact if LVGL cannot queue the transition.
+        if (lv_async_call(enterPendingApp, target_app) != LV_RESULT_OK) return;
         s_pending_app_launch = target_app;
 #if defined(ESP_PLATFORM)
         ESP_LOGI(kTag, "queue async app enter target=%s", target_app ? target_app->name() : "(null)");
 #endif
+        set_default_group(nullptr);
         menuHidden();
-        lv_async_call(enterPendingApp, target_app);
         return;
     }
 
 #if defined(ESP_PLATFORM)
     ESP_LOGI(kTag, "direct app enter target=%s", target_app ? target_app->name() : "(null)");
 #endif
+    set_default_group(nullptr);
     menuHidden();
     ui_switch_to_app(target_app, s_app_panel);
 }
@@ -664,8 +656,16 @@ struct GridTracks
     lv_coord_t pad_right;
 };
 
-GridTracks gridTracks(const ui::menu_profile::MenuLayoutProfile& profile, lv_coord_t width)
+GridTracks gridTracks(const ui::menu_profile::MenuLayoutProfile& profile, lv_coord_t width, ui::skin::Layout plan)
 {
+    if (!plan.native())
+    {
+        const int columns = std::max<int>(1, plan.columns());
+        const auto usable = width - profile.grid_pad_left - profile.grid_pad_right - (columns - 1) * plan.gap();
+        const auto remainder = usable % columns;
+        return {usable / columns, profile.grid_pad_left + remainder / 2,
+                profile.grid_pad_right + remainder - remainder / 2};
+    }
     if (!profile.wrap_grid) return {profile.card_width, profile.grid_pad_left, profile.grid_pad_right};
     const lv_coord_t available = std::max<lv_coord_t>(profile.card_width,
                                                       width - profile.grid_pad_left - profile.grid_pad_right);
@@ -683,12 +683,15 @@ GridTracks gridTracks(const ui::menu_profile::MenuLayoutProfile& profile, lv_coo
 void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
 {
     const auto& profile = ui::menu_profile::current();
+    const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
+    const bool horizontal = !plan.native() && plan.columns() <= 2;
     const char* name = app ? app->name() : "";
     const lv_image_dsc_t* image = app ? app->icon() : nullptr;
 
     lv_obj_t* btn = lv_btn_create(parent);
-    const lv_coord_t width = gridTracks(profile, lv_obj_get_width(parent)).card_width;
-    const lv_coord_t height = profile.card_height;
+    const lv_coord_t width = gridTracks(profile, lv_obj_get_width(parent), plan).card_width;
+    const lv_coord_t height = plan.native() ? profile.card_height
+                                            : (lv_obj_get_height(parent) - (plan.rows() - 1) * plan.gap()) / plan.rows();
 
     lv_obj_set_size(btn, width, height);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -705,23 +708,21 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_border_color(btn, ui::theme::border(), LV_STATE_FOCUS_KEY);
 
-    if (profile.transparent_cards)
-    {
-        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
-    }
-
     if (profile.show_card_label)
     {
-        lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_flow(btn, horizontal ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_left(btn, profile.card_pad_left, 0);
-        lv_obj_set_style_pad_right(btn, profile.card_pad_right, 0);
-        lv_obj_set_style_pad_top(btn, profile.card_pad_top, 0);
-        lv_obj_set_style_pad_bottom(btn, profile.card_pad_bottom, 0);
-        lv_obj_set_style_pad_row(btn, profile.card_pad_row, 0);
+        lv_obj_set_style_pad_left(btn, horizontal ? 12 : profile.card_pad_left, 0);
+        lv_obj_set_style_pad_right(btn, horizontal ? 3 : profile.card_pad_right, 0);
+        lv_obj_set_style_pad_top(btn, plan.native() ? profile.card_pad_top : 1, 0);
+        lv_obj_set_style_pad_bottom(btn, plan.native() ? profile.card_pad_bottom : 1, 0);
+        if (horizontal)
+            lv_obj_set_style_pad_column(btn, 5, 0);
+        else
+            lv_obj_set_style_pad_row(btn, profile.card_pad_row, 0);
     }
 
-    if (profile.transparent_cards)
+    if (profile.transparent_cards && plan.native())
     {
         lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(btn, 0, 0);
@@ -733,6 +734,13 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
             lv_obj_set_style_border_width(btn, 1, state);
             lv_obj_set_style_border_color(btn, lv_color_hex(0xE7C98F), state);
         }
+    }
+
+    if (!plan.native() || ui::skin::console())
+    {
+        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(btn, 1, 0);
+        lv_obj_set_style_radius(btn, 0, 0);
     }
 
     lv_obj_t* icon = nullptr;
@@ -751,7 +759,15 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
                          static_cast<int>(lv_image_get_src_width(icon)),
                          static_cast<int>(lv_image_get_src_height(icon)));
 
-        if (profile.variant == ui::menu_profile::LayoutVariant::CompactGrid)
+        if (!plan.native())
+        {
+            const auto caption = horizontal ? 0 : lv_font_get_line_height(profile.card_label_font) + profile.card_pad_row;
+            const lv_coord_t max_side = horizontal ? std::min<lv_coord_t>(width / 5, 40) : width - 6;
+            const auto side = std::min<lv_coord_t>({64, max_side, height - caption - 6});
+            lv_obj_set_size(icon, side, side);
+            lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CONTAIN);
+        }
+        else if (profile.variant == ui::menu_profile::LayoutVariant::CompactGrid)
         {
             // Flex can make the image object shorter than its source. Scaling
             // that already-cropped object loses the source's top/bottom rows.
@@ -772,7 +788,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
 
         if (profile.show_card_label)
         {
-            if (profile.variant != ui::menu_profile::LayoutVariant::LargeTouchGrid)
+            if (plan.native() && profile.variant != ui::menu_profile::LayoutVariant::LargeTouchGrid)
             {
                 lv_obj_set_flex_grow(icon, 1);
             }
@@ -799,10 +815,13 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
                                             : profile.card_label_width_inset);
         const lv_coord_t line_height =
             static_cast<lv_coord_t>(lv_font_get_line_height(profile.card_label_font));
-        lv_obj_set_width(label, label_width);
+        if (horizontal)
+            lv_obj_set_flex_grow(label, 1);
+        else
+            lv_obj_set_width(label, label_width);
         lv_obj_set_height(label, line_height);
         lv_obj_set_style_max_height(label, line_height, 0);
-        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_align(label, horizontal ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_font(label, profile.card_label_font, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x6B4A1E), 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x6B4A1E), LV_STATE_FOCUSED);
@@ -866,6 +885,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
         lv_obj_add_event_cb(btn, menuButtonKeyCallback, LV_EVENT_KEY, nullptr);
     }
     lv_obj_add_event_cb(btn, menuButtonClickCallback, LV_EVENT_CLICKED, app);
+    lv_group_add_obj(menu_g, btn);
 }
 
 const char* stableIdForScreenId(ui::menu::MenuScreenId screen_id)
@@ -980,7 +1000,6 @@ bool createAppButtonsFromUxMenu(lv_obj_t* panel)
         }
 
         createAppButton(panel, app, created_count);
-        lv_group_add_obj(menu_g, lv_obj_get_child(panel, static_cast<int32_t>(created_count)));
         ++created_count;
     }
 
@@ -996,7 +1015,6 @@ bool createAppButtonsFromUxMenu(lv_obj_t* panel)
             }
 
             createAppButton(panel, app, created_count);
-            lv_group_add_obj(menu_g, lv_obj_get_child(panel, static_cast<int32_t>(created_count)));
             ++created_count;
         }
     }
@@ -1015,7 +1033,6 @@ void createAppButtonsFromCatalog(lv_obj_t* panel)
     {
         AppScreen* app = ui::catalogAt(s_init_options.apps, index);
         createAppButton(panel, app, index);
-        lv_group_add_obj(menu_g, lv_obj_get_child(panel, static_cast<int32_t>(index)));
     }
 }
 
@@ -1135,7 +1152,7 @@ void updateZeroFooter()
         if (!button) continue;
         if (feed && index < 4) lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
-        ::ui::i18n::set_label_text(lv_obj_get_child(button, 0), labels[index]);
+        if (auto* caption = ::ui::support::item_caption(button)) ::ui::i18n::set_label_text(caption, labels[index]);
     }
 }
 
@@ -1206,6 +1223,7 @@ void createPanels()
     lv_obj_set_style_pad_all(s_menu_panel, 0, 0);
 
     s_app_panel = lv_tileview_add_tile(main_screen, 0, 1, LV_DIR_HOR);
+    mark_app_panel(s_app_panel);
     if (s_app_panel)
     {
         lv_obj_set_style_bg_color(s_app_panel, lv_color_white(), 0);
@@ -1223,6 +1241,7 @@ void createPanels()
 void createAppGrid()
 {
     const auto& profile = ui::menu_profile::current();
+    const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
     static lv_style_t frameless_style;
     static bool frameless_style_initialized = false;
     if (!frameless_style_initialized)
@@ -1249,8 +1268,21 @@ void createAppGrid()
     }
     lv_coord_t grid_top = profile.grid_top_offset;
     lv_coord_t grid_pad_vertical = 0;
+    lv_coord_t bottom_extra = 0;
     lv_obj_set_size(panel, panel_width, LV_PCT(profile.grid_height_pct));
-    if (profile.variant == ui::menu_profile::LayoutVariant::CompactGrid)
+    if (!plan.native())
+    {
+        // The P4 dock owns the rest of the width. The grid only divides its
+        // assigned viewport, leaving both fixed bars and swipe handling intact.
+        grid_top = profile.variant == ui::menu_profile::LayoutVariant::CompactGrid ? profile.top_bar_height : profile.grid_top_offset;
+        const auto bottom = profile.show_node_id ? profile.top_bar_height : 0;
+        const auto viewport = lv_display_get_vertical_resolution(nullptr) - grid_top - bottom;
+        lv_obj_set_height(panel, viewport);
+        const auto remainder = (viewport - (plan.rows() - 1) * plan.gap()) % plan.rows();
+        grid_pad_vertical = remainder / 2;
+        bottom_extra = remainder % 2;
+    }
+    else if (profile.variant == ui::menu_profile::LayoutVariant::CompactGrid)
     {
         const lv_coord_t screen_height = lv_display_get_vertical_resolution(nullptr);
         const lv_coord_t available = screen_height - 2 * profile.grid_top_offset;
@@ -1265,10 +1297,10 @@ void createAppGrid()
         grid_top = profile.top_bar_height;
         grid_pad_vertical = std::max<lv_coord_t>(0, (viewport_height - height) / 2);
     }
-    lv_obj_set_style_pad_row(panel, profile.grid_pad_row, 0);
-    lv_obj_set_style_pad_column(panel, profile.grid_pad_column, 0);
+    lv_obj_set_style_pad_row(panel, plan.native() ? profile.grid_pad_row : plan.gap(), 0);
+    lv_obj_set_style_pad_column(panel, plan.native() ? profile.grid_pad_column : plan.gap(), 0);
     lv_obj_set_style_pad_top(panel, grid_pad_vertical, 0);
-    lv_obj_set_style_pad_bottom(panel, grid_pad_vertical, 0);
+    lv_obj_set_style_pad_bottom(panel, grid_pad_vertical + bottom_extra, 0);
     lv_obj_set_style_pad_left(panel, profile.grid_pad_left, 0);
     lv_obj_set_style_pad_right(panel, profile.grid_pad_right, 0);
     lv_obj_set_scroll_dir(panel, profile.vertical_scroll ? LV_DIR_VER : LV_DIR_HOR);
@@ -1303,9 +1335,36 @@ void createAppGrid()
     lv_obj_add_style(panel, &frameless_style, 0);
 
     lv_obj_update_layout(panel);
-    const auto tracks = gridTracks(profile, lv_obj_get_width(panel));
+    const auto tracks = gridTracks(profile, lv_obj_get_width(panel), plan);
     lv_obj_set_style_pad_left(panel, tracks.pad_left, 0);
     lv_obj_set_style_pad_right(panel, tracks.pad_right, 0);
+
+    if (!plan.native() && plan.columns() <= 2)
+    {
+        // One cursor per grid. Draw at the live focused button so scrolling,
+        // localization and a changed app catalogue need no per-item prompt.
+        lv_obj_add_event_cb(
+            panel, [](lv_event_t* event)
+            {
+                auto* target = lv_event_get_target_obj(event);
+                auto* focused = menu_g ? lv_group_get_focused(menu_g) : nullptr;
+                if (!focused || lv_obj_get_parent(focused) != target) return;
+                lv_area_t card{};
+                lv_obj_get_coords(focused, &card);
+                const int middle = (card.y1 + card.y2) / 2;
+                lv_draw_line_dsc_t line;
+                lv_draw_line_dsc_init(&line);
+                lv_obj_init_draw_line_dsc(target, LV_PART_MAIN, &line);
+                line.width = 2;
+                line.p1.x = card.x1 + 4;
+                line.p1.y = middle - 4;
+                line.p2.x = card.x1 + 8;
+                line.p2.y = middle;
+                lv_draw_line(lv_event_get_layer(event), &line);
+                line.p1.y = middle + 4;
+                lv_draw_line(lv_event_get_layer(event), &line); },
+            LV_EVENT_DRAW_POST, nullptr);
+    }
 
     if (!createAppButtonsFromUxMenu(panel))
     {
@@ -1369,7 +1428,7 @@ void createAppGrid()
             lv_obj_remove_flag(button, LV_OBJ_FLAG_CLICK_FOCUSABLE);
         }
         lv_obj_set_style_text_font(button, profile.node_id_font, LV_PART_MAIN);
-        lv_obj_set_style_text_font(lv_obj_get_child(button, 0), profile.node_id_font, LV_PART_MAIN);
+        if (auto* caption = ::ui::support::item_caption(button)) lv_obj_set_style_text_font(caption, profile.node_id_font, LV_PART_MAIN);
     }
     updateZeroFooter();
 #else
@@ -1446,8 +1505,22 @@ void createAppGrid()
 
 } // namespace
 
+bool hasPendingLaunch()
+{
+    return s_pending_app_launch != nullptr;
+}
+
+bool cancelPendingLaunch(AppScreen* app)
+{
+    if (!s_pending_app_launch || (app && app != s_pending_app_launch)) return false;
+    lv_async_call_cancel(enterPendingApp, s_pending_app_launch);
+    s_pending_app_launch = nullptr;
+    return true;
+}
+
 void init(const InitOptions& options)
 {
+    cancelPendingLaunch();
 #if defined(ARDUINO_T_DECK_PRO)
     ui::tdeck_pro::text_shell::InitOptions text_options{};
     text_options.apps = options.apps;
@@ -1566,11 +1639,9 @@ void refresh_localized_text()
                 existing == nullptr ||
                 current_name == nullptr ||
                 std::strcmp(existing, current_name) != 0;
-            if (locale_changed || item.rendered_name != (current_name ? current_name : "") ||
-                label_changed)
+            if (locale_changed || label_changed)
             {
                 ::ui::i18n::set_label_text(item.label, current_name);
-                item.rendered_name = current_name ? current_name : "";
                 any_changed = true;
             }
         }
@@ -1585,10 +1656,9 @@ void refresh_localized_text()
             const char* desc = s_menu_apps[index].name ? s_menu_apps[index].name : "";
             const char* existing = lv_label_get_text(s_desc_label);
             const bool label_changed = existing == nullptr || std::strcmp(existing, desc) != 0;
-            if (locale_changed || s_desc_rendered_name != desc || label_changed)
+            if (locale_changed || label_changed)
             {
                 ::ui::i18n::set_label_text(s_desc_label, desc);
-                s_desc_rendered_name = desc;
                 any_changed = true;
             }
         }
@@ -1659,6 +1729,7 @@ void set_bottom_bar_psram_visible(bool visible)
 
 void setMenuVisible(bool visible)
 {
+    if (visible) cancelPendingLaunch();
 #if defined(ARDUINO_T_DECK_PRO)
     ui::tdeck_pro::text_shell::set_visible(visible);
     ui::menu_runtime::setMenuActive(visible);

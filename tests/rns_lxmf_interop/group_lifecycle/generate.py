@@ -10,7 +10,7 @@ ui, service = ui_path.read_text(encoding='utf-8'), service_path.read_text(encodi
 save_start = ui.index('static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)')
 save_end = ui.index('static void on_reticulum_group_cancel_clicked(', save_start)
 delete_start = ui.index('static void on_del_confirm_clicked(lv_event_t* /*e*/)', save_end)
-delete_end = ui.index('    chat::ReticulumPeerIdentity reticulum_identity{};', delete_start)
+delete_end = ui.index('    uint8_t removed_address[', delete_start)
 ui_fragment = ui[save_start:save_end] + ui[delete_start:delete_end] + '}\n'
 (build / 'group_ui.inc').write_text(ui_fragment, encoding='utf-8')
 parts = []
@@ -35,6 +35,7 @@ admission += service[first:last] + '    return true;\n}\n'
 (build / 'group_admission.inc').write_text(admission, encoding='utf-8')
 names = [ui_path, service_path, Path(__file__), Path(__file__).with_name('group_lifecycle.cpp'), Path(__file__).with_name('CMakeLists.txt')]
 names += [root / name for name in (
+    'modules/ui_shared/include/ui/presentation_sources/contacts_group_commands.h',
     'modules/core_sys/include/app/app_config_edit.h', 'modules/core_sys/include/app/config_persistence_runtime.h',
     'modules/core_sys/include/app/app_config.h', 'modules/core_sys/include/platform/ui/reticulum_group_keys.h',
     'modules/core_sys/include/platform/ui/reticulum_group_edit.h',

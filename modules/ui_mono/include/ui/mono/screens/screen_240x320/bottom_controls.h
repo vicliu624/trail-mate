@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "ui/theme/selection.h"
 #include <cstdint>
 
 namespace ui::mono::screens::screen_240x320::bottom_controls
@@ -16,7 +17,7 @@ enum class Slot : uint8_t
     Right,
 };
 
-inline lv_obj_t* create(lv_obj_t* parent, int height = 60)
+inline lv_obj_t* create(lv_obj_t* parent, int height = 60, bool top = false)
 {
     auto* bar = lv_obj_create(parent);
     lv_obj_remove_style_all(bar);
@@ -27,9 +28,11 @@ inline lv_obj_t* create(lv_obj_t* parent, int height = 60)
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(bar, lv_color_white(), LV_PART_MAIN);
     auto* rule = lv_obj_create(bar);
+    lv_obj_set_user_data(bar, rule);
     lv_obj_remove_style_all(rule);
     lv_obj_remove_flag(rule, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(rule, 240, 2);
+    if (top) lv_obj_align(rule, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_bg_color(rule, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
     return bar;
@@ -42,7 +45,7 @@ inline void colors(lv_obj_t* button, Slot slot, bool pressed)
 {
     const bool inverse = pressed || slot == Slot::Primary || slot == Slot::Next;
     lv_obj_set_style_bg_color(button, inverse ? lv_color_black() : lv_color_white(), 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(button, 0), inverse ? lv_color_white() : lv_color_black(), 0);
+    lv_obj_set_style_text_color(static_cast<lv_obj_t*>(lv_obj_get_user_data(button)), inverse ? lv_color_white() : lv_color_black(), 0);
 }
 
 inline void paint(lv_event_t* event)
@@ -65,7 +68,7 @@ inline void paint(lv_event_t* event)
     lv_draw_rect_dsc_t ink;
     lv_draw_rect_dsc_init(&ink);
     ink.bg_opa = LV_OPA_COVER;
-    ink.bg_color = lv_obj_get_style_text_color(lv_obj_get_child(button, 0), LV_PART_MAIN);
+    ink.bg_color = lv_obj_get_style_text_color(static_cast<lv_obj_t*>(lv_obj_get_user_data(button)), LV_PART_MAIN);
     auto stroke = [&](int x, int y, int width, int height)
     {
         lv_area_t area{x, y, x + width - 1, y + height - 1};
@@ -73,7 +76,19 @@ inline void paint(lv_event_t* event)
     };
     if (slot == Slot::Menu)
     {
-        for (int y = -5; y <= 5; y += 5) stroke(box.x1 + 6, mid + y, 14, 2);
+        if (::ui::skin::console())
+        {
+            for (int i = 0; i < 5; ++i)
+            {
+                stroke(box.x1 + 5 + i, mid - 4 + i, 2, 2);
+                stroke(box.x1 + 5 + i, mid + 4 - i, 2, 2);
+            }
+            stroke(box.x1 + 12, mid + 4, 7, 2);
+        }
+        else
+        {
+            for (int y = -5; y <= 5; y += 5) stroke(box.x1 + 6, mid + y, 14, 2);
+        }
     }
     if (slot == Slot::Back || slot == Slot::Next)
     {
@@ -94,7 +109,7 @@ inline void paint(lv_event_t* event)
 } // namespace detail
 
 // Adopt an existing page button without replacing its label, action or group.
-inline void place(lv_obj_t* bar, lv_obj_t* button, Slot slot)
+inline void place(lv_obj_t* bar, lv_obj_t* button, lv_obj_t* label, Slot slot)
 {
     if (lv_obj_get_parent(button) != bar) lv_obj_set_parent(button, bar);
     lv_obj_remove_event_cb(button, detail::paint);
@@ -104,16 +119,16 @@ inline void place(lv_obj_t* bar, lv_obj_t* button, Slot slot)
     const bool right = slot == Slot::Menu || slot == Slot::Right;
     const int width = left || right ? 70 : 86;
     const int height = lv_obj_get_style_height(bar, LV_PART_MAIN);
-    const int inset = height >= 54 ? 8 : 2;
+    const int inset = height >= 52 ? (height - 44) / 2 : 2;
     lv_obj_set_pos(button, left ? 2 : right ? 168
                                             : 77,
                    inset);
-    lv_obj_set_size(button, width, height >= 54 ? height - 2 * inset : height - inset);
-    lv_obj_set_style_radius(button, 10, LV_PART_MAIN);
+    lv_obj_set_size(button, width, height >= 52 ? 44 : height - inset);
+    lv_obj_set_style_radius(button, ::ui::skin::console() ? 0 : 10, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(button, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
-    auto* label = lv_obj_get_child(button, 0);
+    lv_obj_set_user_data(button, label);
     const bool leading = slot == Slot::Back || slot == Slot::Menu;
     const bool trailing = slot == Slot::Next;
     lv_obj_set_width(label, width - (leading || trailing ? 22 : 4));
@@ -137,8 +152,9 @@ inline lv_obj_t* add(lv_obj_t* bar, Slot slot, const char* text, lv_event_cb_t c
         lv_group_remove_obj(button);
         lv_obj_remove_flag(button, LV_OBJ_FLAG_CLICK_FOCUSABLE);
     }
-    lv_label_set_text(lv_label_create(button), text);
-    place(bar, button, slot);
+    auto* label = lv_label_create(button);
+    lv_label_set_text(label, text);
+    place(bar, button, label, slot);
     if (clicked) lv_obj_add_event_cb(button, clicked, LV_EVENT_CLICKED, data);
     return button;
 }

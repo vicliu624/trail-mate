@@ -21,7 +21,8 @@ ProgressOverlayPresenter::~ProgressOverlayPresenter()
 
 void ProgressOverlayPresenter::show_or_update(const char* title,
                                               const char* detail,
-                                              int progress_percent)
+                                              int progress_percent,
+                                              ::ui::skin::Route route)
 {
     if (!active_)
     {
@@ -32,7 +33,7 @@ void ProgressOverlayPresenter::show_or_update(const char* title,
     {
         ::ui::widgets::busy_overlay::update(title, detail);
     }
-    ::ui::widgets::busy_overlay::set_progress(progress_percent);
+    ::ui::widgets::busy_overlay::set_progress(progress_percent, route);
     if (present_on_change_)
     {
         request_present();

@@ -1,6 +1,8 @@
 #if defined(ARDUINO_T_WATCH_S3)
 
 #include "ui/screens/chat_watch/chat_conversation_components_watch.h"
+#include "ui/support/queued_chat_action.h"
+#include "ui/theme/layout.h"
 
 #include "ui/localization.h"
 #include "ui/ui_theme.h"
@@ -160,6 +162,15 @@ ChatConversationScreen::ChatConversationScreen(lv_obj_t* parent, chat::Conversat
     guard_->alive = true;
 
     container_ = lv_obj_create(parent);
+    lv_obj_add_event_cb(
+        container_, [](lv_event_t* event)
+        {
+            auto* self = static_cast<ChatConversationScreen*>(lv_event_get_user_data(event));
+            ::ui::support::detach_chat_guard(self->guard_);
+            self->container_ = nullptr;
+            self->msg_list_ = self->action_bar_ = self->reply_btn_ = self->back_btn_ = nullptr;
+            self->messages_.clear(); },
+        LV_EVENT_DELETE, this);
     lv_obj_set_size(container_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(container_, ::ui::theme::page_bg(), 0);
     lv_obj_set_style_bg_opa(container_, LV_OPA_COVER, 0);
@@ -191,6 +202,18 @@ ChatConversationScreen::ChatConversationScreen(lv_obj_t* parent, chat::Conversat
     lv_obj_set_flex_flow(action_bar_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(action_bar_, LV_FLEX_ALIGN_SPACE_AROUND, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatConversation);
+    if (!plan.native())
+    {
+        // Watch keeps Reply and Back on one non-scrolling bar. Change its
+        // edge without reversing message history or covering touch targets.
+        lv_obj_set_style_pad_all(container_, 0, 0);
+        lv_obj_set_style_pad_row(container_, plan.gap(), 0);
+        lv_obj_set_flex_flow(container_, plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_grow(msg_list_, 1);
+        lv_obj_set_style_pad_bottom(msg_list_, 6, 0);
+    }
+
     reply_btn_ = lv_btn_create(action_bar_);
     lv_obj_set_size(reply_btn_, 100, kActionButtonHeight);
     lv_obj_set_style_bg_color(reply_btn_, ::ui::theme::accent(), LV_PART_MAIN);
@@ -219,20 +242,8 @@ ChatConversationScreen::ChatConversationScreen(lv_obj_t* parent, chat::Conversat
 
 ChatConversationScreen::~ChatConversationScreen()
 {
-    if (guard_)
-    {
-        guard_->alive = false;
-    }
-    if (container_)
-    {
-        lv_obj_del(container_);
-        container_ = nullptr;
-    }
-    if (guard_ && guard_->pending_async == 0)
-    {
-        delete guard_;
-    }
-    guard_ = nullptr;
+    if (container_) lv_obj_del(container_);
+    ::ui::support::detach_chat_guard(guard_);
 }
 
 void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row)
@@ -461,17 +472,13 @@ void ChatConversationScreen::schedule_action_async(ActionIntent intent)
     {
         return;
     }
-    auto* payload = new ActionPayload();
+    auto* payload = new (std::nothrow) ActionPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->action_cb = action_cb_;
     payload->user_data = action_cb_user_data_;
     payload->intent = intent;
-    guard_->pending_async++;
-    if (lv_async_call(async_action_cb, payload) != LV_RESULT_OK)
-    {
-        release_async_guard(payload->guard);
-        delete payload;
-    }
+    ::ui::support::queue_chat_action(async_action_cb, payload);
 }
 
 void ChatConversationScreen::schedule_back_async()
@@ -480,16 +487,12 @@ void ChatConversationScreen::schedule_back_async()
     {
         return;
     }
-    auto* payload = new BackPayload();
+    auto* payload = new (std::nothrow) BackPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->back_cb = back_cb_;
     payload->user_data = back_cb_user_data_;
-    guard_->pending_async++;
-    if (lv_async_call(async_back_cb, payload) != LV_RESULT_OK)
-    {
-        release_async_guard(payload->guard);
-        delete payload;
-    }
+    ::ui::support::queue_chat_action(async_back_cb, payload);
 }
 
 void ChatConversationScreen::action_event_cb(lv_event_t* e)
@@ -526,18 +529,7 @@ void ChatConversationScreen::back_event_cb(lv_event_t* e)
 
 void ChatConversationScreen::release_async_guard(LifetimeGuard* guard)
 {
-    if (!guard)
-    {
-        return;
-    }
-    if (guard->pending_async > 0)
-    {
-        guard->pending_async--;
-    }
-    if (!guard->alive && guard->pending_async == 0)
-    {
-        delete guard;
-    }
+    ::ui::support::release_chat_guard(guard);
 }
 
 void ChatConversationScreen::async_action_cb(void* user_data)

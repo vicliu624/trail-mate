@@ -7,6 +7,7 @@
 #include "ui/page/page_profile.h"
 #include "ui/screens/gps/gps_page_runtime.h"
 #include "ui/support/card_location.h"
+#include "ui/theme/layout.h"
 #include "ui/widgets/top_bar.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 #include "ui_presentation/geocaching/local_map_overlay.h"
@@ -40,6 +41,17 @@ struct Editor
     bool deleting = false, delete_confirmation = false;
     bool archiving = false, archive_reload = false;
 };
+struct ListWidgets
+{
+    lv_obj_t* row;
+    lv_obj_t* summary[3];
+};
+
+struct DetailWidgets
+{
+    lv_obj_t *heading, *description, *hint_card, *hint, *metadata, *remove, *archive;
+};
+
 struct PageState
 {
     ::platform::ui::PsramUiLease memory_lease;
@@ -50,19 +62,23 @@ struct PageState
     const ::ui::page::Host* host = nullptr;
     lv_obj_t *root = nullptr, *list = nullptr, *status = nullptr;
     lv_obj_t *refresh = nullptr, *previous = nullptr, *next = nullptr, *range = nullptr;
-    lv_obj_t* detail_archive = nullptr;
+    lv_obj_t* tab_bar = nullptr;
+    // Only one view occupies the list container. Reset its bindings on each transition.
+    union
+    {
+        ListWidgets browse{};
+        DetailWidgets detail;
+    };
     std::array<lv_obj_t*, 3> tabs{};
-    std::array<lv_obj_t*, kVisibleRows> rows{};
-    std::array<std::array<uint8_t, 32>, kVisibleRows> row_ids{};
     lv_group_t *group = nullptr, *previous_group = nullptr;
     lv_timer_t* timer = nullptr;
     ::ui::geocaching::Source* rendered_source = nullptr;
-    size_t offset = 0, rendered_offset = 0, row_count = 0, window = kVisibleRows;
+    size_t offset = 0, rendered_offset = 0, row_count = 0;
     size_t detail_index = 0;
     uint64_t detail_generation = 0;
     uint8_t detail_status = 255;
     Section section = Section::Discover, rendered_section = Section::Discover;
-    std::array<uint8_t, 32> detail_id{}, detail_hash{};
+    std::array<uint8_t, 32> selected_id{}, detail_hash{};
     bool valid = false, details = false;
     bool detail_delete_confirmation = false, detail_deleting = false;
     bool archive_confirmation = false, detail_archiving = false;
@@ -105,6 +121,15 @@ void updateEditorLocation()
     else lv_label_set_text(editor.fields[2], "No location selected");
 }
 
+// The paused refresh timer belongs to this visit. Reuse it after the
+// current input event, even when LVGL cannot allocate an async payload.
+void requestMapReturn(void*)
+{
+    if (!page || !page->timer || !map_visit) return;
+    lv_timer_resume(page->timer);
+    lv_timer_ready(page->timer);
+}
+
 void returnFromMap(void*)
 {
     if (!map_visit) return;
@@ -143,7 +168,7 @@ void returnFromMap(void*)
 
 void openLocationMap(void*)
 {
-    if (!page || !page->editor || map_visit || page->editor->saving || page->editor->loading || page->editor->public_confirmation) return;
+    if (!page || !page->timer || !page->editor || map_visit || page->editor->saving || page->editor->loading || page->editor->public_confirmation) return;
     map_visit = ::platform::memory::createPsram<MapVisit>();
     if (!map_visit)
     {
@@ -156,8 +181,7 @@ void openLocationMap(void*)
     map_visit->location.initial_viewport.center_lat = input.latitude_e7 / 10000000.0;
     map_visit->location.initial_viewport.center_lon = input.longitude_e7 / 10000000.0;
     map_visit->parent = lv_obj_get_parent(page->root);
-    map_visit->host.request_exit = [](void*)
-    { lv_async_call_cancel(returnFromMap, nullptr); lv_async_call(returnFromMap, nullptr); };
+    map_visit->host.request_exit = requestMapReturn;
     lv_obj_add_flag(page->root, LV_OBJ_FLAG_HIDDEN);
     if (page->timer) lv_timer_pause(page->timer);
     for (auto* indev = lv_indev_get_next(nullptr); indev; indev = lv_indev_get_next(indev)) lv_indev_wait_release(indev);
@@ -171,7 +195,7 @@ void openLocationMap(void*)
 
 bool openMap(const ::ui::geocaching::Item& item)
 {
-    if (!page || map_visit || !item.downloaded) return false;
+    if (!page || !page->timer || map_visit || !item.downloaded) return false;
     map_visit = ::platform::memory::createPsram<MapVisit>();
     if (!map_visit) return false;
     map_visit->target.latitude_e7 = item.latitude_e7;
@@ -217,13 +241,11 @@ bool openMap(const ::ui::geocaching::Item& item)
             page->snapshot.generation = visit.overlay_generation;
             showDetails(selected, id - 1);
         }
-        lv_async_call_cancel(returnFromMap, nullptr);
-        lv_async_call(returnFromMap, nullptr);
+        requestMapReturn(nullptr);
     };
     std::snprintf(map_visit->target.name, sizeof(map_visit->target.name), "%s", item.name.data());
     map_visit->parent = lv_obj_get_parent(page->root);
-    map_visit->host.request_exit = [](void*)
-    { lv_async_call_cancel(returnFromMap, nullptr); lv_async_call(returnFromMap, nullptr); };
+    map_visit->host.request_exit = requestMapReturn;
     lv_obj_add_flag(page->root, LV_OBJ_FLAG_HIDDEN);
     if (page->timer) lv_timer_pause(page->timer);
     if (::gps::ui::runtime::enter_target(&map_visit->host, map_visit->parent, map_visit->target)) return true;
@@ -251,7 +273,7 @@ void keyEvent(lv_event_t* event)
               (lv_indev_active() && lv_indev_get_type(lv_indev_active()) == LV_INDEV_TYPE_KEYPAD &&
                (lv_obj_check_type(lv_event_get_target_obj(event), &lv_textarea_class) ||
                 lv_obj_check_type(lv_event_get_target_obj(event), &lv_dropdown_class))))) return;
-    else if (!page->details && !page->editor && lv_event_get_target(event) == page->rows[0] &&
+    else if (!page->details && !page->editor && lv_event_get_target(event) == page->browse.row &&
              (key == LV_KEY_DOWN || key == LV_KEY_RIGHT || key == LV_KEY_UP || key == LV_KEY_LEFT))
     {
         auto* target = key == LV_KEY_DOWN || key == LV_KEY_RIGHT ? page->next : page->previous;
@@ -291,26 +313,31 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_coord_t height)
     lv_obj_set_style_opa(object, LV_OPA_50, LV_STATE_DISABLED);
     lv_obj_set_height(object, height);
     auto* label = lv_label_create(object);
+    lv_obj_set_user_data(object, label);
     lv_label_set_text(label, text);
     lv_obj_center(label);
     addFocusable(object);
     return object;
 }
+lv_obj_t* buttonLabel(lv_obj_t* object)
+{
+    return static_cast<lv_obj_t*>(lv_obj_get_user_data(object));
+}
 void refreshDetailText()
 {
     if (!page || !page->details || !source) return;
     source->readDetail(
-        page->detail_id, page->detail_hash,
+        page->selected_id, page->detail_hash,
         [](const ::ui::geocaching::DetailView& view, void*)
         {
             auto& p = *page;
             const auto status = static_cast<uint8_t>(view.status);
             if (p.detail_status == status) return;
             p.detail_status = status;
-            if (p.detail_archive && view.can_archive) lv_obj_remove_flag(p.detail_archive, LV_OBJ_FLAG_HIDDEN);
-            auto* description = lv_obj_get_child(lv_obj_get_child(p.list, 1), 1);
-            auto* hint_card = lv_obj_get_child(p.list, 2);
-            auto* hint = lv_obj_get_child(hint_card, 1);
+            if (p.detail.archive && view.can_archive) lv_obj_remove_flag(p.detail.archive, LV_OBJ_FLAG_HIDDEN);
+            auto* description = p.detail.description;
+            auto* hint_card = p.detail.hint_card;
+            auto* hint = p.detail.hint;
             if (view.status == ::ui::geocaching::DetailStatus::Ready)
             {
                 lv_label_set_text_fmt(description, "%.*s", int(view.description.size()), view.description.empty() ? "" : view.description.data());
@@ -335,7 +362,7 @@ void updateListControls(PageState& p)
                           static_cast<unsigned long>(p.row_count ? p.offset + 1 : 0),
                           static_cast<unsigned long>(p.snapshot.count), p.snapshot.has_more ? "+" : "");
     setEnabled(p.refresh, p.section == Section::Published ? p.snapshot.can_create : p.snapshot.can_refresh);
-    lv_label_set_text(lv_obj_get_child(p.refresh, 0), p.section == Section::Published ? "New" : "Refresh");
+    lv_label_set_text(buttonLabel(p.refresh), p.section == Section::Published ? "New" : "Refresh");
     setEnabled(p.previous, p.offset != 0);
     setEnabled(p.next, (p.offset + p.row_count < p.snapshot.count || p.snapshot.has_more) && p.row_count != 0 && p.valid);
 }
@@ -380,7 +407,7 @@ void refreshView()
         if (!editor.confirming && !editor.public_confirmation && !editor.saving && editor.input.generation)
         {
             lv_obj_remove_flag(page->previous, LV_OBJ_FLAG_HIDDEN);
-            lv_label_set_text(lv_obj_get_child(page->previous, 0), editor.input.state == 2 ? "Archive" : "Publish");
+            lv_label_set_text(buttonLabel(page->previous), editor.input.state == 2 ? "Archive" : "Publish");
             if (lv_obj_has_state(page->previous, LV_STATE_DISABLED) != editor.dirty) setEnabled(page->previous, !editor.dirty);
         }
         if (editor.saving && source)
@@ -414,22 +441,22 @@ void refreshView()
         if (!source) return;
         if (page->detail_archiving)
         {
-            const auto result = source->archiveStatus(page->detail_id);
+            const auto result = source->archiveStatus(page->selected_id);
             if (result == ::ui::geocaching::DraftSaveStatus::Pending) return;
             page->detail_archiving = false;
-            lv_label_set_text(lv_obj_get_child(page->detail_archive, 0), result == ::ui::geocaching::DraftSaveStatus::Saved ? "Archived; directory confirmed" : "Archive unconfirmed; retry");
-            setEnabled(page->detail_archive, result != ::ui::geocaching::DraftSaveStatus::Saved);
+            lv_label_set_text(buttonLabel(page->detail.archive), result == ::ui::geocaching::DraftSaveStatus::Saved ? "Archived; directory confirmed" : "Archive unconfirmed; retry");
+            setEnabled(page->detail.archive, result != ::ui::geocaching::DraftSaveStatus::Saved);
             if (result == ::ui::geocaching::DraftSaveStatus::Failed)
                 source->readDetail(
-                    page->detail_id, page->detail_hash, [](const ::ui::geocaching::DetailView& view, void*)
+                    page->selected_id, page->detail_hash, [](const ::ui::geocaching::DetailView& view, void*)
                     {
-                    if (!view.archive_error.empty()) lv_label_set_text_fmt(lv_obj_get_child(page->detail_archive, 0), "Archive: %.*s", int(view.archive_error.size()), view.archive_error.data()); },
+                    if (!view.archive_error.empty()) lv_label_set_text_fmt(buttonLabel(page->detail.archive), "Archive: %.*s", int(view.archive_error.size()), view.archive_error.data()); },
                     nullptr);
             return;
         }
         if (page->detail_deleting)
         {
-            const auto result = source->downloadedRemovalStatus(page->detail_id, page->detail_hash);
+            const auto result = source->downloadedRemovalStatus(page->selected_id, page->detail_hash);
             if (result == ::ui::geocaching::DraftSaveStatus::Pending) return;
             page->detail_deleting = false;
             if (result == ::ui::geocaching::DraftSaveStatus::Saved)
@@ -437,9 +464,9 @@ void refreshView()
                 closeDetails();
                 return;
             }
-            auto* action = lv_obj_get_child(page->list, 4);
+            auto* action = page->detail.remove;
             setEnabled(action, true);
-            lv_label_set_text(lv_obj_get_child(action, 0), "Delete failed; retry");
+            lv_label_set_text(buttonLabel(action), "Delete failed; retry");
             return;
         }
         refreshDetailText();
@@ -449,14 +476,14 @@ void refreshView()
         if (current.generation == page->detail_generation) return;
         ::ui::geocaching::Item item;
         const bool same = source->item(page->section, page->detail_index, current.generation, item) &&
-                          item.id == page->detail_id && item.revision_hash == page->detail_hash;
+                          item.id == page->selected_id && item.revision_hash == page->detail_hash;
         lv_label_set_text(page->status, current.status.data());
         if (same)
         {
-            lv_label_set_text(lv_obj_get_child(lv_obj_get_child(page->list, 3), 1), item.detail.data());
-            lv_label_set_text(lv_obj_get_child(lv_obj_get_child(page->list, 0), 0), item.downloaded ? "GEOCACHE  /  SAVED OFFLINE" : "GEOCACHE");
+            lv_label_set_text(page->detail.metadata, item.detail.data());
+            lv_label_set_text(page->detail.heading, item.downloaded ? "GEOCACHE  /  SAVED OFFLINE" : "GEOCACHE");
         }
-        lv_label_set_text(lv_obj_get_child(page->next, 0), same && item.downloaded ? "Open map" : "Save offline");
+        lv_label_set_text(buttonLabel(page->next), same && item.downloaded ? "Open map" : "Save offline");
         setEnabled(page->next, same && (item.can_download || item.downloaded));
         page->detail_generation = current.generation;
         return;
@@ -468,14 +495,8 @@ void refreshView()
     for (auto* object = focused; object; object = lv_obj_get_parent(object))
         if (object == p.list) focus_survives = false;
     std::array<uint8_t, 32> focused_id{};
-    bool focused_row = false;
-    for (size_t i = 0; i < p.row_count; ++i)
-        if (focused == p.rows[i])
-        {
-            focused_id = p.row_ids[i];
-            focused_row = true;
-            break;
-        }
+    const bool focused_row = p.row_count && focused == p.browse.row;
+    if (focused_row) focused_id = p.selected_id;
     ::ui::geocaching::Snapshot current;
     if (source) source->snapshot(p.section, current);
     else std::snprintf(current.status.data(), current.status.size(), "Geocaching service unavailable");
@@ -485,14 +506,14 @@ void refreshView()
                                   p.snapshot.has_more != current.has_more || std::strcmp(p.snapshot.status.data(), current.status.data());
     const auto old_count = p.snapshot.count;
     p.snapshot = current;
-    if (p.offset >= p.snapshot.count) p.offset = p.snapshot.count ? ((p.snapshot.count - 1) / p.window) * p.window : 0;
-    if (source) source->requestWindow(p.section, p.offset, p.window);
+    if (p.offset >= p.snapshot.count) p.offset = p.snapshot.count ? ((p.snapshot.count - 1) / kVisibleRows) * kVisibleRows : 0;
+    if (source) source->requestWindow(p.section, p.offset, kVisibleRows);
     if (p.valid && p.rendered_source == source && p.rendered_section == p.section &&
         p.rendered_offset == p.offset && old_generation == p.snapshot.generation && old_count == p.snapshot.count)
     {
         if (p.row_count && p.location)
             ::ui::support::updateCardLocation(p.location, p.location->valid, p.location->latitude, p.location->longitude,
-                                              lv_obj_get_child(p.rows[0], 2), lv_obj_get_child(p.rows[0], 1));
+                                              p.browse.summary[1], p.browse.summary[0]);
         if (controls_changed) updateListControls(p);
         return;
     }
@@ -505,10 +526,10 @@ void refreshView()
         if (i == static_cast<size_t>(p.section)) lv_obj_add_state(p.tabs[i], LV_STATE_CHECKED);
         else lv_obj_remove_state(p.tabs[i], LV_STATE_CHECKED);
     }
-    if (!p.rows[0])
+    if (!p.browse.row)
     {
         lv_obj_clean(p.list);
-        auto* row = p.rows[0] = button(p.list, "", 0);
+        auto* row = p.browse.row = button(p.list, "", 0);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_flex_grow(row, 1);
         lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -519,7 +540,7 @@ void refreshView()
         lv_obj_set_style_border_color(row, lv_color_hex(0xE7C98F), 0);
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_radius(row, 10, 0);
-        auto* label = lv_obj_get_child(row, 0);
+        auto* label = buttonLabel(row);
         lv_obj_set_width(label, LV_PCT(100));
         lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_body_font(), 0);
@@ -530,7 +551,7 @@ void refreshView()
         lv_obj_set_style_pad_all(label, 4, 0);
         for (unsigned i = 0; i < 3; ++i)
         {
-            auto* summary = lv_label_create(row);
+            auto* summary = p.browse.summary[i] = lv_label_create(row);
             lv_obj_set_width(summary, LV_PCT(100));
             lv_label_set_long_mode(summary, LV_LABEL_LONG_DOT);
             lv_obj_set_style_text_font(summary, ::ui::page_profile::resolve_caption_font(), 0);
@@ -549,7 +570,7 @@ void refreshView()
             ::ui::geocaching::Item selected;
             if (page->row_count && page->valid &&
                 source->item(page->section, page->offset, page->snapshot.generation, selected) &&
-                selected.id == page->row_ids[0])
+                selected.id == page->selected_id)
             { const auto index = page->offset; source->open(selected, page->snapshot.generation); if (page) showDetails(selected, index); }
             else { page->valid = false; refreshView(); } },
             LV_EVENT_CLICKED, nullptr);
@@ -572,12 +593,12 @@ void refreshView()
         if (source && source->item(p.section, p.offset, p.snapshot.generation, item))
         {
             p.row_count = 1;
-            p.row_ids[0] = item.id;
-            auto* card = p.rows[0];
-            lv_label_set_text(lv_obj_get_child(card, 0), item.name.data());
+            p.selected_id = item.id;
+            auto* card = p.browse.row;
+            lv_label_set_text(buttonLabel(card), item.name.data());
             ::ui::support::updateCardLocation(p.location, item.has_coordinates, item.latitude_e7 / 10000000.0, item.longitude_e7 / 10000000.0,
-                                              lv_obj_get_child(card, 2), lv_obj_get_child(card, 1));
-            auto* status = lv_obj_get_child(card, 3);
+                                              p.browse.summary[1], p.browse.summary[0]);
+            auto* status = p.browse.summary[2];
             if (item.is_draft && item.publication_revision)
                 lv_label_set_text_fmt(status, "v%lu | %s", static_cast<unsigned long>(item.publication_revision),
                                       item.publication_confirmed ? "Directory confirmed" : "Unconfirmed");
@@ -586,12 +607,12 @@ void refreshView()
         }
         else p.valid = false;
     }
-    setEnabled(p.rows[0], p.row_count && p.valid);
+    setEnabled(p.browse.row, p.row_count && p.valid);
     if (!p.row_count)
     {
-        lv_label_set_text(lv_obj_get_child(p.rows[0], 0), p.snapshot.busy || !p.valid ? "Loading caches..." : source ? "No caches in this view"
-                                                                                                                     : "No cached items");
-        for (unsigned i = 1; i < 4; ++i) lv_label_set_text(lv_obj_get_child(p.rows[0], i), "");
+        lv_label_set_text(buttonLabel(p.browse.row), p.snapshot.busy || !p.valid ? "Loading caches..." : source ? "No caches in this view"
+                                                                                                                : "No cached items");
+        for (auto* summary : p.browse.summary) lv_label_set_text(summary, "");
     }
     updateListControls(p);
     if (p.group)
@@ -599,8 +620,7 @@ void refreshView()
         if (focused_row)
         {
             auto* restore = p.tabs[static_cast<size_t>(p.section)];
-            for (size_t i = 0; i < p.row_count; ++i)
-                if (p.row_ids[i] == focused_id) restore = p.rows[i];
+            if (p.row_count && p.selected_id == focused_id) restore = p.browse.row;
             lv_group_focus_obj(restore);
         }
         else if (focus_survives && !lv_obj_has_state(focused, LV_STATE_DISABLED)) lv_group_focus_obj(focused);
@@ -611,12 +631,12 @@ void closeDetails()
 {
     if (!page) return;
     if (page->details && source) source->closeDetail();
+    if (page->details) page->browse = ListWidgets{};
     page->details = false;
     page->detail_delete_confirmation = page->detail_deleting = false;
-    page->detail_archive = nullptr;
     page->archive_confirmation = page->detail_archiving = false;
     page->valid = false;
-    lv_obj_remove_flag(lv_obj_get_parent(page->tabs[0]), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(page->tab_bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(page->status, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_pad_all(page->list, 3, 0);
     lv_obj_set_style_pad_row(page->list, 3, 0);
@@ -626,12 +646,12 @@ void closeDetails()
     lv_obj_remove_local_style_prop(page->next, LV_STYLE_BORDER_COLOR, 0);
     lv_obj_remove_flag(page->previous, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_width(page->next, ::ui::page_profile::current().control_button_height);
-    lv_label_set_text(lv_obj_get_child(page->next, 0), LV_SYMBOL_RIGHT);
+    lv_label_set_text(buttonLabel(page->next), LV_SYMBOL_RIGHT);
     lv_obj_remove_flag(page->list, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_scroll_to_y(page->list, 0, LV_ANIM_OFF);
     refreshView();
 }
-lv_obj_t* detailCard(lv_obj_t* parent, const char* heading, bool highlighted = false)
+lv_obj_t* detailCard(lv_obj_t* parent, const char* heading, bool highlighted = false, lv_obj_t** heading_out = nullptr)
 {
     auto* card = lv_obj_create(parent);
     lv_obj_remove_style_all(card);
@@ -648,6 +668,7 @@ lv_obj_t* detailCard(lv_obj_t* parent, const char* heading, bool highlighted = f
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     auto* label = lv_label_create(card);
     lv_obj_set_width(label, LV_PCT(100));
+    if (heading_out) *heading_out = label;
     lv_label_set_text(label, heading);
     lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_caption_font(), 0);
     lv_obj_set_style_text_letter_space(label, 1, 0);
@@ -676,19 +697,19 @@ void showDetails(const ::ui::geocaching::Item& item, size_t index)
     p.detail_status = 255;
     p.detail_index = index;
     p.detail_generation = p.snapshot.generation;
-    p.detail_id = item.id;
+    p.selected_id = item.id;
     p.detail_hash = item.revision_hash;
     p.detail_delete_confirmation = p.detail_deleting = false;
     p.archive_confirmation = p.detail_archiving = false;
     lv_obj_clean(p.list);
-    p.rows.fill(nullptr);
+    p.detail = DetailWidgets{};
     p.row_count = 0;
-    lv_obj_add_flag(lv_obj_get_parent(p.tabs[0]), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(p.tab_bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(p.status, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_pad_all(p.list, 8, 0);
     lv_obj_set_style_pad_row(p.list, 8, 0);
     lv_obj_add_flag(p.list, LV_OBJ_FLAG_SCROLLABLE);
-    auto* hero = detailCard(p.list, item.downloaded ? "GEOCACHE  /  SAVED OFFLINE" : "GEOCACHE");
+    auto* hero = detailCard(p.list, item.downloaded ? "GEOCACHE  /  SAVED OFFLINE" : "GEOCACHE", false, &p.detail.heading);
     lv_obj_set_style_border_side(hero, LV_BORDER_SIDE_LEFT, 0);
     lv_obj_set_style_border_width(hero, 3, 0);
     lv_obj_set_style_border_color(hero, lv_color_hex(0x567A52), 0);
@@ -698,19 +719,19 @@ void showDetails(const ::ui::geocaching::Item& item, size_t index)
 #else
     lv_obj_set_style_text_font(title, ::ui::page_profile::resolve_title_font(), 0);
 #endif
-    detailBody(detailCard(p.list, "ABOUT THIS CACHE"), "Loading details...");
-    auto* hint = detailCard(p.list, LV_SYMBOL_EYE_OPEN "  HINT", true);
-    detailBody(hint, "");
+    p.detail.description = detailBody(detailCard(p.list, "ABOUT THIS CACHE"), "Loading details...");
+    auto* hint = p.detail.hint_card = detailCard(p.list, LV_SYMBOL_EYE_OPEN "  HINT", true);
+    p.detail.hint = detailBody(hint, "");
     lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
-    auto* metadata = detailBody(detailCard(p.list, "LOCATION & DETAILS"), item.detail.data());
+    auto* metadata = p.detail.metadata = detailBody(detailCard(p.list, "LOCATION & DETAILS"), item.detail.data());
     lv_obj_set_style_text_font(metadata, ::ui::page_profile::resolve_caption_font(), 0);
     lv_obj_set_style_text_color(metadata, lv_color_hex(::ui::theme::widgets::kTextMuted), 0);
     if (item.downloaded)
     {
-        auto* remove = button(p.list, "Delete local copy", ::ui::page_profile::current().control_button_height);
+        auto* remove = p.detail.remove = button(p.list, "Delete local copy", ::ui::page_profile::current().control_button_height);
         lv_obj_set_width(remove, LV_PCT(100));
         lv_obj_set_height(remove, LV_SIZE_CONTENT);
-        auto* label = lv_obj_get_child(remove, 0);
+        auto* label = buttonLabel(remove);
         lv_label_set_text(label, "Delete local copy");
         lv_obj_set_width(label, LV_PCT(100));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
@@ -723,57 +744,57 @@ void showDetails(const ::ui::geocaching::Item& item, size_t index)
             if (!page->detail_delete_confirmation)
             {
                 page->detail_delete_confirmation = true;
-                lv_label_set_text(lv_obj_get_child(button, 0), "Confirm local delete");
+                lv_label_set_text(buttonLabel(button), "Confirm local delete");
                 return;
             }
             ::ui::geocaching::Item selected;
-            selected.id = page->detail_id;
+            selected.id = page->selected_id;
             selected.revision_hash = page->detail_hash;
             selected.downloaded = true;
             if (!source->removeDownloaded(selected))
             {
-                lv_label_set_text(lv_obj_get_child(button, 0), "Busy; retry local delete");
+                lv_label_set_text(buttonLabel(button), "Busy; retry local delete");
                 return;
             }
             page->detail_deleting = true;
-            lv_label_set_text(lv_obj_get_child(button, 0), "Deleting local copy...");
+            lv_label_set_text(buttonLabel(button), "Deleting local copy...");
             setEnabled(button, false);
             setEnabled(page->next, false); },
             LV_EVENT_CLICKED, nullptr);
     }
-    p.detail_archive = button(p.list, "Archive public cache", ::ui::page_profile::current().control_button_height);
-    lv_obj_set_width(p.detail_archive, LV_PCT(100));
-    lv_obj_set_height(p.detail_archive, LV_SIZE_CONTENT);
-    auto* archive_label = lv_obj_get_child(p.detail_archive, 0);
+    p.detail.archive = button(p.list, "Archive public cache", ::ui::page_profile::current().control_button_height);
+    lv_obj_set_width(p.detail.archive, LV_PCT(100));
+    lv_obj_set_height(p.detail.archive, LV_SIZE_CONTENT);
+    auto* archive_label = buttonLabel(p.detail.archive);
     lv_label_set_text(archive_label, "Archive public cache");
     lv_obj_set_width(archive_label, LV_PCT(100));
     lv_obj_set_style_text_align(archive_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_add_flag(p.detail_archive, LV_OBJ_FLAG_HIDDEN);
-    if (p.group) lv_group_add_obj(p.group, p.detail_archive);
+    lv_obj_add_flag(p.detail.archive, LV_OBJ_FLAG_HIDDEN);
+    if (p.group) lv_group_add_obj(p.group, p.detail.archive);
     lv_obj_add_event_cb(
-        p.detail_archive, [](lv_event_t*)
+        p.detail.archive, [](lv_event_t*)
         {
         if (!page || !source || page->detail_archiving || page->detail_deleting) return;
         if (!page->archive_confirmation)
         {
             page->archive_confirmation = true;
-            lv_label_set_text(lv_obj_get_child(page->detail_archive, 0), "Confirm public archive");
+            lv_label_set_text(buttonLabel(page->detail.archive), "Confirm public archive");
             return;
         }
-        if (!source->archiveCache(page->detail_id, page->detail_hash))
+        if (!source->archiveCache(page->selected_id, page->detail_hash))
         {
-            lv_label_set_text(lv_obj_get_child(page->detail_archive, 0), "Archive unavailable; retry");
+            lv_label_set_text(buttonLabel(page->detail.archive), "Archive unavailable; retry");
             return;
         }
         page->detail_archiving = true;
-        setEnabled(page->detail_archive, false);
-        lv_label_set_text(lv_obj_get_child(page->detail_archive, 0), "Awaiting directory confirmation..."); },
+        setEnabled(page->detail.archive, false);
+        lv_label_set_text(buttonLabel(page->detail.archive), "Awaiting directory confirmation..."); },
         LV_EVENT_CLICKED, nullptr);
     refreshDetailText();
     lv_obj_scroll_to_y(p.list, 0, LV_ANIM_OFF);
     lv_label_set_text(p.range, "Scroll " LV_SYMBOL_DOWN);
     lv_obj_set_style_text_font(p.range, ::ui::page_profile::resolve_caption_font(), 0);
-    lv_label_set_text(lv_obj_get_child(p.refresh, 0), "Back");
+    lv_label_set_text(buttonLabel(p.refresh), "Back");
     setEnabled(p.refresh, true);
     setEnabled(p.previous, false);
     lv_obj_add_flag(p.previous, LV_OBJ_FLAG_HIDDEN);
@@ -781,7 +802,7 @@ void showDetails(const ::ui::geocaching::Item& item, size_t index)
     lv_obj_set_style_bg_color(p.next, lv_color_hex(0x45694D), 0);
     lv_obj_set_style_border_color(p.next, lv_color_hex(0x45694D), 0);
     lv_obj_set_style_text_color(p.next, lv_color_hex(0xFFFFFF), 0);
-    lv_label_set_text(lv_obj_get_child(p.next, 0), item.downloaded ? "Open map" : "Save offline");
+    lv_label_set_text(buttonLabel(p.next), item.downloaded ? "Open map" : "Save offline");
     setEnabled(p.next, item.can_download || item.downloaded);
     if (p.group) lv_group_focus_obj(p.topbar.back_btn);
 }
@@ -825,7 +846,7 @@ void closeEditor()
     page->location = nullptr;
     for (auto* tab : page->tabs) setEnabled(tab, true);
     lv_obj_set_width(page->previous, ::ui::page_profile::current().control_button_height);
-    lv_label_set_text(lv_obj_get_child(page->previous, 0), LV_SYMBOL_LEFT);
+    lv_label_set_text(buttonLabel(page->previous), LV_SYMBOL_LEFT);
     closeDetails();
 }
 
@@ -840,8 +861,8 @@ void editorBack()
         editor.publication_notice = nullptr;
         for (auto* field : editor.fields) lv_obj_remove_state(field, LV_STATE_DISABLED);
         lv_obj_remove_state(editor.container, LV_STATE_DISABLED);
-        lv_label_set_text(lv_obj_get_child(page->refresh, 0), "Back");
-        lv_label_set_text(lv_obj_get_child(page->next, 0), "Save");
+        lv_label_set_text(buttonLabel(page->refresh), "Back");
+        lv_label_set_text(buttonLabel(page->next), "Save");
         lv_label_set_text(page->status, "Editing local draft");
         refreshView();
         return;
@@ -857,9 +878,9 @@ void editorBack()
         return;
     }
     editor.confirming = !editor.confirming;
-    lv_label_set_text(lv_obj_get_child(page->previous, 0), "Discard");
+    lv_label_set_text(buttonLabel(page->previous), "Discard");
     lv_label_set_text(page->status, editor.confirming ? "Unsaved edits: save, discard or keep editing" : "Editing local draft");
-    lv_label_set_text(lv_obj_get_child(page->refresh, 0), editor.confirming ? "Keep" : "Back");
+    lv_label_set_text(buttonLabel(page->refresh), editor.confirming ? "Keep" : "Back");
     if (editor.confirming) lv_obj_remove_flag(page->previous, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(page->previous, LV_OBJ_FLAG_HIDDEN);
     setEnabled(page->previous, editor.confirming);
@@ -902,8 +923,8 @@ void previewPublication()
     lv_obj_add_state(editor.container, LV_STATE_DISABLED);
     lv_obj_scroll_to_y(page->list, 0, LV_ANIM_OFF);
     lv_label_set_text(page->status, "Review author and saved fields before publishing");
-    lv_label_set_text(lv_obj_get_child(page->refresh, 0), "Cancel");
-    lv_label_set_text(lv_obj_get_child(page->next, 0), editor.input.state == 2 ? "Confirm archive" : "Publish");
+    lv_label_set_text(buttonLabel(page->refresh), "Cancel");
+    lv_label_set_text(buttonLabel(page->next), editor.input.state == 2 ? "Confirm archive" : "Publish");
     setEnabled(page->previous, false);
     lv_obj_add_flag(page->previous, LV_OBJ_FLAG_HIDDEN);
     if (page->group) lv_group_focus_obj(page->refresh);
@@ -957,7 +978,7 @@ void openEditor(const ::ui::geocaching::Item* item)
     {
         page->details = false;
         page->row_count = 0;
-        page->rows.fill(nullptr);
+        page->browse = ListWidgets{};
         lv_obj_clean(page->list);
         lv_obj_add_flag(page->list, LV_OBJ_FLAG_SCROLLABLE);
         const char* names[] = {"Name", "Location", "Selected position", "Description", "Hint", "Difficulty (1-5)", "Terrain (1-5)"};
@@ -973,7 +994,10 @@ void openEditor(const ::ui::geocaching::Item* item)
                 lv_obj_set_width(pick, LV_PCT(100));
                 lv_obj_add_event_cb(
                     pick, [](lv_event_t*)
-                    { lv_async_call_cancel(openLocationMap, nullptr); lv_async_call(openLocationMap, nullptr); },
+                    {
+                        if (!page || !page->timer || map_visit) return;
+                        lv_timer_set_user_data(page->timer, page);
+                        lv_timer_ready(page->timer); },
                     LV_EVENT_CLICKED, nullptr);
                 continue;
             }
@@ -1052,7 +1076,7 @@ void openEditor(const ::ui::geocaching::Item* item)
                 if (!page || !page->editor || page->editor->saving) return;
                 auto& e = *page->editor;
                 e.delete_confirmation = false;
-                lv_label_set_text(lv_obj_get_child(e.remove, 0), "Delete local cache");
+                lv_label_set_text(buttonLabel(e.remove), "Delete local cache");
                 lv_obj_add_flag(e.cancel_remove, LV_OBJ_FLAG_HIDDEN); },
                 LV_EVENT_CLICKED, nullptr);
             lv_obj_add_event_cb(
@@ -1064,7 +1088,7 @@ void openEditor(const ::ui::geocaching::Item* item)
                 if (!e.delete_confirmation)
                 {
                     e.delete_confirmation = true;
-                    lv_label_set_text(lv_obj_get_child(e.remove, 0), "Confirm local delete");
+                    lv_label_set_text(buttonLabel(e.remove), "Confirm local delete");
                     lv_obj_remove_flag(e.cancel_remove, LV_OBJ_FLAG_HIDDEN);
                     return;
                 }
@@ -1129,7 +1153,7 @@ void openEditor(const ::ui::geocaching::Item* item)
             setEnabled(page->previous, false);
             setEnabled(page->next, false);
             setEnabled(page->refresh, true);
-            lv_label_set_text(lv_obj_get_child(page->refresh, 0), "Back");
+            lv_label_set_text(buttonLabel(page->refresh), "Back");
             lv_label_set_text(page->status, "Loading local draft...");
             if (page->group) lv_group_focus_obj(page->topbar.back_btn);
             lv_obj_scroll_to_y(page->list, 0, LV_ANIM_OFF);
@@ -1150,13 +1174,13 @@ void openEditor(const ::ui::geocaching::Item* item)
     for (auto* tab : page->tabs) setEnabled(tab, false);
     lv_label_set_text(page->status, item && item->detail[0] ? item->detail.data() : "Editing local draft");
     lv_label_set_text(page->range, "Draft");
-    lv_label_set_text(lv_obj_get_child(page->refresh, 0), "Back");
+    lv_label_set_text(buttonLabel(page->refresh), "Back");
     setEnabled(page->refresh, true);
-    lv_label_set_text(lv_obj_get_child(page->previous, 0), "Discard");
+    lv_label_set_text(buttonLabel(page->previous), "Discard");
     lv_obj_set_width(page->previous, ::ui::page_profile::current().control_button_min_width);
     setEnabled(page->previous, false);
     lv_obj_add_flag(page->previous, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text(lv_obj_get_child(page->next, 0), "Save");
+    lv_label_set_text(buttonLabel(page->next), "Save");
     lv_obj_set_width(page->next, ::ui::page_profile::current().control_button_min_width);
     setEnabled(page->next, true);
     if (page->group) lv_group_focus_obj(editor.fields[0]);
@@ -1221,7 +1245,8 @@ void enter(void* user_data, lv_obj_t* parent)
     lv_obj_set_style_bg_color(p.root, lv_color_hex(::ui::theme::widgets::kSurfaceBg), 0);
     lv_obj_set_style_text_color(p.root, lv_color_hex(::ui::theme::widgets::kTextPrimary), 0);
     lv_obj_set_style_text_font(p.root, ::ui::page_profile::resolve_body_font(), 0);
-    lv_obj_set_style_pad_row(p.root, profile.top_content_gap, 0);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Geocaching);
+    lv_obj_set_style_pad_row(p.root, plan.native() ? profile.top_content_gap : plan.gap(), 0);
     lv_obj_remove_flag(p.root, LV_OBJ_FLAG_SCROLLABLE);
     ::ui::widgets::top_bar_init(p.topbar, p.root);
     ::ui::widgets::top_bar_set_title(p.topbar, "Geocaching");
@@ -1233,7 +1258,7 @@ void enter(void* user_data, lv_obj_t* parent)
         else if (page && page->details) closeDetails();
         else if (page && page->host) ::ui::page::request_exit(page->host); },
         nullptr);
-    auto* tabs = lv_obj_create(p.root);
+    auto* tabs = p.tab_bar = lv_obj_create(p.root);
     lv_obj_remove_style_all(tabs);
     lv_obj_set_size(tabs, LV_PCT(100), profile.filter_button_height);
     lv_obj_set_style_pad_hor(tabs, 4, 0);
@@ -1269,6 +1294,7 @@ void enter(void* user_data, lv_obj_t* parent)
     lv_obj_set_style_pad_row(p.list, 3, 0);
     lv_obj_remove_flag(p.list, LV_OBJ_FLAG_SCROLLABLE);
     auto* footer = lv_obj_create(p.root);
+    if (plan.reverse()) lv_obj_move_to_index(footer, lv_obj_get_index(p.list));
     lv_obj_remove_style_all(footer);
     lv_obj_set_size(footer, LV_PCT(100), profile.control_button_height);
     lv_obj_set_style_pad_hor(footer, 4, 0);
@@ -1301,7 +1327,7 @@ void enter(void* user_data, lv_obj_t* parent)
         p.previous, [](lv_event_t*)
         {
         if (page && page->editor) { if (page->editor->confirming && !page->editor->saving) closeEditor(); else previewPublication(); }
-        else if (page) { page->offset = page->offset >= page->window ? page->offset - page->window : 0; refreshView(); } },
+        else if (page) { page->offset = page->offset >= kVisibleRows ? page->offset - kVisibleRows : 0; refreshView(); } },
         LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(
         p.next, [](lv_event_t*)
@@ -1312,19 +1338,18 @@ void enter(void* user_data, lv_obj_t* parent)
         {
             ::ui::geocaching::Item item;
             if (source && source->item(page->section, page->detail_index, page->detail_generation, item) &&
-                item.id == page->detail_id && item.revision_hash == page->detail_hash &&
+                item.id == page->selected_id && item.revision_hash == page->detail_hash &&
                 (item.downloaded ? openMap(item) : item.can_download && source->download(item, page->detail_generation)))
             { if (!map_visit) refreshView(); }
             else lv_label_set_text(page->status, "Download could not start");
             return;
         }
-        if (page->offset + page->row_count < page->snapshot.count) page->offset += page->window;
+        if (page->offset + page->row_count < page->snapshot.count) page->offset += kVisibleRows;
         else if (page->snapshot.has_more && source && source->loadMore()) { page->offset = 0; page->valid = false; }
         refreshView(); },
         LV_EVENT_CLICKED, nullptr);
     lv_label_set_text(p.status, " ");
     lv_obj_update_layout(p.root);
-    p.window = 1;
     refreshView();
     if (p.group)
     {
@@ -1333,13 +1358,17 @@ void enter(void* user_data, lv_obj_t* parent)
         lv_group_focus_obj(p.tabs[static_cast<size_t>(p.section)]);
     }
     else set_default_group(p.previous_group);
-    p.timer = lv_timer_create([](lv_timer_t*)
-                              { refreshView(); },
+    p.timer = lv_timer_create([](lv_timer_t* timer)
+                              {
+        const bool pick = lv_timer_get_user_data(timer) != nullptr;
+        lv_timer_set_user_data(timer, nullptr);
+        if (map_visit) returnFromMap(nullptr);
+        else if (pick) openLocationMap(nullptr);
+        else refreshView(); },
                               500, nullptr);
 }
 void exit(void*, lv_obj_t*)
 {
-    lv_async_call_cancel(openLocationMap, nullptr);
     if (!page) return;
     if (page->editor && page->editor->loading && source) source->cancelDraftRead(page->editor->input.id);
     ::platform::memory::destroyPsram(page->editor);
@@ -1348,7 +1377,6 @@ void exit(void*, lv_obj_t*)
     page->location = nullptr;
     if (map_visit)
     {
-        lv_async_call_cancel(returnFromMap, nullptr);
         ::gps::ui::runtime::exit(map_visit->parent);
         ::platform::memory::destroyPsram(map_visit);
         map_visit = nullptr;

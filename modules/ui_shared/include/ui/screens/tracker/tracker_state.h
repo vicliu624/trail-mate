@@ -53,7 +53,6 @@ struct TrackerPageState
     lv_obj_t* status_label = nullptr;
 
     lv_obj_t* start_stop_btn = nullptr;
-    lv_obj_t* start_stop_label = nullptr;
 
     lv_obj_t* del_confirm_modal = nullptr;
     lv_obj_t* action_menu_modal = nullptr;

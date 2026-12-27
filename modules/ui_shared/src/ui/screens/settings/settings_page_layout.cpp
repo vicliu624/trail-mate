@@ -9,6 +9,7 @@
 #include "ui/page/page_profile.h"
 #include "ui/screens/settings/settings_page_styles.h"
 #include "ui/screens/settings/settings_state.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
 namespace settings::ui::layout
@@ -48,7 +49,12 @@ lv_obj_t* create_content(lv_obj_t* root)
     spec.pad_right = profile.content_pad_right;
     spec.pad_top = profile.content_pad_top;
     spec.pad_bottom = profile.content_pad_bottom;
-    return ::ui::components::page_layout::create_content_row(root, spec);
+    auto* content = ::ui::components::page_layout::create_content_row(root, spec);
+    if (::ui::skin::layout(::ui::skin::Route::SettingsList).reverse())
+    {
+        lv_obj_move_to_index(content, 0);
+    }
+    return content;
 }
 
 void create_filter_panel(lv_obj_t* parent)

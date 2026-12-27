@@ -152,7 +152,6 @@ bool has_explicit_map_center()
     const ::ui::map::MapWorkspaceSnapshot& snapshot = s_map_page.snapshot;
     const auto& workspace = ::ui::presentation_sources::runtime_map_workspace_state();
     const ::ui::widgets::map::LayerState layers = ::ui::widgets::map::current_layer_state();
-    const auto& config = ::app::configFacade().readConfig();
 
     ::ui::widgets::map::Model model{};
     model.focus_point.valid = has_explicit_map_center() || snapshot.self.valid;
@@ -164,14 +163,15 @@ bool has_explicit_map_center()
     model.pan_y = s_map_page.pan_y;
     model.map_source = layers.map_source;
     model.contour_enabled = layers.contour_enabled;
-    model.coord_system = config.map_coord_system;
+    model.coord_system = layers.coord_system;
     (void)workspace;
     return model;
 }
 
 void build_position_overlay()
 {
-    s_map_page.overlay = ::ui::map::MapOverlaySnapshot{};
+    s_map_page.overlay.~MapOverlaySnapshot();
+    new (&s_map_page.overlay)::ui::map::MapOverlaySnapshot{};
     if (!s_map_page.snapshot.self.valid)
     {
         return;
@@ -218,6 +218,7 @@ void ensure_map_viewport()
 
 void schedule_map_refresh(void*)
 {
+    if (!s_map_page_storage) return;
     s_map_page.refresh_scheduled = false;
     if (s_state.adapter != nullptr && s_state.adapter->page_kind() == PageKind::Map)
     {
@@ -377,7 +378,11 @@ void destroy_map_page()
     {
         return;
     }
-    s_map_page.refresh_scheduled = false;
+    if (s_map_page.refresh_scheduled)
+    {
+        lv_async_call_cancel(schedule_map_refresh, nullptr);
+        s_map_page.refresh_scheduled = false;
+    }
     if (s_map_page.overlay_timer) lv_timer_delete(s_map_page.overlay_timer);
     s_map_page.overlay_timer = nullptr;
     if (s_map_page.geocaching_active) ::geocaching::ui::shell::endMapOverlays();

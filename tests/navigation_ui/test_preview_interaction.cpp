@@ -6,22 +6,10 @@
 #include <string>
 #include <vector>
 
-namespace app
+namespace ui::presentation_sources
 {
-struct Config
-{
-    uint8_t map_coord_system = 0;
-};
-struct Facade
-{
-    Config readConfig() { return {}; }
-};
-Facade& configFacade()
-{
-    static Facade facade;
-    return facade;
-}
-} // namespace app
+MapLayerSettings readMapLayers() { return {}; }
+} // namespace ui::presentation_sources
 namespace ui::widgets::map
 {
 Widgets test_widgets;
@@ -124,11 +112,12 @@ struct
     const lv_font_t* tiny_font = &lv_font_montserrat_14;
 } test_profile;
 const auto& page_profile() { return test_profile; }
-lv_obj_t* create_preview_page_button(lv_obj_t* parent, const char* text, lv_event_cb_t, lv_coord_t width)
+lv_obj_t* create_preview_page_button(lv_obj_t* parent, const char* text, lv_event_cb_t, lv_coord_t width, lv_obj_t** caption)
 {
     auto* button = lv_button_create(parent);
     lv_obj_set_width(button, width);
     auto* label = lv_label_create(button);
+    *caption = label;
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_text(label, text);
     lv_obj_center(label);
@@ -216,6 +205,18 @@ int main()
     lv_obj_update_layout(host);
     assert(lv_obj_get_width(s_preview_map_controls) == 122 && lv_obj_get_height(s_preview_map_controls) == 36);
     assert(lv_obj_get_content_width(lv_obj_get_child(s_preview_map_controls, 2)) >= 30);
+    auto* plus = lv_obj_get_child(s_preview_map_controls, 0);
+    auto* minus = lv_obj_get_child(s_preview_map_controls, 1);
+    auto* decoration = lv_obj_create(s_preview_map_controls);
+    lv_obj_set_user_data(decoration, reinterpret_cast<void*>(intptr_t(-1)));
+    lv_obj_move_to_index(minus, 0);
+    lv_obj_move_to_index(decoration, 0);
+    for (unsigned i = 0; i < 30; ++i) s_preview_view.zoomBy(-1);
+    create_preview_map_controls();
+    assert(!lv_obj_has_state(plus, LV_STATE_DISABLED) && lv_obj_has_state(minus, LV_STATE_DISABLED));
+    assert(!lv_obj_has_state(decoration, LV_STATE_DISABLED));
+    lv_obj_send_event(plus, LV_EVENT_CLICKED, nullptr);
+    assert(!lv_obj_has_state(minus, LV_STATE_DISABLED));
     lv_obj_delete(s_preview_map_controls);
     s_preview_map_controls = nullptr;
     test_profile.dense = true;

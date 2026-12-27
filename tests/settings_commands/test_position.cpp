@@ -1,17 +1,26 @@
 #include "app/app_facades.h"
 #include "platform/ui/device_runtime.h"
 #include "platform/ui/gps_runtime.h"
+#include "platform/ui/reticulum_network_config_runtime.h"
 #include "platform/ui/settings_store.h"
 #include "platform/ui/time_runtime.h"
 #include "platform/ui/timezone_profile.h"
 #include "platform/ui/tracker_runtime.h"
+#include "ui/presentation_sources/contacts_broadcast_source.h"
+#include "ui/presentation_sources/radio_profile_command.h"
 #include "ui/presentation_sources/runtime_boolean_settings.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui/presentation_sources/runtime_profile_settings.h"
 #include "ui/presentation_sources/runtime_radio_settings.h"
+#include "ui/presentation_sources/runtime_settings_admin.h"
+#include "ui/presentation_sources/runtime_settings_fields.h"
 #include "ui/presentation_sources/runtime_settings_source.h"
+#include "ui/screens/settings/settings_channel_actions.h"
 
 #include <cassert>
+#include <cstdio>
+#include <cstring>
 
 namespace
 {
@@ -126,6 +135,7 @@ ui::UiActionResult profile(Config& config, const char* key, const char* value)
 
 namespace app
 {
+bool hasAppFacade() { return bound_config != nullptr; }
 IAppConfigFacade& configFacade()
 {
     assert(bound_config);
@@ -142,8 +152,47 @@ void set_screen_brightness(uint8_t value) { brightness = value; }
 void set_message_tone_volume(uint8_t value) { volume = value; }
 } // namespace platform::ui::device
 
+namespace platform::ui::reticulum_network_config
+{
+static chat::reticulum::ReticulumNetworkConfig endpoints;
+static bool reject = false;
+static int updates = 0;
+const chat::reticulum::ReticulumNetworkConfig& active() { return endpoints; }
+bool updateTcpEndpoint(size_t slot, const char* host, uint16_t port)
+{
+    if (reject || slot > 1) return false;
+    ++updates;
+    auto& entry = endpoints.interfaces[slot + 1];
+    entry.type = chat::reticulum::NetworkInterfaceType::TcpClient;
+    entry.target_port = port;
+    std::snprintf(entry.target_host, sizeof(entry.target_host), "%s", host);
+    endpoints.interface_count = 3;
+    return true;
+}
+bool restoreDefaultTcpEndpoints()
+{
+    if (reject) return false;
+    endpoints.interface_count = 0;
+    return true;
+}
+} // namespace platform::ui::reticulum_network_config
+
 namespace platform::ui::settings_store
 {
+static int resets = 0;
+static int cleared = 0;
+void clear_namespace(const char* ns)
+{
+    const char* expected[] = {"chat_pki", "mc_peers", "lxmf_peers"};
+    assert(cleared < 3 && !std::strcmp(ns, expected[cleared]));
+    ++cleared;
+}
+void remove_keys(const char* ns, const char* const* keys, size_t count)
+{
+    assert(!std::strcmp(ns, "settings") && count == 70);
+    assert(!std::strcmp(keys[0], "mesh_protocol") && !std::strcmp(keys[count - 1], "rt_anonymous_peer"));
+    ++resets;
+}
 int get_int(const char*, const char* key, int fallback)
 {
     if (!std::strcmp(key, "screen_brightness")) return brightness;
@@ -199,6 +248,30 @@ void set_format(Format) { ++calls.format; }
 
 int main()
 {
+    using ui::presentation_sources::ContactSelection;
+    static_assert(sizeof(ContactSelection) < sizeof(chat::contacts::PeerDirectoryItem));
+    ui::presentation_sources::ContactRows rows(2);
+    rows[0].node_id = 17;
+    rows[1].node_id = 18;
+    ContactSelection selected;
+    size_t index = 0;
+    assert(!selected.resolve(rows, index));
+    selected.bind(rows[0]);
+    std::swap(rows[0], rows[1]);
+    assert(selected.resolve(rows, index) && index == 1);
+    rows[1].protocol = chat::contacts::NodeProtocolType::Reticulum;
+    assert(!selected.resolve(rows, index));
+    rows[1].reticulum_identity.valid = true;
+    rows[1].reticulum_identity.destination_hash[0] = 7;
+    selected.bind(rows[1]);
+    rows[0] = rows[1];
+    rows[1].reticulum_identity.destination_hash[0] = 9;
+    assert(selected.resolve(rows, index) && index == 0);
+    rows.erase(rows.begin());
+    assert(!selected.resolve(rows, index));
+    rows.clear();
+    assert(!selected.resolve(rows, index));
+    assert(!ui::presentation_sources::gpsEnabled());
     static Config config; // AppConfig is intentionally never a task-stack local.
     assert(edit(config, "other", "1").failure == ui::UiActionFailure::Unsupported);
     assert(config.commits == 0 && config.cancelled == 0);
@@ -236,11 +309,87 @@ int main()
     assert(edit(config, "gps_enabled", "0").ok);
     assert(!config.value.gps_enabled);
     assert(edit(config, "gps.enabled", "toggle").ok && config.value.gps_enabled);
+    assert(ui::presentation_sources::gpsEnabled());
 
     assert(edit(config, "map_source", "1").ok && config.value.map_source == 1);
     assert(edit(config, "map_coord", "2").ok);
     assert(edit(config, "map_coord_system", "next").ok && config.value.map_coord_system == 0);
     assert(edit(config, "map_contour", "1").ok && config.value.map_contour_enabled);
+    {
+        using namespace ui::presentation_sources;
+        const auto before = readMapLayers();
+        assert(before.map_source == 1 && before.contour_enabled && before.coord_system == 0);
+        const int writes = config.commits;
+        config.ready = false;
+        assert(setMapLayer(MapLayerField::Source, 2).failure == ui::UiActionFailure::NotReady);
+        config.ready = true;
+        assert(!setMapLayer(MapLayerField::Source, 3).ok);
+        assert(!setMapLayer(MapLayerField::Contour, 2).ok);
+        assert(!setMapLayer(static_cast<MapLayerField>(99), 0).ok);
+        assert(config.commits == writes && readMapLayers().map_source == 1);
+        assert(setMapLayer(MapLayerField::Source, 2).ok);
+        assert(config.commits == writes + 1 && config.changes.bits() == app::AppConfigChangeSet::map().bits());
+        assert(setMapLayer(MapLayerField::Contour, 0).ok);
+        const auto after = readMapLayers();
+        assert(after.map_source == 2 && !after.contour_enabled && after.coord_system == before.coord_system);
+        assert(config.commits == writes + 2 && config.changes.bits() == app::AppConfigChangeSet::map().bits());
+    }
+    {
+        using namespace ui::presentation_sources;
+        static_assert(sizeof(MapLayerSettings) == 4);
+        config.value.gps_coord_format = 2;
+        assert(readMapLayers().coord_format == 2);
+        config.value.gps_coord_format = 0;
+        const int writes = config.commits;
+        assert(!setActiveRoute("").ok);
+        assert(!setActiveRoute(std::string_view("abc\0def", 7)).ok);
+        assert(!setActiveRoute(std::string(sizeof(config.value.route_path), 'a')).ok);
+        assert(!readRouteSelection().enabled && config.commits == writes);
+        const std::string longest(sizeof(config.value.route_path) - 1, 'x');
+        assert(setActiveRoute(longest).ok && longest == readRouteSelection().path);
+        assert(config.changes.bits() == app::AppConfigChangeSet::route().bits());
+        assert(setActiveRoute("/nav/route?.kml").ok && readRouteSelection().degraded());
+        assert(readRouteSelection().inDirectory("/nav") && !readRouteSelection().inDirectory("/na"));
+        assert(!std::strcmp(readRouteSelection().name(), "route?.kml"));
+        static int swaps = 0;
+        static int previous = 0;
+        previous = config.commits;
+        auto swap = []()
+        {
+            assert(config.commits == previous);
+            assert(!std::strcmp(config.value.route_path, "/nav/replacement.tmroute"));
+            ++swaps;
+        };
+        config.ready = false;
+        assert(setActiveRoute("/nav/replacement.tmroute", swap).failure == ui::UiActionFailure::NotReady);
+        assert(!clearActiveRoute().ok && swaps == 0 && config.commits == previous && readRouteSelection().degraded());
+        config.ready = true;
+        assert(setActiveRoute("/nav/replacement.tmroute", swap).ok);
+        assert(swaps == 1 && config.commits == previous + 1 && !readRouteSelection().degraded());
+        assert(clearActiveRoute().ok && config.commits == previous + 2);
+        assert(!readRouteSelection().enabled && !readRouteSelection().path[0] && !readRouteSelection().name()[0]);
+        assert(setActiveRoute("/nav/test.kml").ok);
+        const int activated = config.commits;
+        int attempts = 0;
+        auto remove = [&](const std::string& path)
+        {
+            ++attempts;
+            if (path == "/routes/test.kml") return true;
+            assert(path == "/nav/test.kml" && !readRouteSelection().enabled);
+            return false;
+        };
+        config.ready = false;
+        assert(deleteStoredRoute("/routes/test.kml", remove).ok && readRouteSelection().enabled);
+        assert(deleteStoredRoute("/nav/test.kml", remove).failure == ui::UiActionFailure::NotReady);
+        assert(attempts == 1 && config.commits == activated);
+        config.ready = true;
+        assert(deleteStoredRoute("/nav/test.kml", remove).failure == ui::UiActionFailure::StorageError);
+        assert(attempts == 2 && config.commits == activated + 1 && !readRouteSelection().enabled);
+        assert(deleteStoredRoute("/nav/test.kml", [](const auto&)
+                                 { return true; })
+                   .ok);
+        assert(config.commits == activated + 1);
+    }
     assert(edit(config, "map_track", "toggle").ok && calls.track == 1);
     assert(edit(config, "map_track_interval", "99").ok);
     assert(calls.distance && calls.seconds == 0);
@@ -328,7 +477,16 @@ int main()
     assert(radio(config, "rt_cr", "6").ok && config.value.reticulumConfig().coding_rate == 6);
     assert(radio(config, "net_channel_util", "60").ok && config.value.net_channel_util == 60);
     assert(radio(config, "privacy_encrypt", "2").ok && config.value.privacy_encrypt_mode == 2 && config.apply_privacy == 1);
+    config.value.mesh_protocol = chat::MeshProtocol::Meshtastic;
+    assert(radio(config, "net_freq_offset", "-0.125").ok && config.value.meshtastic_config.frequency_offset_mhz == -0.125F);
+    assert(radio(config, "net_override_freq", "915.5").ok && config.value.meshtastic_config.override_frequency_mhz == 915.5F);
+    config.value.mesh_protocol = chat::MeshProtocol::Reticulum;
+    assert(radio(config, "net_override_freq", "868.5").ok && config.value.reticulumConfig().override_frequency_mhz == 868.5F);
+    assert(config.value.meshtastic_config.override_frequency_mhz == 915.5F);
+    config.value.mesh_protocol = chat::MeshProtocol::MeshCore;
     const int radio_commits = config.commits;
+    assert(!radio(config, "net_override_freq", "next").ok);
+    assert(!radio(config, "net_freq_offset", "nan").ok);
     assert(!radio(config, "mt_sf", "13").ok);
     assert(!radio(config, "mt_power", "500").ok);
     assert(!radio(config, "mc_frequency", "nan").ok);
@@ -375,4 +533,240 @@ int main()
     static ui::settings::SettingsSnapshot snapshot;
     assert(ui::presentation_sources::runtime_settings_source().buildSettingsSnapshot(snapshot));
     assert(snapshot.header.valid && snapshot.section_count == 8);
+
+    using settings::ui::SettingId;
+    static settings::ui::SettingsData fields;
+    auto& sink = ui::presentation_sources::runtime_settings_action_sink();
+    {
+        struct Admin final : app::IAppAdminFacade
+        {
+            int nodes = 0, messages = 0, broadcasts = 0;
+            void clearNodeDb() override { ++nodes; }
+            void clearMessageDb() override { ++messages; }
+            void broadcastNodeInfo() override { ++broadcasts; }
+        } admin;
+        ui::presentation_sources::RuntimeSettingsAdmin commands(admin);
+        commands.resetNodes();
+        assert(admin.nodes == 1 && platform::ui::settings_store::cleared == 3 && !admin.messages);
+        commands.clearMessages();
+        assert(admin.messages == 1 && !admin.broadcasts);
+        commands.publishIdentity(fields);
+        assert(admin.broadcasts == 1 && admin.nodes == 1 && admin.messages == 1);
+    }
+    {
+        const int writes = config.commits, mesh_updates = config.apply_mesh;
+        auto save = [&](SettingId id, const char* value)
+        { return sink.applyChannelText(id, value, fields); };
+        config.ready = false;
+        assert(save(SettingId::MtPrimaryName, "first").failure == ui::UiActionFailure::NotReady);
+        assert(save(SettingId::ChatUser, "other").failure == ui::UiActionFailure::Unsupported);
+        config.ready = true;
+        config.value.mesh_protocol = chat::MeshProtocol::Meshtastic;
+        auto& mt = config.value.meshtastic_config;
+        assert(save(SettingId::MtPrimaryName, "first").ok && !std::strcmp(mt.primary_channel_name, "first"));
+        assert(save(SettingId::MtSecondaryName, "second").ok && !std::strcmp(mt.secondary_channel_name, "second"));
+        assert(save(SettingId::MtPrimaryKey, "abcdefghijklmnop").ok && mt.primary_key[0] == 'a');
+        assert(save(SettingId::MtSecondaryKey, "ponmlkjihgfedcba").ok && mt.secondary_key[0] == 'p');
+        assert(!save(SettingId::MtPrimaryKey, "bad").ok && mt.primary_key[0] == 'a');
+        assert(save(SettingId::ChatPsk, "1234567890123456").ok && mt.secondary_key[0] == '1');
+        config.value.mesh_protocol = chat::MeshProtocol::MeshCore;
+        fields.mc_channel_slot = 1;
+        auto& mc = config.value.meshcore_config;
+        auto& entry = mc.meshCoreChannel(1);
+        assert(save(SettingId::McChannelName, "local").ok && entry.enabled && !std::strcmp(entry.name, "local"));
+        assert(save(SettingId::McChannelKey, "1234567890123456").ok && entry.key[0] == '1');
+        fields.mc_channel_slot = 0;
+        assert(save(SettingId::ChatPsk, "abcdefghijklmnop").ok && entry.key[0] == 'a');
+        assert(!save(SettingId::ChatPsk, "bad").ok && entry.key[0] == 'a');
+        assert(config.commits == writes + 8 && config.apply_mesh == mesh_updates + 8);
+    }
+    {
+        namespace network = platform::ui::reticulum_network_config;
+        const int before = config.apply_mesh;
+        // A LoRa interface precedes the two TCP slots.
+        network::endpoints.interfaces[1].type = chat::reticulum::NetworkInterfaceType::TcpClient;
+        network::endpoints.interface_count = 2;
+        fields.rt_tcp_slot = 1;
+        std::strcpy(fields.rt_wifi_gateway_host, "example.invalid");
+        std::strcpy(fields.rt_wifi_gateway_port, "65535");
+        assert(sink.applyTcpEndpoint(SettingId::RtWifiHost, fields).ok);
+#if defined(TRAIL_MATE_PLATFORM_LINUX)
+        assert(network::updates == 1 && network::endpoints.interfaces[2].target_port == 65535);
+        assert(!std::strcmp(fields.rt_wifi_gateway_host, "example.invalid"));
+        std::strcpy(fields.rt_wifi_gateway_port, "65536");
+        assert(!sink.applyTcpEndpoint(SettingId::RtWifiPort, fields).ok);
+        assert(!std::strcmp(fields.rt_wifi_gateway_port, "65535") && network::updates == 1);
+        network::reject = true;
+        std::strcpy(fields.rt_wifi_gateway_host, "rejected.invalid");
+        assert(!sink.applyTcpEndpoint(SettingId::RtWifiHost, fields).ok);
+        assert(!std::strcmp(fields.rt_wifi_gateway_host, "example.invalid"));
+        assert(!sink.applyTcpEndpoint(SettingId::RtTcpDefaults, fields).ok && fields.rt_tcp_slot == 1);
+        network::reject = false;
+        assert(sink.applyTcpEndpoint(SettingId::RtTcpDefaults, fields).ok && fields.rt_tcp_slot == 0);
+        assert(!fields.rt_wifi_gateway_host[0] && !std::strcmp(fields.rt_wifi_gateway_port, "4242"));
+        assert(config.apply_mesh == before);
+#else
+        assert(!std::strcmp(config.value.reticulumConfig().reticulum_wifi_gateway_host, "example.invalid"));
+        assert(sink.applyTcpEndpoint(SettingId::RtWifiPort, fields).ok);
+        assert(config.value.reticulumConfig().reticulum_wifi_gateway_port == 65535 && config.apply_mesh == before + 2);
+#endif
+        fields.mc_channel_slot = 0;
+        fields.mc_channel_enabled = false;
+        assert(sink.applyChannelAction(SettingId::McChannelEnabled, fields).ok && fields.mc_channel_enabled);
+        fields.mc_channel_slot = 1;
+        fields.mc_channel_enabled = false;
+        assert(sink.applyChannelAction(SettingId::McChannelEnabled, fields).ok && !fields.mc_channel_enabled);
+        assert(!config.value.meshcore_config.meshCoreChannel(1).enabled);
+        config.ready = false;
+        const int writes = config.commits;
+        assert(!sink.resetMesh(fields).ok && !platform::ui::settings_store::resets && config.commits == writes);
+        config.ready = true;
+        assert(sink.resetMesh(fields).ok && platform::ui::settings_store::resets == 1 && config.commits == writes + 1);
+        assert(fields.chat_region == app::AppConfig::kDefaultRegionCode && !fields.chat_psk[0]);
+        assert(config.changes.bits() == app::AppConfigChangeSet::mesh().bits());
+    }
+    {
+        using Fields = ui::presentation_sources::RuntimeSettingsFields;
+        auto& cfg = config.value;
+        const int writes = config.commits;
+        cfg.mesh_protocol = chat::MeshProtocol::Meshtastic;
+        cfg.gps_interval_ms = 0;
+        cfg.map_source = 99;
+        cfg.meshtastic_config.tx_power = 30;
+        cfg.meshtastic_config.override_frequency_mhz = 914.125F;
+        cfg.meshtastic_mqtt_port = 0;
+        Fields::load(fields);
+        assert(fields.chat_protocol == static_cast<int>(cfg.mesh_protocol));
+        assert(fields.map_source == 0 && fields.net_tx_power == Fields::kNetTxPowerMax);
+        assert(!std::strcmp(fields.net_override_freq, "914.125") && !std::strcmp(fields.mt_mqtt_port, "1883"));
+        assert(!std::strcmp(Fields::commandKey(SettingId::NetTxEnabled), "mt_tx"));
+        std::strcpy(fields.mt_mqtt_host, "unsaved");
+        cfg.meshtastic_mqtt_port = 8883;
+        Fields::refresh(SettingId::MtMqttPort, fields);
+        assert(!std::strcmp(fields.mt_mqtt_port, "8883") && !std::strcmp(fields.mt_mqtt_host, "unsaved"));
+        cfg.mesh_protocol = chat::MeshProtocol::MeshCore;
+        auto& mc = cfg.meshcore_config;
+        mc.meshcore_channel_slot = 1;
+        mc.meshCoreChannel(1).key[0] = 0x12;
+        Fields::load(fields);
+        assert(fields.mc_channel_slot == 1 && !std::strncmp(fields.chat_psk, "12", 2));
+        assert(!std::strcmp(Fields::commandKey(SettingId::NetTxEnabled), "mc_tx"));
+        std::strcpy(fields.mc_freq, "draft");
+        mc.meshcore_region_preset = 0;
+        Fields::refresh(SettingId::McRegionPreset, fields);
+        assert(!std::strcmp(fields.mc_freq, "draft"));
+        mc.meshcore_region_preset = 1;
+        mc.meshcore_freq_mhz = 433.125F;
+        Fields::refresh(SettingId::McRegionPreset, fields);
+        assert(!std::strcmp(fields.mc_freq, "433.125"));
+        cfg.mesh_protocol = chat::MeshProtocol::Reticulum;
+        cfg.reticulumConfig().override_frequency_mhz = 868.5F;
+        Fields::load(fields);
+        assert(!fields.chat_psk[0] && !std::strcmp(fields.net_override_freq, "868.500"));
+        assert(!std::strcmp(Fields::commandKey(SettingId::NetTxEnabled), "rt_tx"));
+        assert(!std::strcmp(Fields::commandKey(SettingId::NetBw), "rt_bandwidth"));
+        cfg.reticulumConfig().reticulum_interface_policy = chat::ReticulumInterfacePolicy::WifiGatewayOnly;
+        cfg.reticulumConfig().reticulum_lora_enabled = false;
+        Fields::refresh(SettingId::RtBearer, fields);
+        assert(!fields.rt_lora_enabled && fields.rt_bearer_policy == static_cast<int>(chat::ReticulumInterfacePolicy::WifiGatewayOnly));
+        assert(config.commits == writes);
+    }
+    {
+        using namespace ui::presentation_sources;
+        using Protocol = chat::MeshProtocol;
+        auto& cfg = config.value;
+        AirProfile observed;
+        observed.frequency_mhz = 433.125F;
+        observed.bw_khz = 250;
+        observed.sf = 9;
+        observed.cr = 6;
+        const int commits = config.commits, applied = config.apply_mesh;
+        cfg.mesh_protocol = Protocol::Meshtastic;
+        config.ready = false;
+        assert(applyObservedProfile(config, Protocol::Meshtastic, observed).failure == ui::UiActionFailure::NotReady);
+        config.ready = true;
+        assert(applyObservedProfile(config, Protocol::MeshCore, observed).failure == ui::UiActionFailure::Rejected);
+        assert(config.commits == commits && config.apply_mesh == applied);
+        for (auto protocol : {Protocol::Meshtastic, Protocol::MeshCore, Protocol::Reticulum, Protocol::RNode})
+        {
+            cfg.mesh_protocol = protocol;
+            const auto normalized = probeProtocol(protocol);
+            const auto power = cfg.activeMeshConfig().tx_power;
+            assert(applyObservedProfile(config, normalized, observed).ok);
+            assert(cfg.activeMeshConfig().tx_power == power);
+            if (normalized == Protocol::MeshCore)
+            {
+                auto& mc = cfg.meshcore_config;
+                assert(!mc.meshcore_region_preset && mc.meshcore_freq_mhz == observed.frequency_mhz);
+                assert(mc.meshcore_bw_khz == 250 && mc.meshcore_sf == 9 && mc.meshcore_cr == 6);
+            }
+            else
+            {
+                auto& mesh = normalized == Protocol::Reticulum ? cfg.reticulumConfig() : cfg.meshtastic_config;
+                assert(!mesh.use_preset && mesh.override_frequency_mhz == observed.frequency_mhz);
+                assert(mesh.bandwidth_khz == 250 && mesh.spread_factor == 9 && mesh.coding_rate == 6);
+                assert(!mesh.frequency_offset_mhz);
+            }
+            assert(config.changes.bits() == app::AppConfigChangeSet::mesh().bits());
+        }
+        assert(config.commits == commits + 4 && config.apply_mesh == applied + 4);
+    }
+    const int channel_commits = config.commits;
+    const int applied = config.apply_mesh;
+    const int cancelled = config.cancelled;
+    config.ready = false;
+    assert(sink.applyChannelAction(SettingId::McChannelClear, fields).failure == ui::UiActionFailure::NotReady);
+    config.ready = true;
+    assert(sink.applyChannelAction(SettingId::Unknown, fields).failure == ui::UiActionFailure::Unsupported);
+    assert(config.commits == channel_commits && config.apply_mesh == applied && config.cancelled == cancelled);
+    fields.mc_channel_slot = 1;
+    int completed = 0;
+    for (const auto id : {SettingId::MtPrimaryKeyGenerate, SettingId::MtSecondaryKeyGenerate,
+                          SettingId::McChannelKeyGenerate, SettingId::McChannelClear})
+    {
+        assert(sink.applyChannelAction(id, fields).ok);
+        ++completed;
+        assert(config.commits == channel_commits + completed && config.apply_mesh == applied + completed);
+        assert(config.changes.contains(app::AppConfigChangeDomain::Channels));
+        if (id == SettingId::McChannelKeyGenerate)
+        {
+            assert(fields.mc_channel_enabled && fields.mc_channel_key[0]);
+        }
+    }
+    assert(fields.mt_primary_key[0] && fields.mt_secondary_key[0]);
+    assert(!fields.mc_channel_enabled && !fields.mc_channel_key[0]);
+    fields.mc_channel_slot = 0;
+    assert(sink.applyChannelAction(SettingId::McChannelClear, fields).ok);
+    assert(fields.mc_channel_enabled && std::strcmp(fields.mc_channel_name, "Public") == 0);
+    assert(config.commits == channel_commits + 5 && config.apply_mesh == applied + 5);
+
+    {
+        using namespace ui::presentation_sources;
+        BroadcastTargetSpec target;
+        auto& cfg = config.value;
+        cfg.mesh_protocol = chat::MeshProtocol::Meshtastic;
+        cfg.primary_enabled = true;
+        cfg.secondary_enabled = false;
+        assert(!readBroadcastTarget(-1, target) && !readBroadcastTarget(8, target));
+        assert(readBroadcastTarget(0, target) && target.chat_supported);
+        assert(readBroadcastTarget(1, target) && !target.enabled && !target.chat_supported);
+        assert(target.channel == chat::ChannelId::SECONDARY);
+        cfg.secondary_enabled = true;
+        assert(readBroadcastTarget(1, target) && target.chat_supported);
+        assert(readBroadcastTarget(7, target) && !target.enabled && !target.chat_supported);
+        cfg.mesh_protocol = chat::MeshProtocol::MeshCore;
+        assert(readBroadcastTarget(0, target) && target.chat_supported);
+        assert(std::strcmp(broadcastTargetName(target), "Public") == 0);
+        auto& slot = cfg.meshcore_config.meshCoreChannel(1);
+        slot.enabled = true;
+        assert(readBroadcastTarget(1, target) && target.enabled && !target.chat_supported);
+        slot.key[0] = 1;
+        assert(readBroadcastTarget(1, target) && target.chat_supported);
+        assert(!readBroadcastTarget(chat::kMeshCoreChannelMaxCount, target));
+        cfg.mesh_protocol = chat::MeshProtocol::Reticulum;
+        assert(readBroadcastTarget(0, target) && target.enabled && !target.chat_supported);
+        assert(target.channel_index == 0 && target.channel == chat::ChannelId::PRIMARY);
+        assert(!readBroadcastTarget(1, target));
+        assert(config.commits == channel_commits + 5 && config.apply_mesh == applied + 5);
+    }
 }

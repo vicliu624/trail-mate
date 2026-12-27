@@ -1,4 +1,5 @@
 #include "esp32_lvgl_arduino_agenda.h"
+#include "esp32_lvgl_catalog_capabilities.h"
 #include "ui/app_registry.h"
 
 #include "app/app_config.h"
@@ -26,17 +27,8 @@ ui::app_catalog_builder::FeatureFlags buildFeatureFlags()
     flags.calendar_app = trailmate::apps::esp32_lvgl::arduino_agenda::application();
     flags.map_markers = trailmate::apps::esp32_lvgl::arduino_agenda::mapMarkers();
     flags.profile = ui::app_catalog_builder::CatalogProfile::PioDefault;
-    flags.include_gps_map = platform::ui::device::gps_supported();
-    flags.include_gnss_skyplot = platform::ui::device::gps_supported();
-    flags.include_tracker = platform::ui::route_storage::is_supported() || platform::ui::tracker::is_supported();
-    flags.include_energy_sweep = platform::ui::lora::is_supported();
-    flags.include_sstv = platform::ui::sstv::is_supported();
-    flags.include_usb = platform::ui::usb_support::is_supported() && platform::ui::device::sd_ready();
+    trailmate::apps::esp32_lvgl::applyCatalogCapabilities(flags);
     flags.include_extensions = true;
-    flags.include_network = app::hasAppFacade() &&
-                            chat::infra::isReticulumMeshProtocol(
-                                app::configFacade().readConfig().mesh_protocol);
-    flags.include_walkie_talkie = platform::ui::walkie::is_supported();
     flags.include_power_off =
 #if defined(ARDUINO_T_LORA_PAGER)
         true;

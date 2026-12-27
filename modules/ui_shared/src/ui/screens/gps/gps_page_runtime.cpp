@@ -1,12 +1,11 @@
 #include "ui/screens/gps/gps_page_runtime.h"
 #include "ui/screens/geocaching/geocaching_page_shell.h"
+#include "ui/support/deferred_ui_call.h"
 #include "ui/ux_build_config.h"
 
 using Host = gps::ui::shell::Host;
 using Projection = gps::ui::shell::Projection;
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "gps/domain/gps_diagnostics.h"
 #include "gps/gpx/attribute_reader.h"
 #include "gps/kml/image_sources.h"
@@ -28,6 +27,8 @@ using Projection = gps::ui::shell::Projection;
 #include "ui/page/page_profile.h"
 #include "ui/presentation_sources/runtime_gps_status_source.h"
 #include "ui/presentation_sources/runtime_map_workspace_source.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
+#include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui/presentation_sources/team_map_overlay_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/gps/gps_constants.h"
@@ -43,6 +44,7 @@ using Projection = gps::ui::shell::Projection;
 #include "ui/support/route_segment_sampling.h"
 #include "ui/support/tmroute_map.h"
 #include "ui/team_presentation/team_member_label.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/map/map_viewport.h"
 #include "ui/widgets/route_elevation_profile.h"
@@ -233,7 +235,6 @@ lv_obj_t* s_map_navigation_btn = nullptr;
 bool s_select_navigation = false;
 bool s_team_panel_visible = false;
 bool s_layer_menu_visible = false;
-lv_obj_t* s_map_menu_panel = nullptr;
 lv_obj_t* s_map_team_btn = nullptr;
 lv_obj_t* s_map_altitude_panel = nullptr;
 lv_obj_t* s_map_altitude_label = nullptr;
@@ -246,8 +247,6 @@ lv_obj_t* s_map_route_btn = nullptr;
 lv_obj_t* s_map_help_modal = nullptr;
 lv_obj_t* s_map_help_previous_focus = nullptr;
 lv_obj_t* s_tracker_modal = nullptr;
-bool s_map_help_open_pending = false;
-bool s_map_refresh_pending = false;
 bool s_map_drag_active = false;
 bool s_map_tile_loader_paused = false;
 uint8_t s_map_context_mask = 0xFF;
@@ -291,6 +290,8 @@ uint32_t s_member_panel_last_ms = 0;
 void refresh_view();
 void root_key_event_cb(lv_event_t* e);
 void open_map_help_modal();
+::ui::support::DeferredUiCall<open_map_help_modal> s_map_help_open;
+::ui::support::DeferredUiCall<refresh_view> s_map_refresh;
 void open_tracker_modal(bool navigation = false);
 void open_map_management(MapControlAction action);
 void close_map_menu();
@@ -315,11 +316,12 @@ void clear_native_session()
 
 void sync_native_controls()
 {
+    if (!s_tracker_modal || !s_native_controls.status) return;
     using Session = ::ui::support::NativeNavigationSession;
     ::ui::support::NativeNavigationControls::View view;
-    const auto& config = app::appFacade().readConfig();
+    const auto route = ::ui::presentation_sources::readRouteSelection();
     const auto phase = s_native_session ? s_native_session->phase() : Session::Phase::Stopped;
-    view.active = config.route_enabled && s_track_file == config.route_path;
+    view.active = route.enabled && s_track_file == route.path;
     view.ready = s_native_route && s_native_route->ready();
     view.session = s_native_session != nullptr;
     view.replanning = phase == Session::Phase::Replanning || phase == Session::Phase::Applying;
@@ -509,7 +511,7 @@ void sync_workspace_viewport_from_renderer()
 
 bool sync_workspace_center_from_screen()
 {
-    const auto coordinate_system = app::configFacade().readConfig().map_coord_system;
+    const auto coordinate_system = ::ui::presentation_sources::readMapLayers().coord_system;
     if (coordinate_system != 0 && !s_location_request && !s_target_request && !s_map_target)
     {
         return false;
@@ -553,8 +555,6 @@ bool commit_pending_map_pan_from_screen()
 ::ui::widgets::map::Model build_map_model(
     const ::ui::map::MapWorkspaceSnapshot& snapshot)
 {
-    const auto& config = app::configFacade().readConfig();
-
     ::ui::widgets::map::Model model{};
     const bool has_viewport_center = has_valid_viewport_center(snapshot.viewport) ||
                                      ((s_location_request || s_target_request) && snapshot.viewport.zoom != 0 &&
@@ -571,9 +571,10 @@ bool commit_pending_map_pan_from_screen()
     model.zoom = snapshot.viewport.zoom == 0 ? s_map_zoom : snapshot.viewport.zoom;
     model.pan_x = s_map_pan_x;
     model.pan_y = s_map_pan_y;
-    model.map_source = config.map_source;
+    const auto layers = ::ui::presentation_sources::readMapLayers();
+    model.map_source = layers.map_source;
     model.contour_enabled = snapshot.layers.contour;
-    model.coord_system = config.map_coord_system;
+    model.coord_system = layers.coord_system;
     return model;
 }
 
@@ -616,7 +617,7 @@ bool format_current_gps_map_title(char* out, size_t out_len)
     char coord_buf[64]{};
     ui_format_coords(gps.lat,
                      gps.lng,
-                     app::configFacade().readConfig().gps_coord_format,
+                     ::ui::presentation_sources::readMapLayers().coord_format,
                      coord_buf,
                      sizeof(coord_buf));
     if (coord_buf[0] == '\0')
@@ -681,14 +682,14 @@ const char* compact_map_source_label(uint8_t map_source)
     }
 }
 
-void set_button_label(lv_obj_t* btn, const char* text)
+void set_button_label(lv_obj_t* btn, const char* text, const char* prefix = "", const char* suffix = "")
 {
     if (!btn || !lv_obj_is_valid(btn))
     {
         return;
     }
-    lv_obj_t* label = lv_obj_get_child(btn, 0);
-    set_compact_label(label, text);
+    auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(btn));
+    if (label) lv_label_set_text_fmt(label, "%s%s%s", prefix, text, suffix);
 }
 
 void clear_map_controls()
@@ -718,7 +719,6 @@ void clear_map_controls()
     s_select_navigation = false;
     s_team_panel_visible = false;
     s_layer_menu_visible = false;
-    s_map_menu_panel = nullptr;
     s_map_team_btn = nullptr;
     s_map_altitude_panel = nullptr;
     s_map_altitude_label = nullptr;
@@ -735,9 +735,11 @@ void clear_map_controls()
     s_map_context_rail = nullptr;
     s_map_route_btn = nullptr;
     s_map_help_modal = nullptr;
+    s_native_controls.reset();
     s_tracker_modal = nullptr;
-    s_map_help_open_pending = false;
-    s_map_refresh_pending = false;
+    s_map_help_previous_focus = nullptr;
+    s_map_help_open.cancel();
+    s_map_refresh.cancel();
     s_map_drag_active = false;
     s_map_context_mask = 0xFF;
     s_map_notice_text[0] = '\0';
@@ -876,9 +878,14 @@ void sync_map_altitude_overlay()
     const bool profile_open = s_route_elevation_profile_visible &&
                               s_track_overlay_active &&
                               s_track_overlay_kind == TrackOverlayFileKind::Route;
+    const auto detail = ::ui::skin::layout(::ui::skin::Route::RouteDetail);
     const lv_coord_t bottom_offset =
         -(kMapControlBarHeight + 4 + (profile_open ? kRouteElevationPanelHeight + 4 : 0));
-    lv_obj_align(s_map_altitude_panel, LV_ALIGN_BOTTOM_LEFT, 4, bottom_offset);
+    if (detail.native() || !profile_open)
+        lv_obj_align(s_map_altitude_panel, LV_ALIGN_BOTTOM_LEFT, 4, bottom_offset);
+    else
+        lv_obj_align(s_map_altitude_panel, detail.reverse() ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_TOP_RIGHT,
+                     -4, detail.reverse() ? bottom_offset : kRouteElevationPanelHeight + 8);
     set_hidden(s_map_altitude_panel, false);
     lv_obj_move_foreground(s_map_altitude_panel);
 }
@@ -941,8 +948,7 @@ void rebuild_map_control_group()
 
 bool route_context_available()
 {
-    const auto& config = app::configFacade().readConfig();
-    return config.route_enabled && config.route_path[0] != '\0';
+    return ::ui::presentation_sources::readRouteSelection().enabled;
 }
 
 std::string route_file_path_for_name(const std::string& route_name)
@@ -980,23 +986,17 @@ std::string route_asset_root_for_id(const std::string& asset_id)
     return std::string(platform::ui::route_storage::route_dir()) + "/.trailmate/" + asset_id;
 }
 
-bool route_path_looks_degraded(const std::string& path)
-{
-    return path.find('?') != std::string::npos;
-}
-
 bool resolve_configured_route_path(std::string& out_path, bool show_fail_toast)
 {
-    auto& config_facade = app::configFacade();
-    const auto& config = config_facade.readConfig();
-    if (!config.route_enabled || config.route_path[0] == '\0')
+    const auto route = ::ui::presentation_sources::readRouteSelection();
+    if (!route.enabled)
     {
         out_path.clear();
         return false;
     }
 
-    out_path = config.route_path;
-    if (!route_path_looks_degraded(out_path))
+    out_path = route.path;
+    if (!route.degraded())
     {
         return true;
     }
@@ -1007,18 +1007,7 @@ bool resolve_configured_route_path(std::string& out_path, bool show_fail_toast)
         routes.size() == 1)
     {
         out_path = route_file_path_for_name(routes.front());
-        auto edit = config_facade.beginConfigEdit();
-        if (!edit)
-        {
-            return false;
-        }
-        std::strncpy(edit.config().route_path,
-                     out_path.c_str(),
-                     sizeof(edit.config().route_path) - 1);
-        edit.config().route_path[sizeof(edit.config().route_path) - 1] = '\0';
-        edit.config().route_enabled = true;
-        edit.commit(app::AppConfigChangeSet::route());
-        return true;
+        return ::ui::presentation_sources::setActiveRoute(out_path).ok;
     }
 
     if (show_fail_toast)
@@ -1100,7 +1089,7 @@ void sync_native_viewport()
     if (viewport.width <= 0 || viewport.height <= 0 || viewport.width > 32000 || viewport.height > 32000) return;
     // In China the renderer can transform WGS coordinates. Expand only the
     // index query; projection/clipping uses the exact existing renderer.
-    const auto padding = app::configFacade().readConfig().map_coord_system ? 200000 : 0;
+    const auto padding = ::ui::presentation_sources::readMapLayers().coord_system ? 200000 : 0;
     s_native_route->setViewport(viewport, project_native_route, nullptr, padding);
     s_native_route->attach(::ui::widgets::map::widgets(s_map_runtime).overlay_layer);
 }
@@ -1142,11 +1131,8 @@ void advance_native_session(tmap::GeoPoint point, bool valid, uint32_t age, uint
         s_native_candidate->poll(false, {}, now, 6000, false, sys::millis_now);
         if (s_native_candidate->ready())
         {
-            auto edit = app::appFacade().beginConfigEdit();
-            if (edit && s_native_candidate_path.size() < sizeof(edit.config().route_path))
+            const auto swap_route = []()
             {
-                edit.config().route_enabled = true;
-                std::strcpy(edit.config().route_path, s_native_candidate_path.c_str());
                 auto* previous = s_native_route;
                 s_native_route = s_native_candidate;
                 s_native_candidate = nullptr;
@@ -1155,7 +1141,9 @@ void advance_native_session(tmap::GeoPoint point, bool valid, uint32_t age, uint
                 s_native_session->destination(s_native_route->destination());
                 s_native_session->applied(true);
                 ::ui::support::RouteUiMemory::destroy(previous);
-                edit.commit(app::AppConfigChangeSet::route());
+            };
+            if (::ui::presentation_sources::setActiveRoute(s_native_candidate_path, swap_route).ok)
+            {
                 set_map_notice("New route active", 1500);
                 request_refresh_view();
                 return;
@@ -1176,12 +1164,8 @@ void advance_native_session(tmap::GeoPoint point, bool valid, uint32_t age, uint
     {
         ::ui::support::RouteUiMemory::destroy(s_native_candidate);
         s_native_candidate_path.clear();
-        auto edit = app::appFacade().beginConfigEdit();
-        if (edit)
+        if (::ui::presentation_sources::clearActiveRoute().ok)
         {
-            edit.config().route_enabled = false;
-            edit.config().route_path[0] = 0;
-            edit.commit(app::AppConfigChangeSet::route());
             set_map_notice("Arrived at destination", 2000);
             request_refresh_view();
         }
@@ -1199,13 +1183,13 @@ void advance_route_navigation()
     }
     const auto fix = platform::ui::gps::get_data();
     const uint32_t now = sys::millis_now();
-    const auto& config = app::configFacade().readConfig();
+    const auto route = ::ui::presentation_sources::readRouteSelection();
     Following::Input input;
     input.format = s_native_route ? Following::Format::Native : s_route_navigation ? Following::Format::Kml
                                                                                    : Following::Format::None;
     input.loaded = route_deviation_mode_active();
     input.ready = s_native_route ? s_native_route->ready() : s_route_navigation != nullptr;
-    input.active = config.route_enabled && s_track_file == config.route_path;
+    input.active = route.enabled && s_track_file == route.path;
     input.visible = s_root && s_projection == Projection::Map;
     input.blocked = s_location_request || s_map_target;
     input.storage = platform::ui::device::sd_ready();
@@ -1335,7 +1319,7 @@ void sync_route_elevation_profile()
     }
 
     const auto metrics = route_elevation_profile_metrics(distance_m);
-    (void)::ui::widgets::route_elevation_profile::update(
+    const bool visible = ::ui::widgets::route_elevation_profile::update(
         s_route_elevation_profile,
         route_elevation_profile_config(),
         samples->data(),
@@ -1343,6 +1327,9 @@ void sync_route_elevation_profile()
         metrics,
         true,
         kMapControlBarHeight + kRouteElevationPanelInset);
+    const auto detail = ::ui::skin::layout(::ui::skin::Route::RouteDetail);
+    if (visible && !detail.native() && !detail.reverse())
+        lv_obj_align(s_route_elevation_profile.panel, LV_ALIGN_TOP_MID, 0, kRouteElevationPanelInset);
 }
 
 void toggle_route_elevation_profile()
@@ -1548,10 +1535,27 @@ void sync_map_route_image_strip()
         return;
     }
 
-    ::ui::widgets::route_image_strip::create(
-        s_map_viewport,
-        s_route_image_strip,
-        map_route_image_strip_config());
+    auto config = map_route_image_strip_config();
+    const auto detail = ::ui::skin::layout(::ui::skin::Route::RouteDetail);
+    lv_coord_t reserve = 0;
+    lv_coord_t viewport_height = 0;
+    if (!detail.native())
+    {
+        // Keep the touch strip out of the control bar and the graph. Reserve
+        // the same space when the graph is toggled so the live slot stays put.
+        lv_obj_update_layout(s_map_viewport);
+        reserve = kRouteElevationPanelHeight + kRouteElevationPanelInset + detail.gap();
+        viewport_height = std::max<lv_coord_t>(
+            1, lv_obj_get_content_height(s_map_viewport) - reserve - kMapControlBarHeight);
+        config.item_height = std::min<lv_coord_t>(config.item_height,
+                                                  std::max<lv_coord_t>(54, viewport_height - 2 * config.inset - 2));
+    }
+    ::ui::widgets::route_image_strip::create(s_map_viewport, s_route_image_strip, config);
+    if (!detail.native() && s_route_image_strip.root)
+    {
+        lv_obj_set_height(s_route_image_strip.root, viewport_height);
+        lv_obj_align(s_route_image_strip.root, LV_ALIGN_TOP_LEFT, 0, detail.reverse() ? 0 : reserve);
+    }
     ::ui::widgets::route_image_strip::set_selection_callback(
         s_route_image_strip,
         on_map_route_image_strip_selected,
@@ -1629,7 +1633,7 @@ uint32_t member_id_for_button(const ::team::ui::TeamMemberUi& member)
     {
         return member.node_id;
     }
-    return app::messagingFacade().getSelfNodeId();
+    return ::ui::presentation_sources::selfNodeId();
 }
 
 uint32_t member_color(const ::team::ui::TeamMemberUi& member)
@@ -1797,7 +1801,7 @@ lv_obj_t* create_member_button(const ::team::ui::TeamMemberUi& member, lv_obj_t*
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t* label = lv_obj_get_child(btn, 0);
+    auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(btn));
     const std::string text = member_label(member);
     if (label && lv_obj_is_valid(label))
     {
@@ -1841,7 +1845,7 @@ void sync_map_notice_overlay()
     {
         char text[128]{};
         const char* message = ::ui::i18n::tr("Loading saved route...");
-        const auto& config = app::configFacade().readConfig();
+        const auto route = ::ui::presentation_sources::readRouteSelection();
         const auto guide = s_native_route->guidance(now);
         using Session = ::ui::support::NativeNavigationSession;
         if (!platform::ui::device::sd_ready()) message = ::ui::i18n::tr("Route storage unavailable");
@@ -1857,7 +1861,7 @@ void sync_map_notice_overlay()
         else if (s_native_session && s_native_session->phase() == Session::Phase::Arrived)
             message = ::ui::i18n::tr("Arrived | Navigation finished");
         else if (s_native_route->dense()) message = ::ui::i18n::tr("Zoom in to show route detail");
-        else if (!config.route_enabled || s_track_file != config.route_path)
+        else if (!route.enabled || s_track_file != route.path)
         {
             std::snprintf(text, sizeof(text), ::ui::i18n::tr("Route preview | %.1f km"), s_native_route->lengthM() / 1000.0);
             message = text;
@@ -3027,21 +3031,9 @@ void refresh_view()
     sync_map_route_image_strip();
 }
 
-void refresh_view_async(void*)
-{
-    s_map_refresh_pending = false;
-    refresh_view();
-}
-
 void request_refresh_view()
 {
-    if (s_map_refresh_pending)
-    {
-        return;
-    }
-
-    s_map_refresh_pending = true;
-    lv_async_call(refresh_view_async, nullptr);
+    if (s_root) s_map_refresh.request();
 }
 
 class SharedGpsRuntimeRefreshModel final : public ::ui::screens::gps::IGpsStatusRefreshModel
@@ -3113,21 +3105,9 @@ void consume_key_event(lv_event_t* e)
     lv_event_stop_processing(e);
 }
 
-void open_map_help_modal_async(void*)
-{
-    s_map_help_open_pending = false;
-    open_map_help_modal();
-}
-
 void request_open_map_help_modal()
 {
-    if (s_map_help_open_pending)
-    {
-        return;
-    }
-
-    s_map_help_open_pending = true;
-    lv_async_call(open_map_help_modal_async, nullptr);
+    if (s_root) s_map_help_open.request();
 }
 
 lv_obj_t* create_map_control_button(lv_obj_t* parent,
@@ -3158,7 +3138,7 @@ void center_map_on_self()
 {
     const auto result = map_workspace_model().centerOnSelf();
     const auto snapshot = map_workspace_model().snapshot();
-    const auto& config = app::configFacade().readConfig();
+    const auto layers = ::ui::presentation_sources::readMapLayers();
     if (result.ok)
     {
         s_map_pan_x = 0;
@@ -3171,7 +3151,7 @@ void center_map_on_self()
                     snapshot.viewport.center_lat,
                     snapshot.viewport.center_lon,
                     static_cast<unsigned>(snapshot.viewport.zoom),
-                    static_cast<unsigned>(config.map_coord_system));
+                    static_cast<unsigned>(layers.coord_system));
     }
     else
     {
@@ -3181,7 +3161,7 @@ void center_map_on_self()
                     snapshot.self.lat,
                     snapshot.self.lon,
                     snapshot.status_line.c_str(),
-                    static_cast<unsigned>(config.map_coord_system));
+                    static_cast<unsigned>(layers.coord_system));
     }
     sync_workspace_viewport_from_renderer();
     request_refresh_view();
@@ -3232,14 +3212,17 @@ void toggle_map_contour()
 
 void close_map_help_modal()
 {
+    s_map_help_open.cancel();
     if (!s_map_help_modal || !lv_obj_is_valid(s_map_help_modal))
     {
         s_map_help_modal = nullptr;
+        s_map_help_previous_focus = nullptr;
         return;
     }
 
-    lv_obj_del(s_map_help_modal);
+    auto* closing = s_map_help_modal;
     s_map_help_modal = nullptr;
+    lv_obj_del(closing);
     if (app_g)
     {
         lv_group_remove_all_objs(app_g);
@@ -3272,27 +3255,15 @@ void on_map_help_modal_key(lv_event_t* e)
         return;
     }
 
-    if (key == LV_KEY_UP || key == 'w' || key == 'W')
+    const bool up = key == LV_KEY_UP || key == 'w' || key == 'W';
+    const bool down = key == LV_KEY_DOWN || key == 's' || key == 'S';
+    if ((up || down) && s_map_help_modal && lv_obj_is_valid(s_map_help_modal))
     {
-        lv_obj_t* panel = s_map_help_modal ? lv_obj_get_child(s_map_help_modal, 0) : nullptr;
-        lv_obj_t* target = panel ? lv_obj_get_child(panel, 1) : nullptr;
+        auto* target = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_map_help_modal));
         if (target && lv_obj_is_valid(target))
         {
-            lv_obj_scroll_by(target, 0, 18, LV_ANIM_OFF);
+            lv_obj_scroll_by(target, 0, up ? 18 : -18, LV_ANIM_OFF);
         }
-        consume_key_event(e);
-        return;
-    }
-    if (key == LV_KEY_DOWN || key == 's' || key == 'S')
-    {
-        lv_obj_t* panel = s_map_help_modal ? lv_obj_get_child(s_map_help_modal, 0) : nullptr;
-        lv_obj_t* target = panel ? lv_obj_get_child(panel, 1) : nullptr;
-        if (target && lv_obj_is_valid(target))
-        {
-            lv_obj_scroll_by(target, 0, -18, LV_ANIM_OFF);
-        }
-        consume_key_event(e);
-        return;
     }
 
     consume_key_event(e);
@@ -3317,6 +3288,7 @@ void open_map_help_modal()
                                                                on_map_help_modal_key});
     s_map_help_modal = frame.overlay;
     auto* body = frame.body;
+    lv_obj_set_user_data(s_map_help_modal, body);
     auto* close = frame.close;
     lv_obj_set_style_pad_row(body, 2, 0);
 
@@ -3429,8 +3401,9 @@ void close_tracker_modal()
         return;
     }
 
-    lv_obj_del(s_tracker_modal);
+    auto* closing = s_tracker_modal;
     s_tracker_modal = nullptr;
+    lv_obj_del(closing);
     rebuild_map_control_group();
     if (app_g && s_map_menu_btn && lv_obj_is_valid(s_map_menu_btn))
     {
@@ -3490,14 +3463,9 @@ void tracker_track_button_event_cb(lv_event_t* e)
         std::string(s_select_navigation ? ::platform::ui::navigation::directory() : ::platform::ui::tracker::track_dir()) + "/" + s_track_modal_names[index];
     if (load_map_track_file_impl(path.c_str(), true))
     {
-        auto edit = app::appFacade().beginConfigEdit();
-        if (edit && path.size() < sizeof(edit.config().route_path))
-        {
-            edit.config().route_enabled = s_select_navigation;
-            if (s_select_navigation) std::strcpy(edit.config().route_path, path.c_str());
-            else edit.config().route_path[0] = '\0';
-            edit.commit(app::AppConfigChangeSet::route());
-        }
+        const auto result = s_select_navigation ? ::ui::presentation_sources::setActiveRoute(path)
+                                                : ::ui::presentation_sources::clearActiveRoute();
+        if (!result.ok) set_map_notice(result.failure == ::ui::UiActionFailure::InvalidInput ? "Route path invalid" : "Navigation settings busy; retry", 1500);
     }
     close_tracker_modal();
 }
@@ -3522,6 +3490,7 @@ lv_obj_t* create_tracker_modal_button(lv_obj_t* parent,
     lv_obj_add_event_cb(btn, tracker_modal_key_event_cb, LV_EVENT_KEY, nullptr);
 
     lv_obj_t* label = lv_label_create(btn);
+    lv_obj_set_user_data(btn, label);
     lv_label_set_text(label, text ? text : "");
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
     lv_obj_set_width(label, LV_PCT(100));
@@ -3633,20 +3602,13 @@ void map_management_action(lv_event_t* event)
         open_tracker_modal(action == MapControlAction::Navigation);
         return;
     }
-    const auto& cfg = app::appFacade().readConfig();
+    const auto route = ::ui::presentation_sources::readRouteSelection();
     if (action == MapControlAction::Navigation)
     {
-        const bool clear = s_track_file == cfg.route_path;
-        auto edit = app::appFacade().beginConfigEdit();
-        if (edit)
-        {
-            edit.config().route_enabled = false;
-            edit.config().route_path[0] = '\0';
-            edit.commit(app::AppConfigChangeSet::route());
-            if (clear) clear_map_track_overlay();
-        }
+        const bool clear = s_track_file == route.path;
+        if (::ui::presentation_sources::clearActiveRoute().ok && clear) clear_map_track_overlay();
     }
-    else if (!cfg.route_enabled || s_track_file != cfg.route_path) clear_map_track_overlay();
+    else if (!route.enabled || s_track_file != route.path) clear_map_track_overlay();
     request_refresh_view();
     open_map_management(action);
 }
@@ -3689,19 +3651,12 @@ void native_navigation_action(lv_event_t* event)
     }
     else // Stop, acknowledge arrival, or close an inactive preview.
     {
-        const auto& cfg = app::appFacade().readConfig();
-        const bool restore = cfg.route_enabled && s_track_file != cfg.route_path;
-        if (!restore)
+        const auto route = ::ui::presentation_sources::readRouteSelection();
+        const bool restore = route.enabled && s_track_file != route.path;
+        if (!restore && !::ui::presentation_sources::clearActiveRoute().ok)
         {
-            auto edit = app::appFacade().beginConfigEdit();
-            if (!edit)
-            {
-                set_map_notice("Navigation settings busy; retry", 1500);
-                return;
-            }
-            edit.config().route_enabled = false;
-            edit.config().route_path[0] = 0;
-            edit.commit(app::AppConfigChangeSet::route());
+            set_map_notice("Navigation settings busy; retry", 1500);
+            return;
         }
         clear_map_track_overlay();
         if (restore) (void)load_configured_route_overlay(true);
@@ -3744,14 +3699,13 @@ void open_map_management(MapControlAction action)
     }
     else
     {
-        const auto& cfg = app::appFacade().readConfig();
-        const bool active = navigation ? cfg.route_enabled && cfg.route_path[0] : s_track_overlay_active && (!cfg.route_enabled || s_track_file != cfg.route_path);
-        const std::string path = navigation ? cfg.route_path : s_track_file;
-        const auto last = path.find_last_of("/\\");
-        const auto status = std::string(::ui::i18n::tr("Current")) + ": " +
-                            (active ? path.substr(last == std::string::npos ? 0 : last + 1) : ::ui::i18n::tr(navigation ? "No route" : "No track yet"));
+        const auto route = ::ui::presentation_sources::readRouteSelection();
+        const bool active = navigation ? route.enabled : s_track_overlay_active && (!route.enabled || s_track_file != route.path);
         auto* label = lv_label_create(frame.body);
-        ::ui::i18n::set_content_label_text_raw(label, status.c_str());
+        ::ui::support::NativeNavigationControls::setPathLabel(
+            label, "Current", navigation ? route.path : s_track_file.c_str(),
+            active ? nullptr : navigation ? "No route"
+                                          : "No track yet");
         lv_obj_set_width(label, LV_PCT(100));
         lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
         for (const bool unload : {false, true})
@@ -3901,7 +3855,7 @@ void on_map_control_clicked(lv_event_t* e)
         origin.lat = viewport.center_lat;
         origin.lon = viewport.center_lon;
         if (::ui::widgets::map::screen_center(s_map_runtime, origin) && origin.valid)
-            (void)::ui::map_geo::inverse(origin.lat, origin.lon, app::configFacade().readConfig().map_coord_system, origin.lat, origin.lon);
+            (void)::ui::map_geo::inverse(origin.lat, origin.lon, ::ui::presentation_sources::readMapLayers().coord_system, origin.lat, origin.lon);
         if (!::ui::components::map_poi_search::open(s_root, origin.lat, origin.lon, selected_search_location))
             set_map_notice("Search unavailable", 2000);
         break;
@@ -4000,7 +3954,7 @@ bool handle_map_key(uint32_t key, lv_event_t* e)
         origin.lat = viewport.center_lat;
         origin.lon = viewport.center_lon;
         if (::ui::widgets::map::screen_center(s_map_runtime, origin) && origin.valid)
-            (void)::ui::map_geo::inverse(origin.lat, origin.lon, app::configFacade().readConfig().map_coord_system, origin.lat, origin.lon);
+            (void)::ui::map_geo::inverse(origin.lat, origin.lon, ::ui::presentation_sources::readMapLayers().coord_system, origin.lat, origin.lon);
         consume_key_event(e);
         if (!::ui::components::map_poi_search::open(s_root, origin.lat, origin.lon, selected_search_location))
             set_map_notice("Search unavailable", 2000);
@@ -4181,6 +4135,7 @@ lv_obj_t* create_map_control_button(lv_obj_t* parent,
     bind_map_key_handler(btn);
 
     lv_obj_t* label = lv_label_create(btn);
+    lv_obj_set_user_data(btn, label);
     lv_label_set_text(label, text ? text : "");
     lv_obj_set_width(label, LV_PCT(100));
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
@@ -4224,12 +4179,14 @@ void add_map_controls_to_group(lv_group_t* group)
     }
     if (s_map_menu)
     {
-        if (s_map_menu_panel)
-            for (uint32_t index = 0; index < lv_obj_get_child_count(s_map_menu_panel); ++index)
-            {
-                auto* child = lv_obj_get_child(s_map_menu_panel, index);
-                if (lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE)) lv_group_add_obj(group, child);
-            }
+        const auto count = lv_obj_get_child_count(s_map_menu);
+        for (uint32_t index = 0; index < count; ++index)
+        {
+            auto* child = lv_obj_get_child(s_map_menu, index);
+            if (lv_obj_has_class(child, &lv_button_class) && lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE) &&
+                !lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_state(child, LV_STATE_DISABLED))
+                lv_group_add_obj(group, child);
+        }
         if (map_control_visible(s_map_team_btn)) lv_group_add_obj(group, s_map_team_btn);
         if (s_map_menu_btn) lv_group_add_obj(group, s_map_menu_btn);
         return;
@@ -4265,7 +4222,6 @@ void close_map_menu()
     const bool team = s_team_panel_visible;
     s_team_panel_visible = false;
     s_layer_menu_visible = false;
-    s_map_menu_panel = nullptr;
     s_map_search_btn = s_map_layer_btn = s_map_contour_btn = s_map_tracker_btn = s_map_navigation_btn = nullptr;
     s_map_popup.reset();
     if (lv_obj_is_valid(menu)) lv_obj_del(menu);
@@ -4276,8 +4232,7 @@ void close_map_menu()
 void refresh_map_menu_labels()
 {
     if (!s_map_menu) return;
-    const auto label = std::string(::ui::i18n::tr("Map Layer")) + " " LV_SYMBOL_RIGHT;
-    set_button_label(s_map_layer_btn, label.c_str());
+    set_button_label(s_map_layer_btn, ::ui::i18n::tr("Map Layer"), "", " " LV_SYMBOL_RIGHT);
     set_button_label(s_map_contour_btn, ::ui::i18n::tr("Contours"));
 }
 
@@ -4285,7 +4240,7 @@ void open_map_menu(bool team, bool layers)
 {
     if (s_map_menu || s_location_request || !s_map_viewport || !lv_obj_is_valid(s_map_viewport)) return;
     if (team && !map_workspace_model().snapshot().team.available) return;
-    auto* panel = s_map_menu = s_map_menu_panel = lv_obj_create(s_map_viewport);
+    auto* panel = s_map_menu = lv_obj_create(s_map_viewport);
     s_team_panel_visible = team;
     s_layer_menu_visible = layers;
     const auto width = lv_obj_get_width(s_map_viewport) - 8;
@@ -4318,18 +4273,17 @@ void open_map_menu(bool team, bool layers)
     else if (layers)
     {
         auto* back = item("Map Layer", MapControlAction::LayerBack);
-        set_button_label(back, (std::string(LV_SYMBOL_LEFT " ") + ::ui::i18n::tr("Map Layer")).c_str());
+        set_button_label(back, ::ui::i18n::tr("Map Layer"), LV_SYMBOL_LEFT " ");
         const auto selected = ::ui::widgets::map::current_layer_state().map_source;
         for (uint8_t source = 0; source < 3; ++source)
         {
-            auto* button = item(source == 0 ? "OSM" : source == 1 ? "Terrain"
-                                                                  : "Satellite",
-                                static_cast<MapControlAction>(static_cast<uint8_t>(MapControlAction::LayerOsm) + source));
+            const char* key = source == 0 ? "OSM" : source == 1 ? "Terrain"
+                                                                : "Satellite";
+            auto* button = item(key, static_cast<MapControlAction>(static_cast<uint8_t>(MapControlAction::LayerOsm) + source));
             if (source == selected)
             {
                 lv_obj_add_state(button, LV_STATE_CHECKED);
-                auto* label = lv_obj_get_child(button, 0);
-                set_button_label(button, (std::string(LV_SYMBOL_OK " ") + lv_label_get_text(label)).c_str());
+                set_button_label(button, ::ui::i18n::tr(key), LV_SYMBOL_OK " ");
                 first = button;
             }
         }
@@ -4358,10 +4312,14 @@ void open_map_menu(bool team, bool layers)
 
 void create_map_control_bar(lv_obj_t* viewport)
 {
-    const bool narrow = lv_obj_get_width(viewport) < 300;
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Map);
+    const lv_coord_t width = lv_obj_get_width(viewport);
+    const bool narrow = width < 300;
     const lv_coord_t small = narrow ? 20 : kMapControlButtonSmallWidth;
     const lv_coord_t medium = narrow ? 28 : kMapControlButtonMediumWidth;
     const lv_coord_t wide = narrow ? 34 : kMapControlButtonWideWidth;
+    const lv_coord_t zoom_width = narrow ? 20 : 24;
+    const lv_coord_t pick_width = narrow ? 54 : 66;
     s_map_control_bar = ::ui::components::bottom_bar::create(viewport);
     lv_obj_set_size(s_map_control_bar, LV_PCT(100), kMapControlBarHeight);
     lv_obj_align(s_map_control_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -4373,6 +4331,13 @@ void create_map_control_bar(lv_obj_t* viewport)
     lv_obj_set_style_bg_opa(s_map_control_bar, LV_OPA_90, 0);
     lv_obj_set_style_pad_top(s_map_control_bar, 2, 0);
     lv_obj_set_style_pad_bottom(s_map_control_bar, 2, 0);
+    if (!plan.native())
+    {
+        // Reserve Team even when it is hidden. It can appear on a later refresh.
+        const int controls = 2 * small + zoom_width + medium + (s_location_request ? 2 * pick_width : 3 * wide);
+        const int gap_limit = (width - controls - 8) / (s_location_request ? 6 : 7);
+        lv_obj_set_style_pad_column(s_map_control_bar, std::clamp<int>(plan.gap(), 0, std::max(0, gap_limit)), 0);
+    }
     bind_map_key_handler(s_map_control_bar);
 
     s_map_zoom_out_btn = create_map_control_button(
@@ -4382,7 +4347,7 @@ void create_map_control_bar(lv_obj_t* viewport)
         MapControlAction::ZoomOut);
     s_map_zoom_label = lv_label_create(s_map_control_bar);
     lv_label_set_text(s_map_zoom_label, "Z7");
-    lv_obj_set_width(s_map_zoom_label, narrow ? 20 : 24);
+    lv_obj_set_width(s_map_zoom_label, zoom_width);
     lv_obj_set_style_text_font(s_map_zoom_label, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(s_map_zoom_label, lv_color_hex(0x3E2B18), 0);
     lv_obj_set_style_text_align(s_map_zoom_label, LV_TEXT_ALIGN_CENTER, 0);
@@ -4406,25 +4371,34 @@ void create_map_control_bar(lv_obj_t* viewport)
         MapControlAction::Center);
     if (s_location_request)
     {
-        s_map_pick_btn = create_map_control_button(s_map_control_bar, narrow ? 54 : 66, ::ui::i18n::tr("Pick"), MapControlAction::PickLocation);
-        s_map_cancel_btn = create_map_control_button(s_map_control_bar, narrow ? 54 : 66, ::ui::i18n::tr("Cancel"), MapControlAction::CancelLocation);
-        lv_obj_move_foreground(s_map_control_bar);
-        return;
+        s_map_pick_btn = create_map_control_button(s_map_control_bar, pick_width, ::ui::i18n::tr("Pick"), MapControlAction::PickLocation);
+        s_map_cancel_btn = create_map_control_button(s_map_control_bar, pick_width, ::ui::i18n::tr("Cancel"), MapControlAction::CancelLocation);
     }
-    s_map_help_btn = create_map_control_button(
-        s_map_control_bar,
-        wide,
-        ::ui::i18n::tr("Help"),
-        MapControlAction::Help);
-    s_map_team_btn = create_map_control_button(
-        s_map_control_bar, wide, ::ui::i18n::tr("Team"), MapControlAction::Team);
-    set_hidden(s_map_team_btn, !map_workspace_model().snapshot().team.available);
-    s_map_menu_btn = create_map_control_button(
-        s_map_control_bar, wide, ::ui::i18n::tr("Menu"), MapControlAction::Menu);
+    else
+    {
+        s_map_help_btn = create_map_control_button(
+            s_map_control_bar,
+            wide,
+            ::ui::i18n::tr("Help"),
+            MapControlAction::Help);
+        s_map_team_btn = create_map_control_button(
+            s_map_control_bar, wide, ::ui::i18n::tr("Team"), MapControlAction::Team);
+        set_hidden(s_map_team_btn, !map_workspace_model().snapshot().team.available);
+        s_map_menu_btn = create_map_control_button(
+            s_map_control_bar, wide, ::ui::i18n::tr("Menu"), MapControlAction::Menu);
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-    lv_obj_add_flag(s_map_help_btn, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(s_map_zoom_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_map_help_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_map_zoom_label, LV_OBJ_FLAG_HIDDEN);
 #endif
+    }
+    if (plan.reverse())
+    {
+        // Move the group as a unit. Minus/plus and the picker keep their polarity.
+        lv_obj_move_foreground(spacer);
+        lv_obj_move_foreground(s_map_zoom_out_btn);
+        lv_obj_move_foreground(s_map_zoom_label);
+        lv_obj_move_foreground(s_map_zoom_in_btn);
+    }
     lv_obj_move_foreground(s_map_control_bar);
 }
 
@@ -4564,6 +4538,7 @@ void clear_gps_status_labels()
 
 void create_gps_status_content(lv_obj_t* content)
 {
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Gps);
     lv_obj_t* panel = lv_obj_create(content);
     lv_obj_set_size(panel, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
@@ -4573,16 +4548,25 @@ void create_gps_status_content(lv_obj_t* content)
     lv_obj_set_style_pad_right(panel, 10, 0);
     lv_obj_set_style_pad_top(panel, 5, 0);
     lv_obj_set_style_pad_bottom(panel, 4, 0);
-    lv_obj_set_style_pad_row(panel, 2, 0);
+    lv_obj_set_style_pad_row(panel, plan.native() ? 2 : 0, 0);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
-    create_status_row(panel, "Fix", &s_gps_status_label);
-    create_status_row(panel, "Coord", &s_gps_coord_label);
-    create_status_row(panel, "Sat", &s_gps_sat_label);
+    auto* fix = create_status_row(panel, "Fix", &s_gps_status_label);
+    auto* coords = create_status_row(panel, "Coord", &s_gps_coord_label);
+    auto* sats = create_status_row(panel, "Sat", &s_gps_sat_label);
     create_status_row(panel, "Alt", &s_gps_alt_label);
     create_status_row(panel, "Motion", &s_gps_motion_label);
     create_status_row(panel, "Time", &s_gps_time_label);
     create_status_row(panel, "Diag", &s_gps_diag_label);
+    if (!plan.native())
+    {
+        if (plan.reverse())
+        {
+            lv_obj_move_to_index(coords, 0);
+            lv_obj_move_to_index(sats, 1);
+        }
+        lv_obj_set_style_margin_bottom(plan.reverse() ? sats : fix, plan.gap(), 0);
+    }
 
     refresh_gps_status_view();
 }
@@ -4871,8 +4855,9 @@ void exit(lv_obj_t* parent)
     clear_map_controls();
     if (s_root)
     {
-        lv_obj_del(s_root);
+        auto* closing = s_root;
         s_root = nullptr;
+        lv_obj_del(closing);
     }
     // The LVGL object tree owns every label in the top bar. Clear this
     // non-owning view immediately after deleting the tree so a stale callback

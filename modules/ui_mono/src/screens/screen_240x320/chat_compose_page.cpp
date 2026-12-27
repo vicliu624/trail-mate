@@ -19,9 +19,15 @@ struct ComposePageState
 };
 
 ComposePageState s_compose_page;
+void compose_back_async(void*);
 
 void destroy_compose_widgets()
 {
+    if (s_compose_page.back_scheduled)
+    {
+        lv_async_call_cancel(compose_back_async, nullptr);
+        s_compose_page.back_scheduled = false;
+    }
     if (app_g != nullptr && valid(s_compose_page.textarea) &&
         lv_obj_get_group(s_compose_page.textarea) == app_g)
     {

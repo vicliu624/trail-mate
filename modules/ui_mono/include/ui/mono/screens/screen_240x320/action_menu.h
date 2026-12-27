@@ -3,6 +3,7 @@
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/bottom_bar.h"
+#include "ui/theme/selection.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -49,26 +50,28 @@ class ActionMenu
         lv_obj_add_event_cb(button, rowEvent, LV_EVENT_ALL, &item);
 
         auto* caption = lv_label_create(button);
+        lv_obj_set_user_data(button, caption);
         lv_label_set_text(caption, label);
         ::ui::fonts::apply_localized_font(caption, label, LV_FONT_DEFAULT);
         if (shortcut)
         {
             // Reserve a trailing accelerator column before Menu measures the
-            // first label of each row. This keeps translated captions intact.
+            // caption of each row. This keeps translated captions intact.
             lv_obj_set_style_pad_right(button, 32, LV_STATE_USER_1);
             lv_obj_add_state(button, LV_STATE_USER_1);
             auto* key = lv_label_create(button);
             lv_obj_set_style_text_font(key, LV_FONT_DEFAULT, LV_PART_MAIN);
-            lv_obj_set_size(key, 17, 18);
+            const bool term = ::ui::skin::console();
+            lv_obj_set_size(key, term ? 24 : 17, 18);
             lv_obj_set_style_text_align(key, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
             lv_obj_set_style_bg_color(key, lv_color_white(), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(key, LV_OPA_COVER, LV_PART_MAIN);
             lv_obj_set_style_text_color(key, lv_color_black(), LV_PART_MAIN);
             lv_obj_set_style_border_color(key, lv_color_black(), LV_PART_MAIN);
-            lv_obj_set_style_border_width(key, 1, LV_PART_MAIN);
-            lv_obj_set_style_radius(key, 3, LV_PART_MAIN);
-            lv_label_set_text_fmt(key, "%c", static_cast<int>(item.shortcut));
-            lv_obj_align(key, LV_ALIGN_RIGHT_MID, 24, 0);
+            lv_obj_set_style_border_width(key, term ? 0 : 1, LV_PART_MAIN);
+            lv_obj_set_style_radius(key, term ? 0 : 3, LV_PART_MAIN);
+            lv_label_set_text_fmt(key, term ? "[%c]" : "%c", static_cast<int>(item.shortcut));
+            lv_obj_align(key, LV_ALIGN_RIGHT_MID, term ? 28 : 24, 0);
         }
         lv_group_add_obj(group_, button);
         return true;
@@ -180,7 +183,20 @@ class ActionMenu
         // A category selector on the top strip unfolds below its anchor.
         auto* anchor = self.menu_.button();
         lv_area_t layer_area{}, anchor_area{};
-        lv_obj_get_coords(lv_obj_get_parent(panel), &layer_area);
+        auto* layer = lv_obj_get_parent(panel);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+        // The modal must catch taps over a top action bar, too. Its initial
+        // 100% height covers only the page's padded content area.
+        auto* root = lv_obj_get_parent(layer);
+        const int inset = lv_obj_get_style_pad_top(root, LV_PART_MAIN);
+        if (inset > 0)
+        {
+            lv_obj_set_y(layer, -inset);
+            lv_obj_set_height(layer, lv_obj_get_height(root));
+            lv_obj_update_layout(layer);
+        }
+#endif
+        lv_obj_get_coords(layer, &layer_area);
         if (anchor) lv_obj_get_coords(anchor, &anchor_area);
         if (anchor && anchor_area.y1 - layer_area.y1 < 64)
         {
@@ -192,7 +208,7 @@ class ActionMenu
         lv_obj_set_style_border_color(panel, lv_color_black(), LV_PART_MAIN);
         lv_obj_set_style_radius(panel, 0, LV_PART_MAIN);
         // A sharp offset edge separates the popup from the page on e-paper.
-        lv_obj_set_style_shadow_width(panel, 1, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(panel, ::ui::skin::console() ? 0 : 1, LV_PART_MAIN);
         lv_obj_set_style_shadow_offset_x(panel, 2, LV_PART_MAIN);
         lv_obj_set_style_shadow_offset_y(panel, 2, LV_PART_MAIN);
         lv_obj_set_style_shadow_color(panel, lv_color_black(), LV_PART_MAIN);
@@ -201,7 +217,7 @@ class ActionMenu
         for (size_t i = 0; i < self.count_; ++i)
         {
             auto* row = self.items_[i].button;
-            auto* label = lv_obj_get_child(row, 0);
+            auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(row));
             ::ui::fonts::apply_localized_font(label, lv_label_get_text(label), LV_FONT_DEFAULT);
             lv_obj_set_style_text_color(row, lv_color_black(), LV_PART_MAIN);
             if ((i + 1) % 3 == 0 && i + 1 < self.count_)

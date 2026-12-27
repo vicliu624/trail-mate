@@ -6,6 +6,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui_presentation/map/map_marker_source.h"
 #include "ui_presentation/map/map_overlay_snapshot.h"
 
@@ -65,11 +66,7 @@ struct Status
     int pan_y = 0;
 };
 
-struct LayerState
-{
-    uint8_t map_source = 0;
-    bool contour_enabled = false;
-};
+using LayerState = ::ui::presentation_sources::MapLayerSettings;
 
 struct LayerNotice
 {

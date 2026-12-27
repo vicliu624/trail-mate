@@ -1,11 +1,12 @@
 #if defined(ARDUINO_T_WATCH_S3)
 
 #include "ui/screens/chat_watch/chat_message_list_components_watch.h"
+#include "ui/support/queued_chat_action.h"
+#include "ui/theme/layout.h"
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "chat/infra/mesh_protocol_utils.h"
 #include "ui/localization.h"
+#include "ui/screens/chat/chat_protocol_support.h"
 #include "ui/ui_common.h"
 #include "ui/ui_theme.h"
 #include <cstdio>
@@ -20,10 +21,6 @@ const char* protocol_short_label(chat::MeshProtocol protocol)
     return chat::infra::meshProtocolShortName(protocol);
 }
 
-chat::MeshProtocol active_mesh_protocol()
-{
-    return app::configFacade().readConfig().mesh_protocol;
-}
 } // namespace
 
 namespace chat::ui
@@ -35,6 +32,17 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     guard_->alive = true;
 
     container_ = lv_obj_create(parent);
+    lv_obj_add_event_cb(
+        container_, [](lv_event_t* event)
+        {
+            auto* self = static_cast<ChatMessageListScreen*>(lv_event_get_user_data(event));
+            ::ui::support::detach_chat_guard(self->guard_);
+            self->container_ = nullptr;
+            self->menu_panel_ = nullptr;
+            self->direct_btn_ = self->broadcast_btn_ = self->back_btn_ = nullptr;
+            self->direct_label_ = self->broadcast_label_ = self->back_label_ = nullptr;
+            self->list_items_.clear(); },
+        LV_EVENT_DELETE, this);
     lv_obj_set_size(container_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(container_, ::ui::theme::page_bg(), 0);
     lv_obj_set_style_bg_opa(container_, LV_OPA_COVER, 0);
@@ -50,7 +58,8 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     lv_obj_set_style_pad_right(menu_panel_, 16, 0);
     lv_obj_set_style_pad_top(menu_panel_, 14, 0);
     lv_obj_set_style_pad_bottom(menu_panel_, 14, 0);
-    lv_obj_set_style_pad_row(menu_panel_, 12, 0);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatInbox);
+    lv_obj_set_style_pad_row(menu_panel_, plan.native() ? 12 : plan.gap(), 0);
     lv_obj_set_flex_flow(menu_panel_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(menu_panel_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_clear_flag(menu_panel_, LV_OBJ_FLAG_SCROLLABLE);
@@ -60,20 +69,8 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
 
 ChatMessageListScreen::~ChatMessageListScreen()
 {
-    if (guard_)
-    {
-        guard_->alive = false;
-    }
-    if (container_)
-    {
-        lv_obj_del(container_);
-        container_ = nullptr;
-    }
-    if (guard_ && guard_->pending_async == 0)
-    {
-        delete guard_;
-    }
-    guard_ = nullptr;
+    if (container_) lv_obj_del(container_);
+    ::ui::support::detach_chat_guard(guard_);
 }
 
 void ChatMessageListScreen::setConversations(const std::vector<chat::ConversationMeta>& convs)
@@ -195,6 +192,9 @@ void ChatMessageListScreen::showMenu()
     make_btn(&direct_btn_, &direct_label_, "Direct");
     make_btn(&broadcast_btn_, &broadcast_label_, "Broadcast");
     make_btn(&back_btn_, &back_label_, "Back");
+    // Back is the only header control on Watch. Keep the channel order.
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatInbox);
+    if (!plan.native() && !plan.reverse()) lv_obj_move_to_index(back_btn_, 0);
     rebuildMenu();
 }
 
@@ -208,8 +208,6 @@ void ChatMessageListScreen::showList(ViewMode mode)
     lv_obj_add_flag(menu_panel_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(menu_panel_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(menu_panel_, LV_SCROLLBAR_MODE_ACTIVE);
-    lv_obj_clean(menu_panel_);
-    list_items_.clear();
     rebuildList();
 }
 
@@ -220,7 +218,7 @@ void ChatMessageListScreen::refreshTargets()
     direct_unread_ = 0;
     broadcast_unread_ = 0;
     broadcast_conv_ = chat::ConversationId(chat::ChannelId::PRIMARY, 0,
-                                           active_mesh_protocol());
+                                           support::active_mesh_protocol());
 
     for (const auto& conv : convs_)
     {
@@ -299,6 +297,8 @@ void ChatMessageListScreen::rebuildList()
     {
         return;
     }
+    // Both navigation and a live conversation refresh rebuild this list.
+    lv_obj_clean(menu_panel_);
     list_items_.clear();
 
     bool show_direct = (view_mode_ == ViewMode::ListDirect);
@@ -398,6 +398,8 @@ void ChatMessageListScreen::rebuildList()
     lv_obj_set_style_text_color(back_item.label, ::ui::theme::text(), 0);
     lv_obj_set_style_text_font(back_item.label, &lv_font_montserrat_18, 0);
     list_items_.push_back(back_item);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatInbox);
+    if (!plan.native() && !plan.reverse()) lv_obj_move_to_index(back_item.btn, 0);
 }
 
 void ChatMessageListScreen::schedule_action_async(ActionIntent intent, const chat::ConversationId& conv)
@@ -407,19 +409,15 @@ void ChatMessageListScreen::schedule_action_async(ActionIntent intent, const cha
         return;
     }
 
-    auto* payload = new ActionPayload();
+    auto* payload = new (std::nothrow) ActionPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->action_cb = action_cb_;
     payload->user_data = action_cb_user_data_;
     payload->intent = intent;
     payload->conv = conv;
 
-    guard_->pending_async++;
-    if (lv_async_call(async_action_cb, payload) != LV_RESULT_OK)
-    {
-        release_async_guard(payload->guard);
-        delete payload;
-    }
+    ::ui::support::queue_chat_action(async_action_cb, payload);
 }
 
 void ChatMessageListScreen::menu_event_cb(lv_event_t* e)
@@ -477,18 +475,7 @@ void ChatMessageListScreen::menu_event_cb(lv_event_t* e)
 
 void ChatMessageListScreen::release_async_guard(LifetimeGuard* guard)
 {
-    if (!guard)
-    {
-        return;
-    }
-    if (guard->pending_async > 0)
-    {
-        guard->pending_async--;
-    }
-    if (!guard->alive && guard->pending_async == 0)
-    {
-        delete guard;
-    }
+    ::ui::support::release_chat_guard(guard);
 }
 
 void ChatMessageListScreen::async_action_cb(void* user_data)

@@ -4,14 +4,13 @@
  * @brief Chat conversation screen implementation
  */
 #include "ui/screens/chat/chat_conversation_components.h"
+#include "ui/support/queued_chat_action.h"
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
-#include "chat/usecase/contact_service.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/chat_voice_runtime.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/chat_sender_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/chat/chat_conversation_input.h"
 #include "ui/screens/chat/chat_conversation_layout.h"
@@ -794,15 +793,7 @@ ChatConversationScreen::~ChatConversationScreen()
     {
         lv_obj_del(container_);
     }
-    if (guard_)
-    {
-        guard_->alive = false;
-        if (guard_->pending_async == 0)
-        {
-            delete guard_;
-        }
-        guard_ = nullptr;
-    }
+    ::ui::support::detach_chat_guard(guard_);
 }
 
 void ChatConversationScreen::addMessage(const ::ui::chat::MessageRow& row)
@@ -887,25 +878,7 @@ void ChatConversationScreen::addVoiceMessage(
     chat::ui::layout::set_bubble_max_width(bubble, kBubbleMaxWidth);
     lv_obj_add_flag(bubble, LV_OBJ_FLAG_CLICKABLE);
 
-    char sender[16] = {};
-    std::string sender_name;
-    if (summary.outgoing)
-    {
-        sender_name = "You";
-    }
-    else
-    {
-        sender_name = app::messagingFacade().getContactService().getContactName(
-            summary.sender_id);
-        if (sender_name.empty())
-        {
-            std::snprintf(sender,
-                          sizeof(sender),
-                          "%04lX",
-                          static_cast<unsigned long>(summary.sender_id & 0xFFFFU));
-            sender_name = sender;
-        }
-    }
+    const auto sender_name = ::ui::presentation_sources::ChatSenderSource<>::voice(summary.outgoing, summary.sender_id);
     const lv_coord_t max_meta_w =
         std::max<lv_coord_t>(kBubbleMaxWidth - 2 * bubble_pad_x(), 24);
     item.meta_row = create_meta_row(bubble, max_meta_w, summary.outgoing);
@@ -1604,7 +1577,7 @@ void ChatConversationScreen::refreshLocationMap()
     model.focus_point.lon = center_lon;
     model.map_source = layers.map_source;
     model.contour_enabled = layers.contour_enabled;
-    model.coord_system = app::configFacade().readConfig().map_coord_system;
+    model.coord_system = layers.coord_system;
 
     if (point_count <= 1)
     {
@@ -1739,41 +1712,9 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
         timestamp_from_presentation_label(row.time_label));
     const char* ingress_label = !is_self ? message_ingress_label(row.ingress_transport) : nullptr;
 
-    std::string sender;
-    if (is_self)
-    {
-        sender = app::configFacade().readConfig().short_name;
-        if (sender.empty() && !row.sender_label.empty())
-        {
-            sender = row.sender_label.c_str();
-        }
-        if (sender.empty())
-        {
-            sender = "Me";
-        }
-    }
-    else if (!row.sender_label.empty())
-    {
-        sender = inferred_sender.empty() ? row.sender_label.c_str() : inferred_sender;
-    }
-    else if (row.sender_node_id == 0)
-    {
-        sender = inferred_sender.empty() ? ::ui::i18n::tr("Unknown") : inferred_sender;
-    }
-    else
-    {
-        sender = app::messagingFacade().getContactService().getContactName(
-            row.sender_node_id);
-        if (sender.empty())
-        {
-            char buf[16];
-            snprintf(buf,
-                     sizeof(buf),
-                     "%04lX",
-                     static_cast<unsigned long>(row.sender_node_id & 0xFFFF));
-            sender = buf;
-        }
-    }
+    const auto sender = ::ui::presentation_sources::ChatSenderSource<>::message(
+        row, inferred_sender, []
+        { return ::ui::i18n::tr("Unknown"); });
 
     const lv_coord_t max_meta_w =
         std::max<lv_coord_t>(max_bubble_w - 2 * bubble_pad_x(), 24);
@@ -1984,14 +1925,7 @@ void ChatConversationScreen::async_action_cb(void* user_data)
     {
         payload->action_cb(payload->intent, payload->user_data);
     }
-    if (guard && guard->pending_async > 0)
-    {
-        guard->pending_async--;
-        if (!guard->alive && guard->pending_async == 0)
-        {
-            delete guard;
-        }
-    }
+    ::ui::support::release_chat_guard(guard);
     delete payload;
 }
 
@@ -2010,14 +1944,7 @@ void ChatConversationScreen::async_message_action_cb(void* user_data)
             payload->ref,
             payload->user_data);
     }
-    if (guard && guard->pending_async > 0)
-    {
-        guard->pending_async--;
-        if (!guard->alive && guard->pending_async == 0)
-        {
-            delete guard;
-        }
-    }
+    ::ui::support::release_chat_guard(guard);
     delete payload;
 }
 
@@ -2053,14 +1980,7 @@ void ChatConversationScreen::async_back_cb(void* user_data)
     {
         payload->back_cb(payload->user_data);
     }
-    if (guard && guard->pending_async > 0)
-    {
-        guard->pending_async--;
-        if (!guard->alive && guard->pending_async == 0)
-        {
-            delete guard;
-        }
-    }
+    ::ui::support::release_chat_guard(guard);
     delete payload;
 }
 
@@ -2125,10 +2045,7 @@ void ChatConversationScreen::handle_root_deleted()
         return;
     }
 
-    if (guard_)
-    {
-        guard_->alive = false;
-    }
+    ::ui::support::detach_chat_guard(guard_);
     action_cb_ = nullptr;
     action_cb_user_data_ = nullptr;
     message_action_cb_ = nullptr;
@@ -2171,13 +2088,13 @@ void ChatConversationScreen::schedule_action_async(ActionIntent intent)
     {
         return;
     }
-    auto* payload = new ActionPayload();
+    auto* payload = new (std::nothrow) ActionPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->action_cb = action_cb_;
     payload->user_data = action_cb_user_data_;
     payload->intent = intent;
-    guard_->pending_async++;
-    lv_async_call(async_action_cb, payload);
+    ::ui::support::queue_chat_action(async_action_cb, payload);
 }
 
 void ChatConversationScreen::schedule_message_action_async(
@@ -2188,14 +2105,14 @@ void ChatConversationScreen::schedule_message_action_async(
     {
         return;
     }
-    auto* payload = new MessageActionPayload();
+    auto* payload = new (std::nothrow) MessageActionPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->message_action_cb = message_action_cb_;
     payload->user_data = message_action_cb_user_data_;
     payload->intent = intent;
     payload->ref = ref;
-    guard_->pending_async++;
-    lv_async_call(async_message_action_cb, payload);
+    ::ui::support::queue_chat_action(async_message_action_cb, payload);
 }
 
 void ChatConversationScreen::schedule_back_async()
@@ -2204,12 +2121,12 @@ void ChatConversationScreen::schedule_back_async()
     {
         return;
     }
-    auto* payload = new BackPayload();
+    auto* payload = new (std::nothrow) BackPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->back_cb = back_cb_;
     payload->user_data = back_cb_user_data_;
-    guard_->pending_async++;
-    lv_async_call(async_back_cb, payload);
+    ::ui::support::queue_chat_action(async_back_cb, payload);
 }
 
 } // namespace ui

@@ -170,6 +170,12 @@ struct TestSource : ui::geocaching::Source
     unsigned reads = 0, opens = 0, refreshes = 0, downloads = 0;
     size_t item_count = 20;
     size_t saved_index = SIZE_MAX;
+    unsigned removal_requests = 0;
+    bool removeDownloaded(const ui::geocaching::Item& item) override
+    {
+        ++removal_requests;
+        return item.downloaded && item.id[0] == saved_index;
+    }
     size_t last_open = 0;
     uint64_t generation = 1;
     const char* list_status = "20 shared caches";
@@ -507,6 +513,24 @@ int main(int argc, char** argv)
         lv_obj_has_state(lv_obj_get_child(footer, 3), LV_STATE_DISABLED)) return 52;
     lv_obj_send_event(lv_obj_get_child(list, 0), LV_EVENT_CLICKED, nullptr);
     if (source.opens != 2 || source.last_open != visible) return 7;
+    // A decorative sibling and a leading icon must not receive the retry state.
+    auto* local_delete = lv_obj_get_child(list, 4);
+    auto* local_label = lv_obj_get_child(local_delete, 0);
+    auto* icon = lv_label_create(local_delete);
+    lv_label_set_text(icon, "icon");
+    lv_obj_move_to_index(icon, 0);
+    auto* spacer = lv_obj_create(list);
+    lv_obj_add_state(spacer, LV_STATE_DISABLED);
+    lv_obj_move_to_index(spacer, 4);
+    lv_obj_send_event(local_delete, LV_EVENT_CLICKED, nullptr);
+    if (source.removal_requests || std::strcmp(lv_label_get_text(local_label), "Confirm local delete")) return 90;
+    lv_obj_send_event(local_delete, LV_EVENT_CLICKED, nullptr);
+    if (source.removal_requests != 1 || !lv_obj_has_state(local_delete, LV_STATE_DISABLED)) return 91;
+    lv_tick_inc(600);
+    lv_timer_handler();
+    if (lv_obj_has_state(local_delete, LV_STATE_DISABLED) || !lv_obj_has_state(spacer, LV_STATE_DISABLED) ||
+        std::strcmp(lv_label_get_text(local_label), "Delete failed; retry") ||
+        std::strcmp(lv_label_get_text(icon), "icon")) return 92;
     lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(root, 0), 0), LV_EVENT_CLICKED, nullptr);
     if (exits) return 13;
     lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(root, 0), 0), LV_EVENT_CLICKED, nullptr);

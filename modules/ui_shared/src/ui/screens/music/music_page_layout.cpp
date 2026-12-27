@@ -3,6 +3,7 @@
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/ui_theme.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
@@ -134,17 +135,20 @@ void now_playing(lv_coord_t width, lv_coord_t height)
     const lv_coord_t h = self.wide ? std::min<lv_coord_t>(400, height - 40) : height - 8;
     const lv_coord_t y = (height - h) / 2;
     auto* panel = card(self.body, margin, y, w, h);
-    lv_coord_t title_y = short_screen ? 4 : 10, text_x = 14;
-    const lv_coord_t controls_y = h - (short_screen ? 28 : 44);
-    const lv_coord_t progress_y = controls_y - (short_screen ? 26 : 34);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Music);
+    const auto button_h = short_screen ? 24 : 30;
+    const auto content_top = plan.reverse() ? 4 + button_h + plan.gap() : 0;
+    lv_coord_t title_y = content_top + (short_screen ? 4 : 10), text_x = 14;
+    const lv_coord_t controls_y = plan.reverse() ? 4 : h - (short_screen ? 28 : 44);
+    const lv_coord_t progress_y = (plan.reverse() ? h - 4 : controls_y - plan.gap()) - (short_screen ? 26 : 34);
     // Include the slider knob's painted extent, not just its five-pixel track.
     const lv_coord_t edge = self.wide      ? std::min<lv_coord_t>(200, h - 210)
-                            : short_screen ? std::max<lv_coord_t>(16, std::min<lv_coord_t>(48, progress_y - 8))
-                                           : std::min<lv_coord_t>(96, h - 96);
-    cover(panel, self.wide ? (w - edge) / 2 : 12, self.wide ? 16 : title_y, edge);
+                            : short_screen ? std::max<lv_coord_t>(16, std::min<lv_coord_t>(48, progress_y - content_top - 8))
+                                           : std::min<lv_coord_t>(96, progress_y - title_y - 8);
+    cover(panel, self.wide ? (w - edge) / 2 : 12, self.wide ? content_top + 16 : title_y, edge);
     if (self.wide)
     {
-        title_y = edge + 32;
+        title_y = content_top + edge + 32;
     }
     else text_x = edge + 24;
     const lv_coord_t text_w = w - text_x - 14;
@@ -185,17 +189,15 @@ void now_playing(lv_coord_t width, lv_coord_t height)
         lv_obj_set_width(self.playback_status, w - 184);
         lv_obj_set_style_text_align(self.playback_status, LV_TEXT_ALIGN_CENTER, 0);
     }
-    auto* mode = button(panel, "Repeat all", PlayMode, 92);
-    self.mode = lv_obj_get_child(mode, 0);
+    auto* mode = button(panel, "Repeat all", PlayMode, 92, &self.mode);
     auto* previous = button(panel, LV_SYMBOL_PREV, Previous, 36);
-    auto* play = button(panel, "Play", Toggle, 64);
+    auto* play = button(panel, "Play", Toggle, 64, &self.play_label);
     auto* next = button(panel, LV_SYMBOL_NEXT, Next, 36);
-    self.play_label = lv_obj_get_child(play, 0);
     lv_obj_set_pos(mode, (w - 256) / 2, controls_y);
     lv_obj_set_pos(previous, (w - 256) / 2 + 104, controls_y);
     lv_obj_set_pos(play, (w - 256) / 2 + 148, controls_y);
     lv_obj_set_pos(next, (w - 256) / 2 + 220, controls_y);
-    for (auto* control : {mode, previous, play, next}) lv_obj_set_height(control, short_screen ? 24 : 30);
+    for (auto* control : {mode, previous, play, next}) lv_obj_set_height(control, button_h);
     lv_obj_set_style_bg_color(play, ui::theme::accent(), 0);
     lv_group_focus_obj(play);
     if (self.wide)
@@ -303,7 +305,7 @@ void menu_items()
     lv_obj_set_style_max_height(self.menu_content, lv_display_get_vertical_resolution(nullptr) - 56, 0);
 }
 } // namespace
-lv_obj_t* button(lv_obj_t* parent, const char* text, intptr_t action, lv_coord_t width)
+lv_obj_t* button(lv_obj_t* parent, const char* text, intptr_t action, lv_coord_t width, lv_obj_t** out_caption)
 {
     auto* object = lv_button_create(parent);
     ui::components::bottom_bar::style_button(object);
@@ -313,6 +315,7 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, intptr_t action, lv_coord_t
     lv_obj_set_style_pad_top(object, 2, 0);
     lv_obj_set_style_pad_bottom(object, 2, 0);
     auto* caption = label(object, text, 0, 0, LV_SIZE_CONTENT, &lv_font_montserrat_14);
+    if (out_caption) *out_caption = caption;
     lv_obj_center(caption);
     lv_obj_add_event_cb(object, action_event, LV_EVENT_CLICKED, reinterpret_cast<void*>(action));
     lv_obj_add_event_cb(object, key_event, LV_EVENT_KEY, nullptr);

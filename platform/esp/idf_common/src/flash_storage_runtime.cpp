@@ -67,6 +67,10 @@ class RuntimeLock final
 
 bool ensure_ready(bool format_if_mount_failed)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    // A paired factory volume cannot be reconstructed by formatting it.
+    format_if_mount_failed = false;
+#endif
     RuntimeLock lock;
     if (!lock.locked())
     {

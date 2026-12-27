@@ -6,6 +6,7 @@
 #include "platform/ui/screen_runtime.h"
 #include "sys/clock.h"
 #include "ui/localization.h"
+#include "ui/theme/layout.h"
 
 #if !defined(LV_FONT_MONTSERRAT_36) || !LV_FONT_MONTSERRAT_36
 #if defined(LV_FONT_MONTSERRAT_28) && LV_FONT_MONTSERRAT_28
@@ -152,6 +153,28 @@ void show()
     {
         return;
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Saver);
+    const bool flex = lv_obj_get_style_layout(s_root, LV_PART_MAIN) == LV_LAYOUT_FLEX;
+    if (!plan.native())
+    {
+        if (!flex)
+        {
+            lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        }
+        lv_obj_set_style_pad_row(s_root, plan.gap(), 0);
+        const int hint_index = plan.reverse() ? 0 : 2;
+        if (lv_obj_get_index(s_hint_label) != hint_index) lv_obj_move_to_index(s_hint_label, hint_index);
+    }
+    else if (flex)
+    {
+        lv_obj_set_layout(s_root, LV_LAYOUT_NONE);
+        lv_obj_align(s_time_label, LV_ALIGN_CENTER, 0, -26);
+        lv_obj_align(s_unread_label, LV_ALIGN_CENTER, 0, 10);
+        lv_obj_align(s_hint_label, LV_ALIGN_CENTER, 0, 40);
+    }
+#endif
     refresh();
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_root);

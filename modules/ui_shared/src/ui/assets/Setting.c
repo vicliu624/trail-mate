@@ -20,6 +20,7 @@
 #define LV_ATTRIBUTE_IMAGE_SETTING
 #endif
 
+#if !defined(TRAIL_MATE_THEME_RUNTIME)
 const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_SETTING uint8_t Setting_map[] = {
     0x00,
     0x00,
@@ -12312,6 +12313,8 @@ const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_SETTING
     0x00,
 };
 
+#endif
+
 const lv_image_dsc_t Setting = {
     .header.magic = LV_IMAGE_HEADER_MAGIC,
     .header.cf = LV_COLOR_FORMAT_RGB565A8,
@@ -12319,6 +12322,10 @@ const lv_image_dsc_t Setting = {
     .header.w = 64,
     .header.h = 64,
     .header.stride = 128,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    .header.reserved_2 = 0x5400u + 30u,
+#else
     .data_size = sizeof(Setting_map),
     .data = Setting_map,
+#endif
 };

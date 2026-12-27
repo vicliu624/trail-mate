@@ -170,9 +170,13 @@ void sync_overlay()
     }
 
     const bool same_selection = same_overlay_selection(*selected);
+    using ::ui::skin::Route;
+    const auto route = selected->slot == Slot::ReticulumPing    ? Route::Ping
+                       : selected->slot == Slot::PackageInstall ? Route::InstallProgress
+                                                                : Route::Invalid;
     s_presenter.show_or_update(selected->title,
                                selected->detail[0] != '\0' ? selected->detail : nullptr,
-                               selected->progress_percent);
+                               selected->progress_percent, route);
     s_overlay_active = true;
     s_overlay_policy = selected->policy;
     s_overlay_slot = selected->slot;

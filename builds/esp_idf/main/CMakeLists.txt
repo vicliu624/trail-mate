@@ -124,6 +124,27 @@ if(TRAIL_MATE_IDF_TARGET STREQUAL "tdeck")
 endif()
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+if(NOT CMAKE_BUILD_EARLY_EXPANSION AND TRAIL_MATE_THEME_PAIR)
+    set(theme_output "${CMAKE_CURRENT_BINARY_DIR}/theme")
+    set(theme_trust "")
+    if(TRAIL_MATE_THEME_PUBLIC_KEY)
+        list(APPEND theme_trust --public-key "${TRAIL_MATE_THEME_PUBLIC_KEY}")
+    elseif(TRAIL_MATE_THEME_DEV)
+        list(APPEND theme_trust --dev-fixture)
+    endif()
+    execute_process(COMMAND "${PYTHON}" -B "${TRAILMATE_ROOT}/scripts/theme_firmware.py"
+                    --target "${TRAIL_MATE_IDF_TARGET}" --pair "${TRAIL_MATE_THEME_PAIR}"
+                    --header "${theme_output}/theme_pair.h" ${theme_trust}
+                    COMMAND_ERROR_IS_FATAL ANY)
+    target_sources(${COMPONENT_LIB} PRIVATE
+        "${TRAILMATE_ROOT}/platform/esp/arduino_common/src/ui/runtime/theme_runtime.cpp")
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${theme_output}")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TRAIL_MATE_THEME_RUNTIME=1)
+    foreach(symbol lv_image_set_src lv_obj_init_draw_rect_dsc lv_obj_init_draw_label_dsc
+                   lv_obj_init_draw_line_dsc lv_obj_init_draw_arc_dsc)
+        target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${symbol}")
+    endforeach()
+endif()
 if(TRAIL_MATE_IDF_TARGET MATCHES "^t_display_p4_(tft|amoled)(_lr2021)?$")
     # LVGL introduces these references after libmain's archive scan. Keep the
     # custom allocator object reachable regardless of component archive order.

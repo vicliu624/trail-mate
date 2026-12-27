@@ -1464,7 +1464,8 @@ def check_team_page_read_model_boundary() -> int:
     if exists(source):
         text = read_text(source)
         for token in [
-            "isTeamMemberOnline",
+            "row.self = member.node_id == 0",
+            "row.last_seen = buildLastSeen(row.self ? now_s_ : member.last_seen_s)",
             "formatTeamNameFromId",
             "management_actions_enabled",
         ]:
@@ -1679,7 +1680,9 @@ def check_team_page_lvgl_renderer_boundary() -> int:
             "TeamPageLvglRendererContext",
             "TeamPageLvglRendererHandlers",
             "TeamPageLvglRendererInput",
-            "TeamPageLvglRenderer(now_secs()).render",
+            "epoch_s = sys::epoch_seconds_now()",
+            "TeamPageLvglRenderer(epoch_s >= 1577836800U ? epoch_s : now_secs())",
+            ".render(context, input, handlers, team_page_name_resolver())",
         ]:
             if token not in text:
                 failures += fail(f"Team page controller missing LVGL renderer token: {token}")
@@ -3614,7 +3617,8 @@ def check_map_tile_source_cache_boundary() -> int:
             "IMapTileFileSystem",
             "MapTileRef",
             "tile_source().resolvePath",
-            "tile_source().lookup",
+            *(["EspMapTileWorkerBackend backend_{worker_tile_source()}",
+               "return source_.lookup(ref)"] if path == esp_tiles else ["tile_source().lookup"]),
             "layerDirectoryAvailable",
             "anyContourDirectoryAvailable",
         ]:
@@ -3877,7 +3881,8 @@ def check_map_overlay_route_tracker_boundary() -> int:
             "TeamUiStore",
             "route store",
         ]:
-            if token in text:
+            # The per-sample flag is route geometry, not a filesystem path.
+            if token in text.replace("uint8_t path_flags = 0;", ""):
                 failures += fail(f"MapOverlaySnapshot owns forbidden runtime/render token: {token}")
 
     if exists(source_header):

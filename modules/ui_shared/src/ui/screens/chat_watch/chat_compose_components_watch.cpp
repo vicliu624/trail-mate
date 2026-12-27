@@ -1,6 +1,9 @@
 #if defined(ARDUINO_T_WATCH_S3)
 
 #include "ui/screens/chat_watch/chat_compose_components_watch.h"
+#include "ui/screens/chat/chat_compose_route.h"
+#include "ui/support/queued_chat_action.h"
+#include "ui/theme/layout.h"
 
 #include "input/morse_engine.h"
 #include "ui/localization.h"
@@ -27,6 +30,15 @@ ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv
     guard_->alive = true;
 
     container_ = lv_obj_create(parent);
+    lv_obj_add_event_cb(
+        container_, [](lv_event_t* event)
+        {
+            auto* self = static_cast<ChatComposeScreen*>(lv_event_get_user_data(event));
+            ::ui::support::detach_chat_guard(self->guard_);
+            self->container_ = nullptr;
+            self->stopMorse();
+            self->content_ = nullptr; },
+        LV_EVENT_DELETE, this);
     lv_obj_set_size(container_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(container_, ::ui::theme::page_bg(), 0);
     lv_obj_set_style_bg_opa(container_, LV_OPA_COVER, 0);
@@ -54,21 +66,8 @@ ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv
 
 ChatComposeScreen::~ChatComposeScreen()
 {
-    if (guard_)
-    {
-        guard_->alive = false;
-    }
-    stopMorse();
-    if (container_)
-    {
-        lv_obj_del(container_);
-        container_ = nullptr;
-    }
-    if (guard_ && guard_->pending_async == 0)
-    {
-        delete guard_;
-    }
-    guard_ = nullptr;
+    if (container_) lv_obj_del(container_);
+    ::ui::support::detach_chat_guard(guard_);
 }
 
 void ChatComposeScreen::setHeaderText(const char* title, const char*)
@@ -143,6 +142,16 @@ void ChatComposeScreen::showMain()
     lv_obj_clean(content_);
     lv_obj_clear_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(content_, LV_SCROLLBAR_MODE_OFF);
+    const auto plan = compose::editor_layout(conv_);
+    if (!plan.native())
+    {
+        lv_obj_set_style_pad_all(container_, 0, 0);
+        lv_obj_set_style_pad_all(content_, 16, 0);
+        lv_obj_set_style_pad_row(content_, plan.gap(), 0);
+        lv_obj_set_style_pad_column(content_, plan.gap(), 0);
+        lv_obj_set_flex_flow(content_, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+    }
 
     auto make_btn = [&](lv_obj_t** btn_out, const char* text)
     {
@@ -170,6 +179,19 @@ void ChatComposeScreen::showMain()
     make_btn(&morse_btn_, "Morse");
     make_btn(&preset_btn_, "Preset");
     make_btn(&back_btn_, "Back");
+    if (!plan.native())
+    {
+        // Watch has input modes instead of a text area. The action pair
+        // opens the preset picker or cancels. Only choosing a preset sends.
+        lv_obj_set_width(preset_btn_, LV_PCT(47));
+        lv_obj_set_width(back_btn_, LV_PCT(47));
+        if (plan.reverse())
+        {
+            lv_obj_move_to_index(preset_btn_, lv_obj_get_index(mic_btn_));
+            lv_obj_move_to_index(back_btn_, lv_obj_get_index(mic_btn_));
+        }
+        if (plan.rank(3) < plan.rank(2)) lv_obj_move_to_index(back_btn_, lv_obj_get_index(preset_btn_));
+    }
 }
 
 void ChatComposeScreen::showPreset()
@@ -184,6 +206,12 @@ void ChatComposeScreen::showPreset()
     lv_obj_add_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(content_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(content_, LV_SCROLLBAR_MODE_ACTIVE);
+    const auto plan = compose::editor_layout(conv_);
+    if (!plan.native())
+    {
+        lv_obj_set_flex_flow(content_, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    }
 
     for (size_t i = 0; i < quick_texts_.size(); ++i)
     {
@@ -226,6 +254,7 @@ void ChatComposeScreen::showPreset()
     lv_obj_align(back_label, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_set_style_text_color(back_label, ::ui::theme::text(), 0);
     lv_obj_set_style_text_font(back_label, &lv_font_montserrat_18, 0);
+    if (plan.reverse()) lv_obj_move_to_index(back_btn, 0);
 }
 
 void ChatComposeScreen::showMorse()
@@ -243,7 +272,13 @@ void ChatComposeScreen::showMorse()
     lv_obj_set_style_pad_right(content_, 12, 0);
     lv_obj_set_style_pad_top(content_, 12, 0);
     lv_obj_set_style_pad_bottom(content_, 12, 0);
-    lv_obj_set_style_pad_row(content_, 8, 0);
+    const auto plan = compose::editor_layout(conv_);
+    lv_obj_set_style_pad_row(content_, plan.native() ? 8 : plan.gap(), 0);
+    if (!plan.native())
+    {
+        lv_obj_add_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(content_, LV_DIR_VER);
+    }
     lv_obj_set_flex_flow(content_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(content_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
@@ -302,7 +337,8 @@ void ChatComposeScreen::showMorse()
     lv_obj_set_style_text_color(back_label, ::ui::theme::text(), 0);
     lv_obj_set_style_text_font(back_label, &lv_font_montserrat_18, 0);
 
-    morse_ = new input::MorseEngine();
+    if (plan.reverse()) lv_obj_move_to_index(morse_back_btn_, 0);
+    morse_ = new (std::nothrow) input::MorseEngine();
     input::MorseEngine::Config cfg;
     cfg.pin_sck = TRAIL_MATE_WATCH_MORSE_PDM_SCK;
     cfg.pin_data = TRAIL_MATE_WATCH_MORSE_PDM_DATA;
@@ -330,6 +366,12 @@ void ChatComposeScreen::showMorse()
     }
 
     morse_timer_ = lv_timer_create(morse_timer_cb, 80, this);
+    if (!morse_timer_)
+    {
+        stopMorse();
+        ::ui::feedback::show_notice(::ui::i18n::tr("Mic init failed"), 1200);
+        showMain();
+    }
 }
 
 void ChatComposeScreen::stopMorse()
@@ -441,17 +483,13 @@ void ChatComposeScreen::schedule_action_async(ActionIntent intent)
     {
         return;
     }
-    auto* payload = new ActionPayload();
+    auto* payload = new (std::nothrow) ActionPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->action_cb = action_cb_;
     payload->user_data = action_cb_user_data_;
     payload->intent = intent;
-    guard_->pending_async++;
-    if (lv_async_call(async_action_cb, payload) != LV_RESULT_OK)
-    {
-        release_async_guard(payload->guard);
-        delete payload;
-    }
+    ::ui::support::queue_chat_action(async_action_cb, payload);
 }
 
 void ChatComposeScreen::main_event_cb(lv_event_t* e)
@@ -503,7 +541,7 @@ void ChatComposeScreen::morse_back_event_cb(lv_event_t* e)
 
 void ChatComposeScreen::morse_timer_cb(lv_timer_t* timer)
 {
-    auto* screen = static_cast<ChatComposeScreen*>(timer->user_data);
+    auto* screen = static_cast<ChatComposeScreen*>(lv_timer_get_user_data(timer));
     if (!screen)
     {
         return;
@@ -539,18 +577,7 @@ void ChatComposeScreen::preset_event_cb(lv_event_t* e)
 
 void ChatComposeScreen::release_async_guard(LifetimeGuard* guard)
 {
-    if (!guard)
-    {
-        return;
-    }
-    if (guard->pending_async > 0)
-    {
-        guard->pending_async--;
-    }
-    if (!guard->alive && guard->pending_async == 0)
-    {
-        delete guard;
-    }
+    ::ui::support::release_chat_guard(guard);
 }
 
 void ChatComposeScreen::async_action_cb(void* user_data)

@@ -12,6 +12,24 @@ pio_platform = (env.get("PIOPLATFORM") or "").lower()
 is_esp32_env = "espressif32" in pio_platform
 is_nrf52_env = "nordicnrf52" in pio_platform
 pio_env = env.get("PIOENV")
+if is_esp32_env and os.environ.get("TRAIL_MATE_THEME_PAIR"):
+    # Explicit paired image only. Ordinary application OTA builds remain
+    # compatible with devices that do not have factory theme files yet.
+    generated = os.path.join(env.subst("$BUILD_DIR"), "theme")
+    public_key = os.environ.get("TRAIL_MATE_THEME_PUBLIC_KEY")
+    trust = ["--public-key", public_key] if public_key else []
+    if not trust and os.environ.get("TRAIL_MATE_THEME_DEV") == "1":
+        trust = ["--dev-fixture"]
+    subprocess.run([
+        sys.executable, "-B", os.path.join(project_dir, "scripts", "theme_firmware.py"),
+        "--target", pio_env, "--pair", os.environ["TRAIL_MATE_THEME_PAIR"],
+        "--header", os.path.join(generated, "theme_pair.h"), *trust
+    ], check=True)
+    env.AppendUnique(CPPPATH=[generated], CPPDEFINES=["TRAIL_MATE_THEME_RUNTIME"],
+                     LINKFLAGS=["-Wl,--wrap=" + name for name in (
+                         "lv_image_set_src", "lv_obj_init_draw_rect_dsc",
+                         "lv_obj_init_draw_label_dsc", "lv_obj_init_draw_line_dsc",
+                         "lv_obj_init_draw_arc_dsc")])
 is_nrf52_node_env = pio_env in ("gat562_mesh_evb_pro", "t-echo-lite")
 
 
