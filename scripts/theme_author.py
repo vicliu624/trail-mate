@@ -121,12 +121,13 @@ def check(directory, images=None, require_all=False):
             bundle.verify_bundle(archive, name, public, sd, operation="uninstall")
             if bundle.card.Card(sd, name).rows:
                 raise ValueError(f"Uninstall did not clear {name}")
+            fallback = "factory" if data["appearance"] == "native" else "Term"
             report.append({"profile": name, "appearance": data["appearance"],
                            "theme_api": "3." + str(bundle.release.api_minor({"theme.tmb": tmb})),
                            "routes": len(data["layouts"]), "alternate_overrides": len(data["alternate"]),
                            "archive_bytes": archive.stat().st_size, "layout_bytes": len(tmb),
                            "layout_sha256": bundle.sha(tmb).hex(),
-                           "inherited_art": "factory" if data["appearance"] == "native" else "Term",
+                           "inherited_art": fallback if inherited else None,
                            "inherited_slots": inherited, "hero": "hero" in supplied})
     identity, version = releases.pop()
     return {"theme": identity, "version": version, "profiles": report,

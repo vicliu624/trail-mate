@@ -18,6 +18,8 @@ The six profiles cover T-Deck, both Pager radios, Tab5 and both P4 panels. The t
 3. Check each project with the command in its README. It covers every declared target. Compare both layout choices with real input on the matching host. Recheck any long labels and transitions when the underlying data changes.
 4. To publish, use the pack command in the project README for each supported profile. Keep all credentials and generated releases outside the source project. Never add a firmware branch that recognizes a theme ID.
 
+When all 40 numbered images are present, the check reports `"inherited_slots": []` and `"inherited_art": null`. For partial sets the report lists the missing slot numbers and their source. Use `--require-all-images` to reject missing slots before distribution.
+
 ## Install and remove
 
 On a host, set `ARCHIVE` to the resulting signed TMT file, `PROFILE` to the exact target, `PUBLIC_KEY` to the matching trusted verification key and `CARD` to the mounted SD root. Back up the card before changing it.

@@ -53,6 +53,7 @@ class CommunityThemeTests(unittest.TestCase):
                 report = author.check(source, require_all=True)
                 self.assertEqual(report["theme"], identity)
                 self.assertTrue(all(not r["inherited_slots"] for r in report["profiles"]))
+                self.assertTrue(all(r["inherited_art"] is None for r in report["profiles"]))
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "PNG source tests require Pillow")
     def test_mixed_art(self):
