@@ -55,7 +55,11 @@ enum class Action : uint8_t
     FirstWaypoints,
     SelectWaypoint,
     NameWaypoint,
-    SaveWaypoint
+    SaveWaypoint,
+    PreviousPeriod,
+    NextPeriod,
+    Weekday,
+    NextScheduled
 };
 
 struct DatePickerState

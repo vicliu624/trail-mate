@@ -35,6 +35,9 @@ INTERACTIONS = {
     "input.candidates": ("ribbon", "matrix", "numbered"),
     "map.route_detail": ("inline", "atlas", "layers"),
     "gps.status": ("inspect", "instruments", "console"),
+    "tracker.status": ("inspect", "shelf", "commands"),
+    "calculator.main": ("preview", "banks", "recall"),
+    "agenda.list": ("day", "week", "timeline"),
 }
 ROUTES = json.loads((ROOT / "themes/layouts/routes.json").read_text(encoding="utf-8"))
 DIRECTORY = struct.Struct("<BBH4s4s")

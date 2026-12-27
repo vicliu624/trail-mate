@@ -4,6 +4,8 @@ A Pager-only tribute to the RIM 950. The green-grey background, monochrome artwo
 
 ![Pager LR1121 primary launcher in the LVGL host](preview.png)
 
+Use the daily agenda, the numbered track list and the calculator tool bank. Check focus and legibility with the Pager wheel and keyboard. R focuses the recording control. Pressing it alone must never start or stop recording.
+
 ## Edit this extension
 
 The extension ID is `dispatch.950`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

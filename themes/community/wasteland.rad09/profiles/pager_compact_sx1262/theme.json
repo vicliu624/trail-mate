@@ -1,7 +1,7 @@
 {
   "profile": "pager_compact_sx1262",
   "theme": "wasteland.rad09",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "display": "rgb",
   "palette": {
     "canvas": "#160F08",
@@ -546,7 +546,8 @@
         {
           "slot": "tracker.status.primary_action"
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "tracker.confirm_stop": "native",
     "network.status": {
@@ -866,7 +867,8 @@
         {
           "slot": "calculator.main.primary_action"
         }
-      ]
+      ],
+      "interaction": "recall"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -914,7 +916,8 @@
         {
           "slot": "agenda.list.items"
         }
-      ]
+      ],
+      "interaction": "timeline"
     },
     "music.player": {
       "type": "column",
@@ -1541,7 +1544,8 @@
         {
           "slot": "tracker.status.summary"
         }
-      ]
+      ],
+      "interaction": "commands"
     },
     "network.status": {
       "type": "column",
@@ -1859,7 +1863,8 @@
         {
           "slot": "calculator.main.primary_action"
         }
-      ]
+      ],
+      "interaction": "recall"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -1907,7 +1912,8 @@
             "agenda.list.back"
           ]
         }
-      ]
+      ],
+      "interaction": "timeline"
     },
     "music.player": {
       "type": "column",

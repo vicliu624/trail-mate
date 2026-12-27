@@ -205,11 +205,13 @@ static void settle()
     lv_refr_now(display);
 }
 
+#include "agenda_fixture.h"
 #include "candidate_steps.inc"
 #include "catalog_steps.inc"
 #include "ime_steps.inc"
 #include "people_steps.inc"
 #include "settings_steps.inc"
+#include "tracker_fixture.h"
 void populate_route_detail();
 int route_detail_state();
 int gps_status_state();
@@ -262,6 +264,7 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         native_keyboard_input('v', 0);
     }
     if (route == 49) subpage(49, "position");
+    if (route == 76) agenda_fixture();
     if (route == 7 && wheel)
     {
         native_keyboard_input('m', 1);
@@ -305,6 +308,9 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
         settle();
         save(name);
     };
+#include "agenda_steps.inc"
+#include "calculator_steps.inc"
+#include "tracker_steps.inc"
     if (wheel)
     {
         const auto wheel_page = native_page_value();

@@ -48,6 +48,12 @@ function(parity target profile)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     target_sources(${target} PRIVATE capture.cpp storage.cpp conversation.cpp
         "${ROOT}/tests/theme_tools/host_services.cpp" "${RUNTIME}/theme_runtime.cpp")
+    if(profile STREQUAL "tdeck_full" OR profile MATCHES "^pager_compact_")
+        target_sources(${target} PRIVATE agenda_fixture.cpp)
+        # Track filenames contain the Linux PID. Only the recording fixture
+        # substitutes that component while writing to its own temporary SD.
+        target_link_options(${target} PRIVATE "-Wl,--wrap=getpid")
+    endif()
     if(NOT profile STREQUAL "twatch_compact")
         set(ui "${ROOT}/modules/ui_shared/src/ui")
         target_sources(${target} PRIVATE system_fixture.cpp fixed_fixture.cpp

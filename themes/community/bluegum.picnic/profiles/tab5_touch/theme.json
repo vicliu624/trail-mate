@@ -1,7 +1,7 @@
 {
   "profile": "tab5_touch",
   "theme": "bluegum.picnic",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "display": "rgb",
   "appearance": "custom",
   "palette": {
@@ -676,7 +676,8 @@
         {
           "slot": "tracker.status.primary_action"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "tracker.confirm_stop": "native",
     "network.status": {
@@ -1027,7 +1028,8 @@
         {
           "slot": "agenda.list.items"
         }
-      ]
+      ],
+      "interaction": "day"
     },
     "companion.c6.status": {
       "type": "column",
@@ -1572,7 +1574,8 @@
         {
           "slot": "tracker.status.summary"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "network.status": {
       "type": "column",
@@ -1840,7 +1843,8 @@
         {
           "slot": "agenda.list.items"
         }
-      ]
+      ],
+      "interaction": "day"
     },
     "companion.c6.status": {
       "type": "column",

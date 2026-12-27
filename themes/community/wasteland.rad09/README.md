@@ -4,6 +4,8 @@ An amber instrument display with a vertical command list. Jump to the largest un
 
 ![T-Deck primary launcher in the LVGL host](preview.png)
 
+Step through calendar months and open an entry by number. In Tracker, use F to locate another file format and R to focus the recording control before confirming it. In Calculator, use Up to recall the previous expression. Tab5 omits Calculator.
+
 ## Edit this extension
 
 The extension ID is `wasteland.rad09`. Each supported target has a complete data file. Edit its `layouts` and `alternate` separately. The version is in each JSON file. Keep it consistent across the project.

@@ -133,6 +133,9 @@ class SdkTests(unittest.TestCase):
             "input.candidates": ["ribbon", "matrix", "numbered"],
             "map.route_detail": ["inline", "atlas", "layers"],
             "gps.status": ["inspect", "instruments", "console"],
+            "tracker.status": ["inspect", "shelf", "commands"],
+            "calculator.main": ["preview", "banks", "recall"],
+            "agenda.list": ["day", "week", "timeline"],
         })
         self.assertFalse(spec["required"])
         self.assertEqual(spec["field"], "interaction")

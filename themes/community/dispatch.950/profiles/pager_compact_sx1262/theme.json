@@ -1,7 +1,7 @@
 {
   "profile": "pager_compact_sx1262",
   "theme": "dispatch.950",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "appearance": "custom",
   "display": "rgb",
   "palette": {
@@ -65,7 +65,8 @@
           ]
         }
       ],
-      "gap": 0
+      "gap": 0,
+      "interaction": "ledger"
     },
     "chat.conversation": {
       "type": "column",
@@ -136,7 +137,8 @@
       "fixed": [
         "settings.filters.title",
         "settings.filters.back"
-      ]
+      ],
+      "interaction": "commands"
     },
     "extensions.list": {
       "type": "column",
@@ -529,7 +531,8 @@
       "gap": 2,
       "fixed": [
         "tracker.status.back"
-      ]
+      ],
+      "interaction": "commands"
     },
     "tracker.confirm_stop": "native",
     "network.status": {
@@ -847,7 +850,8 @@
         "calculator.main.title",
         "calculator.main.status",
         "calculator.main.back"
-      ]
+      ],
+      "interaction": "banks"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -895,7 +899,8 @@
           "slot": "agenda.list.items"
         }
       ],
-      "gap": 0
+      "gap": 0,
+      "interaction": "day"
     },
     "music.player": {
       "type": "column",

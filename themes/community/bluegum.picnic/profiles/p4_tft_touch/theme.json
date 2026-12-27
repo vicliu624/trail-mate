@@ -1,7 +1,7 @@
 {
   "profile": "p4_tft_touch",
   "theme": "bluegum.picnic",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "display": "rgb",
   "appearance": "custom",
   "palette": {
@@ -676,7 +676,8 @@
         {
           "slot": "tracker.status.primary_action"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "tracker.confirm_stop": "native",
     "network.status": {
@@ -996,7 +997,8 @@
         {
           "slot": "calculator.main.primary_action"
         }
-      ]
+      ],
+      "interaction": "preview"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -1044,7 +1046,8 @@
         {
           "slot": "agenda.list.items"
         }
-      ]
+      ],
+      "interaction": "day"
     },
     "music.player": {
       "type": "column",
@@ -1621,7 +1624,8 @@
         {
           "slot": "tracker.status.summary"
         }
-      ]
+      ],
+      "interaction": "inspect"
     },
     "network.status": {
       "type": "column",
@@ -1876,7 +1880,8 @@
         {
           "slot": "calculator.main.primary_action"
         }
-      ]
+      ],
+      "interaction": "preview"
     },
     "node_info.summary": {
       "type": "column",
@@ -1906,7 +1911,8 @@
         {
           "slot": "agenda.list.items"
         }
-      ]
+      ],
+      "interaction": "day"
     },
     "music.player": {
       "type": "column",

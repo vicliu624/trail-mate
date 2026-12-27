@@ -137,7 +137,8 @@ void check_launcher_reader(Record header, wire::Entry* entries)
             route == Route::Contact || route == Route::Team || route == Route::TeamMembers || route == Route::Member ||
             route == Route::Network || route == Route::NetworkDetail || route == Route::ExtensionsList ||
             route == Route::ExtensionsDetail || route == Route::ChatCompose || route == Route::TeamCompose ||
-            route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps)
+            route == Route::Input || route == Route::Candidates || route == Route::RouteDetail || route == Route::Gps ||
+            route == Route::Tracker || route == Route::Calculator || route == Route::Agenda)
         {
             ++interactions;
             const bool editor = route == Route::ChatCompose || route == Route::TeamCompose;
@@ -185,7 +186,7 @@ void check_launcher_reader(Record header, wire::Entry* entries)
         }
         entry = original;
     }
-    if (supported) assert(interactions == 21);
+    if (supported) assert(interactions == (profile == 7 ? 23U : 24U));
     if (!supported) return;
 
     const uint8_t columns = profile == 1 ? 4 : 6;

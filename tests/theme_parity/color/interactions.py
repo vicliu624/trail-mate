@@ -21,6 +21,9 @@ SCENARIOS = {
     "input.candidates": (40, 7, ("ribbon", "matrix", "numbered")),
     "map.route_detail": (48, 15, ("inline", "atlas", "layers")),
     "gps.status": (49, 15, ("inspect", "instruments", "console")),
+    "tracker.status": (51, 14, ("inspect", "shelf", "commands")),
+    "calculator.main": (73, 0, ("preview", "banks", "recall")),
+    "agenda.list": (76, 21, ("day", "week", "timeline")),
     "gps.sky_plot": (50, 1, ("inspect", "scope", "signals")),
     "map.workspace": (2, 15, ("floating", "palette", "rail")),
     "chat.inbox": (3, 5, ("preview", "tiles", "ledger")),
@@ -95,7 +98,7 @@ def exercise(media, build, out):
                 hashes = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.glob("*.png")}
                 expected = {5: 8 + mode, 46: 8 + mode, 39: 16, 40: 16, 48: 7, 49: 7,
                             3: 16, 4: 5, 6: 11, 7: 10, 8: 12, 9: 5, 42: 17, 43: 8,
-                            44: 11, 45: 6, 83: 12, 53: 8, 54: 7}
+                            44: 11, 45: 6, 83: 12, 53: 8, 54: 7, 51: 12, 73: 8, 76: 12}
                 assert len(hashes) == expected.get(uid, 6), (uid, mode, list(hashes))
                 assert hashes[f"{uid}-move"] != hashes[f"{uid}-start"]
                 # The same interaction selected by a different package and slot must match.

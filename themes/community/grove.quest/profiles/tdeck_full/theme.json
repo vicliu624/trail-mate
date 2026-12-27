@@ -1,7 +1,7 @@
 {
   "profile": "tdeck_full",
   "theme": "grove.quest",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "display": "rgb",
   "palette": {
     "canvas": "#FFF1CF",
@@ -546,7 +546,8 @@
         {
           "slot": "tracker.status.primary_action"
         }
-      ]
+      ],
+      "interaction": "shelf"
     },
     "tracker.confirm_stop": "native",
     "network.status": {
@@ -866,7 +867,8 @@
         {
           "slot": "calculator.main.primary_action"
         }
-      ]
+      ],
+      "interaction": "banks"
     },
     "device.shutdown.confirm": {
       "type": "column",
@@ -914,7 +916,8 @@
         {
           "slot": "agenda.list.items"
         }
-      ]
+      ],
+      "interaction": "week"
     },
     "music.player": {
       "type": "column",
@@ -1193,7 +1196,8 @@
             "agenda.list.back"
           ]
         }
-      ]
+      ],
+      "interaction": "week"
     },
     "geocaching.list": {
       "type": "column",

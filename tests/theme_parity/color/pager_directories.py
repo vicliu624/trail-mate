@@ -12,7 +12,8 @@ from prepare import Ed25519PrivateKey, bundle, prepare, theme_profiles
 
 PROFILES = ("pager_compact_lr1121", "pager_compact_sx1262")
 KEY_FRAMES = {3: 16, 5: 8, 6: 11, 7: 10, 46: 8, 39: 16, 40: 16, 48: 7, 49: 7,
-              42: 17, 43: 8, 44: 11, 83: 12, 45: 6, 53: 8, 54: 7, 8: 12, 9: 5}
+              42: 17, 43: 8, 44: 11, 83: 12, 45: 6, 53: 8, 54: 7, 8: 12, 9: 5,
+              51: 12, 73: 8, 76: 12}
 DIRECTORIES = {name: data for name, data in SCENARIOS.items() if data[0] in KEY_FRAMES}
 
 
