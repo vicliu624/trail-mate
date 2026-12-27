@@ -1359,6 +1359,11 @@ Recheck	Перепроверить
 Use Term	Применить Term
 SD unavailable	SD-карта недоступна
 No compatible themes	Нет совместимых тем
+Manage themes in Menu > Theme.	Управление темами в Меню > Тема.
+Install theme?	Установить тему?
+Uninstall theme? Files stay on card.	Удалить тему? Файлы останутся на карте.
+To uninstall, use Default and restart.	Для удаления выберите стандартную тему и перезапустите устройство.
+%s | Native layout | %u routes	%s | Стандартный вид | %u стр.
 Verification failed	Проверка не пройдена
 Verified. Select Use theme.	Проверено. Выберите «Применить тему».
 Check theme files and SD	Проверьте файлы темы и SD-карту

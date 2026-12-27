@@ -2,6 +2,7 @@
   "profile": "p4_tft_touch",
   "theme": "builtin.default",
   "version": "3.0.0",
+  "appearance": "native",
   "display": "rgb",
   "palette": {
     "canvas": "#FFF3DF",

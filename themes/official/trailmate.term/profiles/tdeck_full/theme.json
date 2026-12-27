@@ -2,6 +2,7 @@
   "profile": "tdeck_full",
   "theme": "trailmate.term",
   "version": "3.0.0",
+  "appearance": "console",
   "display": "rgb",
   "palette": {
     "canvas": "#05110F",

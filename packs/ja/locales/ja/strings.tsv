@@ -1359,6 +1359,11 @@ Recheck	再確認
 Use Term	Term を使用
 SD unavailable	SD カードを使用できません
 No compatible themes	対応するテーマがありません
+Manage themes in Menu > Theme.	メニュー > テーマで管理できます。
+Install theme?	テーマをインストールしますか？
+Uninstall theme? Files stay on card.	テーマを削除しますか？カード上のファイルは残ります。
+To uninstall, use Default and restart.	削除するには既定のテーマに戻して再起動してください。
+%s | Native layout | %u routes	%s | 標準レイアウト | %u 画面
 Verification failed	検証に失敗しました
 Verified. Select Use theme.	検証済み。「テーマを使用」を選択。
 Check theme files and SD	テーマファイルと SD カードを確認

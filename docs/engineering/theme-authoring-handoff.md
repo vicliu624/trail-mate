@@ -1,0 +1,57 @@
+# Theme authoring and installation handoff
+
+Base revision `2ee6d6bbfca296265c2f80f3dcd3be645d7c5ac4`. This is a follow-up to the [original integration review](theme-integration-review.md). The branch is `codex/theme-authoring`. Integration into main remains with the repository coordinator.
+
+## Acceptance intent
+
+Third parties should be able to instruct an AI to create a complete, editable data extension. The user explicitly excluded a visual authoring tool. An independently named release must reproduce the factory presentation with the same public contract and real SD images. Every reachable surface needs comparison, including inputs, failure states, overlays and subpages. Do not count a registry entry, a synthetic layout or a fallback to factory as a rendering pass.
+
+The three author tasks requested control over the scrolling launcher, fixed focus details, separate illustration or focused icon, widget dock, focus decoration, message geometry and metadata, delivery and verification states, and independent map chrome. Their follow-up identified incorrect map button inheritance, illegible location labels and a misleading empty package list. The shared implementation addresses these without firmware checks against author names or IDs. The three 1.1.0 projects remain separately owned.
+
+## User and author contract
+
+- Read [the author workflow](../../themes/README.md), [field reference](../../themes/DESIGN.md) and [Chinese AI guide](../locales/zh-Hans/ui-theme-extension/21-AI-制作第三方主题扩展.md). The author tool creates complete per-profile sources, converts optional numbered PNGs and simulates the host lifecycle with no release secret.
+- Keep storage, appearance, layout and content separate. API 3.0 console releases retain the old behavior. API 3.1 native supports the nine reader profiles and the original tiled 243 × 160 logo. Custom supports six standard color profiles. Watch has no physical SD slot. Do not advertise card installation on Watch.
+- Use a trusted signer for each target. The host verifies and expands an archive with `offer`. Only compatible releases appear under Extensions → Menu → Theme. Installation and removal use explicit confirmation. Activation or changing List/Grid is a separate next-boot choice. Return to Default and restart before removing a protected release. Removal returns it to the offline available state. Host uninstall reclaims files. Device firmware does not import raw ZIPs.
+- No author code, callbacks or business logic run in the theme. Input, focus, permissions, recovery and warning semantics remain firmware-owned. Never distribute the generated test pairs as release builds.
+
+## Reproduction
+
+Run the Python bundle, SDK and source checks in an environment with cryptography, Pillow and the ESP-IDF FAT image dependencies. The runtime, screenshot and store tests use Linux. See [color](../../tests/theme_parity/color/README.md) and [compact](../../tests/theme_parity/compact/README.md) for the real renderer builds and test fixture limitations.
+
+```sh
+python -B -m unittest discover -s tests/theme_bundle
+python -B -m unittest discover -s tests/theme_sdk
+python -B -m unittest discover -s tests/theme
+python -B tests/extension_actions/check.py
+python -B tools/validate_locale_packs.py
+python3 -B tests/theme_store/check.py
+python3 -B tests/theme_integration/check.py --signed --lvgl-dir "$LVGL_DIR" --build "$work/runtime"
+python3 -B tests/theme_integration/shared_card.py --lvgl-dir "$LVGL_DIR" --build "$work/runtime"
+python3 -B tests/theme_parity/runtime.py --lvgl-dir "$LVGL_DIR" --build "$work/runtime"
+python3 -B tests/theme_parity/report.py --color "$proof/frames" --compact "$work/results" --out "$work/audit"
+```
+
+Repeat `--author /path/to/profiles /path/to/images` on the runtime command to exercise independently owned custom sources with a disposable common trust pair. The report command requires Pillow and NumPy. It independently checks the stored PNGs against raw frame hashes. The monochrome display check uses the archived RGB565 buffers and validates the thresholded previews separately.
+
+## Observed host evidence
+
+- 31 bundle and author tests, 5 SDK tests, 5 profile tests, the locale validator, extension action harness, nine-profile store fault tests, signed LVGL runtime tests and mixed-card isolation passed.
+- All nine fresh native releases passed boot, directory and asset checks, including all 40 image slots, scaled image comparisons, media loss, deliberately truncated logo and layout, and installation through removal. A separate native palette edit changed live pixels without changing the panel radius. The tested firmware trust header preceded the new releases.
+- Each of Bluegum Picnic, Grove Quest and Wasteland RAD-09 passed the signed host lifecycle on all six supported profiles. These checks rebuilt the author sources under a temporary shared signer. The custom hero was compared against the raw signed pixels. Each author independently confirmed the map and extension UX fixes.
+- 961 frame pairs from 952 distinct profile/route/state combinations. 938 were byte-identical. 21 color pairs differed inside the active theme label only and matched with identical label content. Two live paper comparisons intentionally differ in card state and release identity. Separate paper controls hold those inputs constant. The corpus contains 679 distinct factory frame hashes. It covers 491 of 510 registered profile/route combinations. The two fixed reservations `tracker.confirm_stop` and `usb_storage.confirm` have no dedicated dialog on any of the nine paths. PCM512A has no A7682E `cellular.status` view. No claim is made that every possible input, language or hardware state has been simulated.
+- The T-Deck pointer test used 15 taps and three independent processes for offer, cancel, install, activate, restore and uninstall. All 52 signed files remained byte-identical on the card. The paper action harness covers the two controller layouts. Neither result is a physical touch or power-loss test.
+
+## Resource gate and integration risks
+
+The final opt-in T-Deck PlatformIO build succeeded without upload. The ELF layout directory is 92 bytes, down from 180 in the first authoring build. It retains one packed byte per route. The prior reference values are from the original integration review. All values below are bytes.
+
+| Measurement | Original ordinary firmware | Previously reviewed opt-in | Authoring candidate |
+| --- | ---: | ---: | ---: |
+| Internal static RAM | 98,040 | 97,824 | 97,876 |
+| Actual application image | 5,098,208 | 4,749,456 | 4,765,200 |
+| OTA space left | 1,193,248 | 1,542,000 | 1,526,256 |
+
+The candidate remains 164 B and 333,008 B below the original ordinary baseline. It exceeds the previous opt-in by 52 B RAM and 15,744 B application flash. Strict parity with that build is open. Check actual FFat cluster allocation before any migration. Do not format user storage. No production signing, remote publishing, flashing, power, peak heap, stack high-water or latency measurements were performed. P4 full linking remains outside this scope under the existing issue #155. Host P4 views give no assurance of a linked P4 firmware.
+
+Reconcile any concurrent edits to the runtime, extension page, map viewport, menu, chat and locale tables. Keep the catalog reader, asset codec, receipt version, SDK, packaging scripts and page bindings together. Re-run the version and corruption matrix when changing the wire layout or storage implementation. Treat the release mechanism and board acceptance as independent deployment gates.

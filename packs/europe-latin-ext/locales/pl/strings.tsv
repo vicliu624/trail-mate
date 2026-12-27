@@ -1359,6 +1359,11 @@ Recheck	Sprawdź ponownie
 Use Term	Użyj Term
 SD unavailable	Karta SD niedostępna
 No compatible themes	Brak zgodnych motywów
+Manage themes in Menu > Theme.	Zarządzaj motywami w Menu > Motyw.
+Install theme?	Zainstalować motyw?
+Uninstall theme? Files stay on card.	Odinstalować motyw? Pliki pozostaną na karcie.
+To uninstall, use Default and restart.	Aby odinstalować, wybierz domyślny motyw i uruchom ponownie.
+%s | Native layout | %u routes	%s | Układ domyślny | %u stron
 Verification failed	Błąd weryfikacji
 Verified. Select Use theme.	Zweryfikowano. Wybierz „Użyj motywu”.
 Check theme files and SD	Sprawdź pliki motywu i kartę SD

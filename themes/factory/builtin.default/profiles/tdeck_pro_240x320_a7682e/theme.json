@@ -2,6 +2,7 @@
   "profile": "tdeck_pro_240x320_a7682e",
   "theme": "builtin.default",
   "version": "3.0.0",
+  "appearance": "native",
   "display": "paper",
   "palette": {
     "canvas": "#FFFFFF",

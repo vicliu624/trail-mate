@@ -1359,6 +1359,11 @@ Recheck	إعادة التحقق
 Use Term	استخدام Term
 SD unavailable	بطاقة SD غير متاحة
 No compatible themes	لا توجد سمات متوافقة
+Manage themes in Menu > Theme.	أدر السمات من القائمة > السمة.
+Install theme?	هل تريد تثبيت السمة؟
+Uninstall theme? Files stay on card.	هل تريد إلغاء تثبيت السمة؟ ستبقى الملفات على البطاقة.
+To uninstall, use Default and restart.	لإلغاء التثبيت، اختر السمة الافتراضية وأعد التشغيل.
+%s | Native layout | %u routes	%s | التخطيط الأصلي | %u صفحة
 Verification failed	فشل التحقق
 Verified. Select Use theme.	تم التحقق. اختر «استخدام السمة».
 Check theme files and SD	تحقق من ملفات السمة وبطاقة SD

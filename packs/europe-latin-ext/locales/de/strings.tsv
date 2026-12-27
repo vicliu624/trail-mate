@@ -1359,6 +1359,11 @@ Recheck	Erneut prüfen
 Use Term	Term nutzen
 SD unavailable	SD-Karte nicht verfügbar
 No compatible themes	Keine kompatiblen Designs
+Manage themes in Menu > Theme.	Designs unter Menü > Design verwalten.
+Install theme?	Design installieren?
+Uninstall theme? Files stay on card.	Design deinstallieren? Die Dateien bleiben auf der Karte.
+To uninstall, use Default and restart.	Vor der Deinstallation Standard wählen und neu starten.
+%s | Native layout | %u routes	%s | Standardlayout | %u Seiten
 Verification failed	Prüfung fehlgeschlagen
 Verified. Select Use theme.	Geprüft. „Design nutzen“ wählen.
 Check theme files and SD	Designdateien und SD-Karte prüfen

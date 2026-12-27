@@ -1,4 +1,7 @@
 #include "host_fixture.h"
+#if TM_SIGNED_LIBRARY
+#include "test_offers.h"
+#endif
 
 namespace
 {
@@ -169,14 +172,27 @@ struct LiveIcons
 
 } // namespace
 
+#include "../theme_parity/check_author.h"
+
 int main(int argc, char** argv)
 {
     assert(argc == 2);
     const std::string mode = argv[1];
+#if TM_SIGNED_LIBRARY
+    if (mode.rfind("offer-", 0) == 0) return test_offers(mode);
+#endif
     init_display();
     media::sd::inserted = mode != "late-card";
     media::sd::busy_layout_once = mode == "busy-layout";
     initialize(false);
+#if TM_SIGNED_LIBRARY
+    if (mode.rfind("author-", 0) == 0)
+    {
+        check_author(mode);
+        lv_deinit();
+        return 0;
+    }
+#endif
     if (mode == "busy-layout")
     {
         initialize(true);

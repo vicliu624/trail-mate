@@ -1304,7 +1304,12 @@ void render_list_view()
                 ? ::ui::i18n::tr("No installed packages")
                 : ::ui::i18n::tr("No uninstalled packages");
         set_status_text(empty_text);
-        show_message_body(empty_text);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (s_runtime.theme_btn)
+            show_message_body(::ui::i18n::tr("Manage themes in Menu > Theme."));
+        else
+#endif
+            show_message_body(empty_text);
         sync_focus_group(s_runtime.filter == PackageFilter::Installed
                              ? s_runtime.installed_filter_btn
                              : s_runtime.uninstalled_filter_btn);
@@ -1473,7 +1478,27 @@ void on_theme_apply(lv_event_t* event)
     if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
         lv_event_get_target(event) != s_runtime.primary_action_btn)
         return;
-    show_theme(::ui::skin::toggle());
+    const auto* item = ::ui::skin::preview();
+    const bool manage = item && (item->confirming || (item->valid && item->offered));
+    show_theme(manage ? ::ui::skin::manage() : ::ui::skin::toggle());
+}
+
+void on_theme_remove(lv_event_t* event)
+{
+    const auto* item = ::ui::skin::preview();
+    if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
+        lv_event_get_target(event) != s_runtime.uninstall_btn || !item || !item->removable() || item->confirming)
+        return;
+    show_theme(::ui::skin::manage());
+}
+
+void on_theme_cancel(lv_event_t* event)
+{
+    if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
+        lv_event_get_target(event) != s_runtime.detail_back_btn)
+        return;
+    ::ui::skin::browse(2);
+    show_theme(nullptr);
 }
 
 void show_theme(const char* result)
@@ -1491,14 +1516,20 @@ void show_theme(const char* result)
         if (result) set_status_text(::ui::i18n::tr(result));
         else if (item->valid)
         {
-            const auto* status = item->previous ? ::ui::i18n::tr("Previous") : ::ui::i18n::tr("Verified");
-            set_status_text(::ui::i18n::format("%s | %ux%u | %u routes", status, unsigned(item->columns), unsigned(item->rows), unsigned(item->routes)).c_str());
+            const auto* status = ::ui::i18n::tr(item->offered ? "Available to install" : item->previous ? "Previous"
+                                                                                                        : "Installed");
+            if (item->columns && item->rows)
+                set_status_text(::ui::i18n::format("%s | %ux%u | %u routes", status, unsigned(item->columns), unsigned(item->rows), unsigned(item->routes)).c_str());
+            else
+                set_status_text(::ui::i18n::format("%s | Native layout | %u routes", status, unsigned(item->routes)).c_str());
         }
         else set_status_text(item->verification_failed ? ::ui::i18n::tr("Verification failed") : ::ui::i18n::tr("Theme unavailable"));
         const char* release = item->release;
         if (std::strcmp(release, "SD unavailable") == 0 || std::strcmp(release, "No compatible themes") == 0)
             release = ::ui::i18n::tr(release);
         create_wrapped_label(body, ::ui::i18n::format("%s\nNext: %s", release, identity(item->next)).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+        if (item->valid && item->locked && !item->confirming)
+            create_wrapped_label(body, ::ui::i18n::tr("To uninstall, use Default and restart."), lv_color_hex(::ui::theme::widgets::kTextPrimary));
     }
     else
     {
@@ -1509,8 +1540,12 @@ void show_theme(const char* result)
         set_status_text(result ? ::ui::i18n::tr(result) : ::ui::i18n::tr("Changes take effect on restart."));
         create_wrapped_label(body, ::ui::i18n::format("Next boot: %s  |  Menu: layout", choice(::ui::skin::next_alternate(), ::ui::skin::next_console())).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
     }
-    s_runtime.detail_back_btn = create_action_button(body, "Back", on_detail_back_clicked, nullptr, true);
+    const auto* view = ::ui::skin::preview();
+    const bool confirm = view && view->confirming;
+    s_runtime.detail_back_btn = create_action_button(body, confirm ? "Cancel" : "Back", confirm ? on_theme_cancel : on_detail_back_clicked, nullptr, true);
     s_runtime.primary_action_btn = create_action_button(body, ::ui::skin::selection_label(), on_theme_apply, nullptr, true);
+    if (view && !confirm && view->removable())
+        s_runtime.uninstall_btn = create_action_button(body, "Uninstall", on_theme_remove, nullptr, true);
     sync_focus_group(s_runtime.detail_back_btn);
 }
 
@@ -1520,8 +1555,8 @@ void on_theme_open(lv_event_t* event)
     const bool change_layout = s_runtime.view == MainView::Theme;
     s_runtime.menu.close();
     const auto* view = ::ui::skin::preview();
-    const bool layout = change_layout && (!view || view->valid);
-    if (!layout) ::ui::skin::browse(0);
+    const bool layout = change_layout && (!view || view->can_change_layout());
+    if (!layout) ::ui::skin::browse(change_layout ? 2 : 0);
     show_theme(layout ? ::ui::skin::toggle_layout() : nullptr);
 }
 #endif

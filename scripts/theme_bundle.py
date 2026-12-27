@@ -36,6 +36,7 @@ TMIX = struct.Struct("<4sHHHHHHQI")
 ENTRY = struct.Struct("<48s24s32s32s32sHHHHII32sQI24s")
 DEV = 0x8000
 VERIFIED = 1
+OFFERED = VERIFIED | 2
 ARCHIVE_LIMIT = 512 * 1024
 
 
@@ -277,7 +278,7 @@ def verify_bundle(archive: Path, profile: str, public_key: Path, sd: Path | None
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    operations = ("install", "uninstall", "repair", "update", "activate", "activate-grid", "rollback")
+    operations = ("offer", "install", "uninstall", "repair", "update", "activate", "activate-grid", "rollback")
     for name in ("fixture", "sign", "pack", "verify", "verify-factory", "list", "restore", *operations):
         command = commands.add_parser(name)
         command.add_argument("--profile", choices=PROFILES, required=name not in ("fixture", "sign"))
@@ -304,7 +305,7 @@ def main() -> None:
         for r in db.rows:
             status = ("pending" if db.phase else "active") if r.reference == db.current else (
                 "previous" if r.reference == db.previous else "inactive")
-            print(r.identity, r.version, r.archive.hex(), status)
+            print(r.identity, r.version, r.archive.hex(), "available" if r.offered else status)
     elif args.command == "pack":
         print(release.pack_source(args.source, args.profile, _key(args.private_key, True),
                                   args.out, args.images))

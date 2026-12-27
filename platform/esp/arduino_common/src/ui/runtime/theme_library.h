@@ -101,13 +101,23 @@ struct Entry
         return hash.add(this, 168) && hash.digest(out);
     }
 
-    bool valid() const
+    bool offered() const { return word(flags) == 3; }
+
+    bool valid(bool browsing = false) const
     {
         return spelling(id, sizeof(id), false) && spelling(version, sizeof(version), true) &&
-               !same(archive, zero) && word(profile) == kPins.profile && word(flags) == 1 &&
-               word(major) == 3 && !word(minor) && load(installed) && load(installed) <= 768 * 1024 &&
+               !same(archive, zero) && word(profile) == kPins.profile && (word(flags) == 1 || (browsing && offered())) &&
+               word(major) == 3 && word(minor) <= 1 && load(installed) && load(installed) <= 768 * 1024 &&
                load(size) && load(size) <= 512 * 1024 && same(contract, kSdkContract) &&
                load(generation) && load(checksum) == crc(this, 252);
+    }
+
+    bool directory(char* path, unsigned bytes) const
+    {
+        const auto* a = archive.bytes;
+        const int n = std::snprintf(path, bytes, "%s%s/versions/%s-%02x%02x%02x%02x",
+                                    root, id, version, a[0], a[1], a[2], a[3]);
+        return n > 0 && unsigned(n) < bytes;
     }
 };
 static_assert(sizeof(Entry) == 256);
@@ -123,7 +133,7 @@ struct Receipt
 
     bool verify(const Entry& entry) const
     {
-        return !std::memcmp(magic, "TMRA", 4) && word(version) == 1 && word(profile) == kPins.profile &&
+        return !std::memcmp(magic, "TMRA", 4) && word(version) == 1u + word(entry.minor) && word(profile) == kPins.profile &&
                !std::memcmp(id, entry.id, 48) && !std::memcmp(release, entry.version, 24) &&
                same(contract, kSdkContract) && same(hashes[2], entry.layout) && same(hashes[3], entry.assets) &&
                load(sizes[0]) && load(sizes[0]) <= 4096 && load(sizes[1]) && load(sizes[1]) <= 4096 &&
@@ -137,6 +147,8 @@ struct Active
 {
     char prefix[120]{};
     Digest assets{};
+    Digest layout{};
+    bool native = false;
 };
 inline Active provider{};
 
@@ -172,13 +184,20 @@ struct AssetReader
         unsigned sum = 0;
         for (unsigned i = 1; i <= 40; ++i)
         {
-            const auto& pin = kAssets[1][i - 1];
+            const bool tiled = i == 18 && dir.native;
+            const auto& pin = kAssets[!tiled][i - 1];
+            const unsigned bytes = tiled ? logo::tiles * logo::bytes : 12 + 3u * pin.w * pin.h;
             if (file.read(&row, 48) != 48 || !hash.add(&row, 48) || word(row.id) != i ||
                 word(row.width) != pin.w || word(row.height) != pin.h || word(row.stride) != pin.w * 2 ||
-                load(row.size) != 12 + 3u * pin.w * pin.h || load(row.size) > 16384) return false;
+                load(row.size) != bytes || (!tiled && bytes > 16384)) return false;
             sum = crc(&row, 48, sum);
             if (!wanted)
             {
+                if (tiled)
+                {
+                    if (!io || io->session() != session || !io->verifyLogo(path, sizeof(path), dir.prefix, row.hash)) return false;
+                    continue;
+                }
                 if (!join(path, sizeof(path), dir.prefix, "assets")) return false;
                 auto end = std::strlen(path);
                 auto n = std::snprintf(path + end, sizeof(path) - end, "/%u.bin", i);
@@ -208,6 +227,12 @@ struct Header
     }
 };
 static_assert(sizeof(Header) == 32);
+
+struct CatalogSource
+{
+    Header header;
+    unsigned slot;
+};
 
 // One workspace per boot or explicit library operation. No multi-kilobyte
 // automatic directory or expandable container on the UI stack.
@@ -239,7 +264,7 @@ class Session
 
     // Load one selected record while validating every fixed slot. Ignore
     // torn inactive snapshots. Never enumerate directories to guess a version.
-    bool find(const Digest* wanted, unsigned ordinal = 0, bool browsing = false)
+    bool find(const Digest* wanted, unsigned ordinal = 0, bool browsing = false, CatalogSource* source = nullptr)
     {
         count = position = 0;
         unsigned latest = 0, checksum = 0;
@@ -277,7 +302,7 @@ class Session
                 // A foreign row is never a page, even if it was copied into
                 // our namespace. Verify its signed target before exposing any
                 // metadata. Boot verifies only the exact saved selection.
-                if (!entry_.valid() || (browsing && !read_receipt(entry_))) continue;
+                if (!entry_.valid(browsing) || (browsing && !read_receipt(entry_))) continue;
                 ++visible;
                 Digest key;
                 if (wanted && !entry_.reference(key)) return false;
@@ -296,6 +321,7 @@ class Session
             if (gen == latest && checksum != load(header.sum)) return false;
             latest = gen;
             checksum = load(header.sum);
+            if (source) *source = {header, slot};
             count = visible;
             position = match ? match - 1 : 0;
             found = match != 0;
@@ -307,12 +333,19 @@ class Session
     bool read_receipt(const Entry& item)
     {
         auto& dir = next_;
-        const auto* a = item.archive.bytes;
-        const int n = std::snprintf(dir.prefix, sizeof(dir.prefix), "%s%s/versions/%s-%02x%02x%02x%02x",
-                                    root, item.id, item.version, a[0], a[1], a[2], a[3]);
-        return n > 0 && unsigned(n) < sizeof(dir.prefix) && path("release.bin") &&
+        return item.directory(dir.prefix, sizeof(dir.prefix)) && path("release.bin") &&
                io_.read(Root::SD, path_, &proof_, sizeof(proof_)) == Read::Ok && proof_.verify(item);
     }
+
+    // Call after find() with the selected row's reference. Restoring factory
+    // clears both pins. A mounted release stays protected until restart.
+    bool protected_release(const Digest& chosen)
+    {
+        return same(state.current, chosen) || same(state.previous, chosen) ||
+               !selected.directory(path_, sizeof(path_)) || !std::strcmp(provider.prefix, path_);
+    }
+
+    bool change_installation(const Digest& chosen, bool installed);
 
     bool verify(Record& record, LayoutDirectory* layouts, bool alternate)
     {
@@ -321,13 +354,17 @@ class Session
         if (!path("package.ini") || !io_.verify(Root::SD, path_, load(proof_.sizes[0]), proof_.hashes[0]) ||
             !path("theme.ini") || !io_.verify(Root::SD, path_, load(proof_.sizes[1]), proof_.hashes[1])) return false;
         dir.assets = proof_.hashes[3];
+        dir.layout = proof_.hashes[2];
+        if (!path("theme.tmb")) return false;
+        const FilePin pin{path_, load(proof_.sizes[2]), dir.layout};
+        if (!io_.readTheme(Root::SD, pin, kPins.profile, record, layouts, alternate) ||
+            record.version != 2u + word(selected.minor) || !io_.current()) return false;
+        dir.native = !record.console;
         {
             std::unique_ptr<AssetReader> reader(new (std::nothrow) AssetReader);
             if (!reader || !reader->verify(dir, io_.session(), 0, nullptr, &io_)) return false;
         }
-        if (!path("theme.tmb")) return false;
-        const FilePin pin{path_, load(proof_.sizes[2]), proof_.hashes[2]};
-        return io_.readTheme(Root::SD, pin, kPins.profile, record, layouts, alternate) && io_.current();
+        return io_.current();
     }
 
     bool write(uint8_t mode, const Digest& current, uint8_t previous_mode, const Digest& previous, bool pending, unsigned failure = 0)
@@ -360,7 +397,7 @@ class Session
     {
         if (!mode) return write(0, zero, 0, zero, false);
         Record scratch;
-        if (mode > 2 || !verify(scratch, nullptr, mode == 2)) return false;
+        if (mode > 2 || selected.offered() || !verify(scratch, nullptr, mode == 2)) return false;
         const bool pending = state.pending != 0;
         Digest key;
         return selected.reference(key) && write(mode, key, pending ? state.previous_mode : state.mode,
@@ -429,3 +466,5 @@ inline bool select(ThemeIO& io, unsigned mode, const Digest* chosen = nullptr)
     return session->schedule(mode);
 }
 } // namespace ui::skin::library
+
+#include "theme_offers.h"

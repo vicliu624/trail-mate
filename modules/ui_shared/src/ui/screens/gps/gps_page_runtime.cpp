@@ -44,6 +44,7 @@ using Projection = gps::ui::shell::Projection;
 #include "ui/support/route_segment_sampling.h"
 #include "ui/support/tmroute_map.h"
 #include "ui/team_presentation/team_member_label.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/map/map_viewport.h"
@@ -4321,6 +4322,7 @@ void create_map_control_bar(lv_obj_t* viewport)
     const lv_coord_t zoom_width = narrow ? 20 : 24;
     const lv_coord_t pick_width = narrow ? 54 : 66;
     s_map_control_bar = ::ui::components::bottom_bar::create(viewport);
+    ::ui::skin::mark_map(s_map_control_bar);
     lv_obj_set_size(s_map_control_bar, LV_PCT(100), kMapControlBarHeight);
     lv_obj_align(s_map_control_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_flex_flow(s_map_control_bar, LV_FLEX_FLOW_ROW);

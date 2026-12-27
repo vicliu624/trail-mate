@@ -1359,6 +1359,11 @@ Recheck	Opnieuw controleren
 Use Term	Term gebruiken
 SD unavailable	SD-kaart niet beschikbaar
 No compatible themes	Geen geschikte thema's
+Manage themes in Menu > Theme.	Beheer thema’s via Menu > Thema.
+Install theme?	Thema installeren?
+Uninstall theme? Files stay on card.	Thema verwijderen? De bestanden blijven op de kaart.
+To uninstall, use Default and restart.	Kies het standaardthema en herstart om te verwijderen.
+%s | Native layout | %u routes	%s | Standaardindeling | %u pagina’s
 Verification failed	Controle mislukt
 Verified. Select Use theme.	Gecontroleerd. Kies ‘Thema gebruiken’.
 Check theme files and SD	Controleer themabestanden en SD-kaart

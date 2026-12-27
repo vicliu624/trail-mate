@@ -16,10 +16,13 @@ import zlib
 
 if __package__:
     from . import theme_bundle as b, theme_profiles as profiles, theme_assets as assets
+    from . import theme_design as design, theme_native as native
 else:
     import theme_bundle as b
     import theme_profiles as profiles
     import theme_assets as assets
+    import theme_design as design
+    import theme_native as native
 
 AUTH = struct.Struct("<4sHH48s24s32s4I128s")
 RECEIPT = "release.bin"
@@ -36,14 +39,15 @@ def validate_name(identity, version):
         raise ValueError("Invalid external theme ID or version")
 
 
-def metadata(profile, identity, version):
+def metadata(profile, identity, version, appearance="console"):
     validate_name(identity, version)
-    common = (f"target_profile_id={profile}\ntheme_api=3.0\ncapability_contract=3.0\n"
+    api = "3.0" if appearance == "console" else "3.1"
+    common = (f"target_profile_id={profile}\ntheme_api={api}\ncapability_contract=3.0\n"
               f"contract_sha256={b.contract(profile).hex()}\n")
     package = (f"kind=package\nid={identity}\nsource_theme_id={identity}\nversion={version}\n"
                f"package_type=theme-bundle\n{common}coverage=full\n")
     theme = (f"kind=theme\nid={identity}\n{common}engine=lvgl-v9\n"
-             "layout_binary=theme.tmb\nasset_index=assets.index\ndefault_variant=console\n")
+             f"layout_binary=theme.tmb\nasset_index=assets.index\ndefault_variant={appearance}\n")
     return {"package.ini": package.encode("ascii"), "theme.ini": theme.encode("ascii")}
 
 
@@ -51,15 +55,25 @@ def validate_layout(profile, raw):
     sdk = profiles.layout
     number = profiles.PROFILES.index(profile) + 1
     routes = sdk.registry(number)
-    if (len(raw) != 80 + len(routes) * 12
-            or raw[:8] != b"TMTB\x02" + bytes([number, 1, int(number in (5, 6))])
+    end = sdk.HEADER_SIZE + len(routes) * sdk.DIRECTORY.size
+    if (not end <= len(raw) <= 16384 or raw[:4] != b"TMTB"
+            or raw[5] != number or raw[7] != int(number in (5, 6))
             or raw[38:44] != struct.pack("<BBHH", len(routes), 12, 80, len(raw))
             or raw[44:76] != sdk.CONTRACT or raw[:80] != b.with_crc(raw[:76])):
         raise ValueError("Invalid layout header")
+    if raw[4] == 2 and raw[6] == 1 and len(raw) == end:
+        appearance = "console"
+    elif raw[4] == design.VERSION and raw[6] == 0 and len(raw) == end:
+        appearance = "native"
+    elif raw[4] == design.VERSION and raw[6] == 1:
+        design.validate(number, raw[8:38], raw[end:])
+        appearance = "custom"
+    else:
+        raise ValueError("Invalid layout appearance or version")
     # Check contrast and binary ink with the same policy used by the compiler.
     colors = {key: "#" + raw[8+3*i:11+3*i].hex() for i, key in enumerate(profiles.TOKENS)}
     profiles.validate_colors(colors, number in (5, 6))
-    for route, entry in zip(routes, sdk.DIRECTORY.iter_unpack(raw[80:])):
+    for route, entry in zip(routes, sdk.DIRECTORY.iter_unpack(raw[80:end]), strict=True):
         uid, count, tag, primary, alternate = entry
         if (uid != route["id"] or count != len(sdk.slots(route))
                 or tag != int.from_bytes(sdk.wire_hash(route)[:2], "big")):
@@ -79,6 +93,7 @@ def validate_layout(profile, raw):
                   and 1 <= width <= (2 if kind == "Actions" else 1) and height == 0 and gap <= 8):
                 continue
             raise ValueError("Invalid layout operands for " + route["route"])
+    return appearance
 
 
 def asset_index(data):
@@ -93,17 +108,26 @@ def asset_index(data):
     return assets.INDEX.pack(*assets.INDEX_FIELDS, zlib.crc32(records)) + records
 
 
+def api_minor(data):
+    # Both the mutable catalog and the signed receipt declare the required reader.
+    version = data["theme.tmb"][4]
+    if version not in (2, design.VERSION):
+        raise ValueError("Unsupported presentation format")
+    return int(version == design.VERSION)
+
+
 def receipt(profile, identity, version, data):
-    return AUTH.pack(b"TMRA", 1, b.PROFILES.index(profile) + 1,
+    return AUTH.pack(b"TMRA", 1 + api_minor(data), b.PROFILES.index(profile) + 1,
                      identity.encode("ascii"), version.encode("ascii"), b.contract(profile),
                      *(len(data[n]) for n in b.CORE), b"".join(b.sha(data[n]) for n in b.CORE))
 
 
 def package(data, profile, identity, version, key):
     data = dict(data)
-    data.update(metadata(profile, identity, version))
-    validate_layout(profile, data["theme.tmb"])
-    if asset_index(data) != data["assets.index"]:
+    appearance = validate_layout(profile, data["theme.tmb"])
+    data.update(metadata(profile, identity, version, appearance))
+    index = native.asset_index if appearance == "native" else asset_index
+    if index(data) != data["assets.index"]:
         raise ValueError("Asset index mismatch")
     proof = receipt(profile, identity, version, data)
     data[RECEIPT] = proof + key.sign(proof)
@@ -116,18 +140,32 @@ def pack_source(path, profile, key, destination, images=None):
     source = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=profiles.unique)
     identity, version = source["theme"], source["version"]
     validate_name(identity, version)
-    data = dict(b._assets(True))
-    data["theme.tmb"] = profiles.compile_profile(profile, True, source, external=True)
+    original = source.get("appearance") == "native"
+    data = dict(native.assets() if original else b._assets(True))
+    hero = None
     if images:
         if b._is_link(images) or not images.is_dir():
             raise ValueError("Invalid asset directory")
+        whole_logo = extra_tile = False
         for file in images.iterdir():
             target = "assets/" + file.name
-            if (target not in data or b._is_link(file) or not file.is_file()
-                    or file.stat().st_size != len(data[target])):
+            if b._is_link(file) or not file.is_file():
+                raise ValueError("Invalid image file")
+            size = file.stat().st_size
+            if file.name == "hero.bin" and size == design.HERO_BYTES:
+                hero = file.read_bytes()
+            elif original and file.name == "18.bin" and size == native.FULL_BYTES:
+                whole_logo = True
+                native.set_logo(data, file.read_bytes())
+            elif target in data and size == len(data[target]):
+                extra_tile |= target in native.EXTRA
+                data[target] = file.read_bytes()
+            else:
                 raise ValueError("Unknown or oversized asset")
-            data[target] = file.read_bytes()
-        data["assets.index"] = asset_index(data)
+        if whole_logo and extra_tile:
+            raise ValueError("Cannot mix a full native logo and separate tiles")
+        data["assets.index"] = native.asset_index(data) if original else asset_index(data)
+    data["theme.tmb"] = profiles.compile_profile(profile, True, source, external=True, hero=hero)
     _, raw = package(data, profile, identity, version, key)
     name = f"{identity}-{version}-{profile}.tmt"
     b._write_tree(destination, {name: raw})
@@ -143,7 +181,8 @@ def load(archive: Path, profile: str, key):
         with zipfile.ZipFile(io.BytesIO(raw), "r") as z:
             entries = z.infolist()
             names = [item.filename for item in entries]
-            if (len(names) != len(b.CORE) + len(assets.ASSET_NAMES) + 3
+            count = len(b.CORE) + len(assets.ASSET_NAMES) + 3
+            if (len(names) not in (count, count + len(native.EXTRA))
                     or sorted(set(names)) != names or "package.ini" not in names
                     or b.SIGNATURE not in names or b.MANIFEST not in names):
                 raise ValueError("Invalid archive directory")
@@ -166,16 +205,20 @@ def load(archive: Path, profile: str, key):
     if len(fields) < 4:
         raise ValueError("Incomplete package metadata")
     identity, version = fields[1].removeprefix("id="), fields[3].removeprefix("version=")
-    expected = metadata(profile, identity, version)
+    validate_name(identity, version)
     prefix = "payload/themes/" + identity + "/"
+    appearance = validate_layout(profile, members.get(prefix + "theme.tmb", b""))
+    expected = metadata(profile, identity, version, appearance)
     required = set(b.CORE[1:]) | {RECEIPT} | {f"assets/{i}.bin" for i in range(1, 41)}
+    if appearance == "native":
+        required.update(native.EXTRA)
     if set(members) != {"package.ini"} | {prefix+n for n in required}:
         raise ValueError("Unknown or missing archive members")
     data = {"package.ini": members["package.ini"], **{n: members[prefix+n] for n in required}}
     if any(data[n] != value for n, value in expected.items()):
         raise ValueError("Contract or identity mismatch")
-    validate_layout(profile, data["theme.tmb"])
-    if asset_index(data) != data["assets.index"]:
+    index = native.asset_index if appearance == "native" else asset_index
+    if index(data) != data["assets.index"]:
         raise ValueError("Invalid asset index")
     proof = receipt(profile, identity, version, data)
     if len(data[RECEIPT]) != 320 or data[RECEIPT][:256] != proof:

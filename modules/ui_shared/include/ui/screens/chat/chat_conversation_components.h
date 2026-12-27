@@ -196,6 +196,7 @@ class ChatConversationScreen
         ::ui::chat::MessageRef ref;
         ::ui::chat::MessageDeliveryState delivery =
             ::ui::chat::MessageDeliveryState::Unknown;
+        bool source_unverified = false;
         lv_obj_t* container = nullptr; // row
         lv_obj_t* bubble = nullptr;
         lv_obj_t* meta_row = nullptr;

@@ -13,7 +13,7 @@ constexpr auto kDataColor = static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_USER_3 | LV_O
 
 inline const Palette* data_palette()
 {
-#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_THEME_TEST)
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_THEME_TEST) || defined(TRAIL_MATE_DESIGN_TEST)
     const auto* record = active_console();
     if (record && !record->paper) return &record->colors;
 #endif

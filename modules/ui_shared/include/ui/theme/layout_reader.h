@@ -8,21 +8,38 @@ namespace ui::skin
 // Lookups from focus handlers and the display loop cannot touch removable media.
 struct LayoutDirectory
 {
-    uint16_t words[unsigned(Route::Count)]{};
+    // Dashboard has 6 * 5 * 7 grid combinations. Each other route uses
+    // four gap bits, one column bit and three flow flags. Zero is native.
+    uint8_t words[unsigned(Route::Count)]{};
+    // Only the active directory owns a destination. Browsing a candidate
+    // validates the same data but cannot change the running presentation.
+    Design* visual = nullptr;
 
     void put(Route route, Layout value)
     {
-        words[unsigned(route)] = value.width | (value.height << 3) | (value.spacing << 6) | (value.flags << 10);
+        if (route >= Route::Count) return;
+        auto& word = words[unsigned(route)];
+        if (value.native()) word = 0;
+        else if (route == Route::Dashboard)
+            word = uint8_t(value.width + 6 * (value.height - 2 + 5 * value.spacing));
+        else
+            word = uint8_t(value.flags | ((value.width - 1) << 3) | (value.spacing << 4));
     }
 
     Layout get(Route route) const
     {
         if (route >= Route::Count) return {};
         const auto w = words[unsigned(route)];
-        return {uint8_t(w & 7), uint8_t((w >> 3) & 7), uint8_t((w >> 6) & 15), uint8_t(w >> 10)};
+        if (!w) return {};
+        if (route == Route::Dashboard)
+        {
+            const unsigned code = w - 1;
+            return Layout::grid(1 + code % 6, 2 + code / 6 % 5, code / 30);
+        }
+        return {uint8_t(1 + ((w >> 3) & 1)), 0, uint8_t(w >> 4), uint8_t(w & 7)};
     }
 };
-static_assert(sizeof(LayoutDirectory) <= 192, "Resident layout directory budget");
+static_assert(sizeof(LayoutDirectory) <= 96, "Resident layout directory budget");
 
 namespace wire
 {
@@ -48,6 +65,12 @@ inline constexpr Rule rules[] = {
 #undef TM_ROUTE
 };
 static_assert(sizeof(rules) / sizeof(Rule) == unsigned(Route::Count));
+static_assert([]
+              {
+    for (unsigned i = 1; i < unsigned(Route::Count); ++i)
+        if ((rules[i].kind == Kind::Grid) != (Route(i) == Route::Dashboard)) return false;
+    return true; }(),
+              "Only Dashboard uses grid encoding");
 
 struct Entry
 {
@@ -74,6 +97,55 @@ inline bool legal(Layout value, Kind kind, unsigned profile)
            value.width <= (kind == Kind::Actions ? 2 : 1);
 }
 
+inline bool legal_launcher(const Launcher& l)
+{
+    return l.panel <= 2 && l.percent >= 24 && l.percent <= 48 && l.art <= 3 &&
+           l.orientation <= 2 && l.padding <= 8 && l.decoration <= 3 && l.meter <= 1 &&
+           l.dashboard <= 2 && (!l.icon || (l.icon >= 16 && l.icon <= 64));
+}
+
+inline bool legal_design(const Design& d)
+{
+    const auto surface = [](const Surface& s)
+    {
+        return s.fill < 14 && s.ink < 14 && s.stroke < 14 && s.fill != s.ink &&
+               s.radius <= 24 && s.width <= 4 && s.sides <= 15;
+    };
+    const auto& c = d.chat;
+    return d.hero <= 1 && surface(d.panel) && surface(d.card) && surface(d.focus) &&
+           surface(d.pressed) && surface(d.bar) && surface(d.map) && surface(d.incoming) &&
+           surface(d.outgoing) && surface(d.unverified) && surface(d.failed) && surface(d.header) &&
+           c.padding_x <= 12 && c.padding_y <= 10 && c.gap <= 8 && c.shape <= 2 && c.meta <= 2 &&
+           c.align <= 3 && c.sender <= 2 && c.avatar <= 1 && c.width >= 55 && c.width <= 94 &&
+           legal_launcher(d.launcher);
+}
+
+template <class File, class Hash, class Digest>
+bool read_design(File& file, Hash& hash, const Digest& pin, unsigned bytes, Design* destination, bool alternate)
+{
+    const auto take = [&](void* p, unsigned n)
+    { return file.read(p, n) == n && hash.add(p, n); };
+    uint8_t block[64];
+    Design candidate;
+    Launcher second;
+    auto* raw = reinterpret_cast<uint8_t*>(&candidate);
+    if (!take(block, 4) || std::memcmp(block, "TMD1", 4) ||
+        !take(raw, 64) || !take(raw + 64, sizeof(candidate) - 64) ||
+        !take(&second, sizeof(second)) || !legal_design(candidate) || !legal_launcher(second) ||
+        bytes != kDesignBytes + candidate.hero * kHeroBytes) return false;
+    if (candidate.hero)
+    {
+        constexpr uint16_t image[] = {0x1419, 0, 64, 64, 128, 0};
+        if (!take(block, sizeof(image)) || std::memcmp(block, image, sizeof(image))) return false;
+        for (unsigned left = kHeroBytes - sizeof(image); left; left -= sizeof(block))
+            if (!take(block, sizeof(block))) return false;
+    }
+    if (!hash.finish(pin)) return false;
+    if (alternate) candidate.launcher = second;
+    if (destination) *destination = candidate;
+    return true;
+}
+
 // The ID determines the complete, typed slot groups. Only their allowed
 // permutations have opcodes. There is no "hidden", event or action opcode.
 template <typename File, typename Hash, typename Digest>
@@ -81,7 +153,7 @@ bool decode(File& file, Hash& hash, const Digest& pin, unsigned size,
             unsigned profile, bool term, Record& header, LayoutDirectory* output, bool alternate)
 {
     if (file.read(&header, sizeof(header)) != sizeof(header) || !valid(header, profile, term) ||
-        size != sizeof(header) + header.count * sizeof(Entry) || !hash.add(&header, sizeof(header)))
+        size != (header.length[0] | (unsigned(header.length[1]) << 8)) || !hash.add(&header, sizeof(header)))
         return false;
 
     unsigned count = 0;
@@ -97,7 +169,13 @@ bool decode(File& file, Hash& hash, const Digest& pin, unsigned size,
             return false;
         if (output) output->put(Route(id), alternate ? entry.alternate : entry.primary);
     }
-    return count == header.count && hash.finish(pin);
+    if (count != header.count) return false;
+    if (header.version == 3 && header.console)
+        return read_design(file, hash, pin, size - sizeof(header) - count * sizeof(Entry),
+                           output ? output->visual : nullptr, alternate);
+    if (!hash.finish(pin)) return false;
+    if (output && output->visual) *output->visual = {};
+    return true;
 }
 } // namespace wire
 } // namespace ui::skin

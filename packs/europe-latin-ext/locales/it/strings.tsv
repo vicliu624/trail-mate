@@ -1359,6 +1359,11 @@ Recheck	Ricontrolla
 Use Term	Usa Term
 SD unavailable	Scheda SD non disponibile
 No compatible themes	Nessun tema compatibile
+Manage themes in Menu > Theme.	Gestisci i temi in Menu > Tema.
+Install theme?	Installare il tema?
+Uninstall theme? Files stay on card.	Disinstallare il tema? I file resteranno sulla scheda.
+To uninstall, use Default and restart.	Per disinstallare, ripristina il tema predefinito e riavvia.
+%s | Native layout | %u routes	%s | Layout nativo | %u pagine
 Verification failed	Verifica non riuscita
 Verified. Select Use theme.	Verificato. Seleziona «Usa tema».
 Check theme files and SD	Controlla i file del tema e la SD

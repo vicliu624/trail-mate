@@ -1359,6 +1359,11 @@ Recheck	重新检查
 Use Term	使用 Term
 SD unavailable	SD 卡不可用
 No compatible themes	没有兼容的主题
+Manage themes in Menu > Theme.	请在“菜单 > 主题”中管理主题。
+Install theme?	安装此主题？
+Uninstall theme? Files stay on card.	卸载此主题？文件会保留在存储卡上。
+To uninstall, use Default and restart.	若要卸载，请先恢复默认主题并重启。
+%s | Native layout | %u routes	%s | 原生布局 | %u 个页面
 Verification failed	验证失败
 Verified. Select Use theme.	已验证。请选择“使用主题”。
 Check theme files and SD	请检查主题文件和 SD 卡

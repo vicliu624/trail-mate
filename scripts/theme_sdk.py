@@ -1,4 +1,4 @@
-"""Export or independently verify the data-only Trail Mate 3.0 theme SDK."""
+"""Export or verify the Trail Mate 3.0 layout and 3.0/3.1 appearance contracts."""
 
 from __future__ import annotations
 
@@ -10,12 +10,14 @@ import tempfile
 
 if __package__:
     from . import theme_assets as assets, theme_bundle as bundle, theme_card as card
+    from . import theme_design as design
     from . import theme_firmware as firmware, theme_layout as layout, theme_profiles as profiles
     from . import theme_release as release
 else:
     import theme_assets as assets
     import theme_bundle as bundle
     import theme_card as card
+    import theme_design as design
     import theme_firmware as firmware
     import theme_layout as layout
     import theme_profiles as profiles
@@ -171,6 +173,27 @@ def sdk_files():
     matrix, fixtures = targets()
     capabilities = {
         "capability_contract": CONTRACT, "theme_api": CONTRACT, "formats": FORMATS,
+        "supported_theme_apis": ["3.0", "3.1"],
+        "appearance": {"console": {"tmtb_version": 2, "images": "sd",
+                                   "theme_api": "3.0", "receipt_version": 1},
+                       "native": {"tmtb_version": 3, "images": "factory",
+                                  "theme_api": "3.1", "receipt_version": 2,
+                                  "supported_profile_ids": [item["id"] for item in matrix],
+                                  "logo": {"source": "18.bin", "width": release.native.WIDTH,
+                                           "height": release.native.HEIGHT,
+                                           "source_bytes": release.native.FULL_BYTES,
+                                           "tile_width": release.native.WIDTH,
+                                           "tile_height": release.native.TILE_HEIGHT,
+                                           "tile_header_hex": assets._header(release.native.WIDTH,
+                                                                            release.native.TILE_HEIGHT).hex(),
+                                           "hash_input": "concatenated tiles including each header",
+                                           "tiles": ["assets/18.bin", *sorted(release.native.EXTRA)]},
+                                  "required_archive_files": len(bundle.CORE) + len(assets.ASSET_NAMES)
+                                                            + 3 + len(release.native.EXTRA)},
+                       "custom": {"tmtb_version": 3, "images": "sd", "required": ["design"],
+                                  "theme_api": "3.1", "receipt_version": 2,
+                                  "supported_profile_ids": design.PROFILE_IDS}},
+        "design": design.capabilities(),
         "layout_sha256": layout.CONTRACT.hex(), "profile_masks": layout.MASKS, "coverage": "full",
         "coverage_scope": "Every required route needs a layout. Native and feature-gated routes remain registered.",
         "fixture_format": "Concatenated TMTB records in profile order. Use targets.json offsets and lengths.",
@@ -180,6 +203,9 @@ def sdk_files():
                    "flow_gap": [0, 8], "kinds": sorted({r["kind"] for r in layout.ROUTES})},
         "offline_release": {
             "index_record_bytes": bundle.ENTRY.size + 4, "state_bytes": card.STATE.size + 4,
+            "index_flags": {"available": bundle.OFFERED, "installed": bundle.VERIFIED},
+            "offer": {"command": "offer", "activation_requires_install": True,
+                      "uninstall_retains_payload_on_device": True, "device_reads_archive": False},
             "receipt_bytes": release.AUTH.size + 64, "archive_bytes": bundle.ARCHIVE_LIMIT,
             "extracted_bytes": 768 * 1024, "file_count_limit": 96,
             "required_archive_files": len(bundle.CORE) + len(assets.ASSET_NAMES) + 3,
@@ -249,7 +275,8 @@ def main():
             verify_sdk(args.verify)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print(f"Theme SDK {CONTRACT}: {len(profiles.PROFILES)} profiles, {len(layout.ROUTES)} routes, "
+    print(f"Theme SDK (layout {CONTRACT}, appearance APIs 3.0/3.1), "
+          f"{len(profiles.PROFILES)} profiles, {len(layout.ROUTES)} routes, "
           f"layout {layout.CONTRACT.hex()}")
 
 

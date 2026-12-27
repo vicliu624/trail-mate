@@ -13,6 +13,54 @@ inline lv_color_t color(Rgb rgb)
     return lv_color_make(rgb.r, rgb.g, rgb.b);
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+const Palette* native_palette();
+#else
+inline constexpr const Palette* native_palette()
+{
+    return nullptr;
+}
+#endif
+
+// The native widgets still use ui_theme.h values and equivalent literal
+// colors. Translate only these tokens. Leave arbitrary raster data, opacity,
+// gradients, radii, borders and state handling under the native widget.
+inline void native_color(const Palette& p, lv_color_t& value, bool foreground = false)
+{
+    switch ((uint32_t(value.red) << 16) | (uint32_t(value.green) << 8) | value.blue)
+    {
+    case 0xFFF3DF:
+        value = color(p.canvas);
+        break;
+    case 0xFFF7E9:
+        value = color(p.panel);
+        break;
+    case 0xEBA341:
+        value = color(foreground ? p.warning : p.selected);
+        break;
+    case 0xD9B06A:
+        value = color(p.rule);
+        break;
+    case 0x3A2A1A:
+        value = color(p.ink);
+        break;
+    case 0x6A5646:
+        value = color(p.muted);
+        break;
+    case 0x5BAF4A:
+        value = color(p.accent);
+        break;
+    case 0xCC0000:
+        value = color(p.error);
+        break;
+    case 0x2F6FD6:
+        value = color(p.link);
+        break;
+    default:
+        break;
+    }
+}
+
 // Existing pages use both semantic styles and literal colors. Preserve the
 // red/amber/cyan/green status channels even on the legacy pages.
 inline Rgb foreground(const Palette& p, lv_color_t original)

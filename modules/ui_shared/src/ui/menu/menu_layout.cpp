@@ -18,6 +18,9 @@
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
 #include "ui/menu/menu_dashboard.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/menu/launcher_design.h"
+#endif
 #include "ui/menu/menu_profile.h"
 #include "ui/menu/menu_runtime.h"
 #include "ui/support/app_panel.h"
@@ -402,6 +405,9 @@ void menuButtonFocusCallback(lv_event_t* e)
     }
 
     auto* data = static_cast<MenuAppUi*>(lv_event_get_user_data(e));
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    appearance::focus_changed(lv_event_get_target_obj(e));
+#endif
     if (data != nullptr && data->label != nullptr)
     {
         const auto& profile = ui::menu_profile::current();
@@ -661,6 +667,20 @@ GridTracks gridTracks(const ui::menu_profile::MenuLayoutProfile& profile, lv_coo
     if (!plan.native())
     {
         const int columns = std::max<int>(1, plan.columns());
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (const auto* design = ui::skin::design())
+        {
+            const auto& settings = design->launcher;
+            const int available = width - profile.grid_pad_left - profile.grid_pad_right -
+                                  (columns - 1) * appearance::gap(plan, settings);
+            const int space = appearance::reserve(settings, available, columns);
+            const int usable = available - space;
+            const int spare = usable % columns;
+            return {usable / columns,
+                    profile.grid_pad_left + spare / 2 + (settings.panel == 1 ? space : 0),
+                    profile.grid_pad_right + spare - spare / 2 + (settings.panel == 2 ? space : 0)};
+        }
+#endif
         const auto usable = width - profile.grid_pad_left - profile.grid_pad_right - (columns - 1) * plan.gap();
         const auto remainder = usable % columns;
         return {usable / columns, profile.grid_pad_left + remainder / 2,
@@ -684,7 +704,8 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
 {
     const auto& profile = ui::menu_profile::current();
     const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
-    const bool horizontal = !plan.native() && plan.columns() <= 2;
+    bool stock_card = plan.native();
+    bool horizontal = !plan.native() && plan.columns() <= 2;
     const char* name = app ? app->name() : "";
     const lv_image_dsc_t* image = app ? app->icon() : nullptr;
 
@@ -692,6 +713,25 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
     const lv_coord_t width = gridTracks(profile, lv_obj_get_width(parent), plan).card_width;
     const lv_coord_t height = plan.native() ? profile.card_height
                                             : (lv_obj_get_height(parent) - (plan.rows() - 1) * plan.gap()) / plan.rows();
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto* appearance_plan = ui::skin::design();
+    int padding = 0;
+    int gutter = 0;
+    if (appearance_plan)
+    {
+        // A custom card can retain the board's tracks while supplying its
+        // own opaque idle fill and a bounded icon size.
+        stock_card = false;
+        const auto& settings = appearance_plan->launcher;
+        if (settings.orientation) horizontal = settings.orientation == 1;
+        // Allow a short cell to fall back to a row before dropping its label.
+        const int caption = lv_font_get_line_height(profile.card_label_font);
+        if (height < caption + 20) horizontal = true;
+        else if (width < 84) horizontal = false;
+        padding = std::clamp<int>((height - caption - (horizontal ? 0 : 16)) / 2, 0, settings.padding);
+        gutter = settings.decoration == 3 ? 10 : 0;
+    }
+#endif
 
     lv_obj_set_size(btn, width, height);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -722,7 +762,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
             lv_obj_set_style_pad_row(btn, profile.card_pad_row, 0);
     }
 
-    if (profile.transparent_cards && plan.native())
+    if (profile.transparent_cards && stock_card)
     {
         lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(btn, 0, 0);
@@ -742,6 +782,19 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
         lv_obj_set_style_border_width(btn, 1, 0);
         lv_obj_set_style_radius(btn, 0, 0);
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (appearance_plan)
+    {
+        ui::skin::mark_card(btn);
+        lv_obj_set_style_pad_all(btn, padding, 0);
+        lv_obj_set_style_pad_left(btn, padding + gutter, 0);
+        if (horizontal)
+            lv_obj_set_style_pad_column(btn, 3, 0);
+        else
+            lv_obj_set_style_pad_row(btn, 2, 0);
+        lv_obj_set_style_border_width(btn, 0, 0);
+    }
+#endif
 
     lv_obj_t* icon = nullptr;
     if (image != nullptr)
@@ -759,7 +812,21 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
                          static_cast<int>(lv_image_get_src_width(icon)),
                          static_cast<int>(lv_image_get_src_height(icon)));
 
-        if (!plan.native())
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (appearance_plan)
+        {
+            const int requested = appearance_plan->launcher.icon;
+            const int cap = requested ? requested : horizontal ? 40
+                                                               : 64;
+            const int caption = horizontal ? 0 : lv_font_get_line_height(profile.card_label_font) + 2;
+            const int available = width - padding * 2 - gutter;
+            const int side = std::max(1, std::min<int>({cap, horizontal ? available / 3 : available, height - caption - padding * 2}));
+            lv_obj_set_size(icon, side, side);
+            lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CONTAIN);
+        }
+        else
+#endif
+            if (!plan.native())
         {
             const auto caption = horizontal ? 0 : lv_font_get_line_height(profile.card_label_font) + profile.card_pad_row;
             const lv_coord_t max_side = horizontal ? std::min<lv_coord_t>(width / 5, 40) : width - 6;
@@ -788,7 +855,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
 
         if (profile.show_card_label)
         {
-            if (plan.native() && profile.variant != ui::menu_profile::LayoutVariant::LargeTouchGrid)
+            if (stock_card && profile.variant != ui::menu_profile::LayoutVariant::LargeTouchGrid)
             {
                 lv_obj_set_flex_grow(icon, 1);
             }
@@ -825,6 +892,13 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
         lv_obj_set_style_text_font(label, profile.card_label_font, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x6B4A1E), 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x6B4A1E), LV_STATE_FOCUSED);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (appearance_plan)
+        {
+            ui::skin::mark_card(label);
+            if (!horizontal) lv_obj_set_width(label, width - padding * 2 - gutter - 2);
+        }
+#endif
         lv_obj_set_style_pad_all(label, 0, 0);
         lv_label_set_long_mode(
             label,
@@ -1267,6 +1341,16 @@ void createAppGrid()
             (profile.grid_pad_column * (profile.max_columns - 1)));
     }
     lv_coord_t grid_top = profile.grid_top_offset;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto* appearance_plan = ui::skin::design();
+    if (appearance_plan && profile.max_columns)
+    {
+        const auto dock = appearance_plan->launcher.dashboard;
+        const auto screen = lv_display_get_horizontal_resolution(nullptr);
+        const bool right = dock == 2 || (dock == 0 && std::strcmp(profile.name, "t_display_p4") == 0);
+        if (!right || screen - panel_width < 304) panel_width = lv_pct(100);
+    }
+#endif
     lv_coord_t grid_pad_vertical = 0;
     lv_coord_t bottom_extra = 0;
     lv_obj_set_size(panel, panel_width, LV_PCT(profile.grid_height_pct));
@@ -1299,6 +1383,10 @@ void createAppGrid()
     }
     lv_obj_set_style_pad_row(panel, plan.native() ? profile.grid_pad_row : plan.gap(), 0);
     lv_obj_set_style_pad_column(panel, plan.native() ? profile.grid_pad_column : plan.gap(), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (appearance_plan && !plan.native())
+        lv_obj_set_style_pad_column(panel, appearance::gap(plan, appearance_plan->launcher), 0);
+#endif
     lv_obj_set_style_pad_top(panel, grid_pad_vertical, 0);
     lv_obj_set_style_pad_bottom(panel, grid_pad_vertical + bottom_extra, 0);
     lv_obj_set_style_pad_left(panel, profile.grid_pad_left, 0);
@@ -1339,7 +1427,17 @@ void createAppGrid()
     lv_obj_set_style_pad_left(panel, tracks.pad_left, 0);
     lv_obj_set_style_pad_right(panel, tracks.pad_right, 0);
 
-    if (!plan.native() && plan.columns() <= 2)
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (appearance_plan && !plan.native())
+    {
+        lv_obj_add_event_cb(
+            panel, [](lv_event_t* event)
+            { appearance::draw(event, s_menu_apps, menu_g, s_desc_label); },
+            LV_EVENT_DRAW_POST, nullptr);
+    }
+    else
+#endif
+        if (!plan.native() && plan.columns() <= 2)
     {
         // One cursor per grid. Draw at the live focused button so scrolling,
         // localization and a changed app catalogue need no per-item prompt.
@@ -1530,6 +1628,12 @@ void init(const InitOptions& options)
 #endif
 
     s_init_options = options;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    // The panel enumerates the visible catalogue. Clear any stale tail
+    // when the launcher is rebuilt with fewer apps.
+    for (auto& item : s_menu_apps) item = {};
+    s_desc_label = nullptr;
+#endif
 
 #if defined(ARDUINO_T_DECK) || defined(ARDUINO_T_LORA_PAGER) || defined(ARDUINO_WIO_TRACKER_L2) || defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
     // The unified grid's additional labels belong to external memory too.
@@ -1659,6 +1763,9 @@ void refresh_localized_text()
             if (locale_changed || label_changed)
             {
                 ::ui::i18n::set_label_text(s_desc_label, desc);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+                appearance::focus_changed(focused);
+#endif
                 any_changed = true;
             }
         }

@@ -11,6 +11,9 @@
 #include "ui/localization.h"
 #include "ui/support/overlay_path_segments.h"
 #include "ui/theme/selection.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/widgets/map/map_tiles.h"
 #include "ui_map_runtime/map_geo_coordinates.h"
 #include "ui_presentation/map/map_marker_cache.h"
@@ -822,6 +825,9 @@ void render_overlay(RuntimeImpl& impl)
         lv_obj_set_style_radius(marker, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(marker, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(marker, overlay_color(item.style), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (::ui::skin::design()) ::ui::skin::mark_data_color(marker);
+#endif
         lv_obj_set_style_border_width(marker, 1, 0);
         lv_obj_set_style_border_color(marker, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_pos(marker,
@@ -834,6 +840,17 @@ void render_overlay(RuntimeImpl& impl)
             lv_label_set_text(label, item.label.c_str());
             ::ui::i18n::log_direct_text_route("map_overlay", label, item.label.c_str());
             lv_obj_set_style_text_color(label, overlay_color(item.style), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+            if (const auto* design = ::ui::skin::design())
+            {
+                // Raster tiles have variable luminance. Keep the marker's
+                // data color and give its text a validated, opaque pair.
+                ::ui::skin::mark_data_color(label);
+                lv_obj_set_style_text_color(label, ::ui::skin::pigment(design->map.ink), 0);
+                lv_obj_set_style_bg_color(label, ::ui::skin::pigment(design->map.fill), 0);
+                lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+            }
+#endif
             if (::ui::skin::console())
             {
                 // Console ink needs a dark backing over light raster tiles.
