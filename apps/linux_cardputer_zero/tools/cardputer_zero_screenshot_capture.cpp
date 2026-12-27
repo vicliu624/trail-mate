@@ -125,6 +125,22 @@ void press_action(ShellSession& shell,
 {
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (aprsEditorInteractionCheck(shell, host, action)) return;
+    auto check_menu_toggle = [&](lv_obj_t* anchor, lv_obj_t* item)
+    {
+        if (!anchor || !item) throw std::runtime_error("Missing APRS menu controls");
+        for (const auto key : {'m', 'M'})
+        {
+            press_char(shell, key);
+            tick_for(shell, host, std::chrono::milliseconds(200));
+            if (!lv_obj_is_visible(item)) throw std::runtime_error("APRS menu did not open");
+            press(shell, InputKey::Down);
+            tick_for(shell, host, std::chrono::milliseconds(200));
+            press_char(shell, key);
+            tick_for(shell, host, std::chrono::milliseconds(200));
+            if (lv_obj_is_visible(item) || lv_group_get_focused(lv_group_get_default()) != lv_obj_get_parent(anchor))
+                throw std::runtime_error("Repeated M did not close APRS menu and restore focus");
+        }
+    };
     if (action == "aprs-ssid-history")
     {
         auto* service = ::platform::ui::aprs::service();
@@ -163,7 +179,13 @@ void press_action(ShellSession& shell,
         };
         check("OLD SSID", "NEW SSID", 1);
         auto* history = lv_obj_get_child(lv_screen_active(), -1);
+        check_menu_toggle(find(find, history, "Menu"), find(find, history, "Latest messages"));
         click(history, "Compose message (BI8TCX-7)");
+        press_char(shell, 'm');
+        tick_for(shell, host, std::chrono::milliseconds(150));
+        auto* editor = lv_group_get_focused(lv_group_get_default());
+        if (!editor || !lv_obj_check_type(editor, &lv_textarea_class) || std::strcmp(lv_textarea_get_text(editor), "m") != 0)
+            throw std::runtime_error("APRS menu shortcut consumed draft text");
         click(history, "Cancel");
         if (!find(find, history, "OLD SSID") || find(find, history, "NEW SSID"))
             throw std::runtime_error("Cancelling a draft switched APRS identities");
@@ -1172,6 +1194,9 @@ void press_action(ShellSession& shell,
         if (action == "aprs-symbol-alternate") click("Switch symbol table");
         if (action == "aprs-symbol-menu" || action == "aprs-symbol-menu-keys")
         {
+            tick_for(shell, host, std::chrono::milliseconds(300));
+            if (action == "aprs-symbol-menu-keys")
+                check_menu_toggle(find(find, capture_root, "Menu"), find(find, capture_root, "Next page"));
             press_char(shell, 'm');
             tick_for(shell, host, std::chrono::milliseconds(300));
             auto* item = find(find, capture_root, "Next page");
@@ -1287,8 +1312,13 @@ void press_action(ShellSession& shell,
         std::copy(body.begin(), body.end(), message.text.bytes.begin());
         message.unread = true;
         auto* previous_group = lv_group_get_default();
-        auto* previous_focus = previous_group ? lv_group_get_focused(previous_group) : nullptr;
-        const bool previous_editing = previous_group && lv_group_get_editing(previous_group);
+        auto* keypad = lv_indev_get_next(nullptr);
+        while (keypad && lv_indev_get_type(keypad) != LV_INDEV_TYPE_KEYPAD)
+            keypad = lv_indev_get_next(keypad);
+        auto* bound = keypad ? lv_indev_get_group(keypad) : nullptr;
+        if (!bound) throw std::runtime_error("Expected keypad binding before APRS notice");
+        auto* previous_focus = lv_group_get_focused(bound);
+        const bool previous_editing = lv_group_get_editing(bound);
         ::ui::aprs::queue_message_notice(message, action == "aprs-notice-timeout" ? 1 : 0);
         if (action == "aprs-notice-preempt") ::ui::aprs::queue_message_notice(message, 0);
         tick_for(shell, host, std::chrono::milliseconds(action == "aprs-notice-timeout" ? 1500 : 600));
@@ -1300,8 +1330,9 @@ void press_action(ShellSession& shell,
             ::ui::aprs::tick_message_notice();
             if (::ui::aprs::message_notice_visible() || lv_group_get_default() != other_group || !ui_is_overlay_active())
                 throw std::runtime_error("APRS notice stole the preempting overlay");
-            set_default_group(previous_group);
-            if (previous_group) lv_group_set_editing(previous_group, previous_editing);
+            set_default_group(bound);
+            lv_group_set_default(previous_group);
+            lv_group_set_editing(bound, previous_editing);
             ui_set_overlay_active(false);
             lv_group_delete(other_group);
             tick_for(shell, host, std::chrono::milliseconds(600));
@@ -1309,14 +1340,9 @@ void press_action(ShellSession& shell,
         if (::ui::aprs::message_notice_visible() != (action != "aprs-notice-timeout"))
             throw std::runtime_error("APRS notice visibility/timeout failed");
         if (action == "aprs-notice-timeout" &&
-            (lv_group_get_default() != previous_group ||
-             (previous_group && (lv_group_get_focused(previous_group) != previous_focus ||
-                                 lv_group_get_editing(previous_group) != previous_editing))))
+            (lv_group_get_default() != previous_group || lv_indev_get_group(keypad) != bound ||
+             lv_group_get_focused(bound) != previous_focus || lv_group_get_editing(bound) != previous_editing))
             throw std::runtime_error("APRS notice did not restore input focus/editing");
-        if (action == "aprs-notice-timeout" &&
-            (lv_group_get_default() != previous_group ||
-             (previous_group && (lv_group_get_focused(previous_group) != previous_focus || lv_group_get_editing(previous_group) != previous_editing))))
-            throw std::runtime_error("APRS timeout failed to restore exact input focus");
     }
     else
 #endif

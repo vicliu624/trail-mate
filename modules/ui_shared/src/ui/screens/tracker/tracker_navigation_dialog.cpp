@@ -6,6 +6,7 @@
 #include "ui/app_runtime.h"
 #include "ui/components/dialog_frame.h"
 #include "ui/components/map_poi_search.h"
+#include "ui/components/overlay_focus.h"
 #include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
@@ -30,7 +31,7 @@ struct State
     lv_obj_t* calculate = nullptr;
     lv_obj_t* save = nullptr;
     lv_group_t* group = nullptr;
-    lv_group_t* restore = nullptr;
+    ::ui::components::OverlayFocus previous_focus;
     lv_timer_t* timer = nullptr;
     Completed completed = nullptr;
     void* context = nullptr;
@@ -215,7 +216,7 @@ bool open(lv_obj_t* parent, Completed completed, void* context)
     auto& state = *s_state;
     state.completed = completed;
     state.context = context;
-    state.restore = lv_group_get_default();
+    state.previous_focus.capture();
     state.group = lv_group_create();
     if (!state.group)
     {
@@ -264,7 +265,7 @@ void close()
     platform::ui::gps::release_power_lease("navigation");
     if (state->timer) lv_timer_del(state->timer);
     if (state->root && lv_obj_is_valid(state->root)) lv_obj_del(state->root);
-    if (state->restore) ::set_default_group(state->restore);
+    state->previous_focus.restore(state->group);
     if (state->group) lv_group_del(state->group);
     ::platform::memory::destroyPsram(state);
 }

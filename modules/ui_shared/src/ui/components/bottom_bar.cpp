@@ -308,6 +308,20 @@ void Menu::outside_event(lv_event_t* event)
 void Menu::key_event(lv_event_t* event)
 {
     const auto key = lv_event_get_key(event);
+    // Menu items take focus from the page that opened the menu. Handle the
+    // second M here, before page shortcuts can toggle the menu back open.
+    if (key == 'm' || key == 'M')
+    {
+#if LV_USE_TEXTAREA
+        if (lv_obj_check_type(lv_event_get_target_obj(event), &lv_textarea_class)) return;
+#endif
+        auto* menu = static_cast<Menu*>(lv_event_get_user_data(event));
+        if (!menu->is_open()) return;
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        menu->close();
+        return;
+    }
     if (key == LV_KEY_UP || key == LV_KEY_DOWN)
     {
         auto* target = lv_event_get_target_obj(event);

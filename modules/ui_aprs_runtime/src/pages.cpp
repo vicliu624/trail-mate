@@ -7,6 +7,7 @@
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/bottom_bar.h"
+#include "ui/components/overlay_focus.h"
 #include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
@@ -67,9 +68,7 @@ struct State
     int rendered_radio_locale = -1;
     communication::Provenance received_source;
     lv_group_t* group = nullptr;
-    lv_group_t* previous = nullptr;
-    lv_group_t* previous_default = nullptr;
-    lv_obj_t* previous_focus = nullptr;
+    ::ui::components::OverlayFocus previous_focus;
     lv_timer_t* timer = nullptr;
     ::ui::widgets::TopBar top;
     ::aprs::Settings settings;
@@ -617,6 +616,26 @@ static void orderRadioPeers(radio_link::PeerObservation* peers, std::size_t coun
     }
 }
 
+void pageMenuChanged(void*, bool open)
+{
+    if (!state) return;
+    lv_group_remove_all_objs(state->group);
+    if (open)
+    {
+        auto* panel = state->symbol_menu.content();
+        for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i)
+        {
+            auto* item = lv_obj_get_child(panel, i);
+            if (!lv_obj_has_state(item, LV_STATE_DISABLED)) lv_group_add_obj(state->group, item);
+        }
+        if (auto* first = lv_group_get_obj_by_index(state->group, 0)) lv_group_focus_obj(first);
+    }
+    else
+    {
+        for (auto* control : state->controls) lv_group_add_obj(state->group, control);
+        lv_group_focus_obj(state->symbol_menu.button());
+    }
+}
 void draw()
 {
     if (!state) return;
@@ -847,26 +866,7 @@ void draw()
                                                  { state->message_page_end = MessagePage::latest; later(redraw); });
         ::ui::components::bottom_bar::add_button(menu, "APRS settings", [](lv_event_t*)
                                                  { go("aprs"); });
-        state->symbol_menu.init(state->root, categories, menu, [](void*, bool open)
-                                {
-            if (!state) return;
-            lv_group_remove_all_objs(state->group);
-            if (open)
-            {
-                auto* panel = state->symbol_menu.content();
-                for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i)
-                {
-                    auto* item = lv_obj_get_child(panel, i);
-                    if (!lv_obj_has_state(item, LV_STATE_DISABLED)) lv_group_add_obj(state->group, item);
-                }
-                lv_group_focus_obj(lv_group_get_obj_by_index(state->group, 0));
-            }
-            else
-            {
-                for (auto* control : state->controls) lv_group_add_obj(state->group, control);
-                lv_group_focus_obj(state->symbol_menu.button());
-            } },
-                                nullptr, {false, true});
+        state->symbol_menu.init(state->root, categories, menu, pageMenuChanged, nullptr, {false, true});
         if (direct)
         {
             auto* compose = button(state->body, "Compose message", [](lv_event_t*)
@@ -1015,26 +1015,7 @@ void draw()
             {state->symbol_table=state->symbol_table==weave::protocol::SymbolTable::Primary?weave::protocol::SymbolTable::Alternate:weave::protocol::SymbolTable::Primary;state->symbol_first=0;state->symbol_cursors.clear();later(redraw); });
         add(state->assigned_symbols_only ? "Show all symbols" : "Assigned symbols only", [](lv_event_t*)
             {state->assigned_symbols_only=!state->assigned_symbols_only;state->symbol_first=0;state->symbol_cursors.clear();later(redraw); });
-        state->symbol_menu.init(state->root, categories, menu, [](void*, bool open)
-                                {
-            if (!state) return;
-            lv_group_remove_all_objs(state->group);
-            if (open)
-            {
-                auto* panel = state->symbol_menu.content();
-                for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i)
-                {
-                    auto* item = lv_obj_get_child(panel, i);
-                    if (!lv_obj_has_state(item, LV_STATE_DISABLED)) lv_group_add_obj(state->group, item);
-                }
-                lv_group_focus_obj(lv_group_get_obj_by_index(state->group, 0));
-            }
-            else
-            {
-                for (auto* control : state->controls) lv_group_add_obj(state->group, control);
-                lv_group_focus_obj(state->symbol_menu.button());
-            } },
-                                nullptr, {false, true});
+        state->symbol_menu.init(state->root, categories, menu, pageMenuChanged, nullptr, {false, true});
     }
     else if (state->page == "symbol-confirm")
     {
@@ -1271,20 +1252,7 @@ bool open(lv_obj_t* parent, const char* page)
     state->previous_overlay = ui_is_overlay_active();
     ui_set_overlay_active(true);
     state->page = page;
-    // Page navigation keeps the keypad bound but clears the default group
-    // so newly created widgets are not enrolled in the page's focus order.
-    state->previous_default = lv_group_get_default();
-    state->previous = state->previous_default;
-    for (auto* device = lv_indev_get_next(nullptr); device; device = lv_indev_get_next(device))
-    {
-        if (lv_indev_get_type(device) != LV_INDEV_TYPE_KEYPAD) continue;
-        if (auto* group = lv_indev_get_group(device))
-        {
-            state->previous = group;
-            break;
-        }
-    }
-    if (state->previous) state->previous_focus = lv_group_get_focused(state->previous);
+    state->previous_focus.capture();
     state->group = lv_group_create();
     set_default_group(state->group);
     state->root = lv_obj_create(lv_screen_active());
@@ -1368,26 +1336,8 @@ void close()
     if (state->timer) lv_timer_delete(state->timer);
     lv_group_remove_all_objs(state->group);
     lv_obj_delete(state->root);
-    auto* previous = state->previous;
-    auto* previous_default = state->previous_default;
-    const bool previous_overlay = state->previous_overlay;
-    auto* focus = state->previous_focus;
+    if (state->previous_focus.restore(state->group)) ui_set_overlay_active(state->previous_overlay);
     lv_group_delete(state->group);
     state.reset();
-    ui_set_overlay_active(previous_overlay);
-    const auto live_group = [](lv_group_t* group) -> lv_group_t*
-    {
-        if (group)
-            for (uint32_t i = 0; i < lv_group_get_count(); ++i)
-                if (lv_group_by_index(i) == group) return group;
-        return nullptr;
-    };
-    previous = live_group(previous);
-    set_default_group(previous);
-    lv_group_set_default(live_group(previous_default));
-    if (previous && focus && lv_obj_is_valid(focus) && lv_obj_get_group(focus) == previous)
-    {
-        lv_group_focus_obj(focus);
-    }
 }
 } // namespace ui::aprs_runtime

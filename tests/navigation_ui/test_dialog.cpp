@@ -95,7 +95,12 @@ const PageLayoutProfile& current()
     return profile;
 }
 } // namespace ui::page_profile
-void set_default_group(lv_group_t* group) { lv_group_set_default(group); }
+void set_default_group(lv_group_t* group)
+{
+    lv_group_set_default(group);
+    for (auto* input = lv_indev_get_next(nullptr); input; input = lv_indev_get_next(input))
+        if (lv_indev_get_type(input) == LV_INDEV_TYPE_KEYPAD) lv_indev_set_group(input, group);
+}
 
 static lv_obj_t* find(lv_obj_t* root, const char* text)
 {
@@ -180,6 +185,15 @@ int main()
     assert(std::memcmp(&before, &after, sizeof(before)) == 0 && before.y1 >= 0 && before.y2 < 240);
     click(LV_SYMBOL_CLOSE);
     assert(!dialog::is_open() && leases == 0 && lv_group_get_default() == original_group);
+    auto* keypad = lv_indev_create();
+    lv_indev_set_type(keypad, LV_INDEV_TYPE_KEYPAD);
+    lv_indev_set_group(keypad, original_group);
+    lv_group_set_default(nullptr);
+    assert(dialog::open(lv_screen_active(), completed));
+    assert(lv_indev_get_group(keypad) != original_group);
+    dialog::close();
+    assert(lv_indev_get_group(keypad) == original_group && !lv_group_get_default());
+    lv_indev_delete(keypad);
     lv_group_delete(original_group);
     lv_display_delete(display);
     std::puts("Navigation dialog: current GPS, searched endpoints, ready/save/preview, fixed touch cancel PASS");

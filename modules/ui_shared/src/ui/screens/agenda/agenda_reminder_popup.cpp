@@ -2,6 +2,7 @@
 
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
+#include "ui/components/overlay_focus.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/ui_theme.h"
@@ -29,25 +30,17 @@ struct State
     lv_obj_t* status = nullptr;
     lv_obj_t* buttons[3]{};
     lv_group_t* group = nullptr;
-    lv_group_t* previous_group = nullptr;
+    ::ui::components::OverlayFocus previous_focus;
     uint32_t revision = 0;
     uint32_t sequence = 0;
     uint32_t opened_at = 0;
     Action pending = Action::None;
     Action submitted = Action::None;
-    bool previous_editing = false;
     bool navigation_prepared = false;
 };
 static_assert(sizeof(State) < 512, "Reminder popup must retain only one bounded event");
 State* current = nullptr;
 
-bool group_exists(lv_group_t* group)
-{
-    if (!group) return false;
-    for (uint32_t i = 0; i < lv_group_get_count(); ++i)
-        if (lv_group_by_index(i) == group) return true;
-    return false;
-}
 void stop(lv_event_t* event)
 {
     lv_event_stop_bubbling(event);
@@ -172,8 +165,7 @@ bool open(const Host& host, const ReminderSnapshot& snapshot)
     state->host = host;
     state->revision = snapshot.revision;
     state->opened_at = lv_tick_get();
-    state->previous_group = lv_group_get_default();
-    state->previous_editing = state->previous_group && lv_group_get_editing(state->previous_group);
+    state->previous_focus.capture();
     state->group = lv_group_create();
     set_default_group(state->group);
     ui_set_overlay_active(true);
@@ -236,13 +228,9 @@ void close()
     auto* state = current;
     if (state->navigation_prepared && state->host.finish_navigation)
         state->host.finish_navigation(state->host.navigation_context, false);
-    const bool owns_input = lv_group_get_default() == state->group;
     if (state->root) lv_obj_delete(state->root);
-    if (owns_input)
+    if (state->previous_focus.restore(state->group))
     {
-        const bool restore = group_exists(state->previous_group);
-        set_default_group(restore ? state->previous_group : nullptr);
-        if (restore) lv_group_set_editing(state->previous_group, state->previous_editing);
         // A higher-priority interruption may already own the global marker.
         if (!ui_is_interruption_app_active()) ui_set_overlay_active(false);
     }

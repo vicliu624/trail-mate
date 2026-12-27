@@ -1,9 +1,18 @@
 #include "ui/assets/fonts/font_utils.h"
+#include "ui/input/pager_navigation.h"
 #include "ui/page/page_profile.h"
 #include "ui/widgets/top_bar_power_presenter.h"
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
+// The standalone navigation harness has no application-level help overlay.
+lv_group_t* app_g = nullptr;
+#if defined(__linux__)
+namespace ui::input::pager
+{
+bool open_help(lv_obj_t*, lv_group_t*) { return false; }
+} // namespace ui::input::pager
+#endif
 namespace platform::ui::navigation
 {
 void trace(const char* format, ...)

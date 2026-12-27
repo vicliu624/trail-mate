@@ -1,6 +1,7 @@
 #include "ui/aprs/notification.h"
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
+#include "ui/components/overlay_focus.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/ui_theme.h"
@@ -23,17 +24,11 @@ struct State
     lv_obj_t* title = nullptr;
     lv_obj_t* body = nullptr;
     lv_group_t* group = nullptr;
-    lv_group_t* previous = nullptr;
+    ::ui::components::OverlayFocus previous_focus;
     std::uint32_t count = 0, opened = 0, updated = 0;
     std::uint16_t seconds = 0;
-    bool pending = false, dismiss = false, previous_editing = false;
+    bool pending = false, dismiss = false;
 } state;
-bool group_exists(lv_group_t* group)
-{
-    for (uint32_t i = 0; group && i < lv_group_get_count(); ++i)
-        if (lv_group_by_index(i) == group) return true;
-    return false;
-}
 void dismiss(lv_event_t* event)
 {
     if (lv_event_get_code(event) == LV_EVENT_KEY)
@@ -83,15 +78,8 @@ void queue_report_notice(const ::aprs::ReportReceived& report, std::uint16_t sec
 }
 void close_message_notice()
 {
-    const bool owns_input = state.group && lv_group_get_default() == state.group;
     if (state.root) lv_obj_delete(state.root);
-    if (owns_input)
-    {
-        const bool restore = group_exists(state.previous);
-        set_default_group(restore ? state.previous : nullptr);
-        if (restore) lv_group_set_editing(state.previous, state.previous_editing);
-        if (!ui_is_interruption_app_active()) ui_set_overlay_active(false);
-    }
+    if (state.previous_focus.restore(state.group) && !ui_is_interruption_app_active()) ui_set_overlay_active(false);
     if (state.group) lv_group_delete(state.group);
     state = {};
 }
@@ -125,8 +113,7 @@ void tick_message_notice()
         return;
     }
     if (!state.pending || !lv_display_get_default() || ui_is_interruption_app_active() || ui_is_transition_pending() || ui_is_overlay_active()) return;
-    state.previous = lv_group_get_default();
-    state.previous_editing = state.previous && lv_group_get_editing(state.previous);
+    state.previous_focus.capture();
     state.group = lv_group_create();
     set_default_group(state.group);
     ui_set_overlay_active(true);

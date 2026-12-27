@@ -151,6 +151,9 @@ int main()
         uint32_t shortcut = 'm';
         lv_obj_send_event(page.item, LV_EVENT_KEY, &shortcut);
         assert(menu.is_open() && lv_group_get_focused(controller.group()) == page.filters[1]);
+        lv_obj_send_event(page.filters[1], LV_EVENT_KEY, &shortcut);
+        assert(!menu.is_open() && controller.content_active() && page.activations == 1);
+        lv_obj_send_event(page.item, LV_EVENT_KEY, &shortcut);
         uint32_t enter = LV_KEY_ENTER;
         lv_obj_send_event(page.filters[1], LV_EVENT_KEY, &enter);
         assert(page.activations == 2 && controller.content_active());
@@ -173,6 +176,33 @@ int main()
         assert(lv_group_get_focused(controller.group()) == page.back);
         controller.cleanup();
         assert(!controller.content_active() && !controller.group());
+        // A standalone popup has no page-navigation shortcut on its items.
+        ui::components::bottom_bar::Menu popup;
+        auto* anchor = lv_button_create(page.root);
+        auto* panel = lv_obj_create(page.root);
+        auto* item = ui::components::bottom_bar::add_button(panel, "Item");
+        auto* input = lv_textarea_create(panel);
+        popup.init(page.root, anchor, panel);
+        for (uint32_t key : {'m', 'M'})
+        {
+            popup.open();
+            lv_obj_send_event(input, LV_EVENT_KEY, &key);
+            assert(popup.is_open());
+            lv_obj_send_event(item, LV_EVENT_KEY, &key);
+            assert(!popup.is_open());
+        }
+        popup.open();
+        auto* submenu = lv_obj_create(page.root);
+        auto* child = ui::components::bottom_bar::add_button(submenu, "Nested");
+        popup.show_submenu(submenu);
+        lv_obj_send_event(child, LV_EVENT_KEY, &shortcut);
+        assert(!popup.is_open() && !popup.in_submenu());
+        popup.reset();
+        popup.init(page.root, anchor, panel, nullptr, nullptr, {false, false});
+        popup.open();
+        lv_obj_send_event(item, LV_EVENT_KEY, &shortcut);
+        assert(popup.is_open()); // Map-style custom navigation opted out.
+        popup.reset();
         lv_obj_del(page.root);
         lv_display_delete(display);
         std::printf("%dpx: full-width content, touch filter, focus, Info/back, close and object reuse passed.\n", width);
