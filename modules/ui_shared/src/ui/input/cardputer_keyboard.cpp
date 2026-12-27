@@ -11,6 +11,7 @@
 #include "ui/screens/calculator/calculator_page_runtime.h"
 #include "ui/screens/tracker/tracker_page_input.h"
 #include "ui/screens/tracker/tracker_state.h"
+#include "ui/support/item_caption.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/ime/ime_widget.h"
 #include <cstring>
@@ -167,7 +168,7 @@ void bind_button(lv_obj_t* bar, lv_obj_t* button, int slot)
     lv_obj_add_flag(button, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_flex_grow(button, 0);
     lv_obj_set_style_pad_all(button, 1, LV_PART_MAIN);
-    if (auto* label = lv_obj_get_child(button, 0))
+    if (auto* label = ::ui::support::item_caption(button))
     {
         lv_obj_set_width(label, LV_PCT(100));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);

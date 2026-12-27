@@ -1339,3 +1339,40 @@ Item report	Elementmeldung
 Status report	Statusmeldung
 Other report	Sonstige Meldung
 Unknown report	Unbekannte Meldung
+
+# Theme selection and page status
+Not enough memory	Zu wenig Speicher
+Load unavailable	Route nicht ladbar
+Theme	Design
+Previous	Zurück
+Uninstalled	Nicht installiert
+Default	Standard
+Term List	Term-Liste
+Term Grid	Term-Raster
+Use List	Liste nutzen
+Use Grid	Raster nutzen
+Use Term List	Term-Liste nutzen
+Use Term Grid	Term-Raster nutzen
+Use Default	Standard nutzen
+Use theme	Design nutzen
+Recheck	Erneut prüfen
+Use Term	Term nutzen
+SD unavailable	SD-Karte nicht verfügbar
+No compatible themes	Keine kompatiblen Designs
+Verification failed	Prüfung fehlgeschlagen
+Verified. Select Use theme.	Geprüft. „Design nutzen“ wählen.
+Check theme files and SD	Designdateien und SD-Karte prüfen
+Default on restart	Standard nach Neustart
+Theme saved for restart	Design für Neustart gespeichert
+Term on restart	Term nach Neustart
+Grid saved for restart	Raster für Neustart gespeichert
+List saved for restart	Liste für Neustart gespeichert
+Term Grid on restart	Term-Raster nach Neustart
+Term List on restart	Term-Liste nach Neustart
+Changes take effect on restart.	Änderungen gelten nach Neustart.
+Active theme: %s	Aktives Design: %s
+Next boot: %s  |  Menu: layout	Neustart: %s  |  Menü: Layout
+%s\nNext: %s	%s\nNeustart: %s
+Verified	Geprüft
+%s | %ux%u | %u routes	%s | %ux%u | %u Ansichten
+Theme unavailable	Design nicht verfügbar

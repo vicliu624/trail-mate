@@ -9,8 +9,6 @@ namespace
 using Adapter = ::ui::components::page_navigation::Adapter;
 
 static ::ui::components::page_navigation::Controller s_controller{};
-static constexpr intptr_t kBackListItemUserData = -2;
-static constexpr intptr_t kListUserDataOffset = 1;
 
 static bool is_alive(void* /*ctx*/)
 {
@@ -66,32 +64,7 @@ static bool is_focusable_list_child(lv_obj_t* obj)
     {
         return false;
     }
-    const intptr_t raw = reinterpret_cast<intptr_t>(lv_obj_get_user_data(obj));
-    return raw != kBackListItemUserData;
-}
-
-static lv_obj_t* get_list_back_button(void* /*ctx*/)
-{
-    auto& state = tracker::ui::g_tracker_state;
-    if (!state.list_container)
-    {
-        return nullptr;
-    }
-    const uint32_t child_count = lv_obj_get_child_count(state.list_container);
-    for (uint32_t index = 0; index < child_count; ++index)
-    {
-        lv_obj_t* child = lv_obj_get_child(state.list_container, index);
-        if (!child || !lv_obj_is_valid(child))
-        {
-            continue;
-        }
-        const intptr_t raw = reinterpret_cast<intptr_t>(lv_obj_get_user_data(child));
-        if (raw == kBackListItemUserData)
-        {
-            return child;
-        }
-    }
-    return nullptr;
+    return true;
 }
 
 static bool include_start_stop_button()
@@ -193,7 +166,6 @@ static Adapter make_adapter()
     adapter.get_list_count = get_list_count;
     adapter.get_list_button = get_list_button;
     adapter.get_preferred_list_index = get_preferred_list_index;
-    adapter.get_list_back_button = get_list_back_button;
     adapter.handle_list_enter = handle_list_enter;
     adapter.menu_back_last = true;
     return adapter;

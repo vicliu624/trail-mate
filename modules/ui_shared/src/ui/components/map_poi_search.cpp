@@ -178,7 +178,7 @@ void key(lv_event_t* event)
     if (lv_event_get_target(event) == s_state->input) s_state->ime.handle_key(event);
     lv_event_stop_bubbling(event);
 }
-lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uintptr_t data = 0)
+lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uintptr_t data = 0, lv_obj_t** out_label = nullptr)
 {
     auto* object = lv_btn_create(parent);
     lv_obj_add_flag(object, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -188,6 +188,7 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback, uin
     lv_obj_set_style_outline_width(object, 2, LV_STATE_FOCUS_KEY);
     lv_obj_set_size(object, LV_SIZE_CONTENT, 26);
     auto* label = lv_label_create(object);
+    if (out_label) *out_label = label;
     i18n::set_label_text(label, text);
     lv_obj_center(label);
     lv_obj_add_event_cb(object, callback, LV_EVENT_CLICKED, reinterpret_cast<void*>(data));
@@ -278,7 +279,7 @@ bool open(lv_obj_t* parent, double latitude, double longitude, Selection selecti
     lv_obj_set_style_border_width(state.list, 0, 0);
     for (size_t row = 0; row < kPageRows; ++row)
     {
-        state.rows[row] = button(state.list, "", selected, row);
+        state.rows[row] = button(state.list, "", selected, row, &state.labels[row]);
         lv_obj_set_size(state.rows[row], LV_PCT(100), LV_SIZE_CONTENT);
         lv_obj_set_style_min_height(state.rows[row], 68, 0);
         lv_obj_set_style_pad_all(state.rows[row], 4, 0);
@@ -286,7 +287,6 @@ bool open(lv_obj_t* parent, double latitude, double longitude, Selection selecti
         lv_obj_set_flex_align(state.rows[row], LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
         lv_obj_set_style_pad_row(state.rows[row], 2, 0);
         lv_obj_set_style_bg_color(state.rows[row], lv_color_hex(0xffffff), 0);
-        state.labels[row] = lv_obj_get_child(state.rows[row], 0);
         lv_obj_set_width(state.labels[row], LV_PCT(100));
         lv_obj_set_height(state.labels[row], LV_SIZE_CONTENT);
         lv_label_set_long_mode(state.labels[row], LV_LABEL_LONG_DOT);
@@ -311,6 +311,11 @@ bool open(lv_obj_t* parent, double latitude, double longitude, Selection selecti
     button(footer, "Close", cancel_event);
     lv_obj_add_event_cb(state.overlay, key, LV_EVENT_KEY, nullptr);
     state.timer = lv_timer_create(poll, 150, nullptr);
+    if (!state.timer)
+    {
+        close();
+        return false;
+    }
     render();
     lv_group_focus_obj(state.input);
     state.ime.activate();

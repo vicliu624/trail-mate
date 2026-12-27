@@ -4,12 +4,33 @@
 #include "ui/app_runtime.h"
 #include "ui/localization.h"
 #include "ui/tdeck_pro/text_shell.h"
+#include "ui/theme/layout.h"
+#include "ui/theme/selection.h"
 
 #include <cstring>
 #include <iterator>
 
 namespace shell = ui::tdeck_pro::text_shell;
 namespace modem = platform::ui::a7682e;
+
+#if defined(TRAIL_MATE_THEME_TEST)
+bool ui::skin::console()
+{
+    return true;
+}
+#endif
+
+#if defined(TRAIL_MATE_LAYOUT_TEST)
+ui::skin::Layout ui::skin::layout(Route route)
+{
+    if (route != Route::Dashboard) return {};
+#if defined(TRAIL_MATE_THEME_TEST)
+    return Layout::grid(1, 6, 2);
+#else
+    return Layout::grid(2, 3, 5);
+#endif
+}
+#endif
 
 lv_obj_t* main_screen = nullptr;
 lv_group_t* menu_g = nullptr;
@@ -108,6 +129,7 @@ void categories()
     lv_obj_get_coords(title, &bounds);
     touch((bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2);
     CHECK(lv_group_get_default() != menu_g);
+    CHECK((label(panel, "[G]") != nullptr) == ui::skin::console());
     capture("title-menu");
     touch(24, 270);
     CHECK(lv_group_get_default() == menu_g && lv_group_get_focused(menu_g) == previous);
@@ -139,8 +161,29 @@ void navigation()
 {
     expect_focus("Phone");
     auto* panel = shell::menu_panel();
-    CHECK(label(panel, "1 / 2") && !label(panel, "Team"));
+    const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
+    CHECK(label(panel, plan.native() ? "1 / 2" : "1 / 3") && !label(panel, "Team"));
     CHECK(label(panel, "Unicom") && label(panel, "09:41") && label(panel, "82%"));
+    CHECK((label(panel, "> dial_") != nullptr) == !plan.native());
+    CHECK(!label(panel, "$ modem"));
+    if (!plan.native())
+    {
+        auto* phone = lv_group_get_focused(menu_g);
+        auto* messages = lv_obj_get_parent(label(panel, "Messages"));
+        if (plan.columns() == 1)
+        {
+            CHECK(lv_obj_get_width(phone) == 228);
+            CHECK(lv_obj_get_height(phone) == 34);
+            CHECK(lv_obj_get_y(messages) == lv_obj_get_y(phone) + 36);
+        }
+        else
+        {
+            CHECK(lv_obj_get_width(phone) == 111);
+            CHECK(lv_obj_get_height(phone) == 68);
+            CHECK(lv_obj_get_x(messages) == lv_obj_get_x(phone) + 116);
+        }
+        CHECK(!label(panel, "Tracks"));
+    }
     capture("home");
 
     CHECK(shell::handle_key('H'));
@@ -150,15 +193,38 @@ void navigation()
     CHECK(!label(panel, "Keyboard"));
     CHECK(shell::handle_key('D'));
     expect_focus("Messages");
+    if (!plan.native())
+        CHECK(label(panel, "$ dial") && label(panel, "> sms_") && !label(panel, "> dial_"));
     CHECK(shell::handle_key('s'));
+    if (!plan.native())
+    {
+        if (plan.columns() == 1)
+        {
+            expect_focus("Contacts");
+            CHECK(shell::handle_key('s'));
+        }
+        expect_focus("Mail");
+        CHECK(shell::handle_key('d'));
+    }
     expect_focus("Map");
     CHECK(shell::handle_key('S'));
+    if (!plan.native())
+    {
+        if (plan.columns() == 1)
+        {
+            expect_focus("Mesh chat");
+            CHECK(shell::handle_key('s'));
+        }
+        expect_focus("Tracks");
+        CHECK(label(panel, "2 / 3") && label(panel, "$ modem"));
+        CHECK(shell::handle_key('d'));
+    }
     expect_focus("Wireless");
     CHECK(shell::handle_key('d'));
     expect_focus("Settings");
     CHECK(shell::handle_key('d'));
     expect_focus("Team");
-    CHECK(label(panel, "2 / 2") && !label(panel, "Phone"));
+    CHECK(label(panel, plan.native() ? "2 / 2" : "2 / 3") && !label(panel, "Phone"));
     capture("tools");
     CHECK(shell::handle_key('a'));
     expect_focus("Settings");
@@ -169,7 +235,7 @@ void navigation()
     CHECK(shell::handle_key('d'));
     expect_focus("Phone");
     CHECK(shell::handle_key('W'));
-    expect_focus("USB disk");
+    expect_focus(plan.columns() == 1 ? "Add-ons" : "USB disk");
     CHECK(shell::handle_key('s'));
     expect_focus("Phone");
     CHECK(!full_refreshes);
@@ -280,12 +346,22 @@ int main(int argc, char** argv)
     CHECK(full_refreshes == 8);
 
     // The bottom controls must work without a keyboard, including Menu actions.
+    const auto list = !ui::skin::layout(ui::skin::Route::Dashboard).native();
     touch(120, 300);
-    expect_focus("Team");
-    CHECK(label(shell::menu_panel(), "2 / 2"));
+    expect_focus(list ? "Tracks" : "Team");
+    CHECK(label(shell::menu_panel(), list ? "2 / 3" : "2 / 2"));
+    if (list)
+    {
+        touch(120, 300);
+        expect_focus("USB disk");
+        CHECK(label(shell::menu_panel(), "3 / 3"));
+        CHECK(label(shell::menu_panel(), "Add-ons") && !label(shell::menu_panel(), "Tracks"));
+        touch(40, 300);
+        expect_focus("Tracks");
+    }
     touch(40, 300);
     expect_focus("Phone");
-    CHECK(label(shell::menu_panel(), "1 / 2"));
+    CHECK(label(shell::menu_panel(), list ? "1 / 3" : "1 / 2"));
     touch(200, 300);
     touch_option("Key shortcuts");
     CHECK(label(shell::menu_panel(), "Keyboard"));
@@ -296,6 +372,17 @@ int main(int argc, char** argv)
     touch_option("Wireless");
     expect_app("cellular");
     CHECK(full_refreshes == 10);
+
+    // A tap on the second app must resolve to its catalog entry whether it
+    // occupies the next row or the next column.
+    auto* messages = label(shell::menu_panel(), "Messages");
+    CHECK(messages);
+    lv_area_t area{};
+    lv_obj_get_coords(lv_obj_get_parent(messages), &area);
+    touch((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2);
+    expect_app("sms");
+    expect_focus("Messages");
+    CHECK(full_refreshes == 12);
 
     set_default_group(nullptr);
     lv_group_delete(menu_g);

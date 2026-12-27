@@ -1339,3 +1339,40 @@ Item report	Itemrapport
 Status report	Statusrapport
 Other report	Overig rapport
 Unknown report	Onbekend rapport
+
+# Theme selection and page status
+Not enough memory	Onvoldoende geheugen
+Load unavailable	Kan route niet laden
+Theme	Thema
+Previous	Vorige
+Uninstalled	Niet geïnstalleerd
+Default	Standaard
+Term List	Term-lijst
+Term Grid	Term-raster
+Use List	Lijst gebruiken
+Use Grid	Raster gebruiken
+Use Term List	Term-lijst gebruiken
+Use Term Grid	Term-raster gebruiken
+Use Default	Standaard herstellen
+Use theme	Thema gebruiken
+Recheck	Opnieuw controleren
+Use Term	Term gebruiken
+SD unavailable	SD-kaart niet beschikbaar
+No compatible themes	Geen geschikte thema's
+Verification failed	Controle mislukt
+Verified. Select Use theme.	Gecontroleerd. Kies ‘Thema gebruiken’.
+Check theme files and SD	Controleer themabestanden en SD-kaart
+Default on restart	Standaard na herstart
+Theme saved for restart	Thema bewaard voor herstart
+Term on restart	Term na herstart
+Grid saved for restart	Raster bewaard voor herstart
+List saved for restart	Lijst bewaard voor herstart
+Term Grid on restart	Term-raster na herstart
+Term List on restart	Term-lijst na herstart
+Changes take effect on restart.	Wijzigingen gelden na herstart.
+Active theme: %s	Actief thema: %s
+Next boot: %s  |  Menu: layout	Na herstart: %s  |  Menu: indeling
+%s\nNext: %s	%s\nNa herstart: %s
+Verified	Gecontroleerd
+%s | %ux%u | %u routes	%s | %ux%u | %u schermen
+Theme unavailable	Thema niet beschikbaar

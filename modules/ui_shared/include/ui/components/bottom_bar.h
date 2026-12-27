@@ -11,6 +11,7 @@ lv_obj_t* create(lv_obj_t* parent);
 #if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
 lv_obj_t* add_help(lv_obj_t* bar, lv_obj_t* page);
 #endif
+// Button user data points to its caption. The event's user data is the caller's context.
 lv_obj_t* add_button(lv_obj_t* bar, const char* text, lv_event_cb_t callback = nullptr, void* context = nullptr);
 void style_item(lv_obj_t* item);
 void style_button(lv_obj_t* button);

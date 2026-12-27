@@ -38,3 +38,16 @@ endif()
 add_test(NAME geocaching_page_480 COMMAND geocaching_page_test 480 222 "${CMAKE_CURRENT_BINARY_DIR}/pager")
 add_test(NAME geocaching_page_320 COMMAND geocaching_page_test 320 240 "${CMAKE_CURRENT_BINARY_DIR}/tdeck")
 add_test(NAME geocaching_page_240 COMMAND geocaching_page_test 240 320 "${CMAKE_CURRENT_BINARY_DIR}/l2")
+
+option(TRAIL_MATE_THEME_PREVIEW "Capture native and Term LVGL page renders with GNU ld" OFF)
+if(TRAIL_MATE_THEME_PREVIEW)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    target_sources(geocaching_page_test PRIVATE "${REPO_ROOT}/tests/theme/test_renderer.cpp")
+    target_compile_options(geocaching_page_test PRIVATE -UNDEBUG)
+    foreach(kind rect label line arc)
+        target_link_options(geocaching_page_test PRIVATE "-Wl,--wrap=lv_obj_init_draw_${kind}_dsc")
+    endforeach()
+    add_test(NAME theme_previews
+        COMMAND "${Python3_EXECUTABLE}" -B "${REPO_ROOT}/tests/theme/check_renderer.py"
+        "$<TARGET_FILE:geocaching_page_test>" "${CMAKE_CURRENT_BINARY_DIR}/previews")
+endif()

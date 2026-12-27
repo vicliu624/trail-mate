@@ -1,4 +1,6 @@
 #include "screen_app_internal.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
+#include "ui/screens/chat/chat_protocol_support.h"
 
 namespace ui::mono::screens::screen_240x320::detail
 {
@@ -13,7 +15,7 @@ struct ContactsPageState
         Detail,
     };
 
-    ::chat::contacts::PeerDirectoryItem selected_peer{};
+    ::ui::presentation_sources::ContactSelection selected_peer{};
     size_t selected_index = 0;
     bool nearby_view = false;
     Route route = Route::List;
@@ -40,8 +42,6 @@ const char* contact_display_name(const ::chat::contacts::PeerDirectoryItem& peer
     return "UNKNOWN";
 }
 
-bool select_contact();
-
 void reset_contacts_page_state()
 {
     s_contacts_page_state = ContactsPageState{};
@@ -49,7 +49,8 @@ void reset_contacts_page_state()
 
 void render_contacts()
 {
-    if (!::app::hasAppFacade())
+    ::ui::presentation_sources::ContactRows peers;
+    if (!::ui::presentation_sources::readContactRows(s_contacts_page_state.nearby_view, peers))
     {
 #if TRAIL_MATE_PHONE_UI
         set_line(0, "Contacts unavailable");
@@ -62,10 +63,6 @@ void render_contacts()
         return;
     }
 
-    const ::chat::contacts::ContactService& service =
-        ::app::messagingFacade().getContactService();
-    const std::vector<::chat::contacts::PeerDirectoryItem>& peers =
-        s_contacts_page_state.nearby_view ? service.getNearby() : service.getContacts();
 #if TRAIL_MATE_PHONE_UI
     const char* const view = s_contacts_page_state.nearby_view ? "Nearby" : "Contacts";
     set_text(s_state.title, view);
@@ -73,16 +70,16 @@ void render_contacts()
     const char* const view = s_contacts_page_state.nearby_view ? "NEARBY" : "CONTACTS";
 #endif
 
-    if (s_contacts_page_state.route == ContactsPageState::Route::Detail)
+    auto& state = s_contacts_page_state;
+    if (state.route == ContactsPageState::Route::Detail && !state.selected_peer.resolve(peers, state.selected_index))
     {
-        if (!select_contact())
-        {
-            s_contacts_page_state.route = ContactsPageState::Route::List;
-            set_notice("CONTACT UNAVAILABLE");
-            render_contacts();
-            return;
-        }
-        const ::chat::contacts::PeerDirectoryItem& peer = s_contacts_page_state.selected_peer;
+        state.route = ContactsPageState::Route::List;
+        set_notice("CONTACT UNAVAILABLE");
+    }
+    if (peers.empty()) state.selected_peer.valid = false;
+    if (state.route == ContactsPageState::Route::Detail)
+    {
+        const auto& peer = peers[state.selected_index];
 #if TRAIL_MATE_PHONE_UI
         set_text(s_state.subtitle, peer.is_contact ? "Saved" : "Discovered");
         set_section(0, contact_display_name(peer));
@@ -135,6 +132,7 @@ void render_contacts()
     {
         s_contacts_page_state.selected_index = peers.size() - 1U;
     }
+    state.selected_peer.bind(peers[state.selected_index]);
 #if TRAIL_MATE_PHONE_UI
     const size_t selected = s_contacts_page_state.selected_index;
     set_list_position(selected, peers.size());
@@ -175,25 +173,6 @@ void render_contacts()
 #endif
 }
 
-bool select_contact()
-{
-    if (!::app::hasAppFacade())
-    {
-        return false;
-    }
-
-    const ::chat::contacts::ContactService& service =
-        ::app::messagingFacade().getContactService();
-    const std::vector<::chat::contacts::PeerDirectoryItem>& peers =
-        s_contacts_page_state.nearby_view ? service.getNearby() : service.getContacts();
-    if (peers.empty() || s_contacts_page_state.selected_index >= peers.size())
-    {
-        return false;
-    }
-    s_contacts_page_state.selected_peer = peers[s_contacts_page_state.selected_index];
-    return true;
-}
-
 void add_contacts_actions()
 {
     add_action("PREV", Action::ContactsPrevious, kMargin, kActionTop, 48);
@@ -230,20 +209,19 @@ bool handle_contacts_action(Action action)
     case Action::ContactsPrevious:
     case Action::ContactsNext:
     {
-        if (!::app::hasAppFacade())
+        ::ui::presentation_sources::ContactRows peers;
+        if (!::ui::presentation_sources::readContactRows(s_contacts_page_state.nearby_view, peers))
         {
             set_notice("CONTACT SERVICE UNAVAILABLE");
             return true;
         }
-        const ::chat::contacts::ContactService& service =
-            ::app::messagingFacade().getContactService();
-        const std::vector<::chat::contacts::PeerDirectoryItem>& peers =
-            s_contacts_page_state.nearby_view ? service.getNearby() : service.getContacts();
         if (peers.empty())
         {
             set_notice("NO CONTACTS IN THIS VIEW");
             return true;
         }
+        s_contacts_page_state.selected_peer.resolve(peers, s_contacts_page_state.selected_index);
+        if (s_contacts_page_state.selected_index >= peers.size()) s_contacts_page_state.selected_index = 0;
         if (action == Action::ContactsPrevious)
         {
             s_contacts_page_state.selected_index = s_contacts_page_state.selected_index == 0
@@ -255,6 +233,7 @@ bool handle_contacts_action(Action action)
             s_contacts_page_state.selected_index =
                 (s_contacts_page_state.selected_index + 1U) % peers.size();
         }
+        s_contacts_page_state.selected_peer.bind(peers[s_contacts_page_state.selected_index]);
         set_notice("");
         return true;
     }
@@ -265,6 +244,7 @@ bool handle_contacts_action(Action action)
         }
         s_contacts_page_state.nearby_view = !s_contacts_page_state.nearby_view;
         s_contacts_page_state.selected_index = 0;
+        s_contacts_page_state.selected_peer.valid = false;
 #if TRAIL_MATE_PHONE_UI
         set_notice("");
 #else
@@ -273,15 +253,18 @@ bool handle_contacts_action(Action action)
         return true;
     case Action::ContactsOpenChat:
     {
-        if (!select_contact())
+        ::ui::presentation_sources::ContactRows peers;
+        auto& state = s_contacts_page_state;
+        if (!::ui::presentation_sources::readContactRows(state.nearby_view, peers) ||
+            !state.selected_peer.resolve(peers, state.selected_index))
         {
             set_notice("NO CONTACT SELECTED");
             return true;
         }
-        const ::chat::contacts::PeerDirectoryItem& peer = s_contacts_page_state.selected_peer;
+        const auto& peer = peers[state.selected_index];
         const ::chat::MeshProtocol configured_protocol =
             ::chat::infra::normalizeMeshProtocol(
-                ::app::configFacade().readConfig().mesh_protocol);
+                ::chat::ui::support::active_mesh_protocol());
         const ::chat::MeshProtocol protocol = ::chat::infra::meshProtocolFromNodeProtocol(
             peer.protocol,
             configured_protocol);
@@ -311,7 +294,11 @@ bool handle_contacts_action(Action action)
         return true;
     }
     case Action::ContactsDetails:
-        if (!select_contact())
+    {
+        ::ui::presentation_sources::ContactRows peers;
+        auto& state = s_contacts_page_state;
+        if (!::ui::presentation_sources::readContactRows(state.nearby_view, peers) ||
+            !state.selected_peer.resolve(peers, state.selected_index))
         {
             set_notice("NO CONTACT SELECTED");
             return true;
@@ -323,7 +310,7 @@ bool handle_contacts_action(Action action)
         set_notice("CONTACT DETAIL");
 #endif
         return true;
-
+    }
     default:
         return false;
     }

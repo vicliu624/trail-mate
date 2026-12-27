@@ -237,6 +237,23 @@ void update_content(const char* title, const char* detail)
     }
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+void arrange(::ui::skin::Route route)
+{
+    if (!s_panel || !s_bar || !lv_obj_is_valid(s_panel)) return;
+    const auto plan = ::ui::skin::layout(route);
+    const lv_coord_t gap = plan.native() ? ::ui::page_profile::resolve_modal_pad() : plan.gap();
+    if (lv_obj_get_style_pad_row(s_panel, LV_PART_MAIN) != gap) lv_obj_set_style_pad_row(s_panel, gap, 0);
+    // Installation moves status and value together. Other operations
+    // keep title and detail together. Restore the order on slot handover.
+    const bool install_first = plan.reverse() && route == ::ui::skin::Route::InstallProgress;
+    const int bar_index = plan.reverse() ? 0 : 2;
+    if (lv_obj_get_index(s_bar) != bar_index) lv_obj_move_to_index(s_bar, bar_index);
+    const int title_index = install_first ? 2 : (plan.reverse() ? 1 : 0);
+    if (lv_obj_get_index(s_title_label) != title_index) lv_obj_move_to_index(s_title_label, title_index);
+}
+#endif
+
 } // namespace
 
 void show(const char* title, const char* detail)
@@ -251,6 +268,9 @@ void show(const char* title, const char* detail)
 
     update_content(title, detail);
     apply_progress(-1);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    arrange(::ui::skin::Route::Busy);
+#endif
     lv_obj_move_foreground(s_root);
     request_refresh();
 }
@@ -265,7 +285,7 @@ void update(const char* title, const char* detail)
     update_content(title, detail);
 }
 
-void set_progress(int progress_percent)
+void set_progress(int progress_percent, ::ui::skin::Route route)
 {
     if (!s_root || !lv_obj_is_valid(s_root))
     {
@@ -273,6 +293,13 @@ void set_progress(int progress_percent)
     }
 
     apply_progress(progress_percent);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    using ::ui::skin::Route;
+    if (route == Route::Invalid) route = progress_percent < 0 ? Route::Busy : Route::Progress;
+    arrange(route);
+#else
+    (void)route;
+#endif
 }
 
 void hide()

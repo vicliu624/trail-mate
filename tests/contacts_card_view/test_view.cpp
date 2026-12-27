@@ -5,6 +5,12 @@
 #include <string>
 #include <vector>
 
+static constexpr uint32_t kColorPanelBg = 0xFAF0D8, kColorLine = 0xE7C98F, kColorText = 0x6B4A1E;
+static int restores = 0;
+static auto modal_restore_group = []
+{ ++restores; };
+#include "contacts_modal.inc"
+
 static size_t objects(lv_obj_t* root)
 {
     size_t count = 1;
@@ -113,8 +119,42 @@ int main()
         std::printf("screen=%dx%d card_objects=%u used_heap=%u largest_free=%u\n", width, height,
                     static_cast<unsigned>(count - 1), static_cast<unsigned>(monitor.total_size - monitor.free_size),
                     static_cast<unsigned>(monitor.free_biggest_size));
+        auto* host = lv_obj_get_parent(parent);
+        assert(detail_parent(host, parent) == host);
+        auto* details = lv_obj_create(detail_parent(parent, parent));
+        lv_obj_add_flag(parent, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(host);
+        assert(lv_obj_is_visible(details));
+        lv_obj_delete(details);
         lv_obj_delete(parent);
         lv_obj_delete(footer);
+        const auto before = objects(lv_screen_active());
+        for (int cycle = 0; cycle < 100; ++cycle)
+        {
+            lv_obj_t* backdrop = nullptr;
+            auto* panel = create_modal_root(backdrop, 280, 140);
+            auto* decoration = lv_obj_create(backdrop);
+            lv_obj_move_to_index(decoration, 0);
+            assert(lv_obj_get_parent(panel) == backdrop && lv_obj_get_index(panel) == 1);
+            lv_obj_add_event_cb(
+                backdrop, [](lv_event_t* event)
+                { assert(!*static_cast<lv_obj_t**>(lv_event_get_user_data(event))); },
+                LV_EVENT_DELETE, &backdrop);
+            auto localized = contacts::ui::card_view::create(
+                panel, &lv_font_montserrat_14, &lv_font_montserrat_12, &lv_font_montserrat_16, panel,
+                [](lv_obj_t* label, const char* text)
+                {
+                    auto* icon = lv_obj_create(lv_obj_get_parent(label));
+                    lv_obj_move_to_index(icon, 0);
+                    lv_label_set_text_fmt(label, "translated %s", text);
+                });
+            assert(std::string(lv_label_get_text(lv_obj_get_child(localized.previous, 1))) == "translated Prev");
+            assert(std::string(lv_label_get_text(lv_obj_get_child(localized.next, 1))) == "translated Next");
+            assert(std::string(lv_label_get_text(lv_obj_get_child(localized.details, 1))) == "translated Info");
+            const int old_restores = restores;
+            modal_close(backdrop);
+            assert(!backdrop && restores == old_restores + 1 && objects(lv_screen_active()) == before);
+        }
         for (const int nodes : {10, 100, 1000})
         {
             auto* baseline = lv_obj_create(lv_screen_active());

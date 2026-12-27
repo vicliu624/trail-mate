@@ -7,6 +7,8 @@ find_package(SQLite3 REQUIRED)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/generate.py"
     "${CMAKE_CURRENT_LIST_DIR}/group_lifecycle.cpp"
+    "${REPO}/modules/ui_shared/include/ui/presentation_sources/contacts_group_commands.h"
+    "${REPO}/modules/ui_shared/include/ui/presentation_sources/runtime_contacts_commands.h"
     "${REPO}/modules/core_sys/include/platform/ui/reticulum_group_keys.h"
     "${REPO}/modules/core_sys/include/platform/ui/reticulum_group_edit.h"
     "${REPO}/modules/core_sys/include/app/app_config_edit.h"
@@ -20,6 +22,7 @@ add_executable(group_lifecycle group_lifecycle.cpp
     "${REPO}/platform/linux/common/src/platform/linux/runtime_paths.cpp"
     "${REPO}/modules/core_chat/src/infra/mesh_protocol_utils.cpp")
 target_include_directories(group_lifecycle PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+    "${REPO}/modules/ui_shared/include"
     "${REPO}/modules/core_sys/include" "${REPO}/modules/core_chat/include"
     "${REPO}/modules/core_gps/include" "${REPO}/platform/linux/common/include")
 target_compile_features(group_lifecycle PRIVATE cxx_std_20)

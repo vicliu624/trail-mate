@@ -9,6 +9,7 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 #include <algorithm>
@@ -235,11 +236,32 @@ SstvLayout resolve_layout(lv_obj_t* parent)
     const lv_coord_t parent_h = parent ? lv_obj_get_height(parent) : 0;
     const lv_coord_t long_side = std::max(parent_w, parent_h);
     const lv_coord_t short_side = std::min(parent_w, parent_h);
-    if (::ui::page_profile::current().large_touch_hitbox && long_side >= 900 && short_side >= 500)
+    const bool large = ::ui::page_profile::current().large_touch_hitbox && long_side >= 900 && short_side >= 500;
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Sstv);
+    const auto height = parent_h - plan.gap();
+    auto layout = large ? make_large_touch_layout(parent_w, height) : make_classic_layout();
+    if (plan.native() || parent_w <= 0 || parent_h <= 0) return layout;
+
+    layout.screen_w = parent_w;
+    layout.screen_h = parent_h;
+    layout.main_h = height - top_bar_height();
+    if (!large)
     {
-        return make_large_touch_layout(parent_w, parent_h);
+        const auto side = parent_w < kScreenW ? 3 : kPadding;
+        layout.img_x = side;
+        layout.img_w = parent_w - 3 * side - kInfoW;
+        layout.img_h = layout.main_h;
+        layout.info_x = layout.img_x + layout.img_w + side;
+        layout.info_h = layout.main_h;
+        layout.progress_x = layout.info_x;
+        layout.progress_y = layout.main_h - 14;
+        layout.btn_y = layout.progress_y - 6 - layout.btn_h;
+        layout.ready_y = std::min(layout.ready_y, layout.btn_y - 22);
+        layout.meter_h = std::min(layout.meter_h, layout.progress_y - layout.meter_y);
+        layout.meter_seg_h = std::max<lv_coord_t>(
+            1, (layout.meter_h - 4 - ((kMeterSegments - 1) * layout.meter_seg_gap)) / kMeterSegments);
     }
-    return make_classic_layout();
+    return layout;
 }
 
 void ensure_frame_dsc();
@@ -460,7 +482,8 @@ void build_top_bar(lv_obj_t* parent)
         nullptr);
     if (s_ui.top_bar.container)
     {
-        lv_obj_set_pos(s_ui.top_bar.container, 0, 0);
+        const auto plan = ::ui::skin::layout(::ui::skin::Route::Sstv);
+        lv_obj_set_pos(s_ui.top_bar.container, 0, plan.reverse() ? s_layout.screen_h - top_bar_height() : 0);
     }
     if (s_ui.top_bar.back_btn)
     {
@@ -473,7 +496,8 @@ void build_main_area(lv_obj_t* parent)
 {
     lv_obj_t* main = lv_obj_create(parent);
     lv_obj_set_size(main, s_layout.screen_w, s_layout.main_h);
-    lv_obj_set_pos(main, 0, top_bar_height());
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Sstv);
+    lv_obj_set_pos(main, 0, plan.reverse() ? 0 : top_bar_height() + plan.gap());
     lv_obj_set_style_bg_opa(main, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(main, 0, 0);
     lv_obj_set_style_pad_all(main, 0, 0);
@@ -503,6 +527,11 @@ void build_main_area(lv_obj_t* parent)
     lv_obj_clear_flag(s_ui.img_box, LV_OBJ_FLAG_SCROLLABLE);
 
     s_ui.img = lv_image_create(s_ui.img_box);
+    if (!plan.native())
+    {
+        lv_obj_set_size(s_ui.img, LV_PCT(100), LV_PCT(100));
+        lv_image_set_inner_align(s_ui.img, LV_IMAGE_ALIGN_CONTAIN);
+    }
     lv_obj_center(s_ui.img);
     lv_obj_add_flag(s_ui.img, LV_OBJ_FLAG_HIDDEN);
 

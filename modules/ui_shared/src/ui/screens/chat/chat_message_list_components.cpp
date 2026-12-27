@@ -5,6 +5,7 @@
  */
 
 #include "ui/screens/chat/chat_message_list_components.h"
+#include "ui/support/queued_chat_action.h"
 
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
@@ -16,6 +17,7 @@
 #include "ui/screens/chat/chat_message_list_layout.h"
 #include "ui/screens/chat/chat_message_list_styles.h"
 #include "ui/screens/chat/chat_protocol_support.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
 #include <algorithm>
@@ -277,8 +279,9 @@ static void apply_modal_label(lv_obj_t* label)
     lv_obj_set_style_text_color(label, lv_color_hex(color_text()), LV_PART_MAIN);
 }
 
-static lv_obj_t* create_modal_root(lv_obj_t* parent, int width, int height)
+static lv_obj_t* create_modal_root(lv_obj_t* parent, int width, int height, lv_obj_t*& root)
 {
+    root = nullptr;
     lv_obj_t* root_parent = parent ? parent : lv_screen_active();
     if (!root_parent)
     {
@@ -318,7 +321,8 @@ static lv_obj_t* create_modal_root(lv_obj_t* parent, int width, int height)
     lv_obj_set_style_pad_all(win, ::ui::page_profile::resolve_modal_pad(), LV_PART_MAIN);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
 
-    return bg;
+    root = bg;
+    return win;
 }
 
 static lv_obj_t* create_action_button(lv_obj_t* parent, const char* text)
@@ -407,10 +411,6 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     direct_btn_ = w.direct_btn;
     broadcast_btn_ = w.broadcast_btn;
     team_btn_ = w.team_btn;
-#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-    if (direct_btn_)
-        ::ui::i18n::set_label_text(lv_obj_get_child(direct_btn_, 0), "All");
-#endif
 
     // ---------- Styles ----------
     chat::ui::message_list::styles::apply_root_container(container_);
@@ -419,30 +419,20 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     if (direct_btn_) chat::ui::message_list::styles::apply_filter_btn(direct_btn_);
     if (broadcast_btn_) chat::ui::message_list::styles::apply_filter_btn(broadcast_btn_);
     if (team_btn_) chat::ui::message_list::styles::apply_filter_btn(team_btn_);
-    auto apply_filter_label = [](lv_obj_t* btn)
-    {
-        if (!btn) return;
-        lv_obj_t* label = lv_obj_get_child(btn, 0);
-        if (label)
-        {
-            chat::ui::message_list::styles::apply_filter_label(label);
-        }
-    };
-    apply_filter_label(direct_btn_);
-    apply_filter_label(broadcast_btn_);
-    apply_filter_label(team_btn_);
 
-    // ---------- Top bar (existing widget, unchanged) ----------
+    // The navigation controller appends its menu below these two regions.
     ::ui::widgets::top_bar_init(top_bar_, container_);
     ::ui::widgets::top_bar_set_title(top_bar_, ::ui::i18n::tr("MESSAGES"));
     ::ui::widgets::top_bar_set_back_callback(top_bar_, handle_back, this);
-    if (top_bar_.container)
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatInbox);
+    if (top_bar_.container && !plan.reverse())
     {
         lv_obj_move_to_index(top_bar_.container, 0);
     }
 
     if (container_)
     {
+        if (!plan.native()) lv_obj_set_style_pad_row(container_, plan.gap(), 0);
         lv_obj_add_event_cb(container_, on_root_deleted, LV_EVENT_DELETE, this);
         lv_obj_add_event_cb(container_, page_shortcut_cb, LV_EVENT_KEY, this);
         if (list_panel_)
@@ -525,16 +515,7 @@ ChatMessageListScreen::~ChatMessageListScreen()
         lv_obj_del(container_);
     }
 
-    if (guard_)
-    {
-        guard_->alive = false;
-        guard_->owner_dead = true;
-        if (guard_->pending_async == 0)
-        {
-            delete guard_;
-        }
-        guard_ = nullptr;
-    }
+    ::ui::support::detach_chat_guard(guard_);
 }
 
 void ChatMessageListScreen::setConversations(const std::vector<chat::ConversationMeta>& convs)
@@ -740,30 +721,45 @@ bool ChatMessageListScreen::openAprsSelection(bool information, bool actions)
         communication::ConversationKey key;
         bool information, actions;
     };
-    auto* payload = new Payload{guard_, container_, items_[selected_index_].aprs_conversation, information, actions};
-    ++guard_->pending_async;
-    lv_async_call([](void* raw)
-                  {
-                      auto* p=static_cast<Payload*>(raw);auto* guard=p->guard;
-                      if(guard&&guard->alive&&lv_obj_is_valid(p->parent))
-                      {
-                          const auto* station=std::get_if<communication::AprsStationId>(&p->key.peer.value);
-                          if(station&&p->information)::ui::aprs_runtime::openNodeInfo(p->parent,*station);
-                          else if(station&&p->actions)
-                          {
-                              communication::ContactView contact;contact.address=p->key.peer;
-                              if(auto* service=::platform::ui::aprs::service())
-                              {
-                                  std::array<communication::ContactView,256> contacts{};::aprs::PageResult result;
-                                  if(service->contacts({0,256},contacts.data(),contacts.size(),result)==radio_link::Error::None)
-                                      for(std::size_t i=0;i<result.written;++i)if(::aprs::runtime::sameAddress(contacts[i].address,p->key.peer)){contact=contacts[i];break;}
-                              }
-                              ::ui::aprs_runtime::openContactActions(p->parent,contact,&p->key);
-                          }
-                          else ::ui::aprs_runtime::openConversation(p->parent,p->key);
-                      }
-                      if(guard){--guard->pending_async;if(guard->owner_dead&&!guard->alive&&!guard->pending_async)delete guard;}delete p; },
-                  payload);
+    auto* payload = new (std::nothrow) Payload{guard_, container_, items_[selected_index_].aprs_conversation, information, actions};
+    // An APRS selection must never fall through to the mesh action menu.
+    if (!payload) return true;
+    const auto dispatch = [](void* raw)
+    {
+        auto* p = static_cast<Payload*>(raw);
+        auto* guard = p->guard;
+        if (guard && guard->alive && lv_obj_is_valid(p->parent))
+        {
+            const auto* station = std::get_if<communication::AprsStationId>(&p->key.peer.value);
+            if (station && p->information)
+                ::ui::aprs_runtime::openNodeInfo(p->parent, *station);
+            else if (station && p->actions)
+            {
+                communication::ContactView contact;
+                contact.address = p->key.peer;
+                if (auto* service = ::platform::ui::aprs::service())
+                {
+                    std::array<communication::ContactView, 256> contacts{};
+                    ::aprs::PageResult result;
+                    if (service->contacts({0, 256}, contacts.data(), contacts.size(), result) == radio_link::Error::None)
+                    {
+                        for (std::size_t i = 0; i < result.written; ++i)
+                        {
+                            if (!::aprs::runtime::sameAddress(contacts[i].address, p->key.peer)) continue;
+                            contact = contacts[i];
+                            break;
+                        }
+                    }
+                }
+                ::ui::aprs_runtime::openContactActions(p->parent, contact, &p->key);
+            }
+            else
+                ::ui::aprs_runtime::openConversation(p->parent, p->key);
+        }
+        ::ui::support::release_chat_guard(guard);
+        delete p;
+    };
+    ::ui::support::queue_chat_action(dispatch, payload);
     return true;
 }
 #endif
@@ -1044,8 +1040,7 @@ void ChatMessageListScreen::openActionMenu(const chat::ConversationId& conv)
     const bool allow_ping = conversation_supports_reticulum_ping(conv);
     const int action_count = allow_ping ? 5 : 4;
     const int modal_h = 58 + action_count * (action_button_height() + row_gap);
-    action_menu_modal_ = create_modal_root(container_, 190, modal_h);
-    lv_obj_t* win = action_menu_modal_ ? lv_obj_get_child(action_menu_modal_, 0) : nullptr;
+    lv_obj_t* win = create_modal_root(container_, 190, modal_h, action_menu_modal_);
     if (!win)
     {
         closeActionMenu();
@@ -1131,8 +1126,7 @@ void ChatMessageListScreen::openDeleteConfirm(const chat::ConversationId& conv)
     modal_conv_ = conv;
     closeActionMenu();
     prepareModalGroup();
-    delete_confirm_modal_ = create_modal_root(container_, 260, 138);
-    lv_obj_t* win = delete_confirm_modal_ ? lv_obj_get_child(delete_confirm_modal_, 0) : nullptr;
+    lv_obj_t* win = create_modal_root(container_, 260, 138, delete_confirm_modal_);
     if (!win)
     {
         closeDeleteConfirm();
@@ -1769,14 +1763,7 @@ void ChatMessageListScreen::async_action_cb(void* user_data)
     {
         payload->action_cb(payload->intent, payload->conv, payload->user_data);
     }
-    if (guard && guard->pending_async > 0)
-    {
-        guard->pending_async--;
-        if (guard->owner_dead && !guard->alive && guard->pending_async == 0)
-        {
-            delete guard;
-        }
-    }
+    ::ui::support::release_chat_guard(guard);
     delete payload;
 }
 
@@ -1797,10 +1784,7 @@ void ChatMessageListScreen::handle_root_deleted()
         return;
     }
 
-    if (guard_)
-    {
-        guard_->alive = false;
-    }
+    ::ui::support::detach_chat_guard(guard_);
     action_cb_ = nullptr;
     action_cb_user_data_ = nullptr;
 
@@ -1842,14 +1826,14 @@ void ChatMessageListScreen::schedule_action_async(ActionIntent intent,
     {
         return;
     }
-    auto* payload = new ActionPayload();
+    auto* payload = new (std::nothrow) ActionPayload();
+    if (!payload) return;
     payload->guard = guard_;
     payload->action_cb = action_cb_;
     payload->user_data = action_cb_user_data_;
     payload->intent = intent;
     payload->conv = conv;
-    guard_->pending_async++;
-    lv_async_call(async_action_cb, payload);
+    ::ui::support::queue_chat_action(async_action_cb, payload);
 }
 
 lv_timer_t* ChatMessageListScreen::add_timer(lv_timer_cb_t cb,

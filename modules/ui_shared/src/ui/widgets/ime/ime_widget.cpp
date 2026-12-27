@@ -9,6 +9,7 @@
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/layout.h"
 #include "ui/widgets/ime/ime_input_mode_descriptor.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 
@@ -238,10 +239,11 @@ void set_button_label(lv_obj_t* button, const char* text)
     {
         return;
     }
-    lv_obj_t* label = lv_obj_get_child(button, 0);
+    auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
     if (!label)
     {
         label = lv_label_create(button);
+        lv_obj_set_user_data(button, label);
     }
     lv_obj_set_style_text_color(label, lv_color_hex(0x3A2A1A), 0);
     ::ui::i18n::set_content_label_text_raw(label, text ? text : "");
@@ -400,16 +402,17 @@ void ImeWidget::activate() { s_active_ime = this; }
 
 void ImeWidget::init_compact_ui(lv_obj_t* parent)
 {
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Input);
     container_ = lv_obj_create(parent);
     lv_obj_set_width(container_, LV_PCT(100));
     lv_obj_set_height(container_, kCompactImeRowHeight);
-    lv_obj_set_flex_flow(container_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(container_, plan.reverse() ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(container_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_top(container_, 0, 0);
     lv_obj_set_style_pad_bottom(container_, 0, 0);
     lv_obj_set_style_pad_left(container_, 4, 0);
     lv_obj_set_style_pad_right(container_, 4, 0);
-    lv_obj_set_style_pad_column(container_, 4, 0);
+    lv_obj_set_style_pad_column(container_, plan.native() ? 4 : plan.gap(), 0);
     lv_obj_set_style_bg_color(container_, lv_color_hex(0xFFF0D3), 0);
     lv_obj_set_style_bg_opa(container_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(container_, 0, 0);
@@ -557,6 +560,12 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
 
     keyboard_matrix_ = lv_btnmatrix_create(container_);
     lv_obj_set_size(keyboard_matrix_, LV_PCT(100), profile.ime_keyboard_height);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Input);
+    if (!plan.native())
+    {
+        lv_obj_set_style_pad_row(container_, plan.gap(), 0);
+        if (plan.reverse()) lv_obj_move_to_index(keyboard_matrix_, 0);
+    }
     lv_obj_set_style_radius(keyboard_matrix_, 10, LV_PART_MAIN);
     lv_obj_set_style_bg_color(keyboard_matrix_, lv_color_hex(0xFFF7E9), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(keyboard_matrix_, LV_OPA_COVER, LV_PART_MAIN);
@@ -1028,7 +1037,12 @@ void ImeWidget::refresh_touch_candidates()
     const auto& profile = ::ui::page_profile::current();
     if (profile.compact_touch_keyboard && keyboard_matrix_)
     {
+        const auto plan = ::ui::skin::layout(::ui::skin::Route::Input);
+        const lv_coord_t gap = plan.native() ? 2 : plan.gap();
+        // Preserve the compact editor's total keyboard height as the
+        // candidate strip appears, disappears or changes spacing.
         lv_obj_set_height(keyboard_matrix_, profile.ime_keyboard_height +
+                                                (show_candidates ? 2 : 1) * (2 - gap) +
                                                 (show_candidates ? 0 : profile.ime_candidate_button_height + 2));
     }
     if (!show_candidates)

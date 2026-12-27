@@ -5,6 +5,7 @@
 #if TRAIL_MATE_PHONE_UI
 #include "ui/mono/screens/screen_240x320/action_menu.h"
 #include "ui/mono/screens/screen_240x320/bottom_controls.h"
+#include "ui/mono/screens/screen_240x320/page_layout.h"
 #include <new>
 #include <utility>
 #endif
@@ -117,7 +118,7 @@ void set_line(size_t index, const char* text)
         lv_obj_set_style_text_line_space(row, 0, LV_PART_MAIN);
     }
     lv_obj_remove_state(row, static_cast<lv_state_t>(LV_STATE_CHECKED | LV_STATE_USER_1));
-    if (auto* value = lv_obj_get_child(row, 0)) lv_obj_add_flag(value, LV_OBJ_FLAG_HIDDEN);
+    if (auto* value = static_cast<lv_obj_t*>(lv_obj_get_user_data(row))) lv_obj_add_flag(value, LV_OBJ_FLAG_HIDDEN);
     set_text(row, text);
 }
 
@@ -132,10 +133,11 @@ void set_field(size_t index, const char* caption, const char* value)
     if (index >= kMaxLines) return;
     set_line(index, caption);
     auto* row = s_state.lines[index];
-    auto* detail = lv_obj_get_child(row, 0);
+    auto* detail = static_cast<lv_obj_t*>(lv_obj_get_user_data(row));
     if (!detail)
     {
         detail = create_text(row, kContentWidth - 80, LV_TEXT_ALIGN_RIGHT);
+        lv_obj_set_user_data(row, detail);
         lv_obj_set_pos(detail, 80, 0);
         lv_obj_set_height(detail, 16);
         lv_label_set_long_mode(detail, LV_LABEL_LONG_DOT);
@@ -433,6 +435,11 @@ void activate_list_item(lv_event_t* event)
 }
 } // namespace
 
+void apply_subpage_layout(::ui::skin::Route route)
+{
+    if (page_layout::reposition_controls(s_state.root, s_bar, s_anchor, route)) s_menu_dirty = true;
+}
+
 void layout_softkeys()
 {
     if (!s_state.adapter || !valid(s_state.root)) return;
@@ -482,6 +489,14 @@ void layout_softkeys()
         }
         if (settings_title(s_state.adapter->page_kind()))
             s_menu.add("Settings", 'G', open_app_settings, nullptr);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+        if (s_state.adapter->page_kind() == PageKind::Team)
+        {
+            using ::ui::skin::Route;
+            const bool leaving = back && back->action == Action::TeamLeaveCancel;
+            page_layout::reposition_controls(s_state.root, s_bar, s_anchor, leaving ? Route::TeamConfirm : Route::MonoTeam);
+        }
+#endif
         for (size_t i = 0; i < s_state.action_count; ++i)
         {
             auto& entry = s_state.actions[i];
@@ -489,7 +504,7 @@ void layout_softkeys()
             entry.menu_only = &entry != s_primary && &entry != back;
             set_action_visible(i, true);
             if (!entry.menu_only)
-                bottom_controls::place(s_bar, entry.button, &entry == back ? bottom_controls::Slot::Back : bottom_controls::Slot::Primary);
+                bottom_controls::place(s_bar, entry.button, entry.label, &entry == back ? bottom_controls::Slot::Back : bottom_controls::Slot::Primary);
         }
         // Editing and interruption groups own their focus. Confirmation pages
         // start on Cancel even if the action that opened them was focused.
@@ -715,7 +730,7 @@ void create_root(lv_obj_t* parent, ScreenApp& adapter)
 
     create_page_actions(adapter.page_kind());
 
-    s_bar = bottom_controls::create(s_state.root);
+    s_bar = page_layout::create_controls(s_state.root, page_layout::route(adapter.page_kind()));
     s_anchor = bottom_controls::add(s_bar, bottom_controls::Slot::Menu, "Menu");
     s_menu_dirty = true;
     s_state.footer = create_text(s_state.root, kContentWidth, LV_TEXT_ALIGN_CENTER);

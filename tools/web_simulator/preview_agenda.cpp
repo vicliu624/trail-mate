@@ -27,6 +27,8 @@ class Source : public ui::agenda::IAgendaSource
         out.storage_ready = storage_ready && available;
         out.clock_valid = clock_ready;
         if (!out.storage_ready || !out.clock_valid) return;
+        // The first query establishes the date for the subsequent row query.
+        out.today_start = currentTime().calendar_seconds / 86400 * 86400;
         out.page.count = 2;
         const char* titles[] = {"Trail check-in", "Camp resupply"};
         for (int index = 0; index < 2; ++index)

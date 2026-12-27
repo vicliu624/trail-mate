@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trail Mate • Offline theme comparison</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#05110f;color:#b7ffce;font:16px/1.6 ui-monospace,Consolas,monospace}
+main{max-width:1140px;margin:auto;padding:clamp(16px,4vw,52px)}
+header,section{border-block-end:1px solid #347b60;padding-block:24px}
+h1{font-size:clamp(26px,5vw,52px);margin:.15em 0;letter-spacing:-.045em;line-height:1.2}
+h2{font-size:18px;font-weight:500;margin:0 0 16px}
+p{margin:8px 0;color:#86c6a6;max-width:72ch}
+small,strong,a{color:#50f999}
+nav{display:flex;flex-wrap:wrap;gap:10px;margin:24px 0}
+button{font:inherit;border:1px solid #347b60;background:#0a201b;color:inherit;padding:6px 14px;cursor:pointer}
+button[aria-pressed=true]{background:#50f999;color:#05110f}
+button:focus-visible,a:focus-visible{outline:3px solid #ffc766}
+div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+figure{display:flex;flex-direction:column;align-items:center;margin:0;padding:20px 0;background:#0a201b;border:1px solid #19382e}
+figcaption{margin-bottom:14px}
+img{max-width:100%;height:auto;display:block}
+[data-mode=term] figure:first-child,[data-mode=default] figure:not(:first-child),
+[data-mode=grid] .triple figure:not(:last-child),[data-mode=grid] section:not(.triple):not(#art),[data-mode=grid] #art figure:first-child,
+[data-mode=layouts] .triple figure:first-child,[data-mode=layouts] section:not(.triple):not(#art),[data-mode=layouts] #art figure:first-child{display:none}
+@media(min-width:1060px){.triple div{grid-template-columns:repeat(3,minmax(0,1fr))}body[data-mode=layouts] .triple div{grid-template-columns:repeat(2,minmax(0,1fr))}body:is([data-mode=grid],[data-mode=default]) .triple div{grid-template-columns:1fr}body[data-mode=term] .triple div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body:is([data-mode=grid],[data-mode=layouts]) .jump a[href="#geocaching"]{display:none}
+footer{padding-block:20px}
+section{scroll-margin-top:18px}
+section p{margin:-6px 0 18px}
+section small{display:block;margin-top:12px;color:#86c6a6}
+figure:first-child figcaption{color:#ffcb78}
+figure:not(:first-child) figcaption{color:#50f999}
+figure a{max-width:100%}
+.jump{line-height:2.2;word-spacing:.3em}
+.jump a{word-spacing:normal;white-space:nowrap;text-decoration-thickness:1px;text-underline-offset:4px}
+#art svg{width:252px;max-width:100%;image-rendering:pixelated}
+#art figure:first-child{background:#fff7e9}
+#art figure:first-child figcaption{color:#6b4a1e}
+#art div{grid-template-columns:repeat(2,minmax(0,1fr))}
+body:is([data-mode=default],[data-mode=term],[data-mode=grid],[data-mode=layouts]) #art div{grid-template-columns:1fr}
+select{font:inherit;background:#0a201b;color:#b7ffce;padding:6px;border:1px solid #347b60;max-width:100%;margin:0 0 18px}
+#size{display:inline-block;margin:0 0 14px;color:#86c6a6}
+#issue{margin-top:12px;color:#ffc766}
+details{margin-top:16px}
+summary{cursor:pointer;color:#50f999;margin:0 0 16px}
+#author a{color:#86c6a6;max-width:100%}
+#author img{margin-top:8px}
+body:is([data-mode=default],[data-mode=grid]) #author{display:none}
+dialog{background:#0a201b;color:#b7ffce;border:1px solid #347b60;max-width:96vw;max-height:95vh}
+dialog::backdrop{background:rgb(0 9 7 / .88)}
+dialog img{margin-top:12px;image-rendering:pixelated}
+dialog button{float:right}
+dialog span{line-height:2.5}
+</style>
+<main>
+<header>
+<small>TRAIL MATE &nbsp; / &nbsp; ESP &nbsp; / &nbsp; CONTRACT 03</small>
+<h1>&gt; Default + Term<span style="color:#50f999">_</span></h1>
+<p>Term List and Term Grid use the same palette, icons and firmware. Compare how the layout moves the controls. These are LVGL host captures with simulated device data. Select a screen to zoom. Team, contact, location and network records are test fixtures.</p>
+<p class="jump"><a href="#launcher">Launcher</a> / <a href="#map">Map</a> / <a href="#art">Icons</a> / <a href="#inbox">Chat</a> / <a href="#contacts">Contacts</a> / <a href="#team">Team</a> / <a href="#tracker">Tracker</a> / <a href="#network">Network</a> / <a href="#agenda">Agenda</a> / <a href="#settings">Settings</a> / <a href="#option">Editors</a> / <a href="#gnss">Tools</a> / <a href="#theme-menu">Extensions</a> / <a href="#layout">Switch</a> / <a href="#paper">E-paper</a> <a href="#geocaching">Geocaching</a></p>
+<nav aria-label="Show theme">
+<button aria-pressed="true" data-value="both">All views</button>
+<button aria-pressed="false" data-value="default">Default</button>
+<button aria-pressed="false" data-value="layouts">List vs Grid</button>
+<button aria-pressed="false" data-value="term">Term only</button>
+<button aria-pressed="false" data-value="grid">Grid only</button>
+</nav>
+</header>
+<section class="triple" id="launcher"><h2>T-Deck / Launcher</h2>
+<p>T-Deck · 320 × 240 · Map focused. Sample apps and simulated status values.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-launcher.png"><img width="320" height="240" alt="T-Deck / Launcher, Default" src="previews/deck-default-launcher.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-launcher.png"><img width="320" height="240" alt="T-Deck / Launcher, Term List" src="previews/deck-term-launcher.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-launcher.png"><img width="320" height="240" alt="T-Deck / Launcher, Term Grid" src="previews/deck-grid-launcher.png"></a></figure>
+</div>
+</section>
+<details id="author">
+<summary>Shared SD card · nine targets and two compatible releases</summary>
+<p>First, the card holds Term for nine device profiles. Extensions shows one T-Deck release. Installing a second signed T-Deck theme makes it two. Both runs use the same executable. The new theme changes the launcher to one column and moves Send before Cancel.</p>
+<div>
+<a href="previews/deck-default-shared.png">One compatible release<img alt="Nine profiles on card, one visible release" src="previews/deck-default-shared.png" width="320" height="240"></a>
+<a href="previews/author-choice.png">Two compatible releases<img alt="Second local release selected" src="previews/author-choice.png" width="320" height="240"></a>
+</div>
+<div>
+<a href="previews/author-launcher.png">One-column launcher<img alt="Author example, one column of four commands" src="previews/author-launcher.png" width="320" height="240"></a>
+<a href="previews/author-compose.png">Send first<img alt="Author example, Send before Cancel above the editor" src="previews/author-compose.png" width="320" height="240"></a>
+</div>
+<p>See <a class="guide" href="layouts/README.md">the authoring guide</a>.</p>
+</details>
+<section class="triple" id="launcher-more"><h2>T-Deck / Launcher after scrolling</h2>
+<p>Extensions focused. The app list scrolls behind the fixed status and memory rows.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-launcher-more.png"><img width="320" height="240" alt="T-Deck / Launcher after scrolling, Default" src="previews/deck-default-launcher-more.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-launcher-more.png"><img width="320" height="240" alt="T-Deck / Launcher after scrolling, Term List" src="previews/deck-term-launcher-more.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-launcher-more.png"><img width="320" height="240" alt="T-Deck / Launcher after scrolling, Term Grid" src="previews/deck-grid-launcher-more.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="map"><h2>T-Deck / Map</h2>
+<p>Same cached tiles, simulated location and zoom. Compare the position label and the controls.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-map.png"><img width="320" height="240" alt="T-Deck / Map, Default" src="previews/deck-default-map.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-map.png"><img width="320" height="240" alt="T-Deck / Map, Term List" src="previews/deck-term-map.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-map.png"><img width="320" height="240" alt="T-Deck / Map, Term Grid" src="previews/deck-grid-map.png"></a></figure>
+</div>
+<small>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Shanghai · Z12</small>
+</section>
+<section class="triple" id="map-menu"><h2>T-Deck / Map actions</h2>
+<p>The Menu button opens a native action list over the same map.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-map-menu.png"><img width="320" height="240" alt="T-Deck / Map actions, Default" src="previews/deck-default-map-menu.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-map-menu.png"><img width="320" height="240" alt="T-Deck / Map actions, Term List" src="previews/deck-term-map-menu.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-map-menu.png"><img width="320" height="240" alt="T-Deck / Map actions, Term Grid" src="previews/deck-grid-map-menu.png"></a></figure>
+</div>
+<small>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Shanghai · Z12</small>
+</section>
+<section id="art">
+<h2>T-Deck / Icon detail</h2>
+<p>These views use the decoded FFat and SD files. The 39 icons keep their original dimensions and alpha masks. Term uses five shades of green, highlighted edges and scan lines.</p>
+<label for="asset">Resource</label> <select id="asset" aria-label="Inspect packaged icon"></select>
+<span id="size" aria-live="polite"></span>
+<div>
+<figure><figcaption>Default · FFat</figcaption><svg role="img" aria-label="Default icon enlarged" viewBox="246 174 84 84"><image href="previews/icons-compare.png" width="1296" height="1720"/></svg></figure>
+<figure><figcaption>Term · SD</figcaption><svg role="img" aria-label="Term icon enlarged" viewBox="339 174 84 84"><image href="previews/icons-compare.png" width="1296" height="1720"/></svg></figure>
+</div>
+<p id="issue" hidden>Slot 03 has displaced rows in both packages. The preview preserves the actual bytes. The Map launcher uses slot 15.</p>
+<details><summary>All 40 slots, including the startup logo</summary>
+<p>The logo changes from 243 × 160 to 90 × 59. Slot 03 shows an existing row alignment defect. The sheet always includes both themes.</p>
+<a href="previews/icons-compare.png"><img src="previews/icons-compare.png" alt="All 40 Default and Term image pairs at native pixel size"></a>
+</details>
+</section>
+<section class="triple" id="inbox"><h2>T-Deck / Chat inbox</h2>
+<p>Only direct messages are selected. The original card clips the unread badge. Both authored layouts size the card to its content.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-inbox.png"><img width="320" height="240" alt="T-Deck / Chat inbox, Default" src="previews/deck-default-inbox.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-inbox.png"><img width="320" height="240" alt="T-Deck / Chat inbox, Term List" src="previews/deck-term-inbox.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-inbox.png"><img width="320" height="240" alt="T-Deck / Chat inbox, Term Grid" src="previews/deck-grid-inbox.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="chat"><h2>T-Deck / Chat</h2>
+<p>The Help and Send controls sit above the conversation in Term List. The message, shortcut and recipient stay the same.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-chat.png"><img width="320" height="240" alt="T-Deck / Chat, Default" src="previews/deck-default-chat.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-chat.png"><img width="320" height="240" alt="T-Deck / Chat, Term List" src="previews/deck-term-chat.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-chat.png"><img width="320" height="240" alt="T-Deck / Chat, Term Grid" src="previews/deck-grid-chat.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="compose"><h2>T-Deck / Write a message</h2>
+<p>Compare the position of the editor, the order of Send and Cancel, and the character counter.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-compose.png"><img width="320" height="240" alt="T-Deck / Write a message, Default" src="previews/deck-default-compose.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-compose.png"><img width="320" height="240" alt="T-Deck / Write a message, Term List" src="previews/deck-term-compose.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-compose.png"><img width="320" height="240" alt="T-Deck / Write a message, Term Grid" src="previews/deck-grid-compose.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="settings"><h2>T-Deck / Settings</h2>
+<p>The title moves below the list and the filter menu moves to the left in Term List.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-settings.png"><img width="320" height="240" alt="T-Deck / Settings, Default" src="previews/deck-default-settings.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-settings.png"><img width="320" height="240" alt="T-Deck / Settings, Term List" src="previews/deck-term-settings.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-settings.png"><img width="320" height="240" alt="T-Deck / Settings, Term Grid" src="previews/deck-grid-settings.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="theme-menu"><h2>T-Deck / Extensions menu</h2>
+<p>On the offline Extensions page, open Menu and select Theme.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-theme-menu.png"><img width="320" height="240" alt="T-Deck / Extensions menu, Default" src="previews/deck-default-theme-menu.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-theme-menu.png"><img width="320" height="240" alt="T-Deck / Extensions menu, Term List" src="previews/deck-term-theme-menu.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-theme-menu.png"><img width="320" height="240" alt="T-Deck / Extensions menu, Term Grid" src="previews/deck-grid-theme-menu.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="theme"><h2>T-Deck / Theme selection</h2>
+<p>The current choice and the next boot choice are shown separately.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-theme.png"><img width="320" height="240" alt="T-Deck / Theme selection, Default" src="previews/deck-default-theme.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-theme.png"><img width="320" height="240" alt="T-Deck / Theme selection, Term List" src="previews/deck-term-theme.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-theme.png"><img width="320" height="240" alt="T-Deck / Theme selection, Term Grid" src="previews/deck-grid-theme.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="layout"><h2>T-Deck / Switch layouts</h2>
+<p>Open Menu on the Theme screen. Previous and Next browse verified releases for this device. Choose Use Grid or Use List, then restart.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-layout.png"><img width="320" height="240" alt="T-Deck / Switch layouts, Default" src="previews/deck-default-layout.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-layout.png"><img width="320" height="240" alt="T-Deck / Switch layouts, Term List" src="previews/deck-term-layout.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-layout.png"><img width="320" height="240" alt="T-Deck / Switch layouts, Term Grid" src="previews/deck-grid-layout.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="contacts"><h2>T-Deck / Contacts · list and actions</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-contacts.png"><img width="320" height="240" alt="Contacts · list and actions, Default" src="previews/deck-default-contacts.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-contacts.png"><img width="320" height="240" alt="Contacts · list and actions, Term List" src="previews/deck-term-contacts.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-contacts.png"><img width="320" height="240" alt="Contacts · list and actions, Term Grid" src="previews/deck-grid-contacts.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="peer"><h2>T-Deck / Contacts · Reticulum peer</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-peer.png"><img width="320" height="240" alt="Contacts · Reticulum peer, Default" src="previews/deck-default-peer.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-peer.png"><img width="320" height="240" alt="Contacts · Reticulum peer, Term List" src="previews/deck-term-peer.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-peer.png"><img width="320" height="240" alt="Contacts · Reticulum peer, Term Grid" src="previews/deck-grid-peer.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="team"><h2>T-Deck / Team · home</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-team.png"><img width="320" height="240" alt="Team · home, Default" src="previews/deck-default-team.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-team.png"><img width="320" height="240" alt="Team · home, Term List" src="previews/deck-term-team.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-team.png"><img width="320" height="240" alt="Team · home, Term Grid" src="previews/deck-grid-team.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="members"><h2>T-Deck / Team · directory</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-members.png"><img width="320" height="240" alt="Team · directory, Default" src="previews/deck-default-members.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-members.png"><img width="320" height="240" alt="Team · directory, Term List" src="previews/deck-term-members.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-members.png"><img width="320" height="240" alt="Team · directory, Term Grid" src="previews/deck-grid-members.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="member"><h2>T-Deck / Team · member details</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-member.png"><img width="320" height="240" alt="Team · member details, Default" src="previews/deck-default-member.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-member.png"><img width="320" height="240" alt="Team · member details, Term List" src="previews/deck-term-member.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-member.png"><img width="320" height="240" alt="Team · member details, Term Grid" src="previews/deck-grid-member.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="team-message"><h2>T-Deck / Team · channel draft</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-team-message.png"><img width="320" height="240" alt="Team · channel draft, Default" src="previews/deck-default-team-message.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-team-message.png"><img width="320" height="240" alt="Team · channel draft, Term List" src="previews/deck-term-team-message.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-team-message.png"><img width="320" height="240" alt="Team · channel draft, Term Grid" src="previews/deck-grid-team-message.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="team-confirm"><h2>T-Deck / Team · remove a member</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-team-confirm.png"><img width="320" height="240" alt="Team · remove a member, Default" src="previews/deck-default-team-confirm.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-team-confirm.png"><img width="320" height="240" alt="Team · remove a member, Term List" src="previews/deck-term-team-confirm.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-team-confirm.png"><img width="320" height="240" alt="Team · remove a member, Term Grid" src="previews/deck-grid-team-confirm.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="tracker"><h2>T-Deck / Tracker</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-tracker.png"><img width="320" height="240" alt="Tracker, Default" src="previews/deck-default-tracker.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-tracker.png"><img width="320" height="240" alt="Tracker, Term List" src="previews/deck-term-tracker.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-tracker.png"><img width="320" height="240" alt="Tracker, Term Grid" src="previews/deck-grid-tracker.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="track-menu"><h2>T-Deck / Tracker · track and route menu</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-track-menu.png"><img width="320" height="240" alt="Tracker · track and route menu, Default" src="previews/deck-default-track-menu.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-track-menu.png"><img width="320" height="240" alt="Tracker · track and route menu, Term List" src="previews/deck-term-track-menu.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-track-menu.png"><img width="320" height="240" alt="Tracker · track and route menu, Term Grid" src="previews/deck-grid-track-menu.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="delete-track"><h2>T-Deck / Tracker · delete confirmation</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-delete-track.png"><img width="320" height="240" alt="Tracker · delete confirmation, Default" src="previews/deck-default-delete-track.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-delete-track.png"><img width="320" height="240" alt="Tracker · delete confirmation, Term List" src="previews/deck-term-delete-track.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-delete-track.png"><img width="320" height="240" alt="Tracker · delete confirmation, Term Grid" src="previews/deck-grid-delete-track.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="network"><h2>T-Deck / Network · browser</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-network.png"><img width="320" height="240" alt="Network · browser, Default" src="previews/deck-default-network.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-network.png"><img width="320" height="240" alt="Network · browser, Term List" src="previews/deck-term-network.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-network.png"><img width="320" height="240" alt="Network · browser, Term Grid" src="previews/deck-grid-network.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="directory"><h2>T-Deck / Network · node directory</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-directory.png"><img width="320" height="240" alt="Network · node directory, Default" src="previews/deck-default-directory.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-directory.png"><img width="320" height="240" alt="Network · node directory, Term List" src="previews/deck-term-directory.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-directory.png"><img width="320" height="240" alt="Network · node directory, Term Grid" src="previews/deck-grid-directory.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="agenda"><h2>T-Deck / Agenda · today</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-agenda.png"><img width="320" height="240" alt="Agenda · today, Default" src="previews/deck-default-agenda.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-agenda.png"><img width="320" height="240" alt="Agenda · today, Term List" src="previews/deck-term-agenda.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-agenda.png"><img width="320" height="240" alt="Agenda · today, Term Grid" src="previews/deck-grid-agenda.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="option"><h2>T-Deck / Settings · radio profile</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-option.png"><img width="320" height="240" alt="Settings · radio profile, Default" src="previews/deck-default-option.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-option.png"><img width="320" height="240" alt="Settings · radio profile, Term List" src="previews/deck-term-option.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-option.png"><img width="320" height="240" alt="Settings · radio profile, Term Grid" src="previews/deck-grid-option.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="editor"><h2>T-Deck / Settings · user name</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-editor.png"><img width="320" height="240" alt="Settings · user name, Default" src="previews/deck-default-editor.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-editor.png"><img width="320" height="240" alt="Settings · user name, Term List" src="previews/deck-term-editor.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-editor.png"><img width="320" height="240" alt="Settings · user name, Term Grid" src="previews/deck-grid-editor.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="wifi"><h2>T-Deck / Settings · Wi-Fi scan</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-wifi.png"><img width="320" height="240" alt="Settings · Wi-Fi scan, Default" src="previews/deck-default-wifi.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-wifi.png"><img width="320" height="240" alt="Settings · Wi-Fi scan, Term List" src="previews/deck-term-wifi.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-wifi.png"><img width="320" height="240" alt="Settings · Wi-Fi scan, Term Grid" src="previews/deck-grid-wifi.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="ssid"><h2>T-Deck / Settings · connect</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-ssid.png"><img width="320" height="240" alt="Settings · connect, Default" src="previews/deck-default-ssid.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-ssid.png"><img width="320" height="240" alt="Settings · connect, Term List" src="previews/deck-term-ssid.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-ssid.png"><img width="320" height="240" alt="Settings · connect, Term Grid" src="previews/deck-grid-ssid.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="password"><h2>T-Deck / Settings · password</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-password.png"><img width="320" height="240" alt="Settings · password, Default" src="previews/deck-default-password.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-password.png"><img width="320" height="240" alt="Settings · password, Term List" src="previews/deck-term-password.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-password.png"><img width="320" height="240" alt="Settings · password, Term Grid" src="previews/deck-grid-password.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="maintenance"><h2>T-Deck / Settings · maintenance</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-maintenance.png"><img width="320" height="240" alt="Settings · maintenance, Default" src="previews/deck-default-maintenance.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-maintenance.png"><img width="320" height="240" alt="Settings · maintenance, Term List" src="previews/deck-term-maintenance.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-maintenance.png"><img width="320" height="240" alt="Settings · maintenance, Term Grid" src="previews/deck-grid-maintenance.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="reset"><h2>T-Deck / Settings · reset confirmation</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-reset.png"><img width="320" height="240" alt="Settings · reset confirmation, Default" src="previews/deck-default-reset.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-reset.png"><img width="320" height="240" alt="Settings · reset confirmation, Term List" src="previews/deck-term-reset.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-reset.png"><img width="320" height="240" alt="Settings · reset confirmation, Term Grid" src="previews/deck-grid-reset.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="gnss"><h2>T-Deck / Sky plot · satellite signals</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-gnss.png"><img width="320" height="240" alt="Sky plot · satellite signals, Default" src="previews/deck-default-gnss.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-gnss.png"><img width="320" height="240" alt="Sky plot · satellite signals, Term List" src="previews/deck-term-gnss.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-gnss.png"><img width="320" height="240" alt="Sky plot · satellite signals, Term Grid" src="previews/deck-grid-gnss.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="calc"><h2>T-Deck / Calculator</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-calc.png"><img width="320" height="240" alt="Calculator, Default" src="previews/deck-default-calc.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-calc.png"><img width="320" height="240" alt="Calculator, Term List" src="previews/deck-term-calc.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-calc.png"><img width="320" height="240" alt="Calculator, Term Grid" src="previews/deck-grid-calc.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="walkie"><h2>T-Deck / Walkie-talkie</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-walkie.png"><img width="320" height="240" alt="Walkie-talkie, Default" src="previews/deck-default-walkie.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-walkie.png"><img width="320" height="240" alt="Walkie-talkie, Term List" src="previews/deck-term-walkie.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-walkie.png"><img width="320" height="240" alt="Walkie-talkie, Term Grid" src="previews/deck-grid-walkie.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="usb"><h2>T-Deck / USB storage</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-usb.png"><img width="320" height="240" alt="USB storage, Default" src="previews/deck-default-usb.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-usb.png"><img width="320" height="240" alt="USB storage, Term List" src="previews/deck-term-usb.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-usb.png"><img width="320" height="240" alt="USB storage, Term Grid" src="previews/deck-grid-usb.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="music"><h2>T-Deck / Music library</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-music.png"><img width="320" height="240" alt="Music library, Default" src="previews/deck-default-music.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-music.png"><img width="320" height="240" alt="Music library, Term List" src="previews/deck-term-music.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-music.png"><img width="320" height="240" alt="Music library, Term Grid" src="previews/deck-grid-music.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="cache-tabs"><h2>T-Deck / Geocaching · library tabs</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-cache-tabs.png"><img width="320" height="240" alt="Geocaching · library tabs, Default" src="previews/deck-default-cache-tabs.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-cache-tabs.png"><img width="320" height="240" alt="Geocaching · library tabs, Term List" src="previews/deck-term-cache-tabs.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-cache-tabs.png"><img width="320" height="240" alt="Geocaching · library tabs, Term Grid" src="previews/deck-grid-cache-tabs.png"></a></figure>
+</div>
+</section>
+<section class="triple" id="power"><h2>T-Deck / Shutdown confirmation</h2>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-power.png"><img width="320" height="240" alt="Shutdown confirmation, Default" src="previews/deck-default-power.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/deck-term-power.png"><img width="320" height="240" alt="Shutdown confirmation, Term List" src="previews/deck-term-power.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/deck-grid-power.png"><img width="320" height="240" alt="Shutdown confirmation, Term Grid" src="previews/deck-grid-power.png"></a></figure>
+</div>
+</section>
+<section id="geocaching"><h2>T-Deck / Geocaching</h2><p>Earlier palette reference captures. See the library tabs above for the current layout.</p><div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-list.png"><img alt="T-Deck / Geocaching, Default" src="previews/deck-default-list.png"></a></figure>
+<figure><figcaption>Term</figcaption><a href="previews/deck-term-list.png"><img alt="T-Deck / Geocaching, Term" src="previews/deck-term-list.png"></a></figure>
+</div></section>
+<section><h2>T-Deck / Details</h2><div>
+<figure><figcaption>Default</figcaption><a href="previews/deck-default-detail.png"><img alt="T-Deck / Details, Default" src="previews/deck-default-detail.png"></a></figure>
+<figure><figcaption>Term</figcaption><a href="previews/deck-term-detail.png"><img alt="T-Deck / Details, Term" src="previews/deck-term-detail.png"></a></figure>
+</div></section>
+<section><h2>Pager / Geocaching</h2><div>
+<figure><figcaption>Default</figcaption><a href="previews/pager-default-list.png"><img alt="Pager / Geocaching, Default" src="previews/pager-default-list.png"></a></figure>
+<figure><figcaption>Term</figcaption><a href="previews/pager-term-list.png"><img alt="Pager / Geocaching, Term" src="previews/pager-term-list.png"></a></figure>
+</div></section>
+<section><h2>Pager / Details</h2><div>
+<figure><figcaption>Default</figcaption><a href="previews/pager-default-detail.png"><img alt="Pager / Details, Default" src="previews/pager-default-detail.png"></a></figure>
+<figure><figcaption>Term</figcaption><a href="previews/pager-term-detail.png"><img alt="Pager / Details, Term" src="previews/pager-term-detail.png"></a></figure>
+</div></section>
+<section class="triple" id="paper"><h2>T-Deck Pro / Launcher</h2>
+<p>Pro uses text commands and selection inversion. The same app catalogue fits six entries per page in List or eight in Grid.</p><div>
+<figure><figcaption>Default</figcaption><a href="previews/pro-default-home.png"><img alt="T-Deck Pro / Launcher, Default" src="previews/pro-default-home.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/pro-term-home.png"><img alt="T-Deck Pro / Launcher, Term List" src="previews/pro-term-home.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/pro-grid-home.png"><img alt="T-Deck Pro / Launcher, Term Grid" src="previews/pro-grid-home.png"></a></figure>
+</div></section>
+<section class="triple"><h2>T-Deck Pro / Action menu</h2><div>
+<figure><figcaption>Default</figcaption><a href="previews/pro-default-home-menu.png"><img alt="T-Deck Pro / Action menu, Default" src="previews/pro-default-home-menu.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/pro-term-home-menu.png"><img alt="T-Deck Pro / Action menu, Term List" src="previews/pro-term-home-menu.png"></a></figure>
+<figure><figcaption>Term Grid</figcaption><a href="previews/pro-grid-home-menu.png"><img alt="T-Deck Pro / Action menu, Term Grid" src="previews/pro-grid-home-menu.png"></a></figure>
+</div></section>
+<section id="sms"><h2>T-Deck Pro / New SMS</h2>
+<p>Same draft and simulated modem. The Term layout moves the action bar above the editor. This test decodes the A7682E layout directory with a simulated style selector.</p>
+<div>
+<figure><figcaption>Default</figcaption><a href="previews/pro-default-compose.png"><img alt="T-Deck Pro / SMS, Default" src="previews/pro-default-compose.png"></a></figure>
+<figure><figcaption>Term List</figcaption><a href="previews/pro-term-compose.png"><img alt="T-Deck Pro / SMS, Term List" src="previews/pro-term-compose.png"></a></figure>
+</div></section>
+<footer>Host previews only. <a href="README.md">Build and installation guide</a></footer>
+</main>
+<dialog id="zoom" aria-labelledby="caption">
+<form method="dialog"><button autofocus>Close</button><span id="caption"></span></form>
+<img alt="">
+</dialog>
+<script>
+const buttons = document.querySelectorAll('nav button[data-value]');
+for (const button of buttons) button.addEventListener('click', () => {
+  document.body.dataset.mode = button.dataset.value;
+  for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+});
+</script>
+<script>
+const zoom = document.getElementById('zoom');
+for (const link of document.querySelectorAll('figure a, details a:not(.guide)')) {
+  link.addEventListener('click', event => {
+    if (event.ctrlKey || event.shiftKey || event.metaKey || !zoom.showModal) return;
+    event.preventDefault();
+    const capture = link.querySelector('img');
+    const enlarged = zoom.querySelector('img');
+    enlarged.src = capture.src;
+    enlarged.alt = capture.alt;
+    enlarged.width = capture.naturalWidth * (link.closest('figure, #author') ? 2 : 1);
+    document.getElementById('caption').textContent = capture.alt;
+    zoom.showModal();
+    zoom.scrollTop = 0;
+  });
+}
+zoom.addEventListener('click', event => {
+  if (event.target === zoom || event.target.tagName === 'IMG') zoom.close();
+});
+
+// Each pair occupies two 84 px square windows in the native contact sheet.
+const asset = document.getElementById('asset');
+const panels = document.querySelectorAll('#art svg');
+const iconNames = ['','Agenda','Alert','APRS','Area Cleared','Base Camp','Bluetooth','Calculator',
+  'Chat','Contacts','Extensions','FM Radio','FSK','Geocaching','Good Find','Map','GPS',
+  'USB Disk','Logo','LoRa','Message','Music','Network','OneSeg TV','Protocol Probe',
+  'Rally Point','RF','Location','Route','Sky Plot','Setting','Shutdown','Emergency SOS',
+  'SSTV','Team','Team status','Tracker','Tracker status','Walkie Monitor','Walkie Talkie','Wi-Fi'];
+const iconSets = [
+  ['Applications',174,[15,8,9,34,29,22,30,36,39,10,24,33,17,13,7,21,1,31]],
+  ['Other assets',786,[4,5,14,25,32,3,11,23,26]],
+  ['Indicators',1122,[6,12,16,19,20,28,35,37,38,40,2,27]]
+];
+for (const [label, top, slots] of iconSets) {
+  const group = document.createElement('optgroup');
+  group.label = label;
+  slots.forEach((id, index) => {
+    const option = new Option('#' + String(id).padStart(2,'0') + '  ' + iconNames[id], id);
+    option.dataset.x = 246 + 416 * (index % 3);
+    option.dataset.y = top + 92 * Math.floor(index / 3);
+    group.append(option);
+  });
+  asset.append(group);
+}
+function showAsset() {
+  const {x,y} = asset.selectedOptions[0].dataset;
+  panels.forEach((panel,i) => panel.setAttribute('viewBox', [Number(x)+93*i,y,84,84].join(' ')));
+  const id = Number(asset.value);
+  const dimensions = {2:[32,32],4:[48,41],12:[34,24],19:[40,24]};
+  const iconSize = dimensions[id] || ([5,14,25,32].includes(id) ? [48,48] :
+    iconSets[2][2].includes(id) ? [24,24] : [64,64]);
+  document.getElementById('size').textContent = iconSize.join(' × ') + ' px';
+  document.getElementById('issue').hidden = id !== 3;
+}
+asset.addEventListener('change',showAsset);
+showAsset();
+</script>
+</html>

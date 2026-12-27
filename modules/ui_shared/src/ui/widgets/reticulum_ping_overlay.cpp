@@ -83,6 +83,8 @@ int waiting_progress(std::uint32_t elapsed_ms)
     return kInitialProgress + static_cast<int>((span * bounded) / kProgressHorizonMs);
 }
 
+void schedule_result_dismiss();
+
 void timer_cb(lv_timer_t* timer)
 {
     if (s_timer_purpose == TimerPurpose::AwaitResult)
@@ -98,16 +100,8 @@ void timer_cb(lv_timer_t* timer)
         const std::uint32_t elapsed_ms = sys::millis_now() - s_wait_started_ms;
         if (elapsed_ms >= kFallbackTimeoutMs)
         {
-            s_timer = nullptr;
-            s_timer_purpose = TimerPurpose::None;
-            lv_timer_del(timer);
             publish_result("No response", "Timeout after 30 s", 100);
-            s_timer_purpose = TimerPurpose::DismissResult;
-            s_timer = lv_timer_create(timer_cb, kResultHoldMs, nullptr);
-            if (s_timer)
-            {
-                lv_timer_set_repeat_count(s_timer, 1);
-            }
+            schedule_result_dismiss();
             return;
         }
 
@@ -133,20 +127,17 @@ void timer_cb(lv_timer_t* timer)
     }
 }
 
-void schedule_timer(TimerPurpose purpose, std::uint32_t delay_ms)
-{
-    stop_timer();
-    s_timer_purpose = purpose;
-    s_timer = lv_timer_create(timer_cb, delay_ms, nullptr);
-    if (s_timer)
-    {
-        lv_timer_set_repeat_count(s_timer, 1);
-    }
-}
-
 void schedule_result_dismiss()
 {
-    schedule_timer(TimerPurpose::DismissResult, kResultHoldMs);
+    if (!s_timer)
+    {
+        dismiss();
+        return;
+    }
+    s_timer_purpose = TimerPurpose::DismissResult;
+    lv_timer_set_period(s_timer, kResultHoldMs);
+    lv_timer_set_repeat_count(s_timer, 1);
+    lv_timer_reset(s_timer);
 }
 
 void schedule_wait_progress()
@@ -157,6 +148,10 @@ void schedule_wait_progress()
     if (s_timer)
     {
         lv_timer_set_repeat_count(s_timer, -1);
+    }
+    else
+    {
+        dismiss();
     }
 }
 

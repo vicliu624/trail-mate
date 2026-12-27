@@ -171,7 +171,7 @@ void callInput(lv_event_t* event)
     {
         const bool focus = code == LV_EVENT_FOCUSED;
         lv_obj_set_style_bg_color(button, focus ? lv_color_black() : lv_color_white(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(lv_obj_get_child(button, 0), focus ? lv_color_white() : lv_color_black(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(static_cast<lv_obj_t*>(lv_obj_get_user_data(button)), focus ? lv_color_white() : lv_color_black(), LV_PART_MAIN);
         return;
     }
     if (code == LV_EVENT_KEY)
@@ -200,6 +200,7 @@ lv_obj_t* callButton(const char* text, int x)
     lv_obj_set_style_radius(button, 9, LV_PART_MAIN);
     lv_obj_set_style_outline_width(button, 0, LV_STATE_FOCUS_KEY);
     lv_obj_t* label = detail::createText(button, 68, LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_user_data(button, label);
     detail::setText(label, text);
     lv_obj_center(label);
     lv_obj_add_event_cb(button, callInput, LV_EVENT_ALL, nullptr);
@@ -282,12 +283,12 @@ void updateCall()
         lv_group_focus_obj(popup.answer);
     }
     const bool block = popup.prompt == Prompt::Block;
-    detail::setText(lv_obj_get_child(popup.answer, 0), block ? "Cancel" : incoming     ? "Answer"
-                                                                      : snapshot.muted ? "Unmute"
-                                                                                       : "Mute");
-    detail::setText(lv_obj_get_child(popup.action, 0), block ? "Block" : "Reject");
-    detail::setText(lv_obj_get_child(popup.end, 0), taking ? "End" : incoming ? (block ? "Reject" : "Block")
-                                                                              : "Hang up");
+    detail::setText(static_cast<lv_obj_t*>(lv_obj_get_user_data(popup.answer)), block ? "Cancel" : incoming     ? "Answer"
+                                                                                               : snapshot.muted ? "Unmute"
+                                                                                                                : "Mute");
+    detail::setText(static_cast<lv_obj_t*>(lv_obj_get_user_data(popup.action)), block ? "Block" : "Reject");
+    detail::setText(static_cast<lv_obj_t*>(lv_obj_get_user_data(popup.end)), taking ? "End" : incoming ? (block ? "Reject" : "Block")
+                                                                                                       : "Hang up");
     detail::setText(popup.indicators, taking ? "Voicemail" : snapshot.muted ? "Muted"
                                                                             : "");
     detail::setText(popup.caller, snapshot.incoming_number[0] ? snapshot.incoming_number : "Private number");

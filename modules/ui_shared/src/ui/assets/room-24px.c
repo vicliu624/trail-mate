@@ -20,6 +20,7 @@
 #define LV_ATTRIBUTE_IMAGE_ROOM_24PX
 #endif
 
+#if !defined(TRAIL_MATE_THEME_RUNTIME)
 const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_ROOM_24PX uint8_t room_24px_map[] = {
     0x00,
     0x00,
@@ -1752,6 +1753,8 @@ const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_ROOM_24
     0x00,
 };
 
+#endif
+
 const lv_image_dsc_t room_24px = {
     .header.magic = LV_IMAGE_HEADER_MAGIC,
     .header.cf = LV_COLOR_FORMAT_RGB565A8,
@@ -1759,6 +1762,10 @@ const lv_image_dsc_t room_24px = {
     .header.w = 24,
     .header.h = 24,
     .header.stride = 48,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    .header.reserved_2 = 0x5400u + 27u,
+#else
     .data_size = sizeof(room_24px_map),
     .data = room_24px_map,
+#endif
 };

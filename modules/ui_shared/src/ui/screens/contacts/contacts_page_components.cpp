@@ -4,24 +4,17 @@
  */
 
 #include "ui/screens/contacts/contacts_page_components.h"
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "chat/domain/reticulum_group_name.h"
 #include "chat/domain/reticulum_identity.h"
 #include "chat/infra/mesh_protocol_utils.h"
-#include "chat/infra/meshtastic/mt_radio_config.h"
 #include "chat/infra/reticulum/reticulum_wire.h"
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
-#include "platform/ui/reticulum_group_edit.h"
-#include "platform/ui/reticulum_group_keys.h"
 #include "platform/ui/team_ui_store_runtime.h"
 #include "sys/clock.h"
-#include "team/protocol/team_position.h"
-#include "team/usecase/team_controller.h"
 #include "ui/app_runtime.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/components/floating_search_box.h"
@@ -31,6 +24,9 @@
 #include "ui/localization.h"
 #include "ui/menu/menu_layout.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/contacts_broadcast_source.h"
+#include "ui/presentation_sources/runtime_contacts_commands.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/presentation_sources/team_chat_presentation_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/chat/chat_conversation_components.h"
@@ -45,6 +41,7 @@
 #include "ui/screens/contacts/contacts_state.h"
 #include "ui/screens/contacts/contacts_team_snapshot_source.h"
 #include "ui/screens/node_info/node_info_page_components.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/busy_overlay.h"
 #include "ui/widgets/reticulum_ping_overlay.h"
@@ -243,7 +240,7 @@ static void contacts_handle_page_shortcut(lv_event_t* event);
 static const chat::contacts::PeerDirectoryItem* get_selected_node();
 static const chat::contacts::PeerDirectoryItem* get_selected_reticulum_group();
 static const chat::contacts::PeerDirectoryItem* find_node_by_id(uint32_t node_id);
-struct BroadcastTargetSpec;
+using ::ui::presentation_sources::BroadcastTargetSpec;
 static bool get_selected_broadcast_target(BroadcastTargetSpec* out_spec,
                                           std::string* out_title);
 static void open_add_edit_modal(bool is_edit);
@@ -256,7 +253,7 @@ static void close_node_info_screen();
 static void modal_close(lv_obj_t*& modal_obj);
 static void modal_prepare_group();
 static void modal_restore_group();
-static lv_obj_t* create_modal_root(int width, int height);
+static lv_obj_t* create_modal_root(lv_obj_t*& backdrop, int width, int height);
 static bool is_any_modal_open();
 static void on_add_edit_save_clicked(lv_event_t* e);
 static void on_add_edit_cancel_clicked(lv_event_t* e);
@@ -451,15 +448,6 @@ static bool node_protocol_to_mesh(chat::contacts::NodeProtocolType protocol, cha
     return true;
 }
 
-struct BroadcastTargetSpec
-{
-    chat::MeshProtocol protocol = chat::MeshProtocol::Meshtastic;
-    chat::ChannelId channel = chat::ChannelId::PRIMARY;
-    uint8_t channel_index = 0;
-    bool enabled = false;
-    bool chat_supported = false;
-};
-
 enum class DiscoveryActionCommand : uint8_t
 {
     ScanLocal = 0,
@@ -501,96 +489,25 @@ static const char* broadcast_chat_unavailable_message(const BroadcastTargetSpec&
 
 static size_t get_broadcast_target_count()
 {
-    switch (chat_support::active_mesh_protocol())
-    {
-    case chat::MeshProtocol::Meshtastic:
-        return 8U;
-    case chat::MeshProtocol::MeshCore:
-        return chat::kMeshCoreChannelMaxCount;
-    case chat::MeshProtocol::Reticulum:
-        return 1U;
-    default:
-        return 0U;
-    }
+    return ::ui::presentation_sources::broadcastTargetCount(chat_support::active_mesh_protocol());
 }
 
 static bool get_broadcast_target_spec(int index, BroadcastTargetSpec* out)
 {
-    if (!out || index < 0)
-    {
-        return false;
-    }
-
-    if (chat_support::active_mesh_protocol() == chat::MeshProtocol::Meshtastic)
-    {
-        if (index >= 8)
-        {
-            return false;
-        }
-
-        const auto& cfg = app::appFacade().readConfig();
-        out->protocol = chat::MeshProtocol::Meshtastic;
-        out->channel_index = static_cast<uint8_t>(index);
-        out->channel = (index == 1) ? chat::ChannelId::SECONDARY : chat::ChannelId::PRIMARY;
-        out->enabled = (index == 0) ? cfg.primary_enabled : ((index == 1) ? cfg.secondary_enabled : false);
-        out->chat_supported = out->enabled && (index <= 1);
-        return true;
-    }
-
-    if (chat::infra::isReticulumMeshProtocol(chat_support::active_mesh_protocol()))
-    {
-        if (index != 0)
-        {
-            return false;
-        }
-        out->protocol = chat::MeshProtocol::Reticulum;
-        out->channel = chat::ChannelId::PRIMARY;
-        out->channel_index = 0;
-        out->enabled = true;
-        out->chat_supported = false;
-        return true;
-    }
-
-    if (index >= static_cast<int>(chat::kMeshCoreChannelMaxCount))
-    {
-        return false;
-    }
-    const auto& cfg = app::appFacade().readConfig().meshcore_config;
-    const uint8_t slot = static_cast<uint8_t>(index);
-    const chat::MeshCoreChannelConfig& channel = cfg.meshCoreChannel(slot);
-    const bool has_key =
-        !chat::isAllZeroKeyBytes(channel.key, chat::kMeshCoreChannelKeyLen);
-    out->protocol = chat::MeshProtocol::MeshCore;
-    out->channel = chat::meshCoreChannelIdFromSlot(slot);
-    out->channel_index = slot;
-    out->enabled = (slot == 0) ? true : channel.enabled;
-    out->chat_supported = out->enabled && (slot == 0 || has_key);
-    return true;
+    return out && ::ui::presentation_sources::readBroadcastTarget(index, *out);
 }
 
 static std::string format_broadcast_target_label(const BroadcastTargetSpec& spec)
 {
-    if (spec.protocol == chat::MeshProtocol::Meshtastic)
-    {
-        return chat::meshtastic::channelName(app::appFacade().readConfig().meshtastic_config,
-                                             spec.channel);
-    }
     if (chat::infra::isReticulumMeshProtocol(spec.protocol))
     {
         return ::ui::i18n::tr("Primary Group");
     }
-    const chat::MeshConfig& cfg = app::appFacade().readConfig().meshcore_config;
-    const chat::MeshCoreChannelConfig& channel =
-        cfg.meshCoreChannel(spec.channel_index);
-    const char* name = channel.name[0] != '\0' ? channel.name : nullptr;
+    const char* name = ::ui::presentation_sources::broadcastTargetName(spec);
+    if (name[0]) return name;
     char fallback[16] = {};
-    if (!name)
-    {
-        std::snprintf(fallback, sizeof(fallback), "Slot %u",
-                      static_cast<unsigned>(spec.channel_index));
-        name = fallback;
-    }
-    return name;
+    std::snprintf(fallback, sizeof(fallback), "Slot %u", static_cast<unsigned>(spec.channel_index));
+    return fallback;
 }
 
 static std::string format_broadcast_target_status(const BroadcastTargetSpec& spec)
@@ -607,8 +524,7 @@ static std::string format_broadcast_target_status(const BroadcastTargetSpec& spe
         }
         if (spec.channel_index == 1)
         {
-            return chat::meshtastic::channelName(app::appFacade().readConfig().meshtastic_config,
-                                                 spec.channel);
+            return ::ui::presentation_sources::broadcastTargetName(spec);
         }
         return spec.chat_supported ? ::ui::i18n::tr("Ready") : ::ui::i18n::tr("Slot");
     }
@@ -616,9 +532,6 @@ static std::string format_broadcast_target_status(const BroadcastTargetSpec& spe
     {
         return ::ui::i18n::tr("Group destination");
     }
-    const chat::MeshConfig& cfg = app::appFacade().readConfig().meshcore_config;
-    const chat::MeshCoreChannelConfig& channel =
-        cfg.meshCoreChannel(spec.channel_index);
     if (!spec.enabled)
     {
         return ::ui::i18n::tr("Disabled");
@@ -627,7 +540,7 @@ static std::string format_broadcast_target_status(const BroadcastTargetSpec& spe
     {
         return ::ui::i18n::tr("Public");
     }
-    if (chat::isAllZeroKeyBytes(channel.key, chat::kMeshCoreChannelKeyLen))
+    if (!spec.chat_supported)
     {
         return ::ui::i18n::tr("Key missing");
     }
@@ -1386,7 +1299,7 @@ static void modal_restore_group()
     contacts_input_on_ui_refreshed();
 }
 
-static lv_obj_t* create_modal_root(int width, int height)
+static lv_obj_t* create_modal_root(lv_obj_t*& backdrop, int width, int height)
 {
     lv_obj_t* screen = lv_screen_active();
     lv_coord_t screen_w = lv_obj_get_width(screen);
@@ -1413,17 +1326,26 @@ static lv_obj_t* create_modal_root(int width, int height)
     lv_obj_set_style_pad_all(win, 8, LV_PART_MAIN);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
 
-    return bg;
+    backdrop = bg;
+    return win;
 }
 
 static void modal_close(lv_obj_t*& modal_obj)
 {
     if (modal_obj)
     {
-        lv_obj_del(modal_obj);
+        auto* closing = modal_obj;
         modal_obj = nullptr;
+        lv_obj_del(closing);
     }
     modal_restore_group();
+}
+
+static lv_obj_t* detail_parent(lv_obj_t* parent, lv_obj_t* list)
+{
+    // Card activation passes the list itself. The detail must be its
+    // sibling because the list is hidden for the lifetime of this view.
+    return parent && parent == list ? lv_obj_get_parent(parent) : parent;
 }
 
 static bool is_any_modal_open()
@@ -1770,8 +1692,7 @@ static void open_add_edit_modal(bool is_edit)
     g_contacts_state.modal_node_id = node->node_id;
 
     modal_prepare_group();
-    g_contacts_state.add_edit_modal = create_modal_root(280, 160);
-    lv_obj_t* win = lv_obj_get_child(g_contacts_state.add_edit_modal, 0);
+    lv_obj_t* win = create_modal_root(g_contacts_state.add_edit_modal, 280, 160);
 
     lv_obj_t* title = lv_label_create(win);
     apply_primary_text(title);
@@ -1846,7 +1767,7 @@ static void show_reticulum_group_error(const char* message)
 static bool reticulum_group_storage_ready_for_edit()
 {
     const chat::MeshProtocol protocol = chat::infra::normalizeMeshProtocol(
-        app::configFacade().readConfig().mesh_protocol);
+        chat_support::active_mesh_protocol());
     const bool available = chat::infra::isReticulumMeshProtocol(protocol);
     g_contacts_state.reticulum_group_storage_supported = available;
     g_contacts_state.reticulum_group_storage_ready = available;
@@ -1879,8 +1800,7 @@ static void open_reticulum_group_config_modal()
     }
 
     modal_prepare_group();
-    g_contacts_state.reticulum_group_modal = create_modal_root(280, 210);
-    lv_obj_t* win = lv_obj_get_child(g_contacts_state.reticulum_group_modal, 0);
+    lv_obj_t* win = create_modal_root(g_contacts_state.reticulum_group_modal, 280, 210);
     if (!win)
     {
         modal_close(g_contacts_state.reticulum_group_modal);
@@ -2008,8 +1928,7 @@ static void open_delete_confirm_modal()
     g_contacts_state.modal_node_id = node ? node->node_id : 0;
     g_contacts_state.modal_reticulum_group = group ? group->reticulum_identity : chat::ReticulumPeerIdentity{};
     modal_prepare_group();
-    g_contacts_state.del_confirm_modal = create_modal_root(280, 140);
-    lv_obj_t* win = lv_obj_get_child(g_contacts_state.del_confirm_modal, 0);
+    lv_obj_t* win = create_modal_root(g_contacts_state.del_confirm_modal, 280, 140);
 
     const std::string delete_name = group ? std::string(group->long_name) : node_display_name_for_contacts(*node);
     const std::string msg = group
@@ -2180,6 +2099,7 @@ static void reticulum_node_info_back_requested(void*)
 static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryItem& node,
                                             lv_obj_t* parent)
 {
+    parent = detail_parent(parent, g_contacts_state.root);
     if (!parent)
     {
         return;
@@ -2194,6 +2114,12 @@ static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryI
     lv_obj_set_pos(root, 0, 0);
     lv_obj_add_flag(root, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Contact);
+    if (!plan.native())
+    {
+        if (plan.reverse()) lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN_REVERSE);
+        lv_obj_set_style_pad_row(root, plan.gap(), 0);
+    }
     lv_obj_set_style_bg_color(root, lv_color_hex(0xF6E6C6), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);
@@ -2364,6 +2290,19 @@ static void open_node_info_screen_for_node(uint32_t node_id)
 
     node_info::ui::NodeInfoWidgets widgets = node_info::ui::create(parent);
     g_contacts_state.node_info_root = widgets.root;
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Contact);
+    if (!plan.native() && widgets.header && widgets.content)
+    {
+        // The map viewport owns the inside of the detail view. Only move
+        // its host and the identity bar before the node data is projected.
+        lv_obj_update_layout(widgets.root);
+        const auto height = lv_obj_get_height(widgets.root);
+        const auto bar = lv_obj_get_height(widgets.header);
+        lv_obj_set_y(widgets.header, plan.reverse() ? height - bar : 0);
+        lv_obj_set_y(widgets.content, plan.reverse() ? 0 : bar + plan.gap());
+        lv_obj_set_height(widgets.content, height - bar - plan.gap());
+        lv_obj_update_layout(widgets.root);
+    }
     CONTACTS_NODE_INFO_LOG("node_info created root=%p header=%p content=%p back_btn=%p\n",
                            widgets.root,
                            widgets.header,
@@ -2708,7 +2647,7 @@ static void on_team_conversation_back(void* /*user_data*/)
     lv_group_remove_all_objs(s_conv_group);
     set_default_group(s_conv_group);
 
-    const chat::MeshProtocol protocol = app::appFacade().readConfig().mesh_protocol;
+    const chat::MeshProtocol protocol = chat_support::active_mesh_protocol();
     chat::ConversationId conv(chat::ChannelId::PRIMARY, 0, protocol);
     g_contacts_state.conversation_screen = new chat::ui::ChatConversationScreen(parent, conv);
     g_contacts_state.conversation_screen->setActionCallback(on_team_conversation_action, nullptr);
@@ -2783,93 +2722,12 @@ static void send_team_position()
     {
         return;
     }
-    app::IAppFacade& app_ctx = app::appFacade();
-    team::TeamController* controller = app_ctx.getTeamController();
-    if (!controller)
-    {
-        return;
-    }
-
-    ::gps::GpsState gps_state = platform::ui::gps::get_data();
-    if (!gps_state.valid)
-    {
+    using ::ui::presentation_sources::PositionSendResult;
+    const auto result = ::ui::presentation_sources::shareTeamPosition(team_snapshot.team_id, current_timestamp_seconds);
+    if (result == PositionSendResult::NoFix)
         CONTACTS_LOG("[Contacts] team position: no gps fix\n");
-        return;
-    }
-
-    int32_t lat_e7 = static_cast<int32_t>(gps_state.lat * 1e7);
-    int32_t lon_e7 = static_cast<int32_t>(gps_state.lng * 1e7);
-    uint32_t ts = current_timestamp_seconds();
-
-    team::proto::TeamPositionMessage pos{};
-    pos.lat_e7 = lat_e7;
-    pos.lon_e7 = lon_e7;
-    pos.ts = ts;
-    if (gps_state.has_alt)
-    {
-        double alt = gps_state.alt_m;
-        if (alt > 32767.0) alt = 32767.0;
-        else if (alt < -32768.0) alt = -32768.0;
-        pos.alt_m = static_cast<int16_t>(lround(alt));
-        pos.flags |= team::proto::kTeamPosHasAltitude;
-    }
-    if (gps_state.has_speed)
-    {
-        double dmps = gps_state.speed_mps * 10.0;
-        if (dmps < 0.0) dmps = 0.0;
-        if (dmps > 65535.0) dmps = 65535.0;
-        pos.speed_dmps = static_cast<uint16_t>(lround(dmps));
-        pos.flags |= team::proto::kTeamPosHasSpeed;
-    }
-    if (gps_state.has_course)
-    {
-        double course = gps_state.course_deg;
-        if (course < 0.0) course = 0.0;
-        uint32_t cdeg = static_cast<uint32_t>(lround(course * 100.0));
-        if (cdeg >= 36000U) cdeg = 35999U;
-        pos.course_cdeg = static_cast<uint16_t>(cdeg);
-        pos.flags |= team::proto::kTeamPosHasCourse;
-    }
-    if (gps_state.satellites > 0)
-    {
-        pos.sats_in_view = gps_state.satellites;
-        pos.flags |= team::proto::kTeamPosHasSatellites;
-    }
-
-    std::vector<uint8_t> payload;
-    if (!team::proto::encodeTeamPositionMessage(pos, payload))
-    {
+    else if (result == PositionSendResult::EncodingFailed)
         CONTACTS_LOG("[Contacts] team position: encode fail\n");
-        return;
-    }
-
-    bool ok = controller->onPosition(payload, chat::ChannelId::PRIMARY);
-    if (ok)
-    {
-        int16_t alt_m = gps_state.has_alt
-                            ? static_cast<int16_t>(lround(gps_state.alt_m))
-                            : 0;
-        if (gps_state.has_alt)
-        {
-            if (gps_state.alt_m > 32767.0) alt_m = 32767;
-            else if (gps_state.alt_m < -32768.0) alt_m = -32768;
-        }
-        uint16_t speed_dmps = 0;
-        if (gps_state.has_speed)
-        {
-            double dmps = gps_state.speed_mps * 10.0;
-            if (dmps < 0.0) dmps = 0.0;
-            if (dmps > 65535.0) dmps = 65535.0;
-            speed_dmps = static_cast<uint16_t>(lround(dmps));
-        }
-        team::ui::team_ui_posring_append(team_snapshot.team_id,
-                                         0,
-                                         lat_e7,
-                                         lon_e7,
-                                         alt_m,
-                                         speed_dmps,
-                                         ts);
-    }
 }
 
 static void on_add_edit_save_clicked(lv_event_t* /*e*/)
@@ -3046,76 +2904,26 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
         return;
     }
 
-    app::AppConfigEdit edit = app::configFacade().beginConfigEdit();
-    if (!edit)
+    using ::ui::presentation_sources::GroupCommandResult;
+    const auto result = ::ui::presentation_sources::saveContactGroup(
+        identity, name, lv_textarea_get_text(g_contacts_state.reticulum_group_key_textarea));
+    switch (result)
     {
-        show_reticulum_group_error("Configuration busy");
-        return;
+    case GroupCommandResult::Busy:
+        return show_reticulum_group_error("Configuration busy");
+    case GroupCommandResult::RecoveryPending:
+        return show_reticulum_group_error("Group recovery pending; check storage");
+    case GroupCommandResult::Full:
+        return show_reticulum_group_error("Group list full");
+    case GroupCommandResult::InvalidKey:
+        return show_reticulum_group_error("Key needs 64 or 128 hex digits");
+    case GroupCommandResult::MissingKey:
+        return show_reticulum_group_error("Shared key required");
+    case GroupCommandResult::StorageError:
+        return show_reticulum_group_error("Cannot save Reticulum group");
+    case GroupCommandResult::Saved:
+        break;
     }
-    namespace group_edits = ::platform::ui::reticulum_group_edits;
-    if (!group_edits::recover(edit))
-    {
-        show_reticulum_group_error("Group recovery pending; check storage");
-        return;
-    }
-    auto& groups = edit.config().reticulumConfig().reticulum_groups;
-
-    int free_slot = -1;
-    int existing_slot = -1;
-    for (std::size_t index = 0; index < chat::kReticulumGroupDestinationMaxCount; ++index)
-    {
-        auto& group = groups[index];
-        if (chat::hasReticulumDestinationIdentity(group.identity) &&
-            chat::sameReticulumDestinationHash(group.identity, identity))
-        {
-            existing_slot = static_cast<int>(index);
-        }
-        if (free_slot < 0 && !chat::hasReticulumDestinationIdentity(group.identity))
-        {
-            free_slot = static_cast<int>(index);
-        }
-    }
-
-    if (existing_slot >= 0) free_slot = existing_slot;
-    if (free_slot < 0)
-    {
-        show_reticulum_group_error("Group list full");
-        return;
-    }
-
-    namespace group_keys = ::platform::ui::reticulum_group_keys;
-    group_keys::Secret key;
-    const char* key_text = lv_textarea_get_text(g_contacts_state.reticulum_group_key_textarea);
-    if (key_text && key_text[0])
-    {
-        if (!group_keys::parseHex(key_text, key))
-        {
-            show_reticulum_group_error("Key needs 64 or 128 hex digits");
-            return;
-        }
-    }
-    else if (group_keys::load(identity.destination_hash, key) != group_keys::Result::Ok)
-    {
-        show_reticulum_group_error("Shared key required");
-        return;
-    }
-
-    chat::ReticulumGroupDestinationConfig group{};
-    group.enabled = true;
-    std::snprintf(group.name, sizeof(group.name), "%s", name);
-    group.identity = identity;
-
-    const auto saved = group_edits::GroupEditJournal::commit(edit,
-                                                             static_cast<std::size_t>(free_slot), group, &key);
-    if (saved != group_edits::Result::Ok)
-    {
-        show_reticulum_group_error(saved == group_edits::Result::Uncertain
-                                       ? "Group recovery pending; check storage"
-                                       : "Cannot save Reticulum group");
-        return;
-    }
-    edit.finishPersisted();
-    app::configFacade().applyMeshConfig();
 
     g_contacts_state.reticulum_group_name_textarea = nullptr;
     g_contacts_state.reticulum_group_destination_textarea = nullptr;
@@ -3149,35 +2957,17 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
 {
     if (chat::hasReticulumDestinationIdentity(g_contacts_state.modal_reticulum_group))
     {
-        auto edit = app::configFacade().beginConfigEdit();
-        if (!edit)
+        using ::ui::presentation_sources::GroupCommandResult;
+        const auto result = ::ui::presentation_sources::removeContactGroup(
+            g_contacts_state.modal_reticulum_group);
+        if (result != GroupCommandResult::Saved)
         {
-            ::ui::feedback::show_notice("Configuration busy", 1800);
+            const char* reason = result == GroupCommandResult::Busy              ? "Configuration busy"
+                                 : result == GroupCommandResult::RecoveryPending ? "Group recovery pending; check storage"
+                                                                                 : "Cannot remove Reticulum group";
+            ::ui::feedback::show_notice(reason, 1800);
             return;
         }
-        namespace group_edits = ::platform::ui::reticulum_group_edits;
-        if (!group_edits::recover(edit))
-        {
-            ::ui::feedback::show_notice("Group recovery pending; check storage", 1800);
-            return;
-        }
-        auto& groups = edit.config().reticulumConfig().reticulum_groups;
-        for (std::size_t slot = 0; slot < chat::kReticulumGroupDestinationMaxCount; ++slot)
-        {
-            const auto& group = groups[slot];
-            if (chat::sameReticulumDestinationHash(group.identity, g_contacts_state.modal_reticulum_group))
-            {
-                const chat::ReticulumGroupDestinationConfig removed{};
-                if (group_edits::GroupEditJournal::commit(edit, slot, removed, nullptr) != group_edits::Result::Ok)
-                {
-                    ::ui::feedback::show_notice("Cannot remove Reticulum group", 1800);
-                    return;
-                }
-                break;
-            }
-        }
-        edit.finishPersisted();
-        app::configFacade().applyMeshConfig();
         g_contacts_state.modal_reticulum_group = {};
         modal_close(g_contacts_state.del_confirm_modal);
         g_contacts_state.selected_index = -1;
@@ -3186,7 +2976,8 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
         contacts_focus_to_list();
         return;
     }
-    chat::ReticulumPeerIdentity reticulum_identity{};
+    // Removing the contact may invalidate the node. Only its address is needed afterwards.
+    uint8_t removed_address[rtdir::kReticulumHashSize]{};
     bool reticulum_contact = false;
     if (const auto* node = find_node_by_id(g_contacts_state.modal_node_id))
     {
@@ -3195,7 +2986,7 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
             chat::hasReticulumDestinationIdentity(node->reticulum_identity);
         if (reticulum_contact)
         {
-            reticulum_identity = node->reticulum_identity;
+            std::memcpy(removed_address, node->reticulum_identity.destination_hash, sizeof(removed_address));
         }
     }
 
@@ -3208,7 +2999,7 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
     if (reticulum_contact)
     {
         const auto favorite_status =
-            rtdir::set_lxmf_address_favorite_now(reticulum_identity.destination_hash, false);
+            rtdir::set_lxmf_address_favorite_now(removed_address, false);
         if (favorite_status.sd_present && !favorite_status.saved)
         {
             std::printf("[Contacts][RT] favorite_clear failed message=%s detail=%s\n",
@@ -3285,10 +3076,7 @@ static const char* discovery_failure_message(chat::MeshOperationFailure failure,
 
 static size_t nearby_peer_count()
 {
-    std::vector<chat::contacts::PeerBrowseEntry> entries;
-    auto& service = app::messagingFacade().getContactService();
-    if (!service.browsePeers(chat::MeshPeerDirectoryView::Nearby, "", entries).succeeded()) return 0;
-    return entries.size();
+    return ::ui::presentation_sources::nearbyPeerCount();
 }
 
 static void execute_discovery_command(uint8_t command_index)
@@ -3759,8 +3547,7 @@ static void open_action_menu_modal()
     }
 
     modal_prepare_group();
-    g_contacts_state.action_menu_modal = create_modal_root(190, modal_h);
-    lv_obj_t* win = lv_obj_get_child(g_contacts_state.action_menu_modal, 0);
+    lv_obj_t* win = create_modal_root(g_contacts_state.action_menu_modal, 190, modal_h);
     if (!win)
     {
         modal_close(g_contacts_state.action_menu_modal);
@@ -3989,7 +3776,7 @@ static void refresh_node_card_ui()
         state.prev_btn = state.next_btn = state.back_btn = nullptr;
         const auto view = card_view::create(state.list_panel, ::ui::page_profile::resolve_body_font(),
                                             ::ui::page_profile::resolve_caption_font(), ::ui::page_profile::resolve_title_font(),
-                                            state.bottom_container);
+                                            state.bottom_container, ::ui::i18n::set_label_text);
         auto* card = view.root;
         state.node_card = view.root;
         state.card_name = view.name;
@@ -4004,14 +3791,9 @@ static void refresh_node_card_ui()
         state.card_details_btn = details;
         for (auto* button : {state.prev_btn, state.next_btn, details})
         {
-            lv_obj_set_parent(button, state.bottom_container);
             ::ui::components::bottom_bar::style_button(button);
             lv_obj_set_size(button, 48, ::ui::components::bottom_bar::kButtonHeight);
         }
-        lv_obj_set_height(lv_obj_get_parent(view.counter), LV_SIZE_CONTENT);
-        ::ui::i18n::set_label_text(lv_obj_get_child(state.prev_btn, 0), "Prev");
-        ::ui::i18n::set_label_text(lv_obj_get_child(state.next_btn, 0), "Next");
-        ::ui::i18n::set_label_text(lv_obj_get_child(details, 0), "Info");
         lv_obj_set_user_data(card, nullptr);
         lv_obj_add_event_cb(card, on_card_actions, LV_EVENT_CLICKED, nullptr);
         lv_obj_add_event_cb(card, on_card_navigation, LV_EVENT_KEY, nullptr);

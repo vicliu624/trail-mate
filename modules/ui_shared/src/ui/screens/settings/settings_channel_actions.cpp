@@ -1,8 +1,14 @@
 #include "ui/screens/settings/settings_channel_actions.h"
 
+#include "app/app_facade_access.h"
 #include "chat/domain/chat_types.h"
+#include "platform/ui/settings_store.h"
+#include "ui/presentation_sources/runtime_settings_source.h"
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
+#include <type_traits>
 
 #if defined(ESP_PLATFORM)
 #include "esp_random.h"
@@ -341,4 +347,270 @@ bool generate_meshcore_channel_key(app::AppConfig& config, SettingsData& setting
     return true;
 }
 
+// Keep the clear path's register spills out of both key generation paths.
+[[gnu::noinline]] static void reset_meshcore_channel(app::AppConfig& config, SettingsData& fields)
+{
+    const auto slot = chat::normalizeMeshCoreChannelSlot(static_cast<uint8_t>(fields.mc_channel_slot));
+    auto& mesh = config.meshcore_config;
+    auto& entry = mesh.meshCoreChannel(slot);
+    entry.enabled = slot == 0;
+    std::memset(entry.name, 0, sizeof(entry.name));
+    std::memset(entry.key, 0, sizeof(entry.key));
+    if (slot == 0)
+    {
+        copy_bounded(entry.name, sizeof(entry.name), "Public");
+    }
+    mesh.meshcore_channel_slot = slot;
+    mesh.syncMeshCoreLegacyChannelMirror();
+    sync_meshcore_channel_fields(config, fields);
+}
+
 } // namespace settings::ui::channel
+
+namespace ui::presentation_sources
+{
+UiActionResult RuntimeSettingsActionSink::resetMesh(::settings::ui::SettingsData& fields)
+{
+    auto& facade = app::configFacade();
+    auto edit = facade.beginConfigEdit();
+    if (!edit) return UiActionResult::fail(UiActionFailure::NotReady);
+    auto& config = edit.config();
+    // Reconstruct in the edit buffer to avoid a task-stack MeshConfig temporary.
+    static_assert(std::is_trivially_destructible_v<chat::MeshConfig>);
+    ::new (&config.meshtastic_config) chat::MeshConfig();
+    config.meshtastic_config.region = app::AppConfig::kDefaultRegionCode;
+    config.applyMeshtasticMqttFactoryDefaults();
+    ::new (&config.meshcore_config) chat::MeshConfig();
+    config.applyMeshCoreFactoryDefaults();
+    ::new (&config.reticulumConfig()) chat::MeshConfig();
+    config.applyReticulumFactoryDefaults();
+    config.meshcore_config.resetMeshCoreChannels();
+    edit.commit(app::AppConfigChangeSet::mesh());
+    facade.applyMeshConfig();
+
+    const auto& saved = facade.readConfig();
+    fields.chat_protocol = static_cast<int>(saved.mesh_protocol);
+    fields.chat_region = saved.meshtastic_config.region;
+    fields.chat_channel = 0;
+    fields.chat_psk[0] = '\0';
+    ::settings::ui::channel::sync_meshtastic_channel_fields(saved, fields);
+    fields.net_use_preset = saved.meshtastic_config.use_preset;
+    fields.net_modem_preset = saved.meshtastic_config.modem_preset;
+    fields.net_tx_power = saved.activeMeshConfig().tx_power;
+    fields.net_hop_limit = saved.meshtastic_config.hop_limit;
+    const chat::MeshConfig& active_cfg = saved.activeMeshConfig();
+    fields.net_tx_enabled = active_cfg.tx_enabled;
+    fields.net_relay = saved.meshtastic_config.enable_relay;
+    fields.net_duty_cycle = true;
+    fields.net_channel_util = 0;
+    fields.rt_bearer_policy =
+        static_cast<int>(saved.reticulumConfig().reticulum_interface_policy);
+    fields.rt_lora_enabled = saved.reticulumConfig().reticulum_lora_enabled;
+    fields.rt_wifi_gateway_enabled =
+        saved.reticulumConfig().reticulum_wifi_gateway_enabled;
+    fields.rt_wifi_auto_connect =
+        saved.reticulumConfig().reticulum_wifi_auto_connect;
+    fields.rt_anonymous_peer =
+        saved.reticulumConfig().reticulum_anonymous_peer;
+    fields.rt_location_requests =
+        saved.reticulumConfig().reticulum_allow_location_requests;
+    fields.mt_mqtt_enabled = saved.meshtastic_mqtt_enabled;
+    fields.mt_mqtt_uplink = saved.meshtastic_mqtt_uplink_enabled;
+    fields.mt_mqtt_downlink = saved.meshtastic_mqtt_downlink_enabled;
+    ::settings::ui::channel::copy_bounded(fields.mt_mqtt_host,
+                                          sizeof(fields.mt_mqtt_host),
+                                          saved.meshtastic_mqtt_host);
+    std::snprintf(fields.mt_mqtt_port,
+                  sizeof(fields.mt_mqtt_port),
+                  "%u",
+                  static_cast<unsigned>(saved.meshtastic_mqtt_port));
+    ::settings::ui::channel::copy_bounded(fields.mt_mqtt_root,
+                                          sizeof(fields.mt_mqtt_root),
+                                          saved.meshtastic_mqtt_root);
+    ::settings::ui::channel::copy_bounded(fields.mt_mqtt_user,
+                                          sizeof(fields.mt_mqtt_user),
+                                          saved.meshtastic_mqtt_username);
+    ::settings::ui::channel::copy_bounded(fields.mt_mqtt_pass,
+                                          sizeof(fields.mt_mqtt_pass),
+                                          saved.meshtastic_mqtt_password);
+    fields.mc_region_preset = saved.meshcore_config.meshcore_region_preset;
+
+    static const char* kResetKeys[] = {
+        "mesh_protocol",
+        "chat_channel",
+        "chat_psk",
+        "mt_primary_enabled",
+        "mt_primary_name",
+        "mt_primary_key",
+        "mt_primary_uplink",
+        "mt_primary_downlink",
+        "mt_secondary_enabled",
+        "mt_secondary_name",
+        "mt_secondary_key",
+        "mt_secondary_uplink",
+        "mt_secondary_downlink",
+        "mt_mqtt_enabled",
+        "mt_mqtt_uplink",
+        "mt_mqtt_downlink",
+        "mt_mqtt_host",
+        "mt_mqtt_port",
+        "mt_mqtt_root",
+        "mt_mqtt_user",
+        "mt_mqtt_pass",
+        "mc_channel_name",
+        "mc_channel_key",
+        "mc_channel_clear",
+        "mc_mqtt_enabled",
+        "mc_mqtt_uplink",
+        "mc_mqtt_downlink",
+        "mc_mqtt_host",
+        "mc_mqtt_port",
+        "mc_mqtt_root",
+        "mc_mqtt_user",
+        "mc_mqtt_pass",
+        "mc_ch_name",
+        "mc_ch_key",
+        "net_preset",
+        "net_use_preset",
+        "net_bw",
+        "net_sf",
+        "net_cr",
+        "net_tx_power",
+        "net_hop_limit",
+        "net_tx_enabled",
+        "net_channel_num",
+        "net_freq_offset",
+        "net_relay",
+        "net_duty_cycle",
+        "net_util",
+        "mc_freq",
+        "mc_bw",
+        "mc_sf",
+        "mc_cr",
+        "mc_tx_power",
+        "mc_tx",
+        "mc_repeat",
+        "mc_rx_delay",
+        "mc_airtime",
+        "mc_flood_max",
+        "mc_multi_acks",
+        "mc_send_prof",
+        "mc_fwd_prof",
+        "mc_channel_slot",
+        "mc_channel_enabled",
+        "mc_ch_slot",
+        "rt_bearer",
+        "rt_lora_enabled",
+        "rt_wifi_gateway",
+        "rt_wifi_host",
+        "rt_wifi_port",
+        "rt_wifi_auto",
+        "rt_anonymous_peer",
+    };
+    ::platform::ui::settings_store::remove_keys("settings", kResetKeys, sizeof(kResetKeys) / sizeof(kResetKeys[0]));
+
+    return UiActionResult::success();
+}
+
+UiActionResult RuntimeSettingsActionSink::applyChannelText(::settings::ui::SettingId id, const char* text,
+                                                           ::settings::ui::SettingsData& fields)
+{
+    using ::settings::ui::SettingId;
+    namespace channel = ::settings::ui::channel;
+    const bool common = id == SettingId::ChatPsk;
+    const bool primary = id == SettingId::MtPrimaryName || id == SettingId::MtPrimaryKey;
+    const bool core = id == SettingId::McChannelName || id == SettingId::McChannelKey;
+    if (!common && !primary && !core && id != SettingId::MtSecondaryName && id != SettingId::MtSecondaryKey)
+        return UiActionResult::fail(UiActionFailure::Unsupported);
+    if (!text) return UiActionResult::fail(UiActionFailure::InvalidInput);
+
+    auto& facade = app::configFacade();
+    auto edit = facade.beginConfigEdit();
+    if (!edit) return UiActionResult::fail(UiActionFailure::NotReady);
+    auto& config = edit.config();
+    if (core || (common && config.mesh_protocol == chat::MeshProtocol::MeshCore))
+    {
+        auto& mesh = config.meshcore_config;
+        const auto slot = chat::normalizeMeshCoreChannelSlot(
+            common ? mesh.meshcore_channel_slot : static_cast<uint8_t>(fields.mc_channel_slot));
+        auto& entry = mesh.meshCoreChannel(slot);
+        if (id == SettingId::McChannelName)
+        {
+            channel::copy_bounded(entry.name, sizeof(entry.name), text);
+            if (slot && entry.name[0]) entry.enabled = true;
+        }
+        else
+        {
+            uint8_t key[chat::kMeshCoreChannelKeyLen] = {};
+            if (!channel::parse_psk(text, key, sizeof(key)))
+                return UiActionResult::fail(UiActionFailure::InvalidInput);
+            std::memcpy(entry.key, key, sizeof(key));
+            if (slot) entry.enabled = true;
+        }
+        if (!common) mesh.meshcore_channel_slot = slot;
+        mesh.syncMeshCoreLegacyChannelMirror();
+        if (!common) channel::sync_meshcore_channel_fields(config, fields);
+    }
+    else
+    {
+        auto& mesh = config.meshtastic_config;
+        if (id == SettingId::MtPrimaryName)
+            channel::copy_bounded(mesh.primary_channel_name, sizeof(mesh.primary_channel_name), text);
+        else if (id == SettingId::MtSecondaryName)
+            channel::copy_bounded(mesh.secondary_channel_name, sizeof(mesh.secondary_channel_name), text);
+        else if (!channel::parse_meshtastic_key_text(text,
+                                                     primary ? mesh.primary_key : mesh.secondary_key,
+                                                     primary ? sizeof(mesh.primary_key) : sizeof(mesh.secondary_key),
+                                                     primary ? &mesh.primary_key_len : &mesh.secondary_key_len))
+            return UiActionResult::fail(UiActionFailure::InvalidInput);
+    }
+    edit.commit(app::AppConfigChangeSet::channels());
+    facade.applyMeshConfig();
+    return UiActionResult::success();
+}
+
+UiActionResult RuntimeSettingsActionSink::applyChannelAction(::settings::ui::SettingId id,
+                                                             ::settings::ui::SettingsData& fields)
+{
+    using ::settings::ui::SettingId;
+    namespace channel = ::settings::ui::channel;
+    if (id != SettingId::MtPrimaryKeyGenerate && id != SettingId::MtSecondaryKeyGenerate &&
+        id != SettingId::McChannelKeyGenerate && id != SettingId::McChannelClear && id != SettingId::McChannelEnabled)
+    {
+        return UiActionResult::fail(UiActionFailure::Unsupported);
+    }
+    auto& facade = app::configFacade();
+    auto edit = facade.beginConfigEdit();
+    if (!edit)
+    {
+        return UiActionResult::fail(UiActionFailure::NotReady);
+    }
+    auto& config = edit.config();
+    if (id == SettingId::McChannelClear)
+    {
+        channel::reset_meshcore_channel(config, fields);
+    }
+    else if (id == SettingId::McChannelEnabled)
+    {
+        auto& mesh = config.meshcore_config;
+        const auto slot = chat::normalizeMeshCoreChannelSlot(static_cast<uint8_t>(fields.mc_channel_slot));
+        mesh.meshCoreChannel(slot).enabled = !slot || fields.mc_channel_enabled;
+        mesh.meshcore_channel_slot = slot;
+        mesh.syncMeshCoreLegacyChannelMirror();
+        channel::sync_meshcore_channel_fields(config, fields);
+    }
+    else
+    {
+        const bool generated = id == SettingId::McChannelKeyGenerate
+                                   ? channel::generate_meshcore_channel_key(config, fields)
+                                   : channel::generate_meshtastic_channel_key(config, fields, id == SettingId::MtPrimaryKeyGenerate);
+        if (!generated)
+        {
+            return UiActionResult::fail(UiActionFailure::Rejected);
+        }
+    }
+    edit.commit(app::AppConfigChangeSet::channels());
+    facade.applyMeshConfig();
+    return UiActionResult::success();
+}
+} // namespace ui::presentation_sources

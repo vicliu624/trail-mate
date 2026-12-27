@@ -215,7 +215,7 @@ void tick()
     }
     if (root.flow.needsActivation() && main_screen && !popup::visible() &&
         !ui_is_overlay_active() && !ui_is_transition_pending() && !ui_is_interruption_app_active())
-        ui_switch_to_app(&root.app, main_screen);
+        ui_open_app(&root.app);
     root.flow.tick();
     const bool may_present = !root.flow.mapActive() && popup::canPresent() && ui::agenda::page::canPresentReminder();
     // Do not replace the command result until the editor has observed its save.

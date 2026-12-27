@@ -24,6 +24,10 @@ namespace ui::fs
 
 inline bool ensure_flash_storage_ready(bool allow_format_on_fail = false)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    // Protect the factory tree even when a legacy pack requests auto-format.
+    allow_format_on_fail = false;
+#endif
 #if UI_FS_HAS_ARDUINO_FLASH_PACK_STORAGE
     static bool mounted = false;
     static bool mount_attempted = false;

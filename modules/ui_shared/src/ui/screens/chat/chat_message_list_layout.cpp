@@ -10,6 +10,8 @@
 #include "ui/components/page_layout.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/screens/chat/chat_message_list_styles.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
 #include <algorithm>
@@ -225,9 +227,14 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
     lv_obj_set_size(direct, LV_PCT(100), metrics.filter_button_height);
     ::ui::components::page_layout::make_non_scrollable(direct);
     lv_obj_t* direct_label = lv_label_create(direct);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    ::ui::i18n::set_label_text(direct_label, "All");
+#else
     ::ui::i18n::set_label_text(direct_label, "Direct");
+#endif
     style_filter_label(direct_label);
     lv_obj_center(direct_label);
+    chat::ui::message_list::styles::apply_filter_label(direct_label);
 
     lv_obj_t* broadcast = lv_btn_create(panel);
     lv_obj_set_size(broadcast, LV_PCT(100), metrics.filter_button_height);
@@ -236,6 +243,7 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
     ::ui::i18n::set_label_text(broadcast_label, broadcast_filter_text());
     style_filter_label(broadcast_label);
     lv_obj_center(broadcast_label);
+    chat::ui::message_list::styles::apply_filter_label(broadcast_label);
 
     lv_obj_t* team = lv_btn_create(panel);
     lv_obj_set_size(team, LV_PCT(100), metrics.filter_button_height);
@@ -244,6 +252,7 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
     ::ui::i18n::set_label_text(team_label, "Team");
     style_filter_label(team_label);
     lv_obj_center(team_label);
+    chat::ui::message_list::styles::apply_filter_label(team_label);
     lv_obj_add_flag(team, LV_OBJ_FLAG_HIDDEN);
 
     if (direct_btn) *direct_btn = direct;
@@ -290,6 +299,11 @@ MessageItemWidgets create_message_item(lv_obj_t* parent)
         options.header_meta = true;
         options.body_meta = true;
         ::ui::components::info_card::configure_item(w.btn, metrics.list_item_height);
+        // A two-line card must also fit the unread badge at the active font size.
+        if (!::ui::skin::layout(::ui::skin::Route::ChatInbox).native())
+        {
+            lv_obj_set_height(w.btn, LV_SIZE_CONTENT);
+        }
         const auto slots = ::ui::components::info_card::create_content(w.btn, options);
         w.name_label = slots.header_main_label;
         w.time_label = slots.header_meta_label;

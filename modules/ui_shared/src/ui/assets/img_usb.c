@@ -20,6 +20,7 @@
 #define LV_ATTRIBUTE_IMAGE_IMG_USB
 #endif
 
+#if !defined(TRAIL_MATE_THEME_RUNTIME)
 const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_IMG_USB uint8_t img_usb_map[] = {
     0x00,
     0x00,
@@ -12312,6 +12313,8 @@ const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_IMG_USB
     0x00,
 };
 
+#endif
+
 const lv_image_dsc_t img_usb = {
     .header.magic = LV_IMAGE_HEADER_MAGIC,
     .header.cf = LV_COLOR_FORMAT_RGB565A8,
@@ -12319,6 +12322,10 @@ const lv_image_dsc_t img_usb = {
     .header.w = 64,
     .header.h = 64,
     .header.stride = 128,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    .header.reserved_2 = 0x5400u + 17u,
+#else
     .data_size = sizeof(img_usb_map),
     .data = img_usb_map,
+#endif
 };

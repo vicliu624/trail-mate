@@ -72,12 +72,15 @@ void return_from_map(void*)
 }
 void view_map(lv_event_t*)
 {
-    if (!page || page->map_open || !tc::service() || tc::service()->snapshot().phase != tc::Phase::Succeeded) return;
+    if (!page || !page->timer || page->map_open || !tc::service() || tc::service()->snapshot().phase != tc::Phase::Succeeded) return;
     page->map_target = {};
     page->map_target.viewport = {(draft.north + draft.south) * .5, (draft.east + draft.west) * .5, draft.max_zoom};
     ::ui::copyText(page->map_target.label, draft.name.c_str());
     page->map_host.request_exit = [](void*)
-    { lv_async_call_cancel(return_from_map, nullptr); lv_async_call(return_from_map, nullptr); };
+    {
+        if (!page || !page->map_open || !page->timer) return;
+        lv_timer_resume(page->timer);
+        lv_timer_ready(page->timer); };
     page->map_open = true;
     lv_obj_add_flag(page->root, LV_OBJ_FLAG_HIDDEN);
     if (page->timer) lv_timer_pause(page->timer);
@@ -250,6 +253,7 @@ lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t callback)
     lv_obj_set_style_text_color(object, ::ui::theme::text(), 0);
     lv_obj_set_style_bg_color(object, ::ui::theme::accent(), LV_STATE_PRESSED);
     auto* caption = lv_label_create(object);
+    lv_obj_set_user_data(object, caption);
     lv_label_set_text(caption, ::ui::i18n::tr(text));
     lv_obj_center(caption);
     lv_obj_add_event_cb(object, callback, LV_EVENT_CLICKED, nullptr);
@@ -356,8 +360,9 @@ void search_area(lv_event_t*)
     page->search_revision = tc::service()->areaSearch().revision;
     // READY is nested inside the textarea's key event. Keep its target alive
     // until LVGL has finished dispatching that event and the input release.
-    lv_async_call_cancel(render_after_search, nullptr);
-    lv_async_call(render_after_search, nullptr);
+    if (!page->timer) return;
+    lv_timer_set_user_data(page->timer, page.get());
+    lv_timer_ready(page->timer);
 }
 bool collect()
 {
@@ -511,7 +516,7 @@ void progress()
     {
         if (state.busy) lv_obj_add_state(page->new_map, LV_STATE_DISABLED);
         else lv_obj_remove_state(page->new_map, LV_STATE_DISABLED);
-        auto* caption = lv_obj_get_child(page->new_map, 0);
+        auto* caption = static_cast<lv_obj_t*>(lv_obj_get_user_data(page->new_map));
         const char* text = state.phase == tc::Phase::Failed ? "Retry / edit" : "New map";
         if (std::strcmp(lv_label_get_text(caption), text)) lv_label_set_text(caption, text);
     }
@@ -807,8 +812,12 @@ void open(lv_obj_t* parent, void (*closed)(void*), void* context)
     lv_obj_remove_flag(page->root, LV_OBJ_FLAG_SCROLLABLE);
     if (tc::service()->snapshot().phase != tc::Phase::Idle) page->step = kCreation;
     render();
-    page->timer = lv_timer_create([](lv_timer_t*)
+    page->timer = lv_timer_create([](lv_timer_t* timer)
                                   {
+        const bool search = lv_timer_get_user_data(timer) != nullptr;
+        lv_timer_set_user_data(timer, nullptr);
+        if (page && page->map_open) return return_from_map(nullptr);
+        if (search) return render_after_search(nullptr);
         if (!page || !tc::service() || (app_g && lv_group_get_default() != app_g)) return;
         if (page->step == 0 && !page->coordinates_mode)
         {
@@ -830,8 +839,6 @@ void open(lv_obj_t* parent, void (*closed)(void*), void* context)
 void shutdown()
 {
     if (!page) return;
-    lv_async_call_cancel(render_after_search, nullptr);
-    lv_async_call_cancel(return_from_map, nullptr);
     if (page->map_open) ::gps::ui::runtime::exit(page->map_surface);
     if (page->map_surface) lv_obj_del(page->map_surface);
     if (page->timer) lv_timer_del(page->timer);

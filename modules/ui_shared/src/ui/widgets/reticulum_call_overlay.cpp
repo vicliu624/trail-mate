@@ -13,6 +13,8 @@
 #include "ui/callback_app_screen.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/support/app_panel.h"
+#include "ui/theme/layout.h"
 
 #include <cstdio>
 #include <cstring>
@@ -344,6 +346,7 @@ lv_obj_t* create_action_button(lv_obj_t* parent,
                         reinterpret_cast<void*>(static_cast<uintptr_t>(action)));
 
     lv_obj_t* label = lv_label_create(button);
+    lv_obj_set_user_data(button, label);
     set_label(label, text, 0xFFFFFF, body_font());
     lv_obj_center(label);
     if (s_page.group)
@@ -351,16 +354,6 @@ lv_obj_t* create_action_button(lv_obj_t* parent,
         lv_group_add_obj(s_page.group, button);
     }
     return button;
-}
-
-lv_obj_t* app_parent()
-{
-    if (!main_screen || !lv_obj_is_valid(main_screen) ||
-        lv_obj_get_child_count(main_screen) < 2)
-    {
-        return nullptr;
-    }
-    return lv_obj_get_child(main_screen, 1);
 }
 
 void enter_page(lv_obj_t* parent)
@@ -386,7 +379,8 @@ void enter_page(lv_obj_t* parent)
     lv_obj_set_style_pad_all(s_page.root,
                              ::ui::page_profile::current().dense ? 8 : 12,
                              LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_page.root, 8, LV_PART_MAIN);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Call);
+    lv_obj_set_style_pad_row(s_page.root, plan.native() ? 8 : plan.gap(), LV_PART_MAIN);
     lv_obj_add_flag(s_page.root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(s_page.root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_page.root, root_key_cb, LV_EVENT_KEY, nullptr);
@@ -412,6 +406,7 @@ void enter_page(lv_obj_t* parent)
     lv_obj_set_width(s_page.status, LV_PCT(100));
     lv_label_set_long_mode(s_page.status, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(s_page.status, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    if (plan.reverse()) lv_obj_move_to_index(s_page.status, 1);
 
     lv_obj_t* spacer = lv_obj_create(s_page.root);
     lv_obj_remove_style_all(spacer);
@@ -654,19 +649,19 @@ void update_page(const call::Snapshot& snapshot)
     if (active)
     {
         lv_obj_clear_flag(s_page.controls, LV_OBJ_FLAG_HIDDEN);
-        set_label(lv_obj_get_child(s_page.mode_btn, 0),
+        set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.mode_btn)),
                   snapshot.duplex_mode == call::DuplexMode::Full ? "FDX" : "HDX",
                   0xFFFFFF,
                   caption_font());
-        set_label(lv_obj_get_child(s_page.microphone_btn, 0),
+        set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.microphone_btn)),
                   snapshot.microphone_muted ? "Mic off" : "Mic on",
                   0xFFFFFF,
                   caption_font());
-        set_label(lv_obj_get_child(s_page.speaker_btn, 0),
+        set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.speaker_btn)),
                   snapshot.speaker_muted ? "Spk off" : "Spk on",
                   0xFFFFFF,
                   caption_font());
-        set_label(lv_obj_get_child(s_page.ptt_btn, 0),
+        set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.ptt_btn)),
                   snapshot.ptt_pressed ? "TX on" : "PTT",
                   0xFFFFFF,
                   caption_font());
@@ -758,7 +753,7 @@ void update_page(const call::Snapshot& snapshot)
 void release()
 {
     if (!s_page.presented) return;
-    auto* parent = app_parent();
+    auto* parent = ui_app_panel();
     s_page.presented = false;
     ui_dismiss_interruption_app(parent);
 }
@@ -775,7 +770,7 @@ void tick()
 
     if (active && s_page.presented && !page_root_valid())
     {
-        lv_obj_t* parent = app_parent();
+        lv_obj_t* parent = ui_app_panel();
         if (parent)
         {
             s_call_app.exit(parent);
@@ -790,7 +785,7 @@ void tick()
 
     if (active && !s_page.presented)
     {
-        lv_obj_t* parent = app_parent();
+        lv_obj_t* parent = ui_app_panel();
         if (parent && ui_present_interruption_app(&s_call_app, parent))
         {
             s_page.presented = page_root_valid();
@@ -807,7 +802,7 @@ void tick()
 
     if (!active && s_page.presented)
     {
-        lv_obj_t* parent = app_parent();
+        lv_obj_t* parent = ui_app_panel();
         s_page.presented = false;
         ui_dismiss_interruption_app(parent);
         return;

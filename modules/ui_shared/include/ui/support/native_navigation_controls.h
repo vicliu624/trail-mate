@@ -2,6 +2,7 @@
 #include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 namespace ui::support
@@ -36,6 +37,18 @@ struct NativeNavigationControls
         status = replan = reload = automatic = stop = close = nullptr;
         valid_ = false;
     }
+    static void setPathLabel(lv_obj_t* label, const char* key, const char* path, const char* fallback = nullptr)
+    {
+        const char* name = path ? path : "";
+        for (auto* p = name; *p; ++p)
+            if (*p == '/' || *p == '\\') name = p + 1;
+        if (fallback) name = i18n::tr(fallback);
+        const char* prefix = i18n::tr(key);
+        std::string text;
+        text.reserve(std::strlen(prefix) + 2 + std::strlen(name));
+        text.append(prefix).append(": ").append(name);
+        i18n::set_content_label_text_raw(label, text.c_str());
+    }
     void update(const View& view, const char* path)
     {
         if (!status || !lv_obj_is_valid(status)) return;
@@ -49,13 +62,9 @@ struct NativeNavigationControls
         key_ = key;
         valid_ = true;
         planning_ = view.replanning;
-        const std::string full = path ? path : "";
-        const auto slash = full.find_last_of("/\\");
-        const auto name = full.substr(slash == std::string::npos ? 0 : slash + 1);
-        const auto label = std::string(i18n::tr(view.arrived ? "Completed" : view.active ? "Current"
-                                                                                         : "Preview")) +
-                           ": " + name;
-        i18n::set_content_label_text_raw(status, label.c_str());
+        setPathLabel(status, view.arrived ? "Completed" : view.active ? "Current"
+                                                                      : "Preview",
+                     path);
         text(replan, view.replanning ? "Cancel replan" : view.failed ? "Retry replan"
                                                                      : "Replan from here");
         enabled(replan, view.planning_supported && view.session && view.ready && view.storage && !view.arrived);
@@ -74,7 +83,7 @@ struct NativeNavigationControls
   private:
     static void text(lv_obj_t* button, const char* key)
     {
-        if (button) i18n::set_label_text(lv_obj_get_child(button, 0), key);
+        if (button) i18n::set_label_text(static_cast<lv_obj_t*>(lv_obj_get_user_data(button)), key);
     }
     static void enabled(lv_obj_t* object, bool value)
     {

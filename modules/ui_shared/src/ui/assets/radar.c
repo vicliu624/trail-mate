@@ -20,6 +20,7 @@
 #define LV_ATTRIBUTE_IMAGE_RADAR
 #endif
 
+#if !defined(TRAIL_MATE_THEME_RUNTIME)
 const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_RADAR uint8_t radar_map[] = {
     0x00,
     0x00,
@@ -12312,6 +12313,8 @@ const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_RADAR u
     0x00,
 };
 
+#endif
+
 const lv_image_dsc_t radar = {
     .header.magic = LV_IMAGE_HEADER_MAGIC,
     .header.cf = LV_COLOR_FORMAT_RGB565A8,
@@ -12319,6 +12322,10 @@ const lv_image_dsc_t radar = {
     .header.w = 64,
     .header.h = 64,
     .header.stride = 128,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    .header.reserved_2 = 0x5400u + 24u,
+#else
     .data_size = sizeof(radar_map),
     .data = radar_map,
+#endif
 };

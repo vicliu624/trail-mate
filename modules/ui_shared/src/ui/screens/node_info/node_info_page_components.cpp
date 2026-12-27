@@ -5,10 +5,7 @@
 
 #include "ui/screens/node_info/node_info_page_components.h"
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "chat/infra/mesh_protocol_utils.h"
-#include "chat/usecase/contact_service.h"
 #include "platform/ui/gps_runtime.h"
 #include "sys/clock.h"
 #include "ui/app_runtime.h"
@@ -17,7 +14,11 @@
 #include "ui/localization.h"
 #include "ui/menu/dashboard/dashboard_style.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
+#include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui/screens/node_info/node_info_page_layout.h"
+#include "ui/support/deferred_ui_call.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/map/map_tiles.h"
@@ -586,7 +587,7 @@ void update_layer_popup_button_selected(lv_obj_t* btn, bool selected)
     lv_obj_set_style_outline_color(btn, lv_color_hex(kHexAmberDark), 0);
     lv_obj_set_style_outline_pad(btn, 0, 0);
 
-    lv_obj_t* label = lv_obj_get_child(btn, 0);
+    auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(btn));
     if (valid_obj(label))
     {
         lv_obj_set_style_text_color(label, kColorTextPrimary, 0);
@@ -645,7 +646,7 @@ void refresh_layer_popup_labels()
     update_layer_popup_button_selected(s_layer_popup.contour_btn, layer_state.contour_enabled);
     if (s_layer_popup.contour_btn)
     {
-        lv_obj_t* label = lv_obj_get_child(s_layer_popup.contour_btn, 0);
+        auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_layer_popup.contour_btn));
         if (label)
         {
             ::ui::i18n::set_label_text(label,
@@ -781,6 +782,7 @@ lv_obj_t* create_layer_popup_button(lv_obj_t* parent,
     lv_obj_add_event_cb(btn, on_layer_popup_key, LV_EVENT_KEY, nullptr);
 
     lv_obj_t* label = lv_label_create(btn);
+    lv_obj_set_user_data(btn, label);
     lv_label_set_text(label, ::ui::i18n::tr(text));
     apply_layer_button_style(btn, label, compact);
     lv_obj_center(label);
@@ -815,6 +817,8 @@ void open_layer_popup()
         return;
     }
 
+    if (!s_layer_popup.group) s_layer_popup.group = lv_group_create();
+    if (!s_layer_popup.group) return;
     const bool touch_layout = ::ui::page_profile::current().large_touch_hitbox;
     const auto modal_size =
         ::ui::page_profile::resolve_modal_size(touch_layout ? 260 : 212,
@@ -906,10 +910,6 @@ void open_layer_popup()
             list, map_viewport::layer_contour_status_key(false), on_layer_popup_contour_clicked, 0);
     s_layer_popup.close_btn = create_layer_popup_button(list, "Close", on_layer_popup_close_clicked, 0);
 
-    if (!s_layer_popup.group)
-    {
-        s_layer_popup.group = lv_group_create();
-    }
     lv_group_remove_all_objs(s_layer_popup.group);
     s_layer_popup.prev_group = lv_group_get_default();
     set_default_group(s_layer_popup.group);
@@ -960,6 +960,7 @@ void close_layer_popup()
         return;
     }
 
+    s_layer_popup.open = false;
     if (s_layer_popup.prev_group)
     {
         set_default_group(s_layer_popup.prev_group);
@@ -986,7 +987,6 @@ void close_layer_popup()
     s_layer_popup.close_btn = nullptr;
     s_layer_popup.prev_group = nullptr;
     s_layer_popup.close_ms = sys::millis_now();
-    s_layer_popup.open = false;
     update_gesture_availability(s_state.has_node && s_state.node.position.valid);
     NODE_INFO_LOG("layer_popup close\n");
 }
@@ -1080,10 +1080,10 @@ map_viewport::Model build_map_model(const map_viewport::GeoPoint& node_point,
     model.pan_x = pan_x + static_cast<int>(metrics.focus_x) - (metrics.width / 2);
     model.pan_y = pan_y + static_cast<int>(metrics.focus_y) - (metrics.height / 2);
 
-    const auto& cfg = app::configFacade().readConfig();
+    const auto cfg = ::ui::presentation_sources::readMapLayers();
     model.map_source = cfg.map_source;
-    model.contour_enabled = cfg.map_contour_enabled;
-    model.coord_system = cfg.map_coord_system;
+    model.contour_enabled = cfg.contour_enabled;
+    model.coord_system = cfg.coord_system;
     return model;
 }
 
@@ -1105,20 +1105,10 @@ map_viewport::GeoPoint resolve_self_position()
 {
     map_viewport::GeoPoint point{};
 
-    if (app::hasAppFacade())
+    if (::ui::presentation_sources::readSelfCoordinates(point.lat, point.lon))
     {
-        const chat::NodeId self_node_id = app::messagingFacade().getSelfNodeId();
-        if (self_node_id != 0)
-        {
-            const auto* self_info = app::messagingFacade().getContactService().getPeerByNodeId(self_node_id);
-            if (self_info && self_info->position.valid)
-            {
-                point.valid = true;
-                point.lat = static_cast<double>(self_info->position.latitude_i) * 1e-7;
-                point.lon = static_cast<double>(self_info->position.longitude_i) * 1e-7;
-                return point;
-            }
-        }
+        point.valid = true;
+        return point;
     }
 
     const auto gps = platform::ui::gps::get_data();
@@ -1525,9 +1515,14 @@ void position_overlay_widgets()
         lv_obj_set_pos(s_widgets.node_overlay_layer, 0, 0);
     }
 
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Node);
+    const auto inset = plan.native() ? metrics.pad : static_cast<lv_coord_t>(plan.gap());
     if (valid_obj(s_widgets.id_label))
     {
-        lv_obj_set_pos(s_widgets.id_label, metrics.pad, metrics.pad);
+        const auto y = plan.reverse()
+                           ? metrics.height - inset - lv_font_get_line_height(lv_obj_get_style_text_font(s_widgets.id_label, LV_PART_MAIN))
+                           : inset;
+        lv_obj_set_pos(s_widgets.id_label, metrics.pad, y);
         lv_obj_set_size(s_widgets.id_label, metrics.left_w, LV_SIZE_CONTENT);
     }
 
@@ -1536,15 +1531,19 @@ void position_overlay_widgets()
     const lv_coord_t coord_label_w =
         clamp_coord(layer_x - metrics.pad - 10, 92, metrics.left_w);
 
+    const lv_coord_t line_height = !plan.native() && valid_obj(s_widgets.lon_label)
+                                       ? lv_font_get_line_height(lv_obj_get_style_text_font(s_widgets.lon_label, LV_PART_MAIN))
+                                       : 14;
+    const auto location_y = plan.reverse() ? inset : metrics.height - inset - 2 * line_height;
     if (valid_obj(s_widgets.lon_label))
     {
-        lv_obj_set_pos(s_widgets.lon_label, metrics.pad, metrics.height - metrics.pad - 28);
+        lv_obj_set_pos(s_widgets.lon_label, metrics.pad, location_y);
         lv_obj_set_size(s_widgets.lon_label, coord_label_w, LV_SIZE_CONTENT);
     }
 
     if (valid_obj(s_widgets.lat_label))
     {
-        lv_obj_set_pos(s_widgets.lat_label, metrics.pad, metrics.height - metrics.pad - 14);
+        lv_obj_set_pos(s_widgets.lat_label, metrics.pad, location_y + line_height);
         lv_obj_set_size(s_widgets.lat_label, coord_label_w, LV_SIZE_CONTENT);
     }
 
@@ -2003,7 +2002,7 @@ void render_scene()
     log_scene_widgets("render_scene");
 }
 
-void render_map_async(void* /*user_data*/)
+void render_map_async()
 {
     if (!s_widgets.root || !lv_obj_is_valid(s_widgets.root) || !s_state.has_node)
     {
@@ -2027,6 +2026,8 @@ void render_map_async(void* /*user_data*/)
     NODE_INFO_LOG("render_map_async computed zoom=%d\n", s_state.zoom);
     render_scene();
 }
+
+::ui::support::DeferredUiCall<render_map_async> s_pending_render;
 
 void on_zoom_button_clicked(lv_event_t* e)
 {
@@ -2072,6 +2073,7 @@ NodeInfoWidgets create(lv_obj_t* parent)
 {
     NODE_INFO_LOG("create begin parent=%p\n", parent);
     log_widget_box("create.parent", "parent", parent);
+    s_pending_render.cancel();
     s_widgets = NodeInfoWidgets{};
     s_state = NodeInfoRuntimeState{};
     s_state.zoom = map_viewport::kDefaultZoom;
@@ -2094,17 +2096,13 @@ NodeInfoWidgets create(lv_obj_t* parent)
     s_widgets.back_btn = s_top_bar.back_btn;
     s_widgets.title_label = s_top_bar.title_label;
     s_widgets.battery_label = s_top_bar.right_label;
-    if (s_widgets.back_btn)
-    {
-        s_widgets.back_label = lv_obj_get_child(s_widgets.back_btn, 0);
-    }
     ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("NODE INFO"));
     ui_update_top_bar_battery(s_top_bar);
-    s_widgets.map_viewport = map_viewport::create(s_state.viewport, s_widgets.content);
-    s_widgets.map_stage = s_widgets.map_viewport.root;
-    s_widgets.tile_layer = s_widgets.map_viewport.tile_layer;
-    s_widgets.map_overlay_layer = s_widgets.map_viewport.overlay_layer;
-    s_widgets.map_gesture_surface = s_widgets.map_viewport.gesture_surface;
+    const auto viewport = map_viewport::create(s_state.viewport, s_widgets.content);
+    s_widgets.map_stage = viewport.root;
+    s_widgets.tile_layer = viewport.tile_layer;
+    s_widgets.map_overlay_layer = viewport.overlay_layer;
+    s_widgets.map_gesture_surface = viewport.gesture_surface;
     lv_obj_set_style_bg_color(s_widgets.map_stage, ::ui::theme::map_bg(), 0);
     lv_obj_set_style_bg_opa(s_widgets.map_stage, LV_OPA_COVER, 0);
     make_plain(s_widgets.map_stage);
@@ -2208,6 +2206,7 @@ NodeInfoWidgets create(lv_obj_t* parent)
 
 void destroy()
 {
+    s_pending_render.cancel();
     NODE_INFO_LOG("destroy begin root=%p valid=%d\n",
                   s_widgets.root,
                   (s_widgets.root && lv_obj_is_valid(s_widgets.root)) ? 1 : 0);
@@ -2292,7 +2291,7 @@ void set_node_info(const chat::contacts::PeerDirectoryItem& node)
     log_geo_point("set_node_info", "self_point", s_state.self_point);
     render_scene();
     NODE_INFO_LOG("set_node_info schedule async render\n");
-    lv_async_call(render_map_async, nullptr);
+    if (!s_pending_render.request()) render_map_async();
 }
 
 } // namespace ui

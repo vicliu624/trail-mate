@@ -1339,3 +1339,40 @@ Item report	Отчёт об элементе
 Status report	Отчёт о состоянии
 Other report	Другой отчёт
 Unknown report	Неизвестный отчёт
+
+# Theme selection and page status
+Not enough memory	Недостаточно памяти
+Load unavailable	Не удалось загрузить маршрут
+Theme	Тема
+Previous	Назад
+Uninstalled	Не установлены
+Default	По умолчанию
+Term List	Список Term
+Term Grid	Сетка Term
+Use List	Вид списком
+Use Grid	Вид сеткой
+Use Term List	Список Term
+Use Term Grid	Сетка Term
+Use Default	Тема по умолчанию
+Use theme	Применить тему
+Recheck	Перепроверить
+Use Term	Применить Term
+SD unavailable	SD-карта недоступна
+No compatible themes	Нет совместимых тем
+Verification failed	Проверка не пройдена
+Verified. Select Use theme.	Проверено. Выберите «Применить тему».
+Check theme files and SD	Проверьте файлы темы и SD-карту
+Default on restart	После перезапуска — по умолчанию
+Theme saved for restart	Тема применится после перезапуска
+Term on restart	Term после перезапуска
+Grid saved for restart	Сетка после перезапуска
+List saved for restart	Список после перезапуска
+Term Grid on restart	Сетка Term после перезапуска
+Term List on restart	Список Term после перезапуска
+Changes take effect on restart.	Изменения вступят в силу после перезапуска.
+Active theme: %s	Активная тема: %s
+Next boot: %s  |  Menu: layout	При запуске: %s  |  Меню: вид
+%s\nNext: %s	%s\nПри запуске: %s
+Verified	Проверено
+%s | %ux%u | %u routes	%s | %ux%u | экранов: %u
+Theme unavailable	Тема недоступна

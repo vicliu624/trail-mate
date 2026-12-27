@@ -20,6 +20,7 @@
 #define LV_ATTRIBUTE_IMAGE_LORA_MOD_TOPBAR
 #endif
 
+#if !defined(TRAIL_MATE_THEME_RUNTIME)
 const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_LORA_MOD_TOPBAR uint8_t lora_mod_topbar_map[] = {
   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x07, 0xff, 0x07,
   0xff, 0x07, 0xff, 0x07, 0xff, 0x07, 0xff, 0x07, 0xff, 0x07, 0xff, 0x07, 0xff, 0x07, 0xff, 0x07,
@@ -203,6 +204,8 @@ const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST LV_ATTRIBUTE_IMAGE_LORA_MO
   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
 };
 
+#endif
+
 const lv_image_dsc_t lora_mod_topbar = {
     .header.magic = LV_IMAGE_HEADER_MAGIC,
     .header.cf = LV_COLOR_FORMAT_RGB565A8,
@@ -210,6 +213,10 @@ const lv_image_dsc_t lora_mod_topbar = {
     .header.w = 40,
     .header.h = 24,
     .header.stride = 80,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    .header.reserved_2 = 0x5400u + 19u,
+#else
     .data_size = sizeof(lora_mod_topbar_map),
     .data = lora_mod_topbar_map,
+#endif
 };

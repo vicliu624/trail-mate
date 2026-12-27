@@ -9,7 +9,6 @@
 
 #include "chat/domain/contact_types.h"
 #include "lvgl.h"
-#include "ui/widgets/map/map_viewport.h"
 
 namespace node_info
 {
@@ -25,7 +24,6 @@ struct NodeInfoWidgets
     lv_obj_t* content = nullptr;
 
     lv_obj_t* back_btn = nullptr;
-    lv_obj_t* back_label = nullptr;
     lv_obj_t* title_label = nullptr;
     lv_obj_t* battery_label = nullptr;
 
@@ -57,7 +55,6 @@ struct NodeInfoWidgets
     lv_obj_t* layer_label = nullptr;
 
     lv_obj_t* info_labels[kNodeInfoInfoLineCount]{};
-    ::ui::widgets::map::Widgets map_viewport{};
 };
 
 struct InputCallbacks

@@ -99,5 +99,5 @@ void action_event(lv_event_t* event);
 void row_event(lv_event_t* event);
 void key_event(lv_event_t* event);
 void editor_ready(lv_event_t* event);
-lv_obj_t* button(lv_obj_t* parent, const char* text, intptr_t action, lv_coord_t width = LV_SIZE_CONTENT);
+lv_obj_t* button(lv_obj_t* parent, const char* text, intptr_t action, lv_coord_t width = LV_SIZE_CONTENT, lv_obj_t** out_caption = nullptr);
 } // namespace ui::music_page

@@ -1339,3 +1339,40 @@ Item report	Rapporto elemento
 Status report	Rapporto di stato
 Other report	Altro rapporto
 Unknown report	Rapporto sconosciuto
+
+# Theme selection and page status
+Not enough memory	Memoria insufficiente
+Load unavailable	Impossibile caricare il percorso
+Theme	Tema
+Previous	Precedente
+Uninstalled	Non installato
+Default	Predefinito
+Term List	Elenco Term
+Term Grid	Griglia Term
+Use List	Usa elenco
+Use Grid	Usa griglia
+Use Term List	Usa elenco Term
+Use Term Grid	Usa griglia Term
+Use Default	Usa predefinito
+Use theme	Usa tema
+Recheck	Ricontrolla
+Use Term	Usa Term
+SD unavailable	Scheda SD non disponibile
+No compatible themes	Nessun tema compatibile
+Verification failed	Verifica non riuscita
+Verified. Select Use theme.	Verificato. Seleziona «Usa tema».
+Check theme files and SD	Controlla i file del tema e la SD
+Default on restart	Predefinito al riavvio
+Theme saved for restart	Tema salvato per il riavvio
+Term on restart	Term al riavvio
+Grid saved for restart	Griglia salvata per il riavvio
+List saved for restart	Elenco salvato per il riavvio
+Term Grid on restart	Griglia Term al riavvio
+Term List on restart	Elenco Term al riavvio
+Changes take effect on restart.	Modifiche applicate al riavvio.
+Active theme: %s	Tema attivo: %s
+Next boot: %s  |  Menu: layout	Al riavvio: %s  |  Menu: disposizione
+%s\nNext: %s	%s\nAl riavvio: %s
+Verified	Verificato
+%s | %ux%u | %u routes	%s | %ux%u | %u schermate
+Theme unavailable	Tema non disponibile

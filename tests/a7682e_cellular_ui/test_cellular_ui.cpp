@@ -2,6 +2,7 @@
 #include "ui/app_runtime.h"
 #include "ui/mono/screens/screen_240x320/cellular_page.h"
 #include "ui/mono/screens/screen_240x320/cellular_port.h"
+#include "ui/mono/screens/screen_240x320/page_layout.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,6 +12,25 @@
 #include <vector>
 
 using namespace ui::mono::screens::screen_240x320;
+
+#if defined(TRAIL_MATE_LAYOUT_TEST)
+namespace ui::skin
+{
+bool console() { return true; }
+bool visited[static_cast<unsigned>(Route::Count)]{};
+Layout layout(Route route)
+{
+    CHECK(route >= Route::CellularPhone && route <= Route::CellularStatus);
+    visited[static_cast<unsigned>(route)] = true;
+    return Layout::flow(3, true);
+}
+} // namespace ui::skin
+constexpr int kBarY = 28;
+constexpr int kContentY = 60;
+#else
+constexpr int kBarY = 288;
+constexpr int kContentY = 0;
+#endif
 
 lv_group_t* app_g = nullptr;
 lv_group_t* menu_g = nullptr;
@@ -252,11 +272,14 @@ void check_bar(const char* primary, bool confirmation = false)
     lv_obj_update_layout(screen);
     auto covers = [&](const char* caption, int x)
     {
-        lv_point_t point{x, 288};
+        lv_point_t point{x, kBarY};
         auto* target = lv_indev_search_obj(screen, &point);
         if (!target || !label(target, caption))
-            std::fprintf(stderr, "Expected '%s' at (%d, 288)\n", caption, x);
+            std::fprintf(stderr, "Expected '%s' at (%d, %d)\n", caption, x, kBarY);
         CHECK(target && label(target, caption));
+        CHECK(lv_obj_get_height(target) == 44);
+        auto* bar = lv_obj_get_parent(target);
+        CHECK(lv_obj_get_height(bar) == (kContentY ? 57 : 60));
     };
     covers(confirmation ? "Cancel" : "Back", 40);
     covers(primary, 120);
@@ -266,7 +289,7 @@ void check_bar(const char* primary, bool confirmation = false)
 
 void menu_action(const char* name)
 {
-    touch(200, 288);
+    touch(200, kBarY);
     CHECK(lv_group_get_default() != app_g);
     select(name);
     CHECK(lv_group_get_default() == app_g);
@@ -286,11 +309,17 @@ void call_over_draft()
     CHECK(overlay && lv_indev_get_group(keypad) != app_g);
     CHECK(label(lv_layer_top(), "+12025550144"));
     capture("incoming");
+    auto* answer = lv_obj_get_parent(label(lv_layer_top(), "Answer"));
+    auto* decoration = lv_label_create(answer);
+    lv_label_set_text(decoration, "badge");
+    lv_obj_add_flag(decoration, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_to_index(decoration, 0);
     press(LV_KEY_ENTER);
     CHECK(port.answers == 0);
     advance(500);
     select("Block");
     CHECK(label(focused(), "Cancel"));
+    CHECK(!std::strcmp(lv_label_get_text(decoration), "badge"));
     capture("block-incoming");
     advance(500);
     select("Cancel");
@@ -336,13 +365,17 @@ void check_number(const std::string& expected)
 void phone_menu()
 {
     auto* number = focused();
-    touch(200, 288);
+    touch(200, kBarY);
     CHECK(label(focused(), "Recents"));
     capture("phone-menu");
     // A tap on the keypad outside the open panel must only dismiss it.
-    touch(42, 107);
+    touch(42, kContentY + 107);
     CHECK(focused() == number);
     check_number("+12025550147");
+    // A tap on Back while the menu is open only dismisses the modal.
+    touch(200, kBarY);
+    touch(40, kBarY);
+    CHECK(focused() == number && !exiting);
     for (uint32_t cancel : {LV_KEY_BACKSPACE, LV_KEY_ESC})
     {
         press('M');
@@ -359,7 +392,7 @@ void phone_menu()
     CHECK(label(lv_screen_active(), "Airplane mode"));
     select("Back");
     check_number("+12025550147");
-    touch(200, 288);
+    touch(200, kBarY);
     auto* recent = label(focused(), "Recents");
     CHECK(recent);
     lv_obj_update_layout(recent);
@@ -402,11 +435,11 @@ void phone()
     press('K');
     check_number("");
     press('2');
-    touch(209, 52, true);
+    touch(209, kContentY + 52, true);
     check_number("");
     for (char key : std::string("OWERSDFZXCA0Q")) press(key);
     check_number("+123456789*0#");
-    touch(209, 52, true);
+    touch(209, kContentY + 52, true);
     check_number("");
 
     // Exercise LVGL hit testing at each cell center, including the bottom row.
@@ -414,22 +447,22 @@ void phone()
     const std::string matrix = "123456789*0#";
     for (int cell = 0; cell < 12; ++cell)
     {
-        touch(42 + cell % 3 * 78, 107 + cell / 3 * 42);
+        touch(42 + cell % 3 * 78, kContentY + 107 + cell / 3 * 42);
         expected += matrix[cell];
         check_number(expected);
     }
-    touch(209, 52);
+    touch(209, kContentY + 52);
     check_number("123456789*0");
-    touch(209, 52, true);
+    touch(209, kContentY + 52, true);
     check_number("");
-    touch(120, 233, true);
+    touch(120, kContentY + 233, true);
     check_number("+");
     for (char key : std::string("12025550147")) press(key);
     check_number("+12025550147");
     CHECK(!port.dials && !exiting);
     capture("phone");
     phone_menu();
-    touch(120, 288);
+    touch(120, kBarY);
     CHECK(port.dials == 1 && port.number == "+12025550147");
     port.status.call_count = 4;
     refresh();
@@ -466,7 +499,7 @@ void phone()
     CHECK(label(lv_screen_active(), "Recent calls"));
     select("Back");
     CHECK(!exiting);
-    touch(40, 288);
+    touch(40, kBarY);
     CHECK(exiting && port.dials == 2);
     exiting = false;
     cellular_page::exit(lv_screen_active());
@@ -487,7 +520,7 @@ void compose_and_reply()
     select("Save");
     CHECK(!std::strcmp(port.settings.smsc, "+123"));
     select("Back");
-    touch(120, 288);
+    touch(120, kBarY);
     check_bar("Send");
     type("+w2025550147");
     check_number("+12025550147");
@@ -559,7 +592,7 @@ void call_library()
     cellular_page::enter(lv_screen_active());
     refresh();
     for (char key : std::string("+12025550158")) press(key);
-    touch(30, 12);
+    touch(30, kContentY + 12);
     CHECK(label(focused(), "Recents"));
     select("Block number");
     CHECK(label(focused(), "Cancel"));
@@ -580,7 +613,7 @@ void call_library()
     CHECK(label(lv_screen_active(), "+12025550158"));
     check_bar("Next");
     capture("blocked");
-    touch(120, 288);
+    touch(120, kBarY);
     CHECK(label(lv_screen_active(), "+12025550164"));
     menu_action("Prev");
     select("+12025550158");
@@ -786,7 +819,7 @@ void mail()
     check_bar("Save");
     capture("mail-account");
     select("Back");
-    touch(200, 288);
+    touch(200, kBarY);
     CHECK(label(lv_screen_active(), "Account"));
     press(LV_KEY_ESC);
     CHECK(!exiting);
@@ -851,6 +884,11 @@ int main(int argc, char** argv)
     take_message();
     call_library();
 
+#if defined(TRAIL_MATE_LAYOUT_TEST)
+    for (unsigned i = static_cast<unsigned>(ui::skin::Route::CellularPhone);
+         i <= static_cast<unsigned>(ui::skin::Route::CellularStatus); ++i)
+        CHECK(ui::skin::visited[i]);
+#endif
     installCellularPort(nullptr);
     set_default_group(nullptr);
     lv_group_delete(app_g);

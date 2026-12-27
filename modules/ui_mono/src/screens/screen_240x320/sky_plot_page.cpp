@@ -1,6 +1,7 @@
 #include "screen_app_internal.h"
 
 #include "platform/ui/gps_runtime.h"
+#include "ui/presentation_sources/runtime_position_settings.h"
 
 #include <cmath>
 #include <cstdio>
@@ -382,7 +383,7 @@ void destroy_sky_plot_page()
 void render_sky_plot()
 {
 #if TRAIL_MATE_PHONE_UI
-    set_action(0, app::configFacade().readConfig().gps_enabled ? "GPS OFF" : "GPS ON", Action::ToggleGps);
+    set_action(0, ::ui::presentation_sources::gpsEnabled() ? "GPS OFF" : "GPS ON", Action::ToggleGps);
 #else
     set_text(s_state.title, "SKY PLOT");
     set_text(s_state.subtitle, "GNSS");
@@ -407,7 +408,7 @@ bool handle_sky_plot_action(Action action)
     {
     case Action::ToggleGps:
     {
-        const bool enabled = app::configFacade().readConfig().gps_enabled;
+        const bool enabled = ::ui::presentation_sources::gpsEnabled();
         ::ui::settings::SettingsPatchView patch{};
         ::ui::copyText(patch.key, "gps_enabled");
         ::ui::copyText(patch.value, enabled ? "OFF" : "ON");

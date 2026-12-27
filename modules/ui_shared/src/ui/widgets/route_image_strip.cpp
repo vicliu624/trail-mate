@@ -125,7 +125,6 @@ void clear_slot_refs(Widget& widget)
     widget.slot_image = nullptr;
     widget.slot_placeholder = nullptr;
     widget.slot_caption = nullptr;
-    widget.item_buttons.clear();
     widget.rendered_source.clear();
 }
 
@@ -147,6 +146,14 @@ void fullscreen_key_cb(lv_event_t* e)
     {
         return;
     }
+    if (lv_event_get_code(e) == LV_EVENT_DELETE && lv_event_get_target_obj(e) == widget->fullscreen_root)
+    {
+        widget->fullscreen_root = nullptr;
+        widget->fullscreen_visible = false;
+        widget->fullscreen_source.clear();
+        return;
+    }
+    if (lv_event_get_code(e) != LV_EVENT_KEY) return;
     const uint32_t key = lv_event_get_key(e);
     if (key == LV_KEY_ENTER || key == LV_KEY_ESC || key == LV_KEY_BACKSPACE)
     {
@@ -186,7 +193,7 @@ void open_fullscreen(Widget& widget)
     lv_obj_set_style_radius(widget.fullscreen_root, 0, 0);
     lv_obj_set_style_pad_all(widget.fullscreen_root, 3, 0);
     lv_obj_clear_flag(widget.fullscreen_root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(widget.fullscreen_root, fullscreen_key_cb, LV_EVENT_KEY, &widget);
+    lv_obj_add_event_cb(widget.fullscreen_root, fullscreen_key_cb, LV_EVENT_ALL, &widget);
 
     char title_text[24]{};
     std::snprintf(title_text,
@@ -427,57 +434,28 @@ SlotMetrics slot_metrics_for_offset(const Widget& widget,
     return metrics;
 }
 
-void render_items(Widget& widget);
-void select_item(Widget& widget,
-                 std::size_t index,
-                 bool notify,
-                 bool defer_render = false);
-
-void render_items_async(void* user_data)
-{
-    auto* widget = static_cast<Widget*>(user_data);
-    if (!widget || !valid_obj(widget->root))
-    {
-        return;
-    }
-    render_items(*widget);
-}
-
-void request_render_items(Widget& widget)
-{
-    if (!valid_obj(widget.root))
-    {
-        return;
-    }
-    (void)lv_async_call(render_items_async, &widget);
-}
-
 void item_clicked_cb(lv_event_t* e)
 {
-    Widget* widget = widget_from_event(e);
-    lv_obj_t* target = e ? static_cast<lv_obj_t*>(lv_event_get_target(e)) : nullptr;
-    if (!widget || !valid_obj(target))
-    {
-        return;
-    }
-    const auto raw =
-        static_cast<std::size_t>(reinterpret_cast<uintptr_t>(lv_obj_get_user_data(target)));
-    if (raw == 0)
-    {
-        return;
-    }
-    select_item(*widget, raw - 1, true, true);
+    auto* widget = widget_from_event(e);
+    if (!widget || lv_event_get_target_obj(e) != widget->slot_button ||
+        widget->selected_index >= widget->items.size()) return;
+    // The sole slot already displays the selected item. Its owner may
+    // destroy the strip in the callback, so leave no deferred work behind.
+    if (widget->on_select) widget->on_select(widget->selected_index, widget->user_data);
 }
 
 void panel_key_cb(lv_event_t* e)
 {
-    Widget* widget = widget_from_event(e);
-    if (!widget)
+    auto* widget = widget_from_event(e);
+    if (!widget) return;
+    if (lv_event_get_code(e) == LV_EVENT_DELETE && lv_event_get_target_obj(e) == widget->root)
     {
-        return;
+        widget->root = widget->list = nullptr;
+        widget->visible = false;
+        clear_slot_refs(*widget);
+        close_fullscreen(*widget);
     }
-    const uint32_t key = lv_event_get_key(e);
-    if (handle_key(*widget, key))
+    else if (lv_event_get_code(e) == LV_EVENT_KEY && handle_key(*widget, lv_event_get_key(e)))
     {
         lv_event_stop_bubbling(e);
         lv_event_stop_processing(e);
@@ -511,13 +489,11 @@ void render_slot(Widget& widget,
         lv_obj_add_flag(widget.slot_button, LV_OBJ_FLAG_IGNORE_LAYOUT);
         lv_obj_clear_flag(widget.slot_button, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_event_cb(widget.slot_button, item_clicked_cb, LV_EVENT_CLICKED, &widget);
-        widget.item_buttons.push_back(widget.slot_button);
     }
 
     lv_obj_t* button = widget.slot_button;
     lv_obj_set_size(button, metrics.width, metrics.height);
     lv_obj_set_pos(button, x, y);
-    lv_obj_set_user_data(button, reinterpret_cast<void*>(index + 1));
     apply_button_style(button, selected, metrics.opacity);
     update_thumbnail(widget, button, metrics, index);
     update_caption(widget, button, index, selected);
@@ -554,34 +530,11 @@ void render_items(Widget& widget)
     render_slot(widget, widget.selected_index, 0, viewport_height);
 }
 
-void select_item(Widget& widget,
-                 std::size_t index,
-                 bool notify,
-                 bool defer_render)
+void select_item(Widget& widget, std::size_t index, bool notify)
 {
-    if (widget.items.empty())
-    {
-        widget.selected_index = 0;
-        if (defer_render)
-        {
-            request_render_items(widget);
-        }
-        else
-        {
-            render_items(widget);
-        }
-        return;
-    }
     widget.selected_index = clamp_index(widget, index);
-    if (defer_render)
-    {
-        request_render_items(widget);
-    }
-    else
-    {
-        render_items(widget);
-    }
-    if (notify && widget.on_select)
+    render_items(widget);
+    if (notify && !widget.items.empty() && widget.on_select)
     {
         widget.on_select(widget.selected_index, widget.user_data);
     }
@@ -591,23 +544,14 @@ void select_item(Widget& widget,
 
 void reset(Widget& widget)
 {
-    widget.root = nullptr;
-    widget.list = nullptr;
-    widget.slot_button = nullptr;
-    widget.slot_image = nullptr;
-    widget.slot_placeholder = nullptr;
-    widget.slot_caption = nullptr;
-    widget.fullscreen_root = nullptr;
+    destroy(widget);
     widget.config = Config{};
-    widget.items.clear();
-    widget.image_sources.clear();
-    widget.fullscreen_sources.clear();
-    widget.item_buttons.clear();
-    widget.rendered_source.clear();
-    widget.fullscreen_source.clear();
+    std::vector<Item>().swap(widget.items);
+    std::vector<std::string>().swap(widget.image_sources);
+    std::vector<std::string>().swap(widget.fullscreen_sources);
+    std::string().swap(widget.rendered_source);
+    std::string().swap(widget.fullscreen_source);
     widget.selected_index = 0;
-    widget.visible = false;
-    widget.fullscreen_visible = false;
     widget.on_select = nullptr;
     widget.user_data = nullptr;
 }
@@ -656,7 +600,7 @@ void create(lv_obj_t* parent, Widget& widget, const Config& config)
     lv_obj_set_style_radius(widget.root, 0, 0);
     lv_obj_set_style_pad_all(widget.root, widget.config.inset, 0);
     lv_obj_clear_flag(widget.root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(widget.root, panel_key_cb, LV_EVENT_KEY, &widget);
+    lv_obj_add_event_cb(widget.root, panel_key_cb, LV_EVENT_ALL, &widget);
 
     widget.list = lv_obj_create(widget.root);
     lv_obj_set_size(widget.list, LV_PCT(100), LV_PCT(100));
@@ -678,7 +622,6 @@ void set_items(Widget& widget, const Item* items, std::size_t item_count)
     widget.items.clear();
     widget.image_sources.clear();
     widget.fullscreen_sources.clear();
-    widget.item_buttons.clear();
     if (items && item_count > 0)
     {
         widget.items.assign(items, items + item_count);

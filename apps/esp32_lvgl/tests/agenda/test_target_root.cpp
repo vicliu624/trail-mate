@@ -59,6 +59,12 @@ void ui_switch_to_app(AppScreen* app, lv_obj_t* parent)
     if (app) app->enter(parent);
     active_app = app;
 }
+bool ui_open_app(AppScreen* app)
+{
+    if (!app || !main_screen || ui_is_interruption_app_active()) return false;
+    ui_switch_to_app(app, main_screen);
+    return active_app == app;
+}
 namespace ui::presentation_sources
 {
 bool RuntimeGpsStatusSource::buildGpsStatusSnapshot(ui::gps::GpsStatusSnapshot&) const { return false; }

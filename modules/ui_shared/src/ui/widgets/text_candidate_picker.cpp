@@ -3,6 +3,8 @@
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/support/item_caption.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui_lvgl_core/lvgl_focus_group.h"
 
@@ -184,14 +186,9 @@ void copy_toolbar_button_style(lv_obj_t* button, lv_obj_t* reference)
                                  LV_STATE_FOCUSED);
 }
 
-lv_obj_t* first_child(lv_obj_t* obj)
-{
-    return obj && lv_obj_is_valid(obj) ? lv_obj_get_child(obj, 0) : nullptr;
-}
-
 const lv_font_t* button_label_font(lv_obj_t* button)
 {
-    if (lv_obj_t* label = first_child(button))
+    if (lv_obj_t* label = button && lv_obj_is_valid(button) ? ::ui::support::item_caption(button) : nullptr)
     {
         return lv_obj_get_style_text_font(label, LV_PART_MAIN);
     }
@@ -202,7 +199,7 @@ const lv_font_t* button_label_font(lv_obj_t* button)
 
 lv_color_t button_label_color(lv_obj_t* button)
 {
-    if (lv_obj_t* label = first_child(button))
+    if (lv_obj_t* label = button && lv_obj_is_valid(button) ? ::ui::support::item_caption(button) : nullptr)
     {
         return lv_obj_get_style_text_color(label, LV_PART_MAIN);
     }
@@ -250,11 +247,7 @@ void set_candidate_button_label(lv_obj_t* button,
     {
         return;
     }
-    lv_obj_t* label = lv_obj_get_child(button, 0);
-    if (!label)
-    {
-        label = lv_label_create(button);
-    }
+    auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
     ::ui::i18n::set_content_label_text_raw(label, text ? text : "");
     lv_obj_set_width(label, LV_SIZE_CONTENT);
     lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
@@ -265,11 +258,6 @@ void set_candidate_button_label(lv_obj_t* button,
                                LV_PART_MAIN);
     lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
     lv_obj_center(label);
-
-    if (lv_obj_t* category_label = lv_obj_get_child(button, 1))
-    {
-        lv_obj_add_flag(category_label, LV_OBJ_FLAG_HIDDEN);
-    }
 }
 
 void set_category_button_label(lv_obj_t* button,
@@ -280,11 +268,7 @@ void set_category_button_label(lv_obj_t* button,
         return;
     }
 
-    lv_obj_t* title = lv_obj_get_child(button, 0);
-    if (!title)
-    {
-        title = lv_label_create(button);
-    }
+    auto* title = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
 
     ::ui::i18n::set_label_text_raw(title, category.title ? category.title : "");
     lv_obj_set_width(title, LV_SIZE_CONTENT);
@@ -296,11 +280,6 @@ void set_category_button_label(lv_obj_t* button,
                                LV_PART_MAIN);
     lv_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);
     lv_obj_center(title);
-
-    if (lv_obj_t* secondary_label = lv_obj_get_child(button, 1))
-    {
-        lv_obj_add_flag(secondary_label, LV_OBJ_FLAG_HIDDEN);
-    }
 }
 
 void set_shortcut_button_label(lv_obj_t* button,
@@ -311,16 +290,14 @@ void set_shortcut_button_label(lv_obj_t* button,
     {
         return;
     }
-    lv_obj_t* key_label = lv_obj_get_child(button, 0);
+    auto* key_label = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
     if (!key_label)
     {
         key_label = lv_label_create(button);
+        lv_obj_set_user_data(button, key_label);
+        lv_obj_set_user_data(key_label, lv_label_create(button));
     }
-    lv_obj_t* action_label = lv_obj_get_child(button, 1);
-    if (!action_label)
-    {
-        action_label = lv_label_create(button);
-    }
+    auto* action_label = static_cast<lv_obj_t*>(lv_obj_get_user_data(key_label));
 
     ::ui::i18n::set_label_text_raw(key_label, key ? key : "");
     lv_obj_set_size(key_label, kShortcutKeyWidthPx, kShortcutKeyHeightPx);
@@ -356,11 +333,7 @@ void set_toolbar_button_label(lv_obj_t* button,
     {
         return;
     }
-    lv_obj_t* label = lv_obj_get_child(button, 0);
-    if (!label)
-    {
-        label = lv_label_create(button);
-    }
+    auto* label = lv_label_create(button);
     ::ui::i18n::set_label_text_raw(label, text ? text : "");
     lv_obj_set_width(label, LV_SIZE_CONTENT);
     lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
@@ -372,6 +345,8 @@ void set_toolbar_button_label(lv_obj_t* button,
     lv_obj_center(label);
 }
 
+void picker_owner_deleted(lv_event_t* e);
+
 void close_picker(bool restore_focus)
 {
     lv_obj_t* textarea = s_picker.textarea;
@@ -381,6 +356,7 @@ void close_picker(bool restore_focus)
 
     s_picker = PickerState{};
 
+    if (textarea && lv_obj_is_valid(textarea)) lv_obj_remove_event_cb(textarea, picker_owner_deleted);
     if (previous_group != nullptr)
     {
         set_default_group(previous_group);
@@ -395,6 +371,7 @@ void close_picker(bool restore_focus)
     }
     if (root)
     {
+        lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_del_async(root);
     }
     if (restore_focus && textarea && lv_obj_is_valid(textarea))
@@ -406,6 +383,13 @@ void close_picker(bool restore_focus)
             lv_group_set_editing(g, false);
         }
     }
+}
+
+void picker_owner_deleted(lv_event_t* e)
+{
+    if (lv_event_get_target_obj(e) != s_picker.textarea) return;
+    s_picker.textarea = nullptr;
+    close_picker(false);
 }
 
 bool is_emoji_picker()
@@ -685,7 +669,6 @@ void refresh_candidates()
                 continue;
             }
             lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_user_data(button, reinterpret_cast<void*>(static_cast<intptr_t>(slot)));
             set_category_button_label(button, *category);
             apply_candidate_button_style(button, slot == s_picker.active);
         }
@@ -710,7 +693,6 @@ void refresh_candidates()
                 continue;
             }
             lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_user_data(button, reinterpret_cast<void*>(static_cast<intptr_t>(slot)));
             set_candidate_button_label(button, candidate, s_picker.candidate_font);
             apply_candidate_button_style(button, slot == s_picker.active);
         }
@@ -747,13 +729,15 @@ void commit_active_candidate()
     {
         return;
     }
+    auto* root = s_picker.root;
     lv_textarea_add_text(s_picker.textarea, candidate);
+    if (s_picker.root != root) return;
     const char* text = lv_textarea_get_text(s_picker.textarea);
     ::ui::fonts::apply_content_font(s_picker.textarea,
                                     text ? text : "",
                                     ::ui::fonts::ui_chrome_font());
     lv_obj_send_event(s_picker.textarea, LV_EVENT_VALUE_CHANGED, nullptr);
-    close_picker(true);
+    if (s_picker.root == root) close_picker(true);
 }
 
 int picker_columns()
@@ -856,6 +840,12 @@ void select_active_item()
 
 void on_picker_key(lv_event_t* e)
 {
+    if (lv_event_get_code(e) == LV_EVENT_DELETE && lv_event_get_target_obj(e) == s_picker.root)
+    {
+        s_picker.root = nullptr;
+        close_picker(false);
+        return;
+    }
     if (lv_event_get_code(e) != LV_EVENT_KEY)
     {
         return;
@@ -918,8 +908,7 @@ void on_picker_key(lv_event_t* e)
 
 void on_candidate_clicked(lv_event_t* e)
 {
-    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    const intptr_t raw = reinterpret_cast<intptr_t>(lv_obj_get_user_data(target));
+    const intptr_t raw = reinterpret_cast<intptr_t>(lv_event_get_user_data(e));
     if (raw < 0 || static_cast<std::size_t>(raw) >= s_picker.button_count)
     {
         return;
@@ -930,8 +919,7 @@ void on_candidate_clicked(lv_event_t* e)
 
 void on_candidate_focused(lv_event_t* e)
 {
-    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    const intptr_t raw = reinterpret_cast<intptr_t>(lv_obj_get_user_data(target));
+    const intptr_t raw = reinterpret_cast<intptr_t>(lv_event_get_user_data(e));
     if (raw >= 0 && static_cast<std::size_t>(raw) < s_picker.button_count)
     {
         s_picker.active = static_cast<std::size_t>(raw);
@@ -1004,6 +992,11 @@ void open_text_candidate_picker(lv_obj_t* textarea,
     s_picker.set = set;
     s_picker.previous_group = lv_group_get_default();
     s_picker.group = lv_group_create();
+    if (!s_picker.group)
+    {
+        s_picker = PickerState{};
+        return;
+    }
     set_default_group(s_picker.group);
 
     lv_coord_t screen_w = lv_display_get_horizontal_resolution(nullptr);
@@ -1019,7 +1012,9 @@ void open_text_candidate_picker(lv_obj_t* textarea,
     const lv_coord_t header_h = std::min(kHeaderHeightPx, screen_h);
     const lv_coord_t footer_h = std::min(kFooterHeightPx,
                                          std::max<lv_coord_t>(0, screen_h - header_h));
-    const lv_coord_t body_h = std::max<lv_coord_t>(1, screen_h - header_h - footer_h);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Candidates);
+    const lv_coord_t gap = std::min<lv_coord_t>(plan.gap(), std::max<lv_coord_t>(0, screen_h - header_h - footer_h - 1));
+    const lv_coord_t body_h = std::max<lv_coord_t>(1, screen_h - header_h - footer_h - gap);
 
     s_picker.root = lv_obj_create(parent);
     lv_obj_set_pos(s_picker.root, 0, 0);
@@ -1030,10 +1025,11 @@ void open_text_candidate_picker(lv_obj_t* textarea,
     lv_obj_set_style_pad_all(s_picker.root, 0, LV_PART_MAIN);
     lv_obj_set_layout(s_picker.root, LV_LAYOUT_NONE);
     lv_obj_clear_flag(s_picker.root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(s_picker.root, on_picker_key, LV_EVENT_KEY, nullptr);
+    lv_obj_add_event_cb(s_picker.root, on_picker_key, LV_EVENT_ALL, nullptr);
+    lv_obj_add_event_cb(textarea, picker_owner_deleted, LV_EVENT_DELETE, nullptr);
 
     lv_obj_t* header = lv_obj_create(s_picker.root);
-    lv_obj_set_pos(header, 0, 0);
+    lv_obj_set_pos(header, 0, plan.reverse() ? body_h + gap : 0);
     lv_obj_set_size(header, screen_w, header_h);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header,
@@ -1076,7 +1072,7 @@ void open_text_candidate_picker(lv_obj_t* textarea,
     lv_obj_add_event_cb(close_btn, on_picker_key, LV_EVENT_KEY, nullptr);
 
     s_picker.grid = lv_obj_create(s_picker.root);
-    lv_obj_set_pos(s_picker.grid, 0, header_h);
+    lv_obj_set_pos(s_picker.grid, 0, plan.reverse() ? 0 : header_h + gap);
     lv_obj_set_size(s_picker.grid, screen_w, body_h);
     lv_obj_set_layout(s_picker.grid, LV_LAYOUT_NONE);
     lv_obj_clear_flag(s_picker.grid, LV_OBJ_FLAG_SCROLLABLE);
@@ -1086,7 +1082,7 @@ void open_text_candidate_picker(lv_obj_t* textarea,
     lv_obj_add_event_cb(s_picker.grid, on_picker_key, LV_EVENT_KEY, nullptr);
 
     lv_obj_t* footer = lv_obj_create(s_picker.root);
-    lv_obj_set_pos(footer, 0, header_h + body_h);
+    lv_obj_set_pos(footer, 0, header_h + body_h + gap);
     lv_obj_set_size(footer, screen_w, footer_h);
     lv_obj_set_layout(footer, LV_LAYOUT_NONE);
     lv_obj_set_style_bg_color(footer, lv_color_hex(kPanelBg), LV_PART_MAIN);
@@ -1144,11 +1140,12 @@ void open_text_candidate_picker(lv_obj_t* textarea,
     {
         lv_obj_t* button = lv_btn_create(s_picker.grid);
         lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_user_data(button, reinterpret_cast<void*>(static_cast<intptr_t>(slot)));
+        lv_obj_set_user_data(button, lv_label_create(button));
+        auto* slot_data = reinterpret_cast<void*>(static_cast<intptr_t>(slot));
         apply_candidate_button_style(button, false);
         set_candidate_button_label(button, "", s_picker.candidate_font);
-        lv_obj_add_event_cb(button, on_candidate_clicked, LV_EVENT_CLICKED, nullptr);
-        lv_obj_add_event_cb(button, on_candidate_focused, LV_EVENT_FOCUSED, nullptr);
+        lv_obj_add_event_cb(button, on_candidate_clicked, LV_EVENT_CLICKED, slot_data);
+        lv_obj_add_event_cb(button, on_candidate_focused, LV_EVENT_FOCUSED, slot_data);
         lv_obj_add_event_cb(button, on_picker_key, LV_EVENT_KEY, nullptr);
         s_picker.buttons[slot] = button;
     }

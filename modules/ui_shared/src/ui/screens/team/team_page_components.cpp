@@ -13,10 +13,10 @@
 #include "team/usecase/team_pairing_service.h"
 #include "team/usecase/team_service.h"
 #include "ui/app_runtime.h"
-#include "ui/chat_ui_runtime.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/team/team_page_activity_sink.h"
 #include "ui/screens/team/team_page_command_reducer.h"
@@ -34,11 +34,13 @@
 #include "ui/screens/team/team_page_pairing_command_action.h"
 #include "ui/screens/team/team_page_read_model.h"
 #include "ui/screens/team/team_page_request_keys_action.h"
+#include "ui/screens/team/team_page_runtime.h"
 #include "ui/screens/team/team_page_runtime_port.h"
 #include "ui/screens/team/team_page_state_store.h"
 #include "ui/screens/team/team_page_styles.h"
 #include "ui/screens/team/team_page_transfer_leader_action.h"
 #include "ui/team_presentation/team_member_label.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 
@@ -178,7 +180,6 @@ uint8_t next_random_byte()
 
 uint32_t now_secs();
 bool is_team_ui_active();
-bool is_team_chat_visible();
 std::string resolve_node_label(uint32_t node_id);
 bool is_pairing_active();
 void sync_pairing_from_service();
@@ -242,11 +243,13 @@ TeamPageRuntimePort current_runtime_port()
     static TeamPageKeyStorePortAdapter key_store;
     static TeamPageControllerPortAdapter controller(nullptr);
     static TeamPagePairingPortAdapter pairing(nullptr);
-    controller =
-        TeamPageControllerPortAdapter(app::teamFacade().getTeamController());
-    pairing =
-        TeamPagePairingPortAdapter(app::teamFacade().getTeamPairing());
-    return TeamPageRuntimePort(&controller, &pairing, &key_store);
+    auto* control_service = app::teamFacade().getTeamController();
+    auto* pairing_service = app::teamFacade().getTeamPairing();
+    controller = TeamPageControllerPortAdapter(control_service);
+    pairing = TeamPagePairingPortAdapter(pairing_service);
+    // A null service must not be advertised by its non-null adapter.
+    return TeamPageRuntimePort(control_service ? &controller : nullptr,
+                               pairing_service ? &pairing : nullptr, &key_store);
 }
 
 void notify_send_failed(const char* action, bool needs_keys)
@@ -479,7 +482,7 @@ TeamPageEventReducer current_event_reducer()
 {
     TeamPageEventContext context;
     context.now_s = now_secs();
-    context.self_node_id = app::messagingFacade().getSelfNodeId();
+    context.self_node_id = ::ui::presentation_sources::selfNodeId();
     return TeamPageEventReducer(context, team_page_name_resolver());
 }
 
@@ -593,8 +596,8 @@ TeamPageActivitySink current_activity_sink()
     static TeamPageUnreadPublisherAdapter unread_publisher;
     TeamPageActivityContext context;
     context.now_s = now_secs();
-    context.self_node_id = app::messagingFacade().getSelfNodeId();
-    context.team_chat_visible = is_team_chat_visible();
+    context.self_node_id = ::ui::presentation_sources::selfNodeId();
+    context.team_chat_visible = runtime::is_team_chat_visible();
     return TeamPageActivitySink(store,
                                 store,
                                 gps_track_loader,
@@ -727,7 +730,7 @@ TeamPageCommandReducer current_command_reducer()
 {
     TeamPageCommandContext context;
     context.now_s = now_secs();
-    context.self_node_id = app::messagingFacade().getSelfNodeId();
+    context.self_node_id = ::ui::presentation_sources::selfNodeId();
     return TeamPageCommandReducer(context);
 }
 
@@ -941,8 +944,9 @@ void modal_restore_group()
     team_page_lvgl_context().prev_group = nullptr;
 }
 
-lv_obj_t* create_modal_root(int width, int height)
+lv_obj_t* create_modal_root(int width, int height, lv_obj_t*& root)
 {
+    root = nullptr;
     lv_obj_t* screen = lv_screen_active();
     lv_coord_t screen_w = lv_obj_get_width(screen);
     lv_coord_t screen_h = lv_obj_get_height(screen);
@@ -969,7 +973,8 @@ lv_obj_t* create_modal_root(int width, int height)
     lv_obj_set_style_pad_all(win, ::ui::page_profile::resolve_modal_pad(), LV_PART_MAIN);
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
 
-    return bg;
+    root = bg;
+    return win;
 }
 
 void close_leave_confirm_modal()
@@ -1060,7 +1065,7 @@ std::string resolve_node_label(uint32_t node_id)
 
 TeamPageColorContext current_color_context()
 {
-    return TeamPageColorContext(app::messagingFacade().getSelfNodeId());
+    return TeamPageColorContext(::ui::presentation_sources::selfNodeId());
 }
 
 TeamPagePersistentState persistent_state_from_page()
@@ -1106,22 +1111,6 @@ void apply_persistent_state_to_page(const TeamPagePersistentState& state)
 bool is_team_ui_active()
 {
     return team_page_lvgl_context().root && lv_obj_is_valid(team_page_lvgl_context().root);
-}
-
-bool is_team_chat_visible()
-{
-    chat::ui::IChatUiRuntime* ui = app::runtimeFacade().getChatUiRuntime();
-    if (!ui)
-    {
-        return false;
-    }
-    auto state = ui->getState();
-    if (state != chat::ui::ChatUiState::Conversation &&
-        state != chat::ui::ChatUiState::Compose)
-    {
-        return false;
-    }
-    return ui->isTeamConversationActive();
 }
 
 bool is_pairing_active()
@@ -1461,7 +1450,7 @@ void handle_page_transition(TeamPage next_page)
 
 bool require_pairing_service()
 {
-    if (app::teamFacade().getTeamPairing())
+    if (current_runtime_port().hasPairing())
     {
         return true;
     }
@@ -1481,7 +1470,7 @@ bool start_pairing_command(TeamPagePairingCommandRole role)
         current_command_reducer(),
         current_runtime_port(),
         role,
-        app::messagingFacade().getSelfNodeId());
+        ::ui::presentation_sources::selfNodeId());
     apply_command_state_to_page(state);
     apply_pairing_command_failures(effects);
     save_state_to_store();
@@ -1508,7 +1497,7 @@ void handle_create(lv_event_t*)
         current_runtime_port(),
         current_key_event_log(),
         random,
-        app::messagingFacade().getSelfNodeId());
+        ::ui::presentation_sources::selfNodeId());
     apply_command_state_to_page(command_state);
     apply_key_event_state_to_page(key_state);
     apply_create_team_failures(effects);
@@ -1557,8 +1546,7 @@ void handle_leave(lv_event_t*)
         return;
     }
     modal_prepare_group();
-    team_page_lvgl_context().leave_confirm_modal = create_modal_root(260, 140);
-    lv_obj_t* win = lv_obj_get_child(team_page_lvgl_context().leave_confirm_modal, 0);
+    lv_obj_t* win = create_modal_root(260, 140, team_page_lvgl_context().leave_confirm_modal);
 
     lv_obj_t* title_label = lv_label_create(win);
     ::ui::i18n::set_label_text(title_label, "Leave team?");
@@ -1586,6 +1574,19 @@ void handle_leave(lv_event_t*)
         LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t* leave_btn = create_modal_button(btn_row, "Leave", nullptr);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::TeamConfirm);
+    if (!plan.native())
+    {
+        // Keep the title first and both buttons together. Preserve the
+        // native group order and initial focus on Cancel.
+        lv_obj_set_flex_flow(win, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(win, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_row(win, plan.gap(), 0);
+        lv_obj_set_width(desc_label, LV_PCT(100));
+        lv_obj_set_flex_grow(desc_label, 1);
+        lv_obj_set_style_text_align(desc_label, LV_TEXT_ALIGN_CENTER, 0);
+        if (plan.reverse()) lv_obj_move_to_index(btn_row, 1);
+    }
     lv_obj_add_event_cb(
         leave_btn, [](lv_event_t*)
         {
@@ -1634,7 +1635,7 @@ void handle_kick_confirm(lv_event_t*)
         runtime,
         random,
         deferred,
-        app::messagingFacade().getSelfNodeId());
+        ::ui::presentation_sources::selfNodeId());
     apply_command_state_to_page(state);
     apply_kick_confirm_failures(effects);
     save_state_to_store();
@@ -1669,7 +1670,7 @@ void handle_request_keydist(lv_event_t*)
         TeamPageRequestKeysAction().requestKeys(
             command_state_from_page(),
             current_runtime_port(),
-            app::messagingFacade().getSelfNodeId());
+            ::ui::presentation_sources::selfNodeId());
     if (effects.sent_request)
     {
         ::ui::feedback::show_notice("Requested team keys", 2000);
@@ -1782,7 +1783,26 @@ void render_page()
     input.page = team_page_state().page;
     input.read_model = read_model_input;
     input.pairing_peer_id = team_page_state().pairing_peer_id;
-    input.pairing_available = app::teamFacade().getTeamPairing() != nullptr;
+    input.pairing_available = current_runtime_port().hasPairing();
+
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    // The root, header and controls survive transitions between all team
+    // subpages. Restore both containers when leaving a customized route.
+    using ::ui::skin::Route;
+    const bool members = input.page == TeamPage::Members;
+    const auto route = members                                ? Route::TeamMembers
+                       : input.page == TeamPage::MemberDetail ? Route::Member
+                       : input.page == TeamPage::KickConfirm  ? Route::TeamConfirm
+                                                              : Route::Team;
+    const auto plan = ::ui::skin::layout(route);
+    auto& view = team_page_lvgl_context();
+    const auto native_gap = ::ui::page_profile::current().top_content_gap;
+    const auto idx = members && plan.reverse() ? 1 : 0;
+    if (lv_obj_get_index(view.header) != idx) lv_obj_move_to_index(view.header, idx);
+    lv_obj_set_style_pad_row(view.root, members && !plan.native() ? plan.gap() : native_gap, 0);
+    lv_obj_set_flex_flow(view.content, !members && plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(view.content, !members && !plan.native() ? plan.gap() : native_gap, 0);
+#endif
 
     const uint32_t epoch_s = sys::epoch_seconds_now();
     TeamPageLvglRenderer(epoch_s >= 1577836800U ? epoch_s : now_secs())

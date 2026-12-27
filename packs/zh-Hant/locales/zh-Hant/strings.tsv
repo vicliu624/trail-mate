@@ -1339,3 +1339,40 @@ Item report	項目報告
 Status report	狀態報告
 Other report	其他報告
 Unknown report	未知報告
+
+# Theme selection and page status
+Not enough memory	記憶體不足
+Load unavailable	無法載入路線
+Theme	主題
+Previous	上一個
+Uninstalled	未安裝
+Default	預設
+Term List	Term 清單
+Term Grid	Term 格狀
+Use List	使用清單
+Use Grid	使用格狀
+Use Term List	使用 Term 清單
+Use Term Grid	使用 Term 格狀
+Use Default	還原預設
+Use theme	使用主題
+Recheck	重新檢查
+Use Term	使用 Term
+SD unavailable	SD 卡無法使用
+No compatible themes	沒有相容的主題
+Verification failed	驗證失敗
+Verified. Select Use theme.	已驗證。請選擇「使用主題」。
+Check theme files and SD	請檢查主題檔案和 SD 卡
+Default on restart	重新啟動後還原預設
+Theme saved for restart	主題已儲存，重新啟動後生效
+Term on restart	重新啟動後使用 Term
+Grid saved for restart	格狀已儲存，重新啟動後生效
+List saved for restart	清單已儲存，重新啟動後生效
+Term Grid on restart	重新啟動後使用 Term 格狀
+Term List on restart	重新啟動後使用 Term 清單
+Changes take effect on restart.	變更將在重新啟動後生效。
+Active theme: %s	目前主題：%s
+Next boot: %s  |  Menu: layout	下次啟動：%s  |  選單：版面配置
+%s\nNext: %s	%s\n下次啟動：%s
+Verified	已驗證
+%s | %ux%u | %u routes	%s | %ux%u | %u 個頁面
+Theme unavailable	主題無法使用

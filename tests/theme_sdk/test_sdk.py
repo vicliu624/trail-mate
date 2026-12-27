@@ -1,0 +1,155 @@
+"""Round-trip all nine SDK profiles through the shipped authoring and reader rules."""
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from scripts import theme_sdk as sdk
+
+
+class SdkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        cls.out = cls.root / "3.0"
+        sdk.export_sdk(cls.out)
+        cls.tables = {path.stem: json.loads(path.read_bytes()) for path in cls.out.glob("*.json")}
+
+    def test_exports(self):
+        sdk.verify_sdk(self.out)
+        expected = {"actions", "assets", "capabilities", "routes", "slots", "targets", "tokens"}
+        self.assertEqual(self.tables.keys(), expected)
+        manifest = (self.out / sdk.CHECKSUMS).read_text(encoding="ascii").splitlines()
+        self.assertEqual([row[66:] for row in manifest], sorted(
+            [key + ".json" for key in expected] + [sdk.FIXTURES]))
+        for row in manifest:
+            digest, name = row.split("  ")
+            self.assertEqual(hashlib.sha256((self.out / name).read_bytes()).hexdigest(), digest)
+        self.assertEqual(self.tables["routes"], sdk.layout.ROUTES)
+        self.assertEqual(self.tables["tokens"]["order"], sdk.profiles.TOKENS)
+        self.assertEqual(self.tables["capabilities"]["capability_contract"], "3.0")
+        self.assertEqual(self.tables["capabilities"]["device_validation"], "pending")
+        for route, slots in zip(sdk.layout.ROUTES, self.tables["slots"], strict=True):
+            self.assertEqual(slots["required"], sdk.layout.slots(route))
+            self.assertEqual(slots["route_id"], route["id"])
+        actions = self.tables["actions"]
+        self.assertFalse(actions["theme_can_dispatch"])
+        self.assertEqual({p["route_id"]: p["actions"] for p in actions["reorderable_pairs"]},
+                         {r["id"]: r["actions"] for r in sdk.layout.ROUTES if "actions" in r})
+        # The watch has no voice action pair. Keeping the two Cancel IDs distinct
+        # catches accidental assignment by display position or sorted slot name.
+        self.assertEqual([e["values"]["Cancel"] for e in actions["firmware_enums"]
+                          if e["enum"] == "ActionIntent"], [4, 2])
+        images = self.tables["assets"]["assets"]
+        self.assertEqual([row["name"] for row in images], list(sdk.assets.ASSET_NAMES))
+        self.assertTrue(all(row["sd"]["image_bytes"] <= 16384 for row in images))
+        logo = images[sdk.assets.LOGO_ID - 1]
+        self.assertEqual((logo["sd"]["width"], logo["sd"]["height"]), (90, 59))
+        self.assertNotEqual(logo["factory"], logo["sd"])
+
+    def test_wire(self):
+        caps = self.tables["capabilities"]
+        self.assertEqual(caps["formats"], {"TMTB": 2, "TMIX": 2, "TMTS": 2, "TMRA": 1,
+                                           "TMAI": 1, "TMAP": 1})
+        self.assertEqual(len(self.tables["targets"]), 9)
+        self.assertEqual(caps["layout_sha256"], sdk.layout.CONTRACT.hex())
+        self.assertEqual(len(caps["page_kind"]["routes"]), 13)
+        fixtures = (self.out / sdk.FIXTURES).read_bytes()
+        offset = 0
+        for i, item in enumerate(self.tables["targets"], 1):
+            profile = sdk.profiles.PROFILES[i - 1]
+            self.assertEqual(item["profile"], profile)
+            self.assertEqual(item["sd_hardware"], profile != "twatch_compact")
+            self.assertEqual(item["index_directory"], f"trailmate/packs/index/{profile}/")
+            self.assertEqual(item["id"], i)
+            self.assertEqual(item["contract_sha256"], sdk.bundle.contract(profile).hex())
+            self.assertEqual(item["required_routes"], [r["id"] for r in sdk.layout.registry(i)])
+            capacity = 8 if i < 7 else 16
+            self.assertEqual(item["installed_theme_record_capacity"], capacity)
+            self.assertEqual(item["index_bytes"], 32 + 256 * capacity)
+            self.assertEqual(sdk.card.parse_index(sdk.card.snapshot(capacity, [], 1), capacity, profile),
+                             (1, []))
+            for identity, raw in zip((sdk.bundle.DEFAULT, sdk.bundle.TERM),
+                                     sdk.profiles.records(profile), strict=True):
+                block = item["fixtures"][identity]
+                self.assertEqual((block["offset"], block["length"]), (offset, len(raw)))
+                self.assertEqual(fixtures[offset:offset + len(raw)], raw)
+                self.assertEqual(block["sha256"], hashlib.sha256(raw).hexdigest())
+                offset += len(raw)
+        self.assertEqual(offset, len(fixtures))
+
+    def test_modified(self):
+        output = shutil.copytree(self.out, self.root / "changed")
+        # A self-consistent replacement of both a file and its checksum must fail.
+        for name in ("actions.json", "slots.json", sdk.FIXTURES):
+            path = output / name
+            original = path.read_bytes()
+            altered = original[:-1] + bytes([original[-1] ^ 1])
+            path.write_bytes(altered)
+            checksums = output / sdk.CHECKSUMS
+            manifest = checksums.read_bytes()
+            checksums.write_bytes(manifest.replace(hashlib.sha256(original).hexdigest().encode(),
+                                                   hashlib.sha256(altered).hexdigest().encode()))
+            with self.assertRaisesRegex(ValueError, name):
+                sdk.verify_sdk(output)
+            path.write_bytes(original)
+            checksums.write_bytes(manifest)
+        extra = output / "unregistered.json"
+        extra.write_bytes(b"{}")
+        with self.assertRaises(ValueError):
+            sdk.verify_sdk(output)
+        with self.assertRaises(ValueError):
+            sdk.export_sdk(output)
+        self.assertEqual(extra.read_bytes(), b"{}")
+        extra.unlink()
+        (output / "targets.json").unlink()
+        with self.assertRaises(ValueError):
+            sdk.verify_sdk(output)
+
+    def test_metadata(self):
+        caps = self.tables["capabilities"]
+        release = caps["offline_release"]
+        self.assertEqual(release["archive_bytes"], 512 * 1024)
+        self.assertEqual(release["extracted_bytes"], 768 * 1024)
+        self.assertEqual(release["file_count_limit"], 96)
+        self.assertEqual(release["required_archive_files"], 47)
+        self.assertEqual(release["sd_image_bytes"], 16384)
+        for item in self.tables["targets"]:
+            i, profile = item["id"], item["profile"]
+            state = sdk.bundle.with_crc(sdk.card.STATE.pack(
+                b"TMTS", 2, i, 0, 0, 1, bytes(32), bytes(32), 0, 0, 0, 0))
+            self.assertEqual(len(state), release["state_bytes"])
+            self.assertEqual(sdk.card.parse_state(state, i)[0], 1)
+            receipt = sdk.release.receipt(profile, sdk.bundle.TERM, sdk.layout.VERSION,
+                                          sdk.bundle.files(profile, True))
+            self.assertEqual(len(receipt) + 64, release["receipt_bytes"])
+            proof = sdk.release.AUTH.unpack(receipt)
+            self.assertEqual(proof[:3], (b"TMRA", 1, i))
+            self.assertEqual(proof[5].hex(), item["contract_sha256"])
+
+    @unittest.skipUnless(shutil.which("c++"), "A C++17 compiler is needed for the firmware ABI test")
+    def test_reader(self):
+        exe = self.root / "read-fixtures"
+        subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                        "-I", ROOT / "modules/ui_shared/include",
+                        Path(__file__).with_name("read_fixtures.cpp"), "-o", exe], check=True)
+        raw = self.out / sdk.FIXTURES
+        subprocess.run([exe, raw], check=True)
+        bad = self.root / "invalid-fixtures"
+        data = bytearray(raw.read_bytes())
+        data[sdk.layout.HEADER_SIZE + 1] ^= 1
+        bad.write_bytes(data)
+        self.assertEqual(subprocess.run([exe, bad]).returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

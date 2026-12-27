@@ -12,6 +12,11 @@ namespace ui::music_page
 namespace
 {
 ::music::IService* bound_service = nullptr;
+void report_allocation_failure(void*)
+{
+    ui_request_exit_to_menu();
+    ui::feedback::show_notice("Not enough PSRAM for Music", 2200);
+}
 void deleted(lv_event_t* event)
 {
     auto* self = state();
@@ -51,11 +56,9 @@ void enter(void* host, lv_obj_t* parent)
     auto* self = create_state();
     if (!self)
     {
-        lv_async_call([](void*)
-                      {
-            ui_request_exit_to_menu();
-            ui::feedback::show_notice("Not enough PSRAM for Music", 2200); },
-                      nullptr);
+        // The launcher installs its active app only after enter() returns.
+        if (lv_async_call(report_allocation_failure, nullptr) != LV_RESULT_OK)
+            ui::feedback::show_notice("Not enough PSRAM for Music", 2200);
         return;
     }
     self->service = bound_service ? bound_service : platform::ui::music_service();
@@ -97,6 +100,7 @@ void enter(void* host, lv_obj_t* parent)
 }
 void exit(void*, lv_obj_t*)
 {
+    lv_async_call_cancel(report_allocation_failure, nullptr);
     if (auto* self = state(); self && self->root && lv_obj_is_valid(self->root)) lv_obj_delete(self->root);
 }
 } // namespace ui::music_page

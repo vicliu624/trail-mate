@@ -1339,3 +1339,40 @@ Item report	アイテムレポート
 Status report	ステータスレポート
 Other report	その他のレポート
 Unknown report	不明なレポート
+
+# Theme selection and page status
+Not enough memory	メモリ不足
+Load unavailable	ルートを読み込めません
+Theme	テーマ
+Previous	前へ
+Uninstalled	未インストール
+Default	標準
+Term List	Term リスト
+Term Grid	Term グリッド
+Use List	リストを使用
+Use Grid	グリッドを使用
+Use Term List	Term リストを使用
+Use Term Grid	Term グリッドを使用
+Use Default	標準に戻す
+Use theme	テーマを使用
+Recheck	再確認
+Use Term	Term を使用
+SD unavailable	SD カードを使用できません
+No compatible themes	対応するテーマがありません
+Verification failed	検証に失敗しました
+Verified. Select Use theme.	検証済み。「テーマを使用」を選択。
+Check theme files and SD	テーマファイルと SD カードを確認
+Default on restart	再起動後に標準へ戻ります
+Theme saved for restart	テーマを保存。再起動後に反映
+Term on restart	再起動後に Term を使用
+Grid saved for restart	グリッドを保存。再起動後に反映
+List saved for restart	リストを保存。再起動後に反映
+Term Grid on restart	再起動後に Term グリッドを使用
+Term List on restart	再起動後に Term リストを使用
+Changes take effect on restart.	再起動後に変更が反映されます。
+Active theme: %s	現在のテーマ：%s
+Next boot: %s  |  Menu: layout	次回起動：%s  |  メニュー：配置
+%s\nNext: %s	%s\n次回起動：%s
+Verified	検証済み
+%s | %ux%u | %u routes	%s | %ux%u | %u ページ
+Theme unavailable	テーマを使用できません

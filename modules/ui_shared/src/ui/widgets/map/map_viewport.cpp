@@ -6,13 +6,11 @@
 #include "ui/widgets/map/map_viewport.h"
 #include "ui/widgets/map/map_diagnostics.h"
 
-#include "app/app_config.h"
-#include "app/app_config_changes.h"
-#include "app/app_facade_access.h"
 #include "platform/ui/device_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
 #include "ui/support/overlay_path_segments.h"
+#include "ui/theme/selection.h"
 #include "ui/widgets/map/map_tiles.h"
 #include "ui_map_runtime/map_geo_coordinates.h"
 #include "ui_presentation/map/map_marker_cache.h"
@@ -836,6 +834,12 @@ void render_overlay(RuntimeImpl& impl)
             lv_label_set_text(label, item.label.c_str());
             ::ui::i18n::log_direct_text_route("map_overlay", label, item.label.c_str());
             lv_obj_set_style_text_color(label, overlay_color(item.style), 0);
+            if (::ui::skin::console())
+            {
+                // Console ink needs a dark backing over light raster tiles.
+                lv_obj_set_style_bg_color(label, lv_color_black(), 0);
+                lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+            }
             lv_obj_set_pos(label,
                            static_cast<lv_coord_t>(point.x + 6),
                            static_cast<lv_coord_t>(point.y - 8));
@@ -1128,6 +1132,8 @@ void destroy(Runtime& runtime)
     {
         return;
     }
+    // LVGL deletion can synchronously dispatch callbacks into the same owner.
+    runtime.impl_ = nullptr;
 
     MAP_VIEWPORT_LOG("destroy begin root=%p timer=%p alive=%d\n",
                      impl->widgets.root,
@@ -1172,7 +1178,6 @@ void destroy(Runtime& runtime)
         impl->marker_binding->release(impl->markers);
     }
     delete impl;
-    runtime.impl_ = nullptr;
     MAP_VIEWPORT_LOG("destroy end\n");
 }
 
@@ -1184,12 +1189,8 @@ const Widgets& widgets(const Runtime& runtime)
 
 void set_size(Runtime& runtime, lv_coord_t width, lv_coord_t height)
 {
-    if (!runtime.impl_)
-    {
-        runtime.impl_ = new RuntimeImpl();
-        runtime.impl_->tiles.reserve(TILE_RECORD_LIMIT);
-    }
     RuntimeImpl* impl = runtime.impl_;
+    if (!impl || !impl->alive) return;
     if (!impl->widgets.root)
     {
         return;
@@ -1207,12 +1208,8 @@ void set_size(Runtime& runtime, lv_coord_t width, lv_coord_t height)
 
 void apply_model(Runtime& runtime, const Model& model)
 {
-    if (!runtime.impl_)
-    {
-        runtime.impl_ = new RuntimeImpl();
-        runtime.impl_->tiles.reserve(TILE_RECORD_LIMIT);
-    }
     RuntimeImpl* impl = runtime.impl_;
+    if (!impl || !impl->alive) return;
     impl->drag_preview_active = false;
     MAP_DIAG("[MAPD][commit-view] t=%lu focus=%.7f,%.7f z=%d pan=%d,%d source=%u\n",
              static_cast<unsigned long>(lv_tick_get()), model.focus_point.lat, model.focus_point.lon,
@@ -1238,12 +1235,8 @@ void apply_model(Runtime& runtime, const Model& model)
 
 void apply_model_lightweight(Runtime& runtime, const Model& model)
 {
-    if (!runtime.impl_)
-    {
-        runtime.impl_ = new RuntimeImpl();
-        runtime.impl_->tiles.reserve(TILE_RECORD_LIMIT);
-    }
     RuntimeImpl* impl = runtime.impl_;
+    if (!impl || !impl->alive) return;
     const int dx = model.pan_x - impl->model.pan_x;
     const int dy = model.pan_y - impl->model.pan_y;
     if (!impl->drag_preview_active)
@@ -1295,12 +1288,8 @@ void set_marker_binding(Runtime& runtime, const ui::map::MapMarkerBinding* bindi
 
 void apply_overlay(Runtime& runtime, const ui::map::MapOverlaySnapshot& overlay)
 {
-    if (!runtime.impl_)
-    {
-        runtime.impl_ = new RuntimeImpl();
-        runtime.impl_->tiles.reserve(TILE_RECORD_LIMIT);
-    }
     RuntimeImpl* impl = runtime.impl_;
+    if (!impl || !impl->alive) return;
     impl->overlay = overlay;
     render_overlay(*impl);
 }
@@ -1314,7 +1303,9 @@ void clear(Runtime& runtime)
     }
 
     impl->model.focus_point = GeoPoint{};
-    impl->overlay = ui::map::MapOverlaySnapshot{};
+    // The 32-item overlay belongs to the viewport, never stage a copy on the UI stack.
+    impl->overlay.~MapOverlaySnapshot();
+    new (&impl->overlay) ui::map::MapOverlaySnapshot{};
     clear_overlay_layer(*impl);
 #if defined(TRAIL_MATE_MAP_POI_AVAILABLE)
     impl->poi_overlay.clear();
@@ -1508,10 +1499,8 @@ bool transform_geo_point(const GeoPoint& point, uint8_t coord_system, GeoPoint& 
 
 LayerState current_layer_state()
 {
-    const auto& cfg = app::configFacade().readConfig();
-    LayerState state{};
-    state.map_source = sanitize_map_source(cfg.map_source);
-    state.contour_enabled = cfg.map_contour_enabled;
+    auto state = ::ui::presentation_sources::readMapLayers();
+    state.map_source = sanitize_map_source(state.map_source);
     return state;
 }
 
@@ -1535,26 +1524,21 @@ bool set_layer_map_source(uint8_t map_source, LayerNotice* out_notice)
 {
     clear_layer_notice(out_notice);
 
-    app::IAppConfigFacade& config_api = app::configFacade();
-    const uint8_t previous = sanitize_map_source(config_api.readConfig().map_source);
+    const auto layers = current_layer_state();
+    const uint8_t previous = layers.map_source;
     const uint8_t normalized = sanitize_map_source(map_source);
     const bool changed = previous != normalized;
 
     MAP_VIEWPORT_LOG("set_layer_map_source from=%u to=%u contour=%d changed=%d\n",
                      static_cast<unsigned>(previous),
                      static_cast<unsigned>(normalized),
-                     config_api.readConfig().map_contour_enabled ? 1 : 0,
+                     layers.contour_enabled ? 1 : 0,
                      changed ? 1 : 0);
 
     if (changed)
     {
-        auto edit = config_api.beginConfigEdit();
-        if (!edit)
-        {
-            return false;
-        }
-        edit.config().map_source = normalized;
-        edit.commit(app::AppConfigChangeSet::map());
+        using namespace ::ui::presentation_sources;
+        if (!setMapLayer(MapLayerField::Source, normalized).ok) return false;
     }
 
     if (!platform::ui::device::sd_ready())
@@ -1576,22 +1560,17 @@ bool toggle_layer_contour(LayerNotice* out_notice)
 {
     clear_layer_notice(out_notice);
 
-    app::IAppConfigFacade& config_api = app::configFacade();
-    const bool previous = config_api.readConfig().map_contour_enabled;
+    const auto layers = current_layer_state();
+    const bool previous = layers.contour_enabled;
     const bool enabled = !previous;
 
     MAP_VIEWPORT_LOG("toggle_layer_contour from=%d to=%d src=%u\n",
                      previous ? 1 : 0,
                      enabled ? 1 : 0,
-                     static_cast<unsigned>(sanitize_map_source(config_api.readConfig().map_source)));
+                     static_cast<unsigned>(layers.map_source));
 
-    auto edit = config_api.beginConfigEdit();
-    if (!edit)
-    {
-        return false;
-    }
-    edit.config().map_contour_enabled = enabled;
-    edit.commit(app::AppConfigChangeSet::map());
+    using namespace ::ui::presentation_sources;
+    if (!setMapLayer(MapLayerField::Contour, enabled).ok) return false;
 
     if (enabled)
     {

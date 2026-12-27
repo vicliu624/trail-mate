@@ -270,6 +270,7 @@ bool TeamPositionPickerRenderer::open()
     lv_obj_set_scrollbar_mode(icon_row, LV_SCROLLBAR_MODE_OFF);
 
     clearIconContexts();
+    lv_obj_t* first_icon = nullptr;
     for (const auto& option : kTeamPositionIconOptions)
     {
         if (icon_ctx_count_ >= kMaxIcons)
@@ -278,6 +279,7 @@ bool TeamPositionPickerRenderer::open()
         }
 
         lv_obj_t* btn = lv_btn_create(icon_row);
+        if (!first_icon) first_icon = btn;
         lv_obj_set_size(btn, icon_button_size, icon_button_size);
         lv_obj_set_style_bg_color(btn, lv_color_hex(0xF6E6C6), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
@@ -355,7 +357,7 @@ bool TeamPositionPickerRenderer::open()
         lv_obj_t* first_btn = lv_group_get_focused(group_);
         if (!first_btn)
         {
-            first_btn = lv_obj_get_child(icon_row, 0);
+            first_btn = first_icon;
         }
         if (first_btn)
         {

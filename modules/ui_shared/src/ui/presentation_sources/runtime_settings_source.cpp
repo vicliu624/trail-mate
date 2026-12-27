@@ -20,11 +20,13 @@
 #include "platform/ui/airplane_mode.h"
 #endif
 #include "sys/clock.h"
+#include "ui/screens/settings/settings_data.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 namespace ui::presentation_sources
 {
@@ -235,6 +237,16 @@ const char* protocolLabel(chat::MeshProtocol protocol)
 
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
 size_t selected_tcp_slot = 0;
+UiActionResult saveTcpEndpoint(size_t slot, const char* host, uint16_t port)
+{
+    if (!port || !platform::ui::reticulum_network_config::updateTcpEndpoint(slot, host, port))
+        return UiActionResult::fail(UiActionFailure::InvalidInput);
+    // The network owner has already applied the new snapshot. Reapplying
+    // the radio configuration would interrupt an unchanged live bearer.
+    app::configFacade().requestSaveConfig(app::AppConfigChangeSet::mesh());
+    return UiActionResult::success();
+}
+
 const chat::reticulum::NetworkInterfaceConfig* tcpEntry(size_t slot)
 {
     const auto& network = platform::ui::reticulum_network_config::active();
@@ -573,10 +585,67 @@ bool patchTextIsUsable(const ui::settings::SettingsPatchView& patch)
 
 } // namespace
 
+void RuntimeSettingsSource::readTcpEndpoint(::settings::ui::SettingsData& fields) const
+{
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
+    const auto* entry = tcpEntry(static_cast<size_t>(fields.rt_tcp_slot));
+    std::snprintf(fields.rt_wifi_gateway_host, sizeof(fields.rt_wifi_gateway_host), "%s", entry ? entry->target_host : "");
+    std::snprintf(fields.rt_wifi_gateway_port, sizeof(fields.rt_wifi_gateway_port), "%u", static_cast<unsigned>(entry ? entry->target_port : 4242));
+#else
+    (void)fields;
+#endif
+}
+
+UiActionResult RuntimeSettingsActionSink::applyTcpEndpoint(::settings::ui::SettingId id, ::settings::ui::SettingsData& fields)
+{
+    using ::settings::ui::SettingId;
+    if (id != SettingId::RtWifiHost && id != SettingId::RtWifiPort && id != SettingId::RtTcpDefaults)
+        return UiActionResult::fail(UiActionFailure::Unsupported);
+    char* end = nullptr;
+    const long port = std::strtol(fields.rt_wifi_gateway_port, &end, 10);
+    const bool valid = end && !*end && port >= 1 && port <= 65535;
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM) || defined(TRAIL_MATE_PLATFORM_LINUX)
+    namespace network = ::platform::ui::reticulum_network_config;
+    if (id == SettingId::RtTcpDefaults)
+    {
+        if (!network::restoreDefaultTcpEndpoints()) return UiActionResult::fail(UiActionFailure::Rejected);
+        fields.rt_tcp_slot = 0;
+        app::configFacade().requestSaveConfig(app::AppConfigChangeSet::mesh());
+    }
+    else
+    {
+        const auto result = saveTcpEndpoint(static_cast<size_t>(fields.rt_tcp_slot), fields.rt_wifi_gateway_host,
+                                            valid ? static_cast<uint16_t>(port) : 0);
+        runtime_settings_source().readTcpEndpoint(fields);
+        return result;
+    }
+    runtime_settings_source().readTcpEndpoint(fields);
+#else
+    if (id == SettingId::RtTcpDefaults) return UiActionResult::fail(UiActionFailure::Unsupported);
+    if (id == SettingId::RtWifiPort && !valid) return UiActionResult::fail(UiActionFailure::InvalidInput);
+    auto& facade = app::configFacade();
+    auto edit = facade.beginConfigEdit();
+    if (!edit) return UiActionResult::fail(UiActionFailure::NotReady);
+    auto& mesh = edit.config().reticulumConfig();
+    if (id == SettingId::RtWifiHost)
+        std::snprintf(mesh.reticulum_wifi_gateway_host, sizeof(mesh.reticulum_wifi_gateway_host), "%s", fields.rt_wifi_gateway_host);
+    else
+    {
+        mesh.reticulum_wifi_gateway_port = static_cast<uint16_t>(port);
+        std::snprintf(fields.rt_wifi_gateway_port, sizeof(fields.rt_wifi_gateway_port), "%u", static_cast<unsigned>(port));
+    }
+    edit.commit(app::AppConfigChangeSet::mesh());
+    facade.applyMeshConfig();
+#endif
+    return UiActionResult::success();
+}
+
 bool RuntimeSettingsSource::buildSettingsSnapshot(
     ui::settings::SettingsSnapshot& out) const
 {
-    out = ui::settings::SettingsSnapshot{};
+    // Construct the large snapshot in its caller-owned slot, never on the UI stack.
+    out.~SettingsSnapshot();
+    new (&out) ui::settings::SettingsSnapshot{};
     out.header.valid = true;
     out.header.version = 2;
     out.header.generated_at_ms = sys::millis_now();
@@ -639,12 +708,7 @@ ui::UiActionResult RuntimeSettingsActionSink::applySetting(
             if (!end || end == patch.value.c_str() || *end || number < 1 || number > 65535)
                 return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
         }
-        if (!platform::ui::reticulum_network_config::updateTcpEndpoint(
-                slot, host ? patch.value.c_str() : target, static_cast<uint16_t>(number)))
-            return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
-        auto& facade = app::configFacade();
-        facade.requestSaveConfig(app::AppConfigChangeSet::mesh());
-        return ui::UiActionResult::success();
+        return saveTcpEndpoint(slot, host ? patch.value.c_str() : target, static_cast<uint16_t>(number));
     }
 #endif
 

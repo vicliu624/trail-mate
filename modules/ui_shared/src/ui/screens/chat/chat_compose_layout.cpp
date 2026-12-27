@@ -38,6 +38,7 @@
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/layout.h"
 
 namespace chat::ui::compose::layout
 {
@@ -48,6 +49,7 @@ static lv_obj_t* create_btn_with_label(lv_obj_t* parent, int w, int h, const cha
     lv_obj_set_size(btn, w, h);
 
     lv_obj_t* label = lv_label_create(btn);
+    lv_obj_set_user_data(btn, label);
     ::ui::i18n::set_label_text(label, text);
     lv_obj_set_width(label, LV_PCT(100));
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
@@ -57,7 +59,7 @@ static lv_obj_t* create_btn_with_label(lv_obj_t* parent, int w, int h, const cha
     return btn;
 }
 
-void create(lv_obj_t* parent, const Spec& spec, Widgets& w)
+void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout plan)
 {
     const auto& profile = ::ui::page_profile::current();
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
@@ -88,7 +90,7 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w)
     w.container = lv_obj_create(parent);
     lv_obj_set_size(w.container, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(w.container, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(w.container, 0, 0);
+    lv_obj_set_style_pad_row(w.container, plan.gap(), 0);
 
     ::ui::widgets::TopBarConfig top_bar_cfg{};
     top_bar_cfg.height = profile.top_bar_height;
@@ -131,6 +133,17 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w)
     lv_obj_set_style_pad_right(w.position_btn, button_gap, 0);
 
     w.cancel_btn = create_btn_with_label(w.action_bar, cancel_width, button_height, "Cancel");
+    if (plan.reverse())
+    {
+        lv_obj_move_to_index(w.action_bar, lv_obj_get_index(w.content));
+    }
+    if (plan.rank(2) > plan.rank(3))
+    {
+        // Keep Position between the same two actions and leave focus order alone.
+        const auto first = lv_obj_get_index(w.send_btn);
+        lv_obj_move_to_index(w.send_btn, lv_obj_get_index(w.cancel_btn));
+        lv_obj_move_to_index(w.cancel_btn, first);
+    }
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     lv_obj_set_style_pad_column(w.action_bar, button_gap, 0);
     for (auto* button : {w.send_btn, w.position_btn, w.cancel_btn})
@@ -143,14 +156,28 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w)
     }
 #endif
 
-    lv_obj_t* spacer = lv_obj_create(w.action_bar);
-    lv_obj_set_size(spacer, 1, 1);
-    lv_obj_set_flex_grow(spacer, 1);
-    lv_obj_clear_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
+    if (plan.native())
+    {
+        lv_obj_t* spacer = lv_obj_create(w.action_bar);
+        lv_obj_set_size(spacer, 1, 1);
+        lv_obj_set_flex_grow(spacer, 1);
+        lv_obj_clear_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     w.len_label = lv_label_create(w.action_bar);
     ::ui::i18n::set_label_text_fmt(w.len_label, "Remain: %u", 233U);
     lv_obj_set_style_text_color(w.len_label, lv_color_hex(0x6A5646), 0);
+    if (!plan.native())
+    {
+        // The optional Position/Voice button leaves little room at 320 px.
+        // Let the counter occupy the spacer and wrap, preserving editor height.
+        lv_obj_set_style_pad_column(w.action_bar, 4, 0);
+        lv_obj_set_width(w.len_label, 1);
+        lv_obj_set_flex_grow(w.len_label, 1);
+        lv_label_set_long_mode(w.len_label, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_align(w.len_label, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_text_font(w.len_label, ::ui::page_profile::resolve_tiny_font(), 0);
+    }
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     ::ui::input::cardputer::softkeys::install_row(w.action_bar);
     ::ui::input::cardputer::softkeys::bind_button(w.action_bar, w.send_btn, 0);

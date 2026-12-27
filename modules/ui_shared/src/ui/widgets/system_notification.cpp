@@ -8,6 +8,7 @@
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/layout.h"
 
 #include <cstddef>
 
@@ -93,18 +94,34 @@ extern "C"
     extern const lv_image_dsc_t alert;
 }
 
+bool SystemNotification::has_container()
+{
+    // The display owns the top layer. An address may be reused after teardown.
+    return container_ && lv_obj_is_valid(container_) && lv_obj_get_user_data(container_) == &container_;
+}
+
 void SystemNotification::init()
 {
-    if (container_)
+    if (has_container())
     {
         return; // Already initialized
     }
 
+    visible_ = false;
+    container_ = icon_ = label_ = nullptr;
+    if (hide_timer_)
+    {
+        lv_timer_del(hide_timer_);
+        hide_timer_ = nullptr;
+    }
     // Get the active screen (top layer)
     lv_obj_t* top_layer = lv_layer_top();
+    if (!top_layer) return;
 
     // Create container - with 30px margins on left and right
     container_ = lv_obj_create(top_layer);
+    if (!container_) return;
+    lv_obj_set_user_data(container_, &container_);
     // Get screen width and calculate container width (screen width - 60px for 30px margins on each side)
     lv_coord_t screen_width = lv_display_get_physical_horizontal_resolution(NULL);
     const auto& profile = ::ui::page_profile::current();
@@ -133,12 +150,24 @@ void SystemNotification::init()
 
     // Create icon
     icon_ = lv_image_create(container_);
+    if (!icon_)
+    {
+        lv_obj_delete(container_);
+        container_ = nullptr;
+        return;
+    }
     lv_image_set_src(icon_, &alert);
     lv_obj_set_style_width(icon_, profile.large_touch_hitbox ? 24 : 22, 0);
     lv_obj_set_style_height(icon_, profile.large_touch_hitbox ? 24 : 22, 0);
 
     // Create label with larger font
     label_ = lv_label_create(container_);
+    if (!label_)
+    {
+        lv_obj_delete(container_);
+        container_ = icon_ = nullptr;
+        return;
+    }
     lv_label_set_text(label_, "");
     lv_obj_set_style_text_color(label_, lv_color_hex(0x3A2A1A), 0);
     lv_obj_set_style_text_font(label_, ::ui::fonts::localized_font(::ui::fonts::ui_chrome_font()), 0);
@@ -150,11 +179,21 @@ void SystemNotification::init()
 
 void SystemNotification::show(const char* text, uint32_t duration_ms)
 {
-    if (!container_)
-    {
-        init();
-    }
+    init();
+    if (!container_ || !label_) return;
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    // A persistent notice may have been created before the SD handoff,
+    // or even before resource mounting on a wake without a splash.
+    if (!lv_image_get_src(icon_)) lv_image_set_src(icon_, &alert);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Feedback);
+    const auto flow = plan.reverse() ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_ROW;
+    const lv_coord_t gap = plan.native() ? 8 : plan.gap();
+    if (lv_obj_get_style_pad_column(container_, LV_PART_MAIN) != gap)
+        lv_obj_set_style_pad_column(container_, gap, 0);
+    if (lv_obj_get_style_flex_flow(container_, LV_PART_MAIN) != flow)
+        lv_obj_set_flex_flow(container_, flow);
+#endif
     const char* localized = ::ui::i18n::tr(text ? text : "");
 
     // Toasts can contain translated strings or runtime content, so use the
@@ -173,11 +212,20 @@ void SystemNotification::show(const char* text, uint32_t duration_ms)
         hide_timer_ = nullptr;
     }
 
-    // If already visible, hide first
+    // A replacement owns the same animation slot and starts above the screen.
     if (visible_)
     {
-        hide();
+        lv_anim_delete(container_, (lv_anim_exec_xcb_t)lv_obj_set_y);
     }
+
+    hide_timer_ = lv_timer_create(hideTimerCallback, duration_ms, nullptr);
+    if (!hide_timer_)
+    {
+        lv_obj_add_flag(container_, LV_OBJ_FLAG_HIDDEN);
+        visible_ = false;
+        return;
+    }
+    lv_timer_set_repeat_count(hide_timer_, 1);
 
     // Set initial position (above screen)
     lv_obj_set_y(container_, ::ui::page_profile::current().large_touch_hitbox ? -73 : -49);
@@ -195,15 +243,11 @@ void SystemNotification::show(const char* text, uint32_t duration_ms)
     lv_anim_set_exec_cb(&anim, (lv_anim_exec_xcb_t)lv_obj_set_y);
     lv_anim_set_ready_cb(&anim, animReadyCallback);
     lv_anim_start(&anim);
-
-    // Set up auto-hide timer
-    hide_timer_ = lv_timer_create(hideTimerCallback, duration_ms, nullptr);
-    lv_timer_set_repeat_count(hide_timer_, 1);
 }
 
 void SystemNotification::hide()
 {
-    if (!container_ || !visible_)
+    if (!visible_ || !has_container())
     {
         return;
     }
@@ -232,12 +276,13 @@ void SystemNotification::hide()
 
 bool SystemNotification::isVisible()
 {
-    return visible_ && container_ && !lv_obj_has_flag(container_, LV_OBJ_FLAG_HIDDEN);
+    return visible_ && has_container() && !lv_obj_has_flag(container_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void SystemNotification::hideTimerCallback(lv_timer_t* timer)
 {
-    (void)timer;
+    if (timer != hide_timer_) return;
+    hide_timer_ = nullptr; // The one-shot timer releases itself after this callback.
     hide();
 }
 

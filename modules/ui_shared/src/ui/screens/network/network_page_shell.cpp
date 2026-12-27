@@ -1,7 +1,5 @@
 #include "ui/screens/network/network_page_shell.h"
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "chat/infra/mesh_protocol_utils.h"
 #include "platform/ui/reticulum_directory_runtime.h"
 #include "platform/ui/reticulum_network_projection_policy.h"
@@ -15,8 +13,10 @@
 #include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/network/micron_markup_contract.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
@@ -127,7 +127,7 @@ struct LinkContext
 {
     char target[kAddressTextLen] = {};
     char request_fields[96] = {};
-    lv_obj_t* source = nullptr;
+    std::size_t first_following_anchor = 0;
 };
 
 enum class FormFieldKind : uint8_t
@@ -695,54 +695,21 @@ lv_obj_t* find_micron_anchor(const char* name)
     return nullptr;
 }
 
-int32_t viewport_child_index(lv_obj_t* obj)
+lv_obj_t* find_next_micron_heading_anchor(std::size_t first_following_anchor)
 {
-    if (!obj || !g_state.viewport || !lv_obj_is_valid(g_state.viewport))
-    {
-        return -1;
-    }
-
-    lv_obj_t* direct_child = obj;
-    while (direct_child && lv_obj_get_parent(direct_child) != g_state.viewport)
-    {
-        direct_child = lv_obj_get_parent(direct_child);
-    }
-    if (!direct_child)
-    {
-        return -1;
-    }
-
-    const uint32_t child_count = lv_obj_get_child_count(g_state.viewport);
-    for (uint32_t index = 0; index < child_count; ++index)
-    {
-        if (lv_obj_get_child(g_state.viewport, index) == direct_child)
-        {
-            return static_cast<int32_t>(index);
-        }
-    }
-    return -1;
-}
-
-lv_obj_t* find_next_micron_heading_anchor(lv_obj_t* source)
-{
-    const int32_t source_index = viewport_child_index(source);
-    for (std::size_t i = 0; i < g_state.page_anchor_count; ++i)
+    for (std::size_t i = first_following_anchor; i < g_state.page_anchor_count; ++i)
     {
         MicronAnchor& anchor = g_state.page_anchors[i];
         if (!anchor.heading || !anchor.target || !lv_obj_is_valid(anchor.target))
         {
             continue;
         }
-        const int32_t anchor_index = viewport_child_index(anchor.target);
-        if (source_index < 0 || anchor_index > source_index)
-        {
-            return anchor.target;
-        }
+        return anchor.target;
     }
     return nullptr;
 }
 
-bool jump_to_micron_anchor(const char* target, lv_obj_t* source)
+bool jump_to_micron_anchor(const char* target, std::size_t first_following_anchor)
 {
     if (!target || target[0] != '#')
     {
@@ -750,7 +717,7 @@ bool jump_to_micron_anchor(const char* target, lv_obj_t* source)
     }
 
     lv_obj_t* anchor =
-        target[1] == '\0' ? find_next_micron_heading_anchor(source)
+        target[1] == '\0' ? find_next_micron_heading_anchor(first_following_anchor)
                           : find_micron_anchor(target + 1);
     if (!anchor)
     {
@@ -1155,12 +1122,7 @@ bool built_in_favourite_matches_search(const BuiltInFavourite& favourite)
 
 bool reticulum_active()
 {
-    if (!app::hasAppFacade())
-    {
-        return false;
-    }
-    const app::AppConfig& config = app::configFacade().readConfig();
-    return chat::infra::isReticulumMeshProtocol(config.mesh_protocol);
+    return ::ui::presentation_sources::reticulumActive();
 }
 
 void page_load_timer_cb(lv_timer_t* timer);
@@ -1932,6 +1894,12 @@ bool encode_form_payload(const char* selectors,
     return true;
 }
 
+LinkContext* link_context_for(void* data)
+{
+    const auto slot = reinterpret_cast<uintptr_t>(data);
+    return slot && slot <= g_state.link_context_count ? &g_state.link_contexts[slot - 1] : nullptr;
+}
+
 void link_event_cb(lv_event_t* event)
 {
     if (!activation_event(event))
@@ -1945,14 +1913,14 @@ void link_event_cb(lv_event_t* event)
         lv_event_stop_processing(event);
         return;
     }
-    auto* context = static_cast<LinkContext*>(lv_event_get_user_data(event));
+    auto* context = link_context_for(lv_event_get_user_data(event));
     if (!context)
     {
         return;
     }
     if (context->target[0] == '#')
     {
-        (void)jump_to_micron_anchor(context->target, context->source);
+        (void)jump_to_micron_anchor(context->target, context->first_following_anchor);
         lv_event_stop_processing(event);
         return;
     }
@@ -1992,6 +1960,14 @@ void link_event_cb(lv_event_t* event)
     }
     navigate_to_address(resolved, true);
     lv_event_stop_processing(event);
+}
+
+void bind_link_events(lv_obj_t* btn, const LinkContext* context)
+{
+    // Pool growth relocates contexts while earlier buttons are still alive.
+    auto* slot = reinterpret_cast<void*>(static_cast<uintptr_t>(context - g_state.link_contexts + 1));
+    lv_obj_add_event_cb(btn, link_event_cb, LV_EVENT_CLICKED, slot);
+    lv_obj_add_event_cb(btn, link_event_cb, LV_EVENT_KEY, slot);
 }
 
 void clear_viewport()
@@ -2071,8 +2047,7 @@ void add_terminal_link(const char* target, const char* label, bool interactive =
     lv_obj_set_style_pad_top(btn, 2, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(btn, 2, LV_PART_MAIN);
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(btn, link_event_cb, LV_EVENT_CLICKED, context);
-    lv_obj_add_event_cb(btn, link_event_cb, LV_EVENT_KEY, context);
+    bind_link_events(btn, context);
     lv_obj_add_event_cb(btn, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(btn, page_shortcut_event_cb, LV_EVENT_ROTARY, nullptr);
     add_to_group(btn);
@@ -2527,7 +2502,8 @@ void emit_micron_link(lv_obj_t* row,
     copy_text(context->request_fields,
               sizeof(context->request_fields),
               request_fields);
-    context->source = row;
+    // A heading registers itself before rendering its inline links.
+    context->first_following_anchor = g_state.page_anchor_count;
 
     lv_obj_t* btn = lv_btn_create(row);
     lv_obj_set_height(btn, LV_SIZE_CONTENT);
@@ -2547,8 +2523,7 @@ void emit_micron_link(lv_obj_t* row,
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(btn, lv_color_hex(kTerminalGreen), LV_STATE_PRESSED);
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(btn, link_event_cb, LV_EVENT_CLICKED, context);
-    lv_obj_add_event_cb(btn, link_event_cb, LV_EVENT_KEY, context);
+    bind_link_events(btn, context);
     lv_obj_add_event_cb(btn, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(btn, page_shortcut_event_cb, LV_EVENT_ROTARY, nullptr);
 
@@ -3928,7 +3903,7 @@ void jump_to_rendered_micron_anchor(const char* anchor)
     {
         lv_obj_update_layout(g_state.viewport);
     }
-    (void)jump_to_micron_anchor(target, nullptr);
+    (void)jump_to_micron_anchor(target, 0);
 }
 
 void render_cached_page(const rtpage::Status& status,
@@ -5333,6 +5308,8 @@ void create_directory_panel(lv_obj_t* parent)
                                               "Ann",
                                               DirectoryMode::Announces,
                                               profile.dense ? 22 : 26);
+    lv_obj_set_flex_grow(g_state.favourites_tab, 1);
+    lv_obj_set_flex_grow(g_state.announces_tab, 1);
 
     g_state.directory_search_btn = lv_btn_create(g_state.directory_panel);
     lv_obj_set_size(g_state.directory_search_btn, LV_PCT(100), profile.dense ? 22 : 26);
@@ -5352,7 +5329,7 @@ void create_directory_panel(lv_obj_t* parent)
     add_to_group(g_state.directory_search_btn);
 
     lv_obj_t* search_label = lv_label_create(g_state.directory_search_btn);
-    set_label(search_label, LV_SYMBOL_SEARCH, kText, caption_font());
+    set_label(search_label, safe_tr("Search"), kText, caption_font());
     lv_obj_center(search_label);
 
     g_state.directory_list = lv_obj_create(g_state.directory_panel);
@@ -5370,6 +5347,7 @@ void create_directory_panel(lv_obj_t* parent)
 void create_browser_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::NetworkDetail);
     ::ui::components::page_layout::MainPanelSpec main_spec;
     main_spec.pad_all = profile.dense ? 2 : 3;
     main_spec.pad_row = profile.dense ? 3 : 5;
@@ -5377,6 +5355,11 @@ void create_browser_panel(lv_obj_t* parent)
     g_state.browser_panel =
         ::ui::components::page_layout::create_main_panel(parent, main_spec);
     style_panel(g_state.browser_panel, kPanelBg);
+    if (!plan.native())
+    {
+        if (plan.reverse()) lv_obj_set_flex_flow(g_state.browser_panel, LV_FLEX_FLOW_COLUMN_REVERSE);
+        lv_obj_set_style_pad_row(g_state.browser_panel, plan.gap(), LV_PART_MAIN);
+    }
 
     g_state.browser_toolbar = lv_obj_create(g_state.browser_panel);
     lv_obj_set_width(g_state.browser_toolbar, LV_PCT(100));
@@ -5392,7 +5375,7 @@ void create_browser_panel(lv_obj_t* parent)
     ::ui::components::page_layout::make_non_scrollable(g_state.browser_toolbar);
 
     const lv_coord_t button_size = profile.dense ? 22 : 26;
-    const lv_coord_t rail_button_size = profile.dense ? 20 : 22;
+    const lv_coord_t rail_button_size = profile.dense || (!plan.native() && !profile.large_touch_hitbox) ? 20 : 22;
 
     g_state.address_area = lv_textarea_create(g_state.browser_toolbar);
     ::ui::widgets::attach_touch_text_editor(g_state.address_area);
@@ -5473,6 +5456,13 @@ void create_browser_panel(lv_obj_t* parent)
                           LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     ::ui::components::page_layout::make_non_scrollable(g_state.browser_rail);
+    if (!plan.native())
+    {
+        // Keep the last action reachable when a request adds Cancel.
+        lv_obj_set_style_pad_row(g_state.browser_rail, 2, LV_PART_MAIN);
+        lv_obj_add_flag(g_state.browser_rail, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(g_state.browser_rail, LV_DIR_VER);
+    }
 
     g_state.browser_back_btn = create_icon_button(g_state.browser_rail,
                                                   LV_SYMBOL_LEFT,
@@ -5560,8 +5550,21 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
     lv_obj_set_style_min_width(g_state.directory_panel, 180, LV_PART_MAIN);
     lv_obj_set_style_min_height(g_state.directory_panel, 160, LV_PART_MAIN);
     g_state.menu.init(g_state.root, menu_button, g_state.directory_panel,
-                      [](void*, bool)
-                      { rebuild_focus_group(g_state.viewport); });
+                      [](void*, bool open)
+                      {
+                          if (open)
+                          {
+                              // Menu::present also pads clickable containers.
+                              // These two own full-height children, not labels.
+                              lv_obj_set_style_pad_all(g_state.directory_tabs, 0, LV_PART_MAIN);
+                              lv_obj_set_style_pad_all(g_state.directory_list, 0, LV_PART_MAIN);
+                              const auto plan = ::ui::skin::layout(::ui::skin::Route::Network);
+                              if (!plan.native())
+                                  lv_obj_set_style_pad_row(g_state.directory_panel, plan.gap(), LV_PART_MAIN);
+                              lv_obj_move_to_index(g_state.directory_list, plan.reverse() ? 0 : -1);
+                          }
+                          rebuild_focus_group(g_state.viewport);
+                      });
 
     lv_obj_add_event_cb(g_state.root, back_event_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(g_state.root, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);

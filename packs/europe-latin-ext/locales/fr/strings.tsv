@@ -1339,3 +1339,40 @@ Item report	Rapport d’élément
 Status report	Rapport d’état
 Other report	Autre rapport
 Unknown report	Rapport inconnu
+
+# Theme selection and page status
+Not enough memory	Mémoire insuffisante
+Load unavailable	Chargement du trajet impossible
+Theme	Thème
+Previous	Précédent
+Uninstalled	Non installé
+Default	Par défaut
+Term List	Liste Term
+Term Grid	Grille Term
+Use List	Utiliser la liste
+Use Grid	Utiliser la grille
+Use Term List	Utiliser la liste Term
+Use Term Grid	Utiliser la grille Term
+Use Default	Thème par défaut
+Use theme	Utiliser le thème
+Recheck	Revérifier
+Use Term	Utiliser Term
+SD unavailable	Carte SD indisponible
+No compatible themes	Aucun thème compatible
+Verification failed	Échec de la vérification
+Verified. Select Use theme.	Vérifié. Choisir « Utiliser le thème ».
+Check theme files and SD	Vérifier les fichiers du thème et la SD
+Default on restart	Thème par défaut au redémarrage
+Theme saved for restart	Thème enregistré pour le redémarrage
+Term on restart	Term au redémarrage
+Grid saved for restart	Grille enregistrée pour le redémarrage
+List saved for restart	Liste enregistrée pour le redémarrage
+Term Grid on restart	Grille Term au redémarrage
+Term List on restart	Liste Term au redémarrage
+Changes take effect on restart.	Changements appliqués au redémarrage.
+Active theme: %s	Thème actif : %s
+Next boot: %s  |  Menu: layout	Au démarrage : %s  |  Menu : disposition
+%s\nNext: %s	%s\nAu démarrage : %s
+Verified	Vérifié
+%s | %ux%u | %u routes	%s | %ux%u | %u vues
+Theme unavailable	Thème indisponible

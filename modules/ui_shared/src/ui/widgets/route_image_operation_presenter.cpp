@@ -63,7 +63,8 @@ void pause_timer()
 {
     if (s_poll_timer)
     {
-        lv_timer_pause(s_poll_timer);
+        lv_timer_delete(s_poll_timer);
+        s_poll_timer = nullptr;
     }
 }
 
@@ -76,7 +77,6 @@ void ensure_timer()
 {
     if (s_poll_timer)
     {
-        lv_timer_resume(s_poll_timer);
         return;
     }
     s_poll_timer = lv_timer_create(poll_cb, kRouteImageOperationPollMs, nullptr);
@@ -100,6 +100,12 @@ void sync(const RouteImageDownloadStatus& status)
         return;
     }
 
+    ensure_timer();
+    if (!s_poll_timer)
+    {
+        foreground::clear(foreground::Slot::RouteImage);
+        return;
+    }
     const char* detail = nullptr;
     if (!status.message.empty())
     {
@@ -117,7 +123,6 @@ void sync(const RouteImageDownloadStatus& status)
                                   route_image_title(status.phase),
                                   detail,
                                   route_image_progress_percent(status)));
-    ensure_timer();
 }
 
 void refresh()

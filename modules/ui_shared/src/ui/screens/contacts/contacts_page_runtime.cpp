@@ -15,6 +15,7 @@
 #include "ui/screens/contacts/contacts_page_input.h"
 #include "ui/screens/contacts/contacts_page_layout.h"
 #include "ui/screens/contacts/contacts_state.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 
@@ -499,9 +500,15 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     set_default_group(nullptr);
 
     g_contacts_state.root = contacts::ui::layout::create_root(parent);
-    contacts::ui::layout::create_header(g_contacts_state.root, contacts_top_bar_back, nullptr);
+    auto* header = contacts::ui::layout::create_header(g_contacts_state.root, contacts_top_bar_back, nullptr);
 
     lv_obj_t* content = contacts::ui::layout::create_content(g_contacts_state.root);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Contacts);
+    if (!plan.native())
+    {
+        lv_obj_set_style_pad_row(g_contacts_state.root, plan.gap(), 0);
+        if (plan.reverse()) lv_obj_move_to_index(header, 1);
+    }
     g_contacts_state.page = content;
     ui_update_top_bar_battery(g_contacts_state.top_bar);
 

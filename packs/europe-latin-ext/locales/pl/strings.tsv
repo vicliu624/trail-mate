@@ -1339,3 +1339,40 @@ Item report	Raport elementu
 Status report	Raport stanu
 Other report	Inny raport
 Unknown report	Nieznany raport
+
+# Theme selection and page status
+Not enough memory	Za mało pamięci
+Load unavailable	Nie można wczytać trasy
+Theme	Motyw
+Previous	Poprzedni
+Uninstalled	Niezainstalowane
+Default	Domyślny
+Term List	Lista Term
+Term Grid	Siatka Term
+Use List	Użyj listy
+Use Grid	Użyj siatki
+Use Term List	Użyj listy Term
+Use Term Grid	Użyj siatki Term
+Use Default	Przywróć domyślny
+Use theme	Użyj motywu
+Recheck	Sprawdź ponownie
+Use Term	Użyj Term
+SD unavailable	Karta SD niedostępna
+No compatible themes	Brak zgodnych motywów
+Verification failed	Błąd weryfikacji
+Verified. Select Use theme.	Zweryfikowano. Wybierz „Użyj motywu”.
+Check theme files and SD	Sprawdź pliki motywu i kartę SD
+Default on restart	Po restarcie domyślny
+Theme saved for restart	Motyw zapisany na następny start
+Term on restart	Term po restarcie
+Grid saved for restart	Siatka zapisana na następny start
+List saved for restart	Lista zapisana na następny start
+Term Grid on restart	Siatka Term po restarcie
+Term List on restart	Lista Term po restarcie
+Changes take effect on restart.	Zmiany zostaną zastosowane po restarcie.
+Active theme: %s	Aktywny motyw: %s
+Next boot: %s  |  Menu: layout	Po restarcie: %s  |  Menu: układ
+%s\nNext: %s	%s\nPo restarcie: %s
+Verified	Zweryfikowano
+%s | %ux%u | %u routes	%s | %ux%u | widoki: %u
+Theme unavailable	Motyw niedostępny

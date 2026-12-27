@@ -4,6 +4,8 @@
  */
 
 #include "ui/ui_boot.h"
+#include "ui/theme/layout.h"
+#include "ui/theme/selection.h"
 
 #include <cstring>
 
@@ -104,6 +106,10 @@ namespace ui::boot
 
 void show()
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    ui::skin::initialize(false);
+    if (ui::skin::rescue()) return;
+#endif
     if (s_root)
     {
         return;
@@ -157,7 +163,35 @@ void show()
     lv_obj_set_style_text_font(s_log_label, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_align(s_log_label, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_long_mode(s_log_label, LV_LABEL_LONG_DOT);
-    lv_obj_align(s_log_label, LV_ALIGN_BOTTOM_LEFT, kBootLogPadX, -kBootLogPadBottom);
+    const auto arrange = [](lv_event_t* event)
+    {
+        const auto plan = ui::skin::layout(ui::skin::Route::Boot);
+        const auto inset = plan.native() ? kBootLogPadBottom : plan.gap();
+        lv_obj_align(s_log_label, plan.reverse() ? LV_ALIGN_TOP_LEFT : LV_ALIGN_BOTTOM_LEFT,
+                     kBootLogPadX, plan.reverse() ? inset : -inset);
+        if (!plan.native())
+        {
+            // Reserve a single line above or below the splash.
+            lv_obj_set_style_pad_all(s_root, 0, 0);
+            lv_obj_set_height(s_log_label, lv_font_get_line_height(&lv_font_montserrat_12));
+            const lv_coord_t shift = (lv_font_get_line_height(&lv_font_montserrat_12) + inset) / 2;
+            lv_obj_align(s_logo, LV_ALIGN_CENTER, 0, plan.reverse() ? shift : -shift);
+        }
+        else if (event)
+        {
+            // Restore the factory geometry after an SD removal.
+            lv_obj_remove_local_style_prop(s_root, LV_STYLE_PAD_LEFT, 0);
+            lv_obj_remove_local_style_prop(s_root, LV_STYLE_PAD_RIGHT, 0);
+            lv_obj_remove_local_style_prop(s_root, LV_STYLE_PAD_TOP, 0);
+            lv_obj_remove_local_style_prop(s_root, LV_STYLE_PAD_BOTTOM, 0);
+            lv_obj_remove_local_style_prop(s_log_label, LV_STYLE_HEIGHT, 0);
+            lv_obj_center(s_logo);
+        }
+    };
+    arrange(nullptr);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    lv_obj_add_event_cb(s_logo, arrange, LV_EVENT_REFRESH, nullptr);
+#endif
     lv_label_set_text(s_log_label, s_log_text);
 
     s_gate_timer = lv_timer_create(

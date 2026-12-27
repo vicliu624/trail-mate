@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,9 +22,14 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/foreground_operation_overlay.h"
 #include "ui/widgets/top_bar.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/support/item_caption.h"
+#include "ui/theme/selection.h"
+#endif
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "platform/ui/aprs_runtime.h"
 #include "ui_aprs_runtime/pages.h"
@@ -60,6 +66,9 @@ enum class MainView : uint8_t
     List = 0,
     Detail,
     Creator,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    Theme,
+#endif
 };
 
 enum class PackageFilter : uint8_t
@@ -79,6 +88,9 @@ struct RuntimeState
     lv_obj_t* installed_filter_btn = nullptr;
     lv_obj_t* uninstalled_filter_btn = nullptr;
     lv_obj_t* creator_btn = nullptr;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    lv_obj_t* theme_btn = nullptr;
+#endif
 #if defined(TRAIL_MATE_LINUX_APRS)
     lv_obj_t* radio_btn = nullptr;
 #endif
@@ -119,12 +131,22 @@ void request_exit()
     ui_request_exit_to_menu();
 }
 
+void show_list_view();
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+void show_theme(const char* result);
+#endif
+
 void on_back(void*)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme)
+    {
+        show_list_view();
+        return;
+    }
+#endif
     request_exit();
 }
-
-void show_list_view();
 
 bool is_back_key(uint32_t key)
 {
@@ -163,7 +185,7 @@ void on_key(lv_event_t* event)
     }
     else
     {
-        request_exit();
+        on_back(nullptr);
     }
     lv_event_stop_processing(event);
 }
@@ -505,6 +527,88 @@ void commit_body_transaction()
         return;
     }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    using ::ui::skin::Route;
+    auto route = s_runtime.view == MainView::Detail ? Route::ExtensionsDetail : Route::ExtensionsList;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme) route = Route::ThemeActivate;
+    // Reuse the existing menu entry while the theme view is open. Set its
+    // caption before Menu::present measures the translated items.
+    if (s_runtime.theme_btn)
+    {
+        if (auto* caption = ::ui::support::item_caption(s_runtime.theme_btn))
+        {
+            const char* action = ::ui::skin::layout_label();
+            ::ui::i18n::set_label_text(caption, route == Route::ThemeActivate ? action : "Theme");
+        }
+        const auto* reviewing = route == Route::ThemeActivate ? ::ui::skin::preview() : nullptr;
+        const auto filter = [reviewing](lv_obj_t* button, const char* title, const char* choice)
+        {
+            if (!button) return;
+            if (reviewing && !reviewing->multiple) lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(button, LV_OBJ_FLAG_HIDDEN);
+            if (reviewing)
+            {
+                lv_obj_remove_flag(button, LV_OBJ_FLAG_CHECKABLE);
+                lv_obj_remove_state(button, LV_STATE_CHECKED);
+            }
+            else lv_obj_add_flag(button, LV_OBJ_FLAG_CHECKABLE);
+            if (auto* caption = ::ui::support::item_caption(button))
+                ::ui::i18n::set_label_text(caption, reviewing ? choice : title);
+        };
+        filter(s_runtime.installed_filter_btn, "Installed", "Previous");
+        filter(s_runtime.uninstalled_filter_btn, "Uninstalled", "Next");
+        if (reviewing && !reviewing->valid)
+            if (auto* caption = ::ui::support::item_caption(s_runtime.theme_btn))
+                ::ui::i18n::set_label_text(caption, "Recheck");
+    }
+#endif
+    const auto plan = ::ui::skin::layout(route);
+    // The header and body host survive navigation. Restore the native geometry
+    // too when a theme customizes only one of the extension views.
+    lv_obj_set_flex_flow(s_runtime.main_panel, plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_runtime.main_panel,
+                             plan.native() ? ::ui::page_profile::current().list_panel_pad_row : plan.gap(), 0);
+    auto content = plan;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (route == Route::ThemeActivate)
+    {
+        const auto* view = ::ui::skin::preview();
+        const bool restore = view ? view->selected : ::ui::skin::next_console();
+        content = ::ui::skin::layout(restore ? Route::Restore : Route::Preview);
+    }
+#endif
+    if (!plan.native() || !content.native())
+    {
+        auto* body = s_runtime.body_panel;
+        lv_obj_set_style_pad_row(body, content.native() ? plan.gap() : content.gap(), 0);
+        if (route == Route::ThemeActivate && s_runtime.primary_action_btn && s_runtime.detail_back_btn)
+        {
+            auto* confirm = s_runtime.primary_action_btn;
+            auto* cancel = s_runtime.detail_back_btn;
+            // Native creates Back first. Explicit forms use the contract's
+            // confirm/cancel ranks. sync_focus_group still selects Back.
+            const bool confirm_first = !plan.native() && plan.rank(2) < plan.rank(3);
+            if (content.reverse())
+            {
+                lv_obj_move_to_index(confirm_first ? confirm : cancel, 0);
+                lv_obj_move_to_index(confirm_first ? cancel : confirm, 1);
+            }
+            else if (confirm_first)
+                lv_obj_move_to_index(confirm, lv_obj_get_index(cancel));
+            if (plan.columns() == 2)
+            {
+                // Keep the full-width status on its own row. Leave room for
+                // the maximum 8 px gap even on a compact panel.
+                lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
+                lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+                lv_obj_set_style_pad_column(body, plan.gap(), 0);
+                lv_obj_set_width(confirm, LV_PCT(47));
+                lv_obj_set_width(cancel, LV_PCT(47));
+            }
+        }
+    }
+#endif
     lv_obj_clear_flag(s_runtime.body_panel, LV_OBJ_FLAG_HIDDEN);
     if (s_runtime.visible_body_panel != nullptr)
     {
@@ -557,13 +661,24 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
 
     if (s_runtime.menu.is_open())
     {
-        add_focusable(s_runtime.installed_filter_btn);
-        add_focusable(s_runtime.uninstalled_filter_btn);
+        auto* initial = s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn;
+#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
+        if (s_runtime.theme_btn && initial && lv_obj_has_flag(initial, LV_OBJ_FLAG_HIDDEN))
+            initial = s_runtime.theme_btn;
+        else
+#endif
+        {
+            add_focusable(s_runtime.installed_filter_btn);
+            add_focusable(s_runtime.uninstalled_filter_btn);
+        }
+#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
+        add_focusable(s_runtime.theme_btn);
+#endif
 #if defined(TRAIL_MATE_LINUX_APRS)
         add_focusable(s_runtime.radio_btn);
 #endif
         add_focusable(s_runtime.creator_btn);
-        lv_group_focus_obj(s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn);
+        lv_group_focus_obj(initial);
         set_default_group(app_g);
         return;
     }
@@ -722,24 +837,19 @@ void show_list_view();
 void render_current_view();
 void refresh_catalog_and_render();
 
-void set_install_action_buttons_disabled(bool disabled)
+void set_install_action_buttons_disabled(bool busy)
 {
-    lv_obj_t* buttons[] = {s_runtime.primary_action_btn, s_runtime.uninstall_btn};
-    for (lv_obj_t* button : buttons)
+    if (!s_runtime.primary_action_btn && !s_runtime.uninstall_btn) return;
+    const auto index = find_package_index(s_runtime.selected_package_id);
+    const auto* package = index == kInvalidIndex ? nullptr : &s_runtime.packages[index];
+    auto update = [](lv_obj_t* button, bool enabled)
     {
-        if (button == nullptr)
-        {
-            continue;
-        }
-        if (disabled)
-        {
-            lv_obj_add_state(button, LV_STATE_DISABLED);
-        }
-        else
-        {
-            lv_obj_clear_state(button, LV_STATE_DISABLED);
-        }
-    }
+        if (!button) return;
+        if (enabled) lv_obj_clear_state(button, LV_STATE_DISABLED);
+        else lv_obj_add_state(button, LV_STATE_DISABLED);
+    };
+    update(s_runtime.primary_action_btn, !busy && s_runtime.install_timer && package && can_install_or_update(*package));
+    update(s_runtime.uninstall_btn, !busy && package && package->installed);
 }
 
 void mark_package_installed(const std::string& package_id)
@@ -778,13 +888,13 @@ void sync_install_ui(bool notify_completion)
                                       detail,
                                       status.progress_percent));
         set_status_text(title);
-        set_install_action_buttons_disabled(true);
+        if (!s_runtime.install_was_busy) set_install_action_buttons_disabled(true);
     }
     else
     {
         ::ui::widgets::foreground_operation::clear(
             ::ui::widgets::foreground_operation::Slot::PackageInstall);
-        set_install_action_buttons_disabled(false);
+        if (s_runtime.install_was_busy) set_install_action_buttons_disabled(false);
     }
 
     if (notify_completion && s_runtime.install_was_busy && !status.busy)
@@ -822,6 +932,19 @@ void sync_install_ui(bool notify_completion)
 
 void install_timer_cb(lv_timer_t* /*timer*/)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme)
+    {
+        // Poll only the media session, not the files. Never rebind the
+        // reviewed action while the user is navigating an open popup.
+        if (!s_runtime.menu.is_open() && (!app_g || lv_group_get_default() == app_g) && ::ui::skin::preview_stale())
+        {
+            ::ui::skin::browse(0);
+            show_theme(nullptr);
+        }
+        return;
+    }
+#endif
     if (s_runtime.view == MainView::Creator || s_runtime.menu.is_open() ||
         (app_g && lv_group_get_default() != app_g)) return;
     auto* selected = app_g ? lv_group_get_focused(app_g) : nullptr;
@@ -829,7 +952,7 @@ void install_timer_cb(lv_timer_t* /*timer*/)
                                              selected == s_runtime.menu.button() || selected == s_runtime.creator_btn);
     sync_install_ui(true);
     const auto catalog = packs::catalog_status();
-    if (catalog.revision != s_runtime.catalog_revision && !packs::install_status().busy)
+    if (catalog.revision != s_runtime.catalog_revision && !s_runtime.install_was_busy)
     {
         s_runtime.catalog_revision = catalog.revision;
         refresh_catalog_and_render();
@@ -863,6 +986,18 @@ void update_filter_button_states()
 void on_filter_clicked(lv_event_t* event)
 {
     const uintptr_t raw = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event));
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme && ::ui::skin::preview())
+    {
+        if (!s_runtime.menu.is_open() ||
+            lv_event_get_target(event) != (raw == 1U ? s_runtime.uninstalled_filter_btn : s_runtime.installed_filter_btn))
+            return;
+        s_runtime.menu.close();
+        ::ui::skin::browse(raw == 1U ? 1 : -1);
+        show_theme(nullptr);
+        return;
+    }
+#endif
     s_runtime.filter = raw == 1U ? PackageFilter::Uninstalled : PackageFilter::Installed;
     if (s_runtime.filter == PackageFilter::Uninstalled) packs::request_catalog_refresh();
     update_filter_button_states();
@@ -897,19 +1032,11 @@ void on_detail_back_clicked(lv_event_t* event)
 
 void on_primary_action_clicked(lv_event_t* event)
 {
-    const uintptr_t raw_index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event));
-    if (raw_index == 0U)
-    {
-        return;
-    }
-
-    const std::size_t package_index = static_cast<std::size_t>(raw_index - 1U);
-    if (package_index >= s_runtime.packages.size())
-    {
-        return;
-    }
-
-    const packs::PackageRecord& package = s_runtime.packages[package_index];
+    if (lv_event_get_target(event) != s_runtime.primary_action_btn || s_runtime.install_was_busy) return;
+    const auto index = find_package_index(s_runtime.selected_package_id);
+    if (index == kInvalidIndex) return;
+    const auto& package = s_runtime.packages[index];
+    if (!s_runtime.install_timer || !can_install_or_update(package)) return;
     std::string error;
     if (!packs::start_install_package(package, error))
     {
@@ -920,24 +1047,17 @@ void on_primary_action_clicked(lv_event_t* event)
     }
 
     s_runtime.install_was_busy = true;
+    set_install_action_buttons_disabled(true);
     sync_install_ui(true);
 }
 
 void on_uninstall_clicked(lv_event_t* event)
 {
-    const uintptr_t raw_index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event));
-    if (raw_index == 0U)
-    {
-        return;
-    }
-
-    const std::size_t package_index = static_cast<std::size_t>(raw_index - 1U);
-    if (package_index >= s_runtime.packages.size())
-    {
-        return;
-    }
-
-    const packs::PackageRecord& package = s_runtime.packages[package_index];
+    if (lv_event_get_target(event) != s_runtime.uninstall_btn || s_runtime.install_was_busy) return;
+    const auto index = find_package_index(s_runtime.selected_package_id);
+    if (index == kInvalidIndex) return;
+    const auto& package = s_runtime.packages[index];
+    if (!package.installed) return;
     std::string error;
     set_status_text(::ui::i18n::tr("Uninstalling package..."));
     if (!packs::uninstall_package(package, error))
@@ -1244,8 +1364,8 @@ void render_detail_view(std::size_t package_index)
             create_action_button(actions,
                                  primary_action_label(package),
                                  on_primary_action_clicked,
-                                 reinterpret_cast<void*>(static_cast<uintptr_t>(package_index + 1U)),
-                                 can_install_or_update(package));
+                                 nullptr,
+                                 s_runtime.install_timer && !s_runtime.install_was_busy && can_install_or_update(package));
     }
 
     if (package.installed)
@@ -1254,8 +1374,8 @@ void render_detail_view(std::size_t package_index)
             create_action_button(actions,
                                  "Uninstall",
                                  on_uninstall_clicked,
-                                 reinterpret_cast<void*>(static_cast<uintptr_t>(package_index + 1U)),
-                                 true);
+                                 nullptr,
+                                 !s_runtime.install_was_busy);
     }
 
     if (!package.description.empty())
@@ -1347,6 +1467,65 @@ void show_list_view()
     render_current_view();
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+void on_theme_apply(lv_event_t* event)
+{
+    if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
+        lv_event_get_target(event) != s_runtime.primary_action_btn)
+        return;
+    show_theme(::ui::skin::toggle());
+}
+
+void show_theme(const char* result)
+{
+    s_runtime.view = MainView::Theme;
+    clear_body();
+    auto* body = s_runtime.body_panel;
+    if (const auto* item = ::ui::skin::preview())
+    {
+        // Release identifiers and versions are user data. Translate only
+        // the surrounding labels and the built-in fallback name.
+        const auto identity = [](const char* value)
+        { return std::strcmp(value, "Default") == 0 || std::strcmp(value, "Theme unavailable") == 0 ? ::ui::i18n::tr(value) : value; };
+        set_header_title(::ui::i18n::format("Active: %s", identity(item->active)).c_str());
+        if (result) set_status_text(::ui::i18n::tr(result));
+        else if (item->valid)
+        {
+            const auto* status = item->previous ? ::ui::i18n::tr("Previous") : ::ui::i18n::tr("Verified");
+            set_status_text(::ui::i18n::format("%s | %ux%u | %u routes", status, unsigned(item->columns), unsigned(item->rows), unsigned(item->routes)).c_str());
+        }
+        else set_status_text(item->verification_failed ? ::ui::i18n::tr("Verification failed") : ::ui::i18n::tr("Theme unavailable"));
+        const char* release = item->release;
+        if (std::strcmp(release, "SD unavailable") == 0 || std::strcmp(release, "No compatible themes") == 0)
+            release = ::ui::i18n::tr(release);
+        create_wrapped_label(body, ::ui::i18n::format("%s\nNext: %s", release, identity(item->next)).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+    }
+    else
+    {
+        const auto choice = [](bool grid, bool term)
+        { return grid ? ::ui::i18n::tr("Term Grid") : term ? ::ui::i18n::tr("Term List")
+                                                           : ::ui::i18n::tr("Default"); };
+        set_header_title(::ui::i18n::format("Active theme: %s", choice(::ui::skin::alternate(), ::ui::skin::console())).c_str());
+        set_status_text(result ? ::ui::i18n::tr(result) : ::ui::i18n::tr("Changes take effect on restart."));
+        create_wrapped_label(body, ::ui::i18n::format("Next boot: %s  |  Menu: layout", choice(::ui::skin::next_alternate(), ::ui::skin::next_console())).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+    }
+    s_runtime.detail_back_btn = create_action_button(body, "Back", on_detail_back_clicked, nullptr, true);
+    s_runtime.primary_action_btn = create_action_button(body, ::ui::skin::selection_label(), on_theme_apply, nullptr, true);
+    sync_focus_group(s_runtime.detail_back_btn);
+}
+
+void on_theme_open(lv_event_t* event)
+{
+    if (lv_event_get_target(event) != s_runtime.theme_btn || !s_runtime.menu.is_open()) return;
+    const bool change_layout = s_runtime.view == MainView::Theme;
+    s_runtime.menu.close();
+    const auto* view = ::ui::skin::preview();
+    const bool layout = change_layout && (!view || view->valid);
+    if (!layout) ::ui::skin::browse(0);
+    show_theme(layout ? ::ui::skin::toggle_layout() : nullptr);
+}
+#endif
+
 void create_filter_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
@@ -1388,6 +1567,13 @@ void create_filter_panel(lv_obj_t* parent)
         create_filter_button("Installed", PackageFilter::Installed, true);
     s_runtime.uninstalled_filter_btn =
         create_filter_button("Uninstalled", PackageFilter::Uninstalled, false);
+#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
+    // The Watch S3 has no removable volume. It boots from factory FFat.
+    s_runtime.theme_btn = create_filter_button("Theme", PackageFilter::Installed, false);
+    lv_obj_remove_event_cb(s_runtime.theme_btn, on_filter_clicked);
+    lv_obj_remove_flag(s_runtime.theme_btn, LV_OBJ_FLAG_CHECKABLE);
+    lv_obj_add_event_cb(s_runtime.theme_btn, on_theme_open, LV_EVENT_CLICKED, nullptr);
+#endif
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (::platform::ui::aprs::available())
     {
@@ -1506,11 +1692,16 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     }
     packs::request_catalog_refresh();
     refresh_catalog_and_render();
-    sync_install_ui(false);
     s_runtime.install_timer = lv_timer_create(install_timer_cb, 250, nullptr);
     if (s_runtime.install_timer != nullptr)
     {
         lv_timer_set_repeat_count(s_runtime.install_timer, -1);
+        sync_install_ui(false);
+    }
+    else
+    {
+        s_runtime.install_was_busy = packs::install_status().busy;
+        set_status_text(::ui::i18n::tr("Not enough memory"));
     }
 
     if (app_g == nullptr && s_runtime.previous_group != nullptr)

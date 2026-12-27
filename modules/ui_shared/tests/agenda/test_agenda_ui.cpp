@@ -217,6 +217,19 @@ void run(int width, int height, const ui::page_profile::PageLayoutProfile& profi
     assert(find_label(page::state()->root, "Radio check 1"));
     assert(page::state()->snapshot.page.has_more);
     screenshot(display, width, height);
+    auto* row = lv_obj_get_parent(find_label(page::state()->root, "Radio check 1"));
+    auto* countdown = lv_obj_get_child(row, -1);
+    char expected[32];
+    std::snprintf(expected, sizeof(expected), "%s", lv_label_get_text(countdown));
+    auto* decoration = lv_label_create(row);
+    lv_label_set_text(decoration, "badge");
+    lv_obj_move_to_index(decoration, 0);
+    lv_label_set_text(countdown, "stale");
+    page::components::updateCountdowns();
+    assert(std::strcmp(lv_label_get_text(countdown), expected) == 0);
+    assert(std::strcmp(lv_label_get_text(decoration), "badge") == 0);
+    assert(find_label(row, "Radio check 1"));
+    lv_obj_delete(decoration);
     // Real group traversal includes TopBar Back, even on the encoder profile.
     auto* back = page::state()->top_bar.back_btn;
     lv_group_focus_obj(back);

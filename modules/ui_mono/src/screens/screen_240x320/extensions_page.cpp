@@ -1,6 +1,9 @@
 #include "screen_app_internal.h"
 
 #include "platform/ui/pack_repository_runtime.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/theme/selection.h"
+#endif
 
 #include <algorithm>
 #include <string>
@@ -19,6 +22,9 @@ struct ExtensionsPageState
         Detail,
         ConfirmInstall,
         ConfirmRemove,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        Theme,
+#endif
     };
 
     std::vector<::ui::runtime::packs::PackageRecord> packages;
@@ -184,6 +190,56 @@ const ::ui::runtime::packs::PackageRecord* selected_extension()
 
 void render_extensions()
 {
+#if TRAIL_MATE_PHONE_UI && (defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST))
+    using Page = ExtensionsPageState::Route;
+    using ::ui::skin::Route;
+    const auto page = s_extensions_page_state.route;
+    auto surface = page == Page::ConfirmInstall ? Route::ConfirmInstall : page == Page::ConfirmRemove ? Route::ConfirmRemove
+                                                                                                      : Route::MonoExtensions;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (page == Page::Theme)
+    {
+        const auto* view = ::ui::skin::preview();
+        surface = (view ? view->selected : ::ui::skin::next_console()) ? Route::Restore : Route::Preview;
+    }
+#endif
+    apply_subpage_layout(surface);
+#endif
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
+    {
+        clear_lines_from(0);
+        set_text(s_state.title, "Theme");
+        set_text(s_state.subtitle, "Local");
+        if (const auto* item = ::ui::skin::preview())
+        {
+            set_linef(0, "Active  %.20s", item->active);
+            if (std::strlen(item->active) > 20) set_line(1, item->active + 20);
+            set_linef(2, "Next    %.20s", item->next);
+            if (std::strlen(item->next) > 20) set_line(3, item->next + 20);
+            set_linef(4, "%.28s", item->release);
+            if (std::strlen(item->release) > 28) set_line(5, item->release + 28);
+            if (item->valid)
+                set_linef(6, "%s | %ux%u | %u routes", item->previous ? "Previous" : "Verified",
+                          unsigned(item->columns), unsigned(item->rows), unsigned(item->routes));
+            set_linef(7, "Apply: %s", ::ui::skin::selection_label());
+            set_linef(8, "%.28s", s_state.notice);
+            if (std::strlen(s_state.notice) > 28) set_line(9, s_state.notice + 28);
+            return;
+        }
+        set_linef(0, "Active     %s", ::ui::skin::alternate() ? "Term Grid" : ::ui::skin::console() ? "Term List"
+                                                                                                    : "Default");
+        set_linef(1, "Next boot  %s", ::ui::skin::next_alternate() ? "Term Grid" : ::ui::skin::next_console() ? "Term List"
+                                                                                                              : "Default");
+        set_linef(3, "%s on restart?", ::ui::skin::selection_label());
+        set_line(4, ::ui::skin::next_console() ? "Icons and rounded keys" : "> dial_   $ sms   $ map");
+        set_line(5, ::ui::skin::next_alternate() ? "Menu: Use Term List" : "Menu: Use Term Grid");
+        set_line(6, "Apply saves without restart.");
+        set_linef(8, "%.28s", s_state.notice);
+        if (std::strlen(s_state.notice) > 28) set_line(9, s_state.notice + 28);
+        return;
+    }
+#endif
     seed_installed_extensions();
     sync_extension_install_status();
     // Completion invalidates the cached package records. Reload the durable
@@ -394,10 +450,44 @@ void add_extensions_actions()
     add_action("RELOAD", Action::ExtensionsRefresh, 116, kActionTop, 54);
     add_action("DETAIL", Action::ExtensionsDetails, 176, kActionTop, 56);
     add_action("BACK", Action::Back, kMargin, kActionTop + 22, 48);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    add_action("Theme", Action::ExtensionsTheme, 62, kActionTop + 22, 64);
+#endif
 }
 
 bool handle_extensions_action(Action action)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
+    {
+        if (action == Action::Back || action == Action::ExtensionsCancel)
+        {
+            s_extensions_page_state.route = ExtensionsPageState::Route::List;
+            set_notice("");
+        }
+        else if (action == Action::ExtensionsConfirm)
+        {
+            set_notice(::ui::skin::toggle());
+        }
+        else if (action == Action::ExtensionsTheme)
+        {
+            set_notice(::ui::skin::toggle_layout());
+        }
+        else if (action == Action::ExtensionsNext || action == Action::ExtensionsPrevious)
+        {
+            ::ui::skin::browse(action == Action::ExtensionsNext ? 1 : -1);
+            set_notice("");
+        }
+        return true;
+    }
+    if (action == Action::ExtensionsTheme && s_extensions_page_state.route == ExtensionsPageState::Route::List)
+    {
+        s_extensions_page_state.route = ExtensionsPageState::Route::Theme;
+        ::ui::skin::browse(0);
+        set_notice("");
+        return true;
+    }
+#endif
     if (s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmInstall ||
         s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmRemove)
     {
@@ -555,6 +645,24 @@ void configure_extensions_actions()
         return;
     }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
+    {
+        set_action(0, "Back", Action::ExtensionsCancel);
+        set_action(1, "Apply", Action::ExtensionsConfirm);
+        set_action(2, ::ui::skin::layout_label(), Action::ExtensionsTheme);
+        const auto* view = ::ui::skin::preview();
+        const bool multiple = view && view->multiple;
+        set_action(3, "Next", Action::ExtensionsNext);
+        set_action(4, "Prev", Action::ExtensionsPrevious);
+        for (size_t index = 0; index < s_state.action_count; ++index)
+            set_action_visible(index, index < 2 || (index == 2 && (!view || view->valid)) || (index < 5 && index > 2 && multiple));
+#if !TRAIL_MATE_PHONE_UI
+        focus_action(0);
+#endif
+        return;
+    }
+#endif
     const ::ui::runtime::packs::PackageRecord* const package = selected_extension();
     const bool can_apply = package != nullptr && package->compatible_firmware &&
                            package->compatible_memory_profile &&
@@ -598,7 +706,7 @@ void configure_extensions_actions()
     (void)can_apply;
     set_action(3, "DETAIL", Action::ExtensionsDetails);
     set_action(4, "BACK", Action::Back);
-    for (size_t index = 0; index < 5; ++index)
+    for (size_t index = 0; index < s_state.action_count; ++index)
     {
         set_action_visible(index, true);
     }

@@ -1339,3 +1339,40 @@ Item report	Relatório de elemento
 Status report	Relatório de estado
 Other report	Outro relatório
 Unknown report	Relatório desconhecido
+
+# Theme selection and page status
+Not enough memory	Memória insuficiente
+Load unavailable	Não é possível carregar a rota
+Theme	Tema
+Previous	Anterior
+Uninstalled	Não instalado
+Default	Predefinido
+Term List	Lista Term
+Term Grid	Grelha Term
+Use List	Usar lista
+Use Grid	Usar grelha
+Use Term List	Usar lista Term
+Use Term Grid	Usar grelha Term
+Use Default	Usar predefinido
+Use theme	Usar tema
+Recheck	Verificar de novo
+Use Term	Usar Term
+SD unavailable	Cartão SD indisponível
+No compatible themes	Sem temas compatíveis
+Verification failed	Falha na verificação
+Verified. Select Use theme.	Verificado. Selecione «Usar tema».
+Check theme files and SD	Verifique os ficheiros do tema e o cartão SD
+Default on restart	Predefinido após reinício
+Theme saved for restart	Tema guardado para o reinício
+Term on restart	Term após reinício
+Grid saved for restart	Grelha guardada para o reinício
+List saved for restart	Lista guardada para o reinício
+Term Grid on restart	Grelha Term após reinício
+Term List on restart	Lista Term após reinício
+Changes take effect on restart.	Alterações aplicadas após reinício.
+Active theme: %s	Tema ativo: %s
+Next boot: %s  |  Menu: layout	Ao reiniciar: %s  |  Menu: disposição
+%s\nNext: %s	%s\nAo reiniciar: %s
+Verified	Verificado
+%s | %ux%u | %u routes	%s | %ux%u | %u ecrãs
+Theme unavailable	Tema indisponível

@@ -28,6 +28,7 @@
 #include "ui/screens/team/team_page_pairing_command_action.h"
 #include "ui/screens/team/team_page_runtime_port.h"
 #include "ui/team_actions/team_runtime_adapters.h"
+#include "ui/theme/layout.h"
 #include "ui_presentation/chat/chat_workspace_model.h"
 
 #include <cstddef>
@@ -118,6 +119,9 @@ enum class Action : unsigned char
     ProbeDetails,
     ProbeConfirm,
     ProbeCancel,
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    ExtensionsTheme,
+#endif
 };
 
 // A route is a navigable surface: it has its own title, focus entry point and
@@ -181,6 +185,7 @@ void set_list_item(size_t index, bool selected, const char* format, ...);
 size_t list_start(size_t selected, size_t visible);
 void set_list_position(size_t selected, size_t count);
 void layout_softkeys();
+void apply_subpage_layout(::ui::skin::Route route);
 #endif
 void clear_lines_from(size_t index);
 void set_notice(const char* text);

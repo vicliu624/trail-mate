@@ -2,6 +2,7 @@
 #include "ui/menu/menu_layout.h"
 #include "ui/menu/menu_profile.h"
 #include "ui/menu/menu_runtime.h"
+#include "ui/support/app_panel.h"
 #include "ui/ux_build_config.h"
 
 #include <algorithm>
@@ -270,7 +271,7 @@ void exit_to_menu_timer_cb(lv_timer_t* timer)
         s_active_app = nullptr;
         return;
     }
-    lv_obj_t* parent = lv_obj_get_child(main_screen, 1);
+    lv_obj_t* parent = ui_app_panel();
 #if defined(ESP_PLATFORM)
     ESP_LOGI(kTag,
              "exit_to_menu_timer_cb parent=%p child_count_before=%lu",
@@ -327,7 +328,7 @@ void rebuild_active_app_timer_cb(lv_timer_t* timer)
         return;
     }
 
-    lv_obj_t* parent = lv_obj_get_child(main_screen, 1);
+    lv_obj_t* parent = ui_app_panel();
     if (parent == nullptr)
     {
         return;
@@ -420,6 +421,10 @@ void ui_clear_active_app()
 void ui_detach_app(AppScreen* app)
 {
     if (!app) return;
+    if (ui::menu_layout::cancelPendingLaunch(app) && !s_active_app && !s_interruption_app && ui_app_panel())
+    {
+        show_menu_internal();
+    }
     if (s_pending_exit == app)
     {
         s_pending_exit = nullptr;
@@ -462,6 +467,7 @@ void ui_switch_to_app(AppScreen* app, lv_obj_t* parent)
              app ? app->name() : "(null)",
              parent ? 1 : 0);
 #endif
+    ui::menu_layout::cancelPendingLaunch();
     if (s_pending_exit == app)
     {
         s_pending_exit = nullptr;
@@ -497,9 +503,9 @@ void ui_switch_to_app(AppScreen* app, lv_obj_t* parent)
 
 bool ui_open_app(AppScreen* app)
 {
-    if (!app || !main_screen || s_interruption_app ||
-        !lv_obj_check_type(main_screen, &lv_tileview_class) || lv_obj_get_child_count(main_screen) < 2) return false;
-    auto* parent = lv_obj_get_child(main_screen, 1);
+    if (!app || s_interruption_app) return false;
+    auto* parent = ui_app_panel();
+    if (!parent) return false;
     ui::menu_layout::setMenuVisible(false);
     lv_tileview_set_tile_by_index(main_screen, 0, 1, LV_ANIM_OFF);
     ui_switch_to_app(app, parent);
@@ -627,6 +633,10 @@ void ui_request_exit_to_menu()
     {
         lv_timer_set_repeat_count(s_exit_timer, 1);
     }
+    else
+    {
+        s_pending_exit = nullptr;
+    }
 }
 
 void ui_request_rebuild_active_app()
@@ -660,7 +670,8 @@ bool ui_is_overlay_active()
 
 bool ui_is_transition_pending()
 {
-    return s_pending_exit != nullptr || s_exit_timer != nullptr || s_rebuild_timer != nullptr;
+    return s_pending_exit != nullptr || s_exit_timer != nullptr || s_rebuild_timer != nullptr ||
+           ui::menu_layout::hasPendingLaunch();
 }
 
 lv_obj_t* create_menu(lv_obj_t* parent, lv_event_cb_t event_cb)

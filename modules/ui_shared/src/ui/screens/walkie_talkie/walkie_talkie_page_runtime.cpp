@@ -10,6 +10,8 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/theme/data_color.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/ui_status.h"
 #include "ui/widgets/top_bar.h"
@@ -474,12 +476,13 @@ void enter(const shell::Host* host, lv_obj_t* parent)
 
     s_root = lv_obj_create(parent);
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Walkie);
+    lv_obj_set_flex_flow(s_root, plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_bg_color(s_root, lv_color_hex(kWarmBg), 0);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_root, 0, 0);
     lv_obj_set_style_pad_all(s_root, 0, 0);
-    lv_obj_set_style_pad_row(s_root, 0, 0);
+    lv_obj_set_style_pad_row(s_root, plan.gap(), 0);
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_root, root_key_event_cb, LV_EVENT_KEY, nullptr);
 
@@ -710,9 +713,11 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     lv_obj_clear_flag(vu_left, LV_OBJ_FLAG_SCROLLABLE);
 
     s_left_fill = lv_obj_create(vu_left);
+    ::ui::skin::mark_data_color(s_left_fill);
     lv_obj_set_size(s_left_fill, 0, LV_PCT(100));
     lv_obj_align(s_left_fill, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_color(s_left_fill, lv_color_hex(kOk), 0);
+    const auto level_color = lv_color_hex(::ui::skin::data_rgb(kOk, &::ui::skin::Palette::accent));
+    lv_obj_set_style_bg_color(s_left_fill, level_color, 0);
     lv_obj_set_style_border_width(s_left_fill, 0, 0);
     lv_obj_set_style_radius(s_left_fill, 4, 0);
     lv_obj_clear_flag(s_left_fill, LV_OBJ_FLAG_SCROLLABLE);
@@ -729,9 +734,10 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     lv_obj_clear_flag(vu_right, LV_OBJ_FLAG_SCROLLABLE);
 
     s_right_fill = lv_obj_create(vu_right);
+    ::ui::skin::mark_data_color(s_right_fill);
     lv_obj_set_size(s_right_fill, 0, LV_PCT(100));
     lv_obj_align(s_right_fill, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_color(s_right_fill, lv_color_hex(kOk), 0);
+    lv_obj_set_style_bg_color(s_right_fill, level_color, 0);
     lv_obj_set_style_border_width(s_right_fill, 0, 0);
     lv_obj_set_style_radius(s_right_fill, 4, 0);
     lv_obj_clear_flag(s_right_fill, LV_OBJ_FLAG_SCROLLABLE);

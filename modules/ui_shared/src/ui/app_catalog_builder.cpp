@@ -12,6 +12,7 @@
 #include "ui/callback_app_screen.h"
 #include "ui/page/page_host.h"
 #include "ui/screens/fm/fm_page.h"
+#include "ui/theme/layout.h"
 #if defined(ARDUINO_T_DECK_PRO) || defined(TRAIL_MATE_MONO_SCREEN_240X320)
 #define TRAIL_MATE_USE_MONO_SCREEN_240X320 1
 #else
@@ -47,6 +48,9 @@
 #include "esp_log.h"
 #endif
 
+#if !defined(LV_FONT_MONTSERRAT_12) || !LV_FONT_MONTSERRAT_12
+#define lv_font_montserrat_12 lv_font_montserrat_14
+#endif
 #if !defined(LV_FONT_MONTSERRAT_16) || !LV_FONT_MONTSERRAT_16
 #define lv_font_montserrat_16 lv_font_montserrat_14
 #endif
@@ -420,8 +424,11 @@ void power_off_enter(void*, lv_obj_t* parent)
     lv_obj_add_flag(s_power_off_modal, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_move_foreground(s_power_off_modal);
 
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Shutdown);
+    const bool narrow = !plan.native() && lv_display_get_horizontal_resolution(lv_obj_get_display(parent)) < 320;
+    const lv_coord_t summary_y = plan.native() ? 43 : 40 + (plan.reverse() ? 34 + plan.gap() : 0);
     lv_obj_t* dialog = lv_obj_create(s_power_off_modal);
-    lv_obj_set_size(dialog, 320, 136);
+    lv_obj_set_size(dialog, narrow ? LV_PCT(100) : 320, narrow ? 132 : 136);
     lv_obj_center(dialog);
     lv_obj_set_style_bg_color(dialog, lv_color_hex(kPowerOffPanelBg), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(dialog, LV_OPA_COVER, LV_PART_MAIN);
@@ -434,25 +441,28 @@ void power_off_enter(void*, lv_obj_t* parent)
 
     lv_obj_t* title = lv_label_create(dialog);
     set_power_off_label_text(title, "Shutdown", kPowerOffText, &lv_font_montserrat_20);
-    lv_obj_set_size(title, 292, 26);
+    lv_obj_set_size(title, narrow ? LV_PCT(90) : 292, 26);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 14, 10);
 
     lv_obj_t* body = lv_label_create(dialog);
     set_power_off_label_text(body, "Power off device now?", kPowerOffTextDim, &lv_font_montserrat_16);
-    lv_obj_set_size(body, 292, 22);
-    lv_obj_align(body, LV_ALIGN_TOP_LEFT, 14, 43);
+    lv_obj_set_size(body, narrow ? LV_PCT(90) : 292, 22);
+    lv_obj_align(body, LV_ALIGN_TOP_LEFT, 14, summary_y);
 
     lv_obj_t* hint = lv_label_create(dialog);
     set_power_off_label_text(hint,
                              "USB power keeps the device awake.",
                              kPowerOffWarn,
-                             &lv_font_montserrat_14);
-    lv_obj_set_size(hint, 292, 18);
-    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, 14, 66);
+                             narrow ? &lv_font_montserrat_12 : &lv_font_montserrat_14);
+    lv_obj_set_size(hint, narrow ? LV_PCT(90) : 292, 18);
+    lv_obj_align(hint, LV_ALIGN_TOP_LEFT, 14, summary_y + 23);
 
     lv_obj_t* row = lv_obj_create(dialog);
-    lv_obj_set_size(row, 292, 34);
-    lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -12);
+    lv_obj_set_size(row, narrow ? LV_PCT(90) : 292, 34);
+    if (plan.native())
+        lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -12);
+    else
+        lv_obj_align(row, LV_ALIGN_TOP_MID, 0, plan.reverse() ? 40 : summary_y + 41 + plan.gap());
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
@@ -462,7 +472,12 @@ void power_off_enter(void*, lv_obj_t* parent)
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* cancel_btn = create_power_off_button(row, "Cancel", power_off_cancel_cb, false);
-    (void)create_power_off_button(row, "Power Off", power_off_confirm_cb, true);
+    lv_obj_t* confirm_btn = create_power_off_button(row, "Power Off", power_off_confirm_cb, true);
+    if (narrow)
+    {
+        lv_obj_set_width(cancel_btn, LV_PCT(46));
+        lv_obj_set_width(confirm_btn, LV_PCT(46));
+    }
     lv_group_focus_obj(cancel_btn);
 }
 

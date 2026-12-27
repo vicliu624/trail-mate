@@ -3,6 +3,7 @@
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/layout.h"
 #include "ui/widgets/ime/ime_widget.h"
 
 #include <string>
@@ -107,6 +108,16 @@ void open_editor(lv_obj_t* source, ImeWidget* owner)
     lv_textarea_set_max_length(s_draft, lv_textarea_get_max_length(source));
     lv_textarea_set_accepted_chars(s_draft, lv_textarea_get_accepted_chars(source));
     lv_textarea_set_text(s_draft, lv_textarea_get_text(source));
+    if (lv_textarea_get_password_mode(source))
+    {
+        const auto plan = ::ui::skin::layout(::ui::skin::Route::Secret);
+        if (!plan.native())
+        {
+            lv_obj_set_style_pad_row(s_root, plan.gap(), 0);
+            lv_obj_set_height(s_draft, 40 + 2 * (3 - plan.gap()));
+            if (plan.reverse()) lv_obj_move_to_index(actions, 1);
+        }
+    }
     s_keyboard.init(s_root, s_draft, true);
     if (owner) s_keyboard.setMode(owner->mode());
 }

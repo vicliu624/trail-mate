@@ -1,3 +1,4 @@
+#include "esp32_lvgl_catalog_capabilities.h"
 #include "ui/app_registry.h"
 
 #include "app/app_config.h"
@@ -195,19 +196,8 @@ ui::app_catalog_builder::FeatureFlags buildFeatureFlags()
 {
     ui::app_catalog_builder::FeatureFlags flags{};
     flags.profile = ui::app_catalog_builder::CatalogProfile::IdfDefault;
-    flags.include_gps_map = platform::ui::device::gps_supported();
-    flags.include_gnss_skyplot = platform::ui::device::gps_supported();
-    flags.include_tracker = platform::ui::route_storage::is_supported() ||
-                            platform::ui::tracker::is_supported();
-    flags.include_energy_sweep = platform::ui::lora::is_supported();
-    flags.include_sstv = platform::ui::sstv::is_supported();
-    flags.include_usb = platform::ui::usb_support::is_supported() &&
-                        platform::ui::device::sd_ready();
+    trailmate::apps::esp32_lvgl::applyCatalogCapabilities(flags);
     flags.include_extensions = ui::runtime::packs::is_supported();
-    flags.include_network = app::hasAppFacade() &&
-                            chat::infra::isReticulumMeshProtocol(
-                                app::configFacade().readConfig().mesh_protocol);
-    flags.include_walkie_talkie = platform::ui::walkie::is_supported();
 #if defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
     flags.include_power_off = true;
 #endif

@@ -170,6 +170,10 @@ int main()
         lv_group_send_data(action_group, LV_KEY_DOWN);
         assert(lv_group_get_focused(action_group) == load);
         lv_group_del(action_group);
+        auto* decoration = lv_obj_create(compact.panel);
+        lv_obj_add_flag(decoration, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_height(decoration, 240);
+        lv_obj_move_to_index(decoration, 0);
         ui::components::dialog_frame::fit_content_height(compact);
         lv_obj_update_layout(screen);
         assert(lv_obj_get_height(compact.panel) < 140);

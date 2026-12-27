@@ -1,4 +1,5 @@
 #include "ui/startup_shell.h"
+#include "ui/theme/selection.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -219,6 +220,10 @@ void prepareBootResources()
 
 void initializeShell(const Hooks& hooks)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    ui::skin::initialize(true);
+    if (ui::skin::rescue()) return;
+#endif
     lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_radius(lv_screen_active(), 0, 0);
 

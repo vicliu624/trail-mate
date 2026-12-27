@@ -18,6 +18,7 @@ static nav::Request requested;
 static nav::Snapshot response;
 static gps::GpsState fix;
 static unsigned submitted = 0, leases = 0;
+extern bool fail_dialog_group, fail_dialog_timer;
 static ui::components::map_poi_search::Selection selection = nullptr;
 static void* selection_context = nullptr;
 static std::string saved_path;
@@ -144,10 +145,29 @@ int main()
                             { lv_display_flush_ready(d); });
     auto* original_group = lv_group_create();
     lv_group_set_default(original_group);
+    for (auto* failure : {&fail_dialog_group, &fail_dialog_timer})
+    {
+        *failure = true;
+        assert(!dialog::open(lv_screen_active(), completed));
+        assert(!dialog::is_open() && !leases && lv_group_get_default() == original_group);
+        assert(!lv_obj_get_child_count(lv_screen_active()));
+        *failure = false;
+    }
     assert(dialog::open(lv_screen_active(), completed));
+    for (auto* title : {"Current location", "Choose destination"})
+    {
+        auto* icon = lv_label_create(lv_obj_get_parent(find(lv_screen_active(), title)));
+        lv_label_set_text(icon, "icon");
+        lv_obj_move_to_index(icon, 0);
+    }
+    choose("Current location", "Start", 300000000, 1200000000);
+    assert(find(lv_screen_active(), "Start"));
+    click("Use current location");
+    assert(find(lv_screen_active(), "Current location"));
     click("Calculate route");
     assert(submitted == 0);
     choose("Choose destination", "Ridge", 312010000, 1214100000);
+    assert(find(lv_screen_active(), "Ridge"));
     click("Calculate route");
     assert(submitted == 0 && find(lv_screen_active(), "No GPS fix"));
     fix.valid = true;
@@ -185,6 +205,39 @@ int main()
     assert(std::memcmp(&before, &after, sizeof(before)) == 0 && before.y1 >= 0 && before.y2 < 240);
     click(LV_SYMBOL_CLOSE);
     assert(!dialog::is_open() && leases == 0 && lv_group_get_default() == original_group);
+    const auto timer_count = []
+    {
+        unsigned count = 0;
+        for (auto* timer = lv_timer_get_next(nullptr); timer; timer = lv_timer_get_next(timer)) ++count;
+        return count;
+    };
+    tick();
+    const auto timers = timer_count();
+    for (unsigned i = 0; i < 100; ++i)
+    {
+        auto* parent = lv_obj_create(lv_screen_active());
+        assert(dialog::open(parent, completed) && leases == 1);
+        if (i % 2)
+        {
+            click("Choose destination");
+            assert(selection);
+            lv_obj_delete(parent);
+        }
+        else
+        {
+            choose("Current location", "Park", 300000000, 1200000000);
+            choose("Choose destination", "Summit", 301000000, 1201000000);
+            click("Calculate route");
+            uint32_t escape = LV_KEY_ESC;
+            lv_obj_send_event(lv_group_get_focused(lv_group_get_default()), LV_EVENT_KEY, &escape);
+            assert(!dialog::is_open());
+            lv_obj_delete(parent);
+        }
+        dialog::close();
+        tick();
+        assert(!selection && !dialog::is_open() && !leases && lv_group_get_default() == original_group);
+        assert(timer_count() == timers);
+    }
     auto* keypad = lv_indev_create();
     lv_indev_set_type(keypad, LV_INDEV_TYPE_KEYPAD);
     lv_indev_set_group(keypad, original_group);

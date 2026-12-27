@@ -9,6 +9,9 @@
 #include "ui/localization.h"
 #include "ui/mono/screens/screen_240x320/action_menu.h"
 #include "ui/mono/screens/screen_240x320/bottom_controls.h"
+#include "ui/support/app_panel.h"
+#include "ui/theme/layout.h"
+#include "ui/theme/selection.h"
 #if defined(TRAIL_MATE_TDECK_PRO_A7682E)
 #include "platform/ui/a7682e_cellular_runtime.h"
 #endif
@@ -24,7 +27,6 @@ namespace
 {
 
 constexpr size_t kMaxApps = ui::kAppCatalogCapacity;
-constexpr size_t kPageSize = 9;
 constexpr lv_coord_t kScreenWidth = 240;
 constexpr lv_coord_t kScreenHeight = 320;
 constexpr lv_coord_t kMargin = 6;
@@ -63,11 +65,49 @@ struct State
     size_t shown_count = 0;
     size_t page = 0;
     bool walkie_recording = false;
+    // Freeze the geometry for this shell instance. A media change must not
+    // change how a visible row maps to a command halfway through a key press.
+    uint8_t columns = 0;
+    uint8_t visible_rows = 0;
+    uint8_t gap = 0;
 };
 
 State s_state;
 ::ui::mono::screens::screen_240x320::ActionMenu home_menu;
 ::ui::mono::screens::screen_240x320::ActionMenu category_menu;
+
+int column_count()
+{
+    return s_state.columns ? s_state.columns : 3;
+}
+
+size_t page_size()
+{
+    return s_state.columns ? s_state.columns * s_state.visible_rows : 9;
+}
+
+void place_row(lv_obj_t* button, size_t index)
+{
+    const auto slot = index % page_size();
+    const int columns = column_count();
+    const int rows = s_state.visible_rows;
+    const int gap = s_state.gap;
+    const int x = static_cast<int>(slot % columns);
+    const int y = static_cast<int>(slot / columns);
+    if (!s_state.columns)
+    {
+        lv_obj_set_pos(button, x * 76 + 1, y * kRowHeight + 2);
+        lv_obj_set_size(button, 74, kRowHeight - 4);
+        return;
+    }
+    constexpr auto width = kScreenWidth - 2 * kMargin;
+    constexpr auto height = kRowHeight * 3;
+    const int pitch_x = (width + gap) / columns;
+    const int pitch_y = (height + gap) / rows;
+    lv_obj_set_pos(button, (width + gap) % columns / 2 + x * pitch_x,
+                   (height + gap) % rows / 2 + y * pitch_y);
+    lv_obj_set_size(button, pitch_x - gap, pitch_y - gap);
+}
 
 bool valid(const lv_obj_t* object)
 {
@@ -160,10 +200,52 @@ void refresh_radio_summary()
 #endif
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+// Display-only mnemonics. Navigation still uses the catalog entry, including
+// for an injected app without a dedicated prompt. The cursor never blinks.
+const char* prompt(const char* id, bool selected)
+{
+    static constexpr struct
+    {
+        const char* id;
+        const char* command[2];
+    } prompts[] = {
+        {"phone", {"$ dial", "> dial_"}},
+        {"sms", {"$ sms", "> sms_"}},
+        {"contacts", {"$ addr", "> addr_"}},
+        {"email", {"$ mail", "> mail_"}},
+        {"map", {"$ map", "> map_"}},
+        {"chat", {"$ chat", "> chat_"}},
+        {"tracker", {"$ trace", "> trace_"}},
+        {"cellular", {"$ modem", "> modem_"}},
+        {"settings", {"$ conf", "> conf_"}},
+        {"team", {"$ group", "> group_"}},
+        {"walkie_talkie", {"$ ptt", "> ptt_"}},
+        {"sky_plot", {"$ sky", "> sky_"}},
+        {"network", {"$ net", "> net_"}},
+        {"energy_sweep", {"$ scan", "> scan_"}},
+        {"usb_mass_storage", {"$ mount", "> mount_"}},
+        {"extensions", {"$ pkg", "> pkg_"}},
+    };
+    for (const auto& item : prompts)
+        if (id && !std::strcmp(item.id, id)) return item.command[selected];
+    return selected ? "> run_" : "$ run";
+}
+#endif
+
 void set_row_selected(AppRow& row, bool selected)
 {
     if (!valid(row.button)) return;
     lv_obj_set_style_bg_color(row.button, selected ? lv_color_black() : lv_color_white(), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    // The existing widget type remains authoritative until shell recreation.
+    if (lv_obj_check_type(row.icon, &lv_label_class))
+    {
+        lv_obj_set_style_text_color(row.button, selected ? lv_color_white() : lv_color_black(), 0);
+        lv_label_set_text_static(row.icon, prompt(row.app->stable_id(), selected));
+        return;
+    }
+#endif
     lv_obj_set_style_text_color(row.label, selected ? lv_color_white() : lv_color_black(), 0);
     lv_image_set_src(row.icon, &row.images[selected]);
 }
@@ -171,9 +253,10 @@ void set_row_selected(AppRow& row, bool selected)
 void select_sheet(size_t page)
 {
     s_state.page = page;
+    const size_t capacity = page_size();
     // Focus a visible destination before hiding the old page. Otherwise
     // LVGL may automatically refocus an adjacent button on the old page.
-    const size_t first = page * kPageSize;
+    const size_t first = page * capacity;
     if (first < s_state.shown_count)
     {
         lv_obj_remove_flag(s_state.shown[first]->button, LV_OBJ_FLAG_HIDDEN);
@@ -181,13 +264,13 @@ void select_sheet(size_t page)
     }
     for (size_t i = 0; i < s_state.shown_count; ++i)
     {
-        if (i / kPageSize == page) lv_obj_remove_flag(s_state.shown[i]->button, LV_OBJ_FLAG_HIDDEN);
+        if (i / capacity == page) lv_obj_remove_flag(s_state.shown[i]->button, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(s_state.shown[i]->button, LV_OBJ_FLAG_HIDDEN);
     }
     set_label_text_if_changed(s_state.detail_label, page ? "Apps" : "Home");
     char counter[16];
     std::snprintf(counter, sizeof(counter), "%u / %u", static_cast<unsigned>(page + 1),
-                  static_cast<unsigned>((s_state.shown_count + kPageSize - 1) / kPageSize));
+                  static_cast<unsigned>((s_state.shown_count + capacity - 1) / capacity));
     set_label_text_if_changed(s_state.page_label, counter);
 }
 
@@ -195,7 +278,8 @@ void on_row_focus(lv_event_t* event)
 {
     const int index = row_index_for(lv_event_get_target_obj(event));
     if (index < 0) return;
-    if (static_cast<size_t>(index) / kPageSize != s_state.page) select_sheet(index / kPageSize);
+    const auto page = static_cast<size_t>(index) / page_size();
+    if (page != s_state.page) select_sheet(page);
     set_row_selected(*s_state.shown[index], true);
 }
 
@@ -261,6 +345,7 @@ void create_panels()
     style_paper_panel(s_state.menu_panel);
 
     s_state.app_panel = lv_tileview_add_tile(main_screen, 0, 1, LV_DIR_HOR);
+    mark_app_panel(s_state.app_panel);
     style_paper_panel(s_state.app_panel);
 }
 
@@ -309,9 +394,8 @@ void filter_apps(Category category)
     {
         auto& row = s_state.rows[i];
         if (category != Category::All && category != category_for(row.app->stable_id())) continue;
-        const size_t slot = s_state.shown_count % kPageSize;
+        place_row(row.button, s_state.shown_count);
         s_state.shown[s_state.shown_count++] = &row;
-        lv_obj_set_pos(row.button, static_cast<int>(slot % 3) * 76 + 1, static_cast<int>(slot / 3) * kRowHeight + 2);
     }
     set_label_text_if_changed(s_state.category_label, names[static_cast<unsigned>(category)]);
     select_sheet(0);
@@ -360,7 +444,10 @@ void create_header()
     lv_obj_set_pos(category, 130, 28);
     lv_obj_set_size(category, 109, 26);
     s_state.category_label = label_at(category, 3, 5, 78, LV_TEXT_ALIGN_RIGHT, "All");
-    for (int row = 0; row < 5; ++row) ink(category, 89 + row, 11 + row, 9 - row * 2, 1);
+    if (::ui::skin::console())
+        label_at(category, 84, 5, 24, LV_TEXT_ALIGN_LEFT, "[v]");
+    else
+        for (int row = 0; row < 5; ++row) ink(category, 89 + row, 11 + row, 9 - row * 2, 1);
     category_menu.init(s_state.menu_panel, category);
     category_menu.add(
         "All", 'A', [](void*)
@@ -383,7 +470,8 @@ void create_header()
 
 void jump_page(int direction)
 {
-    const auto pages = static_cast<int>((s_state.shown_count + kPageSize - 1) / kPageSize);
+    const auto capacity = page_size();
+    const auto pages = static_cast<int>((s_state.shown_count + capacity - 1) / capacity);
     if (pages < 2) return;
     select_sheet((static_cast<int>(s_state.page) + pages + direction) % pages);
 }
@@ -462,6 +550,13 @@ void update_caption(AppRow& row)
 
 void create_rows()
 {
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Dashboard);
+    if (!plan.native())
+    {
+        s_state.columns = plan.columns();
+        s_state.visible_rows = plan.rows();
+        s_state.gap = plan.gap();
+    }
     s_state.list = lv_obj_create(s_state.menu_panel);
     style_paper_panel(s_state.list);
     lv_obj_set_pos(s_state.list, kMargin, kListTop);
@@ -475,20 +570,38 @@ void create_rows()
         {
             AppScreen* app = ui::catalogAt(catalog, i);
             if (app == nullptr || &item_for(app->stable_id()) != &item) continue;
-            const auto slot = s_state.row_count % kPageSize;
             AppRow& row = s_state.rows[s_state.row_count++];
             row.app = app;
             row.button = lv_button_create(s_state.list);
-            style_paper_panel(row.button);
-            lv_obj_set_pos(row.button, static_cast<int>(slot % 3) * 76 + 1, static_cast<int>(slot / 3) * kRowHeight + 2);
-            lv_obj_set_size(row.button, 74, kRowHeight - 4);
-            lv_obj_set_style_anim_duration(row.button, 0, 0);
             lv_obj_remove_flag(row.button, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-            row.icon = lv_image_create(row.button);
-            row.images[0] = item.glyph.image(false);
-            row.images[1] = item.glyph.image(true);
-            lv_obj_align(row.icon, LV_ALIGN_TOP_MID, 0, 8);
-            row.label = label_at(row.button, 1, 45, 72, LV_TEXT_ALIGN_CENTER, "");
+            if (s_state.columns)
+            {
+                // Share font and focus colour on the button instead of owning
+                // two identical sets of local label styles per application.
+                lv_obj_remove_style_all(row.button);
+                lv_obj_remove_flag(row.button, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_style_bg_opa(row.button, LV_OPA_COVER, 0);
+                lv_obj_set_style_text_font(row.button, text_font(), 0);
+                lv_obj_set_style_border_width(row.button, 1, 0);
+                lv_obj_set_style_border_color(row.button, lv_color_black(), 0);
+                const bool single = s_state.columns == 1;
+                row.icon = lv_label_create(row.button);
+                lv_obj_align(row.icon, single ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER, single ? 8 : 0, single ? 0 : -10);
+                row.label = lv_label_create(row.button);
+                lv_obj_set_width(row.label, single ? 136 : LV_PCT(98));
+                lv_obj_set_style_text_align(row.label, single ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
+                lv_obj_align(row.label, single ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER, single ? 88 : 0, single ? 0 : 10);
+            }
+            else
+            {
+                style_paper_panel(row.button);
+                lv_obj_set_style_anim_duration(row.button, 0, 0);
+                row.icon = lv_image_create(row.button);
+                row.images[0] = item.glyph.image(false);
+                row.images[1] = item.glyph.image(true);
+                lv_obj_align(row.icon, LV_ALIGN_TOP_MID, 0, 8);
+                row.label = label_at(row.button, 1, 45, 72, LV_TEXT_ALIGN_CENTER, "");
+            }
             lv_label_set_long_mode(row.label, LV_LABEL_LONG_DOT);
             update_caption(row);
             set_row_selected(row, false);
@@ -692,6 +805,7 @@ bool handle_key(char key)
 
     const int count = static_cast<int>(s_state.shown_count);
     if (!count) return false;
+    const int columns = column_count();
     int next = row_index_for(lv_group_get_focused(menu_g));
     if (next < 0) next = 0;
     switch (key)
@@ -703,13 +817,13 @@ bool handle_key(char key)
         next = (next + 1) % count;
         break;
     case 'w':
-        next -= 3;
-        if (next < 0) next += ((count + 2) / 3) * 3;
-        if (next >= count) next -= 3;
+        next -= columns;
+        if (next < 0) next += ((count + columns - 1) / columns) * columns;
+        if (next >= count) next -= columns;
         break;
     case 's':
-        next += 3;
-        if (next >= count) next %= 3;
+        next += columns;
+        if (next >= count) next %= columns;
         break;
     case '\b':
         next = 0;
@@ -718,7 +832,8 @@ bool handle_key(char key)
         return false;
     }
     if (next < 0 || next >= count) return true;
-    if (s_state.page != static_cast<size_t>(next) / kPageSize) select_sheet(next / kPageSize);
+    const auto page = static_cast<size_t>(next) / page_size();
+    if (s_state.page != page) select_sheet(page);
     lv_group_focus_obj(s_state.shown[next]->button);
     return true;
 }

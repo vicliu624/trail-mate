@@ -50,6 +50,7 @@ Frame create(lv_obj_t* parent, const Config& config)
     header_config.power_indicator = false;
     header_config.page_help = false;
     ::ui::widgets::top_bar_init(header, frame.panel, header_config);
+    lv_obj_set_user_data(frame.panel, header.container);
     lv_obj_del(header.right_label);
     ::ui::widgets::top_bar_set_title(header, ::ui::i18n::tr(config.title));
     frame.close = bottom_bar::add_button(header.container, LV_SYMBOL_CLOSE, config.on_close, config.context);
@@ -79,7 +80,8 @@ void fit_content_height(const Frame& frame)
     lv_obj_set_flex_grow(frame.body, 0);
     lv_obj_set_height(frame.body, LV_SIZE_CONTENT);
     lv_obj_update_layout(frame.panel);
-    const auto wanted = lv_obj_get_height(lv_obj_get_child(frame.panel, 0)) + lv_obj_get_height(frame.body) +
+    auto* header = static_cast<lv_obj_t*>(lv_obj_get_user_data(frame.panel));
+    const auto wanted = lv_obj_get_height(header) + lv_obj_get_height(frame.body) +
                         2 * lv_obj_get_style_border_width(frame.panel, LV_PART_MAIN);
     lv_obj_set_height(frame.panel, std::min<lv_coord_t>(wanted, lv_obj_get_height(frame.overlay) - 12));
     lv_obj_set_height(frame.body, 0);

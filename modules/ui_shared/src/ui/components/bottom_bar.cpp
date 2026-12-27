@@ -1,4 +1,5 @@
 #include "ui/components/bottom_bar.h"
+#include "ui/support/item_caption.h"
 
 #include "ui/input/cardputer_softkeys.h"
 #if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
@@ -93,16 +94,13 @@ void style_item(lv_obj_t* item)
     lv_obj_set_style_text_color(item, lv_color_hex(kText), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(item, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(item, 3, LV_PART_MAIN);
-    if (auto* label = lv_obj_get_child(item, 0))
+    if (auto* label = ::ui::support::item_caption(item))
     {
-        if (lv_obj_has_class(label, &lv_label_class))
-        {
-            lv_obj_set_width(label, LV_PCT(100));
-            lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
-            lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_body_font(), LV_PART_MAIN);
-            lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
-        }
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+        lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_body_font(), LV_PART_MAIN);
+        lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
     }
 }
 
@@ -122,6 +120,7 @@ lv_obj_t* add_button(lv_obj_t* bar, const char* text, lv_event_cb_t callback, vo
 {
     auto* button = lv_btn_create(bar);
     auto* label = lv_label_create(button);
+    lv_obj_set_user_data(button, label);
     ::ui::i18n::set_label_text(label, text);
     style_button(button);
     lv_obj_set_style_pad_hor(button, 6, LV_PART_MAIN);
@@ -143,8 +142,8 @@ void fit_menu(lv_obj_t* panel, lv_coord_t available_width)
     {
         auto* child = lv_obj_get_child(panel, index);
         if (lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) continue;
-        auto* label = lv_obj_has_class(child, &lv_label_class) ? child : lv_obj_get_child(child, 0);
-        if (!label || !lv_obj_has_class(label, &lv_label_class)) continue;
+        auto* label = lv_obj_has_class(child, &lv_label_class) ? child : ::ui::support::item_caption(child);
+        if (!label) continue;
         lv_point_t extent{};
         lv_text_get_size(&extent, lv_label_get_text(label), lv_obj_get_style_text_font(label, LV_PART_MAIN),
                          lv_obj_get_style_text_letter_space(label, LV_PART_MAIN), 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
@@ -219,15 +218,20 @@ void Menu::present()
     lv_area_t anchor_area{};
     if (valid(anchor_)) lv_obj_get_coords(anchor_, &anchor_area);
     const lv_coord_t bottom = valid(anchor_) ? anchor_area.y1 - root_area.y1 - 3 : lv_obj_get_height(root_) - 3;
-    lv_obj_set_style_max_height(content_, std::max<lv_coord_t>(24, bottom - 4), LV_PART_MAIN);
+    // A page may place its controls at the top. Prefer the original upward
+    // placement when the menu fits, otherwise use the larger free side.
+    const lv_coord_t below = anchor_area.y2 - root_area.y1 + 4;
+    const lv_coord_t room = valid(anchor_) ? std::max(bottom, lv_obj_get_height(root_) - below) : bottom;
+    lv_obj_set_style_max_height(content_, std::max<lv_coord_t>(24, room - 4), LV_PART_MAIN);
     lv_obj_add_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(content_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(content_, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_update_layout(content_);
     const auto width = lv_obj_get_width(content_);
     const auto x = valid(anchor_) ? anchor_area.x2 - root_area.x1 - width + 1 : lv_obj_get_width(root_) - width - 4;
+    const auto above = bottom - lv_obj_get_height(content_);
     lv_obj_set_pos(content_, std::max<lv_coord_t>(4, std::min<lv_coord_t>(x, lv_obj_get_width(root_) - width - 4)),
-                   std::max<lv_coord_t>(4, bottom - lv_obj_get_height(content_)));
+                   room > bottom && above < 4 ? below : std::max<lv_coord_t>(4, above));
     prepare_keys(content_);
 }
 

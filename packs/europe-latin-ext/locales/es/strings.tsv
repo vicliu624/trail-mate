@@ -1339,3 +1339,40 @@ Item report	Informe de elemento
 Status report	Informe de estado
 Other report	Otro informe
 Unknown report	Informe desconocido
+
+# Theme selection and page status
+Not enough memory	Memoria insuficiente
+Load unavailable	No se puede cargar la ruta
+Theme	Tema
+Previous	Anterior
+Uninstalled	Sin instalar
+Default	Predeterminado
+Term List	Term en lista
+Term Grid	Term en cuadrícula
+Use List	Usar lista
+Use Grid	Usar cuadrícula
+Use Term List	Usar lista de Term
+Use Term Grid	Usar cuadrícula de Term
+Use Default	Usar predeterminado
+Use theme	Usar tema
+Recheck	Revisar
+Use Term	Usar Term
+SD unavailable	Tarjeta SD no disponible
+No compatible themes	Sin temas compatibles
+Verification failed	Error de verificación
+Verified. Select Use theme.	Verificado. Elige «Usar tema».
+Check theme files and SD	Revisa los archivos del tema y la SD
+Default on restart	Predeterminado al reiniciar
+Theme saved for restart	Tema guardado para el reinicio
+Term on restart	Term al reiniciar
+Grid saved for restart	Cuadrícula guardada para el reinicio
+List saved for restart	Lista guardada para el reinicio
+Term Grid on restart	Term en cuadrícula al reiniciar
+Term List on restart	Term en lista al reiniciar
+Changes take effect on restart.	Los cambios se aplican al reiniciar.
+Active theme: %s	Tema activo: %s
+Next boot: %s  |  Menu: layout	Al reiniciar: %s  |  Menú: diseño
+%s\nNext: %s	%s\nAl reiniciar: %s
+Verified	Verificado
+%s | %ux%u | %u routes	%s | %ux%u | %u vistas
+Theme unavailable	Tema no disponible

@@ -1339,3 +1339,40 @@ Item report	تقرير عنصر
 Status report	تقرير الحالة
 Other report	تقرير آخر
 Unknown report	تقرير غير معروف
+
+# Theme selection and page status
+Not enough memory	الذاكرة غير كافية
+Load unavailable	تعذر تحميل المسار
+Theme	السمة
+Previous	السابق
+Uninstalled	غير مثبّت
+Default	الافتراضي
+Term List	قائمة Term
+Term Grid	شبكة Term
+Use List	استخدام القائمة
+Use Grid	استخدام الشبكة
+Use Term List	استخدام قائمة Term
+Use Term Grid	استخدام شبكة Term
+Use Default	استعادة الافتراضي
+Use theme	استخدام السمة
+Recheck	إعادة التحقق
+Use Term	استخدام Term
+SD unavailable	بطاقة SD غير متاحة
+No compatible themes	لا توجد سمات متوافقة
+Verification failed	فشل التحقق
+Verified. Select Use theme.	تم التحقق. اختر «استخدام السمة».
+Check theme files and SD	تحقق من ملفات السمة وبطاقة SD
+Default on restart	الافتراضي بعد إعادة التشغيل
+Theme saved for restart	حُفظت السمة لإعادة التشغيل
+Term on restart	Term بعد إعادة التشغيل
+Grid saved for restart	حُفظت الشبكة لإعادة التشغيل
+List saved for restart	حُفظت القائمة لإعادة التشغيل
+Term Grid on restart	شبكة Term بعد إعادة التشغيل
+Term List on restart	قائمة Term بعد إعادة التشغيل
+Changes take effect on restart.	تسري التغييرات بعد إعادة التشغيل.
+Active theme: %s	السمة الحالية: %s
+Next boot: %s  |  Menu: layout	عند التشغيل: %s  |  القائمة: التخطيط
+%s\nNext: %s	%s\nعند التشغيل: %s
+Verified	تم التحقق
+%s | %ux%u | %u routes	%s | %ux%u | %u شاشة
+Theme unavailable	السمة غير متاحة

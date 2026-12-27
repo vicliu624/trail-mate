@@ -72,6 +72,11 @@ int main()
             lv_obj_set_height(page.filters[i], 28);
         }
         auto* main = lv_obj_create(row);
+        auto* caption = lv_obj_get_child(page.filters[0], 0);
+        auto* decoration = lv_label_create(page.filters[0]);
+        lv_obj_add_flag(decoration, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_label_set_text(decoration, "A decorative label much wider than the menu");
+        lv_obj_move_to_index(decoration, 0);
         lv_obj_remove_style_all(main);
         lv_obj_set_size(main, 0, LV_PCT(100));
         lv_obj_set_flex_grow(main, 1);
@@ -112,6 +117,8 @@ int main()
         const auto retained = lv_obj_get_child_count(page.root);
         lv_obj_send_event(menu.button(), LV_EVENT_CLICKED, nullptr);
         assert(menu.is_open() && lv_obj_get_width(filters) < 180);
+        assert(lv_label_get_long_mode(caption) == LV_LABEL_LONG_DOT);
+        assert(lv_label_get_long_mode(decoration) != LV_LABEL_LONG_DOT);
         assert(!controller.content_active());
         lv_area_t area{}, bar{};
         lv_obj_get_coords(filters, &area);
@@ -132,9 +139,23 @@ int main()
         // Long translations grow within the viewport instead of clipping offscreen.
         lv_label_set_text(lv_obj_get_child(page.filters[0], 0), "Navigation auf der Karte laden und anzeigen");
         controller.focus_content();
+        auto* toolbar = lv_obj_get_parent(menu.button());
+        const auto original_index = lv_obj_get_index(toolbar);
+        lv_obj_move_to_index(toolbar, 0);
         controller.open_menu();
         lv_obj_update_layout(filters);
         assert(lv_obj_get_width(filters) <= width - 8);
+        lv_obj_get_coords(filters, &area);
+        lv_obj_get_coords(menu.button(), &bar);
+        assert(area.y1 > bar.y2 && area.y2 < lv_obj_get_height(page.root));
+        assert(lv_obj_get_height(filters) >= 3 * lv_obj_get_height(page.filters[0]));
+        controller.focus_content();
+        lv_obj_move_to_index(toolbar, original_index);
+        controller.open_menu();
+        lv_obj_update_layout(filters);
+        lv_obj_get_coords(filters, &area);
+        lv_obj_get_coords(menu.button(), &bar);
+        assert(area.y2 < bar.y1);
         const auto previous_info_builds = info_builds;
         lv_obj_send_event(lv_obj_get_child(filters, -1), LV_EVENT_CLICKED, nullptr);
         assert(menu.in_submenu() && info_builds == previous_info_builds + 1);

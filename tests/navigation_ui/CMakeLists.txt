@@ -19,7 +19,7 @@ add_executable(navigation_dialog_contract test_dialog.cpp host_ui_ports.cpp
     ${REPO}/modules/ui_shared/src/ui/components/dialog_frame.cpp
     ${REPO}/modules/ui_shared/src/ui/components/bottom_bar.cpp
     ${REPO}/modules/ui_shared/src/ui/widgets/top_bar.cpp
-    ${REPO}/modules/ui_shared/src/ui/screens/tracker/tracker_navigation_dialog.cpp
+    dialog_fixture.cpp
     ${REPO}/modules/ui_shared/src/ui/components/widget_styles.cpp)
 target_include_directories(navigation_dialog_contract PRIVATE
     ${REPO}/modules/ui_shared/include ${REPO}/modules/core_sys/include ${REPO}/modules/core_gps/include)
@@ -78,7 +78,39 @@ add_executable(native_navigation_controls test_controls.cpp host_ui_ports.cpp
     ${REPO}/modules/ui_shared/src/ui/components/dialog_frame.cpp
     ${REPO}/modules/ui_shared/src/ui/components/bottom_bar.cpp
     ${REPO}/modules/ui_shared/src/ui/widgets/top_bar.cpp)
-target_include_directories(native_navigation_controls PRIVATE "${REPO}/modules/ui_shared/include")
+set(GPS_SOURCE "${REPO}/modules/ui_shared/src/ui/screens/gps/gps_page_runtime.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GPS_SOURCE}")
+file(READ "${GPS_SOURCE}" GPS_CONTENT)
+string(FIND "${GPS_CONTENT}" "void close_map_help_modal()\n{" HELP_FIRST)
+string(FIND "${GPS_CONTENT}" "void close_tracker_modal()\n{" HELP_LAST)
+if(HELP_FIRST LESS 0 OR HELP_LAST LESS_EQUAL HELP_FIRST)
+    message(FATAL_ERROR "Cannot locate GPS help dialog")
+endif()
+math(EXPR HELP_LENGTH "${HELP_LAST} - ${HELP_FIRST}")
+string(SUBSTRING "${GPS_CONTENT}" ${HELP_FIRST} ${HELP_LENGTH} HELP_SOURCE)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gps_help.inc" "${HELP_SOURCE}")
+set(NODE_SOURCE "${REPO}/modules/ui_shared/src/ui/screens/node_info/node_info_page_components.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NODE_SOURCE}")
+file(READ "${NODE_SOURCE}" NODE_CONTENT)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/node_layers.inc" "")
+foreach(RANGE "struct LayerPopupState|struct ViewMetrics"
+              "bool valid_obj(|bool is_hidden("
+              "void update_layer_popup_button_selected(|void render_scene()"
+              "lv_coord_t layer_popup_button_height(|void close_layer_popup()"
+              "lv_obj_t* create_layer_popup_button(|void open_layer_popup()")
+    string(REPLACE "|" ";" MARKERS "${RANGE}")
+    list(GET MARKERS 0 BEGIN_MARK)
+    list(GET MARKERS 1 END_MARK)
+    string(FIND "${NODE_CONTENT}" "${BEGIN_MARK}" FIRST)
+    string(FIND "${NODE_CONTENT}" "${END_MARK}" LAST)
+    if(FIRST LESS 0 OR LAST LESS_EQUAL FIRST)
+        message(FATAL_ERROR "Missing node layer controls: ${BEGIN_MARK}")
+    endif()
+    math(EXPR LENGTH "${LAST} - ${FIRST}")
+    string(SUBSTRING "${NODE_CONTENT}" ${FIRST} ${LENGTH} SLICE)
+    file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/node_layers.inc" "${SLICE}\n")
+endforeach()
+target_include_directories(native_navigation_controls PRIVATE "${REPO}/modules/ui_shared/include" "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(native_navigation_controls PRIVATE lvgl)
 if(MSVC)
     target_compile_options(native_navigation_controls PRIVATE /W4 /UNDEBUG)
@@ -157,6 +189,37 @@ function(menu_slice FIRST_MARK LAST_MARK OUTPUT)
     set(${OUTPUT} "${SLICE}" PARENT_SCOPE)
 endfunction()
 menu_slice("struct GridTracks" "void createAppButton(" MENU_TRACKS)
+menu_slice("void enterPendingApp(" "void menuNameLabelEventCallback(" LAUNCH_ENTER)
+menu_slice("void menuButtonClickCallback(" "void positionChatBadge(" LAUNCH_CLICK)
+menu_slice("bool hasPendingLaunch()" "void init(const InitOptions& options)" LAUNCH_CANCEL)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/launcher_actual.inc" "${LAUNCH_ENTER}\n${LAUNCH_CLICK}\n${LAUNCH_CANCEL}")
+add_executable(transition_ownership test_transition.cpp
+    "${REPO}/modules/ui_shared/src/ui/widgets/route_image_strip.cpp")
+target_include_directories(transition_ownership PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+    "${REPO}/modules/ui_shared/include" "${REPO}/modules/ui_shared/src/ui"
+    "${REPO}/modules/core_sys/include" "${REPO}/modules/core_chat/include"
+    "${REPO}/modules/ui_presentation/include" "${REPO}/modules/core_gps/include")
+target_link_libraries(transition_ownership PRIVATE lvgl)
+target_compile_definitions(transition_ownership PRIVATE TRAIL_MATE_LORA_TX_POWER_MAX_DBM=22)
+target_compile_options(transition_ownership PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+add_test(NAME transition_ownership COMMAND transition_ownership)
+set(NOTICE_SOURCE "${REPO}/modules/ui_shared/src/ui/widgets/system_notification.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NOTICE_SOURCE}")
+file(READ "${NOTICE_SOURCE}" NOTICE_BODY)
+string(FIND "${NOTICE_BODY}" "namespace ui" NOTICE_BEGIN)
+string(SUBSTRING "${NOTICE_BODY}" ${NOTICE_BEGIN} -1 NOTICE_IMPL)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/notice_actual.inc" "${NOTICE_IMPL}")
+add_executable(notification_lifetime test_notification.cpp)
+target_include_directories(notification_lifetime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${REPO}/modules/ui_shared/include")
+target_link_libraries(notification_lifetime PRIVATE lvgl)
+target_compile_options(notification_lifetime PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+add_test(NAME notification_lifetime COMMAND notification_lifetime)
+add_executable(ping_lifetime test_ping.cpp)
+target_include_directories(ping_lifetime PRIVATE "${REPO}/modules/ui_shared/include" "${REPO}/modules/ui_shared/src/ui"
+    "${REPO}/modules/core_chat/include" "${REPO}/modules/core_sys/include")
+target_link_libraries(ping_lifetime PRIVATE lvgl)
+target_compile_options(ping_lifetime PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+add_test(NAME ping_lifetime COMMAND ping_lifetime)
 menu_slice("void createPanels()" "void createAppGrid()" MENU_PANELS)
 menu_slice("void createAppGrid()" "    if (!createAppButtonsFromUxMenu(panel))" MENU_GRID)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/menu_geometry_actual.inc" "${MENU_TRACKS}\n${MENU_PANELS}\n${MENU_GRID}\n}\n")
@@ -177,10 +240,10 @@ add_test(NAME menu_scroll_regression COMMAND menu_scroll_regression)
 add_test(NAME pager_menu_scroll_regression COMMAND menu_scroll_regression 480 222)
 
 menu_slice("void createAppButton(" "    if (icon != nullptr && app != nullptr && app->stable_id()" MENU_ICON)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/menu_icon_actual.inc" "${MENU_TRACKS}\n${MENU_ICON}\n}\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/menu_icon_actual.inc" "${MENU_TRACKS}\n${MENU_ICON}\n}\n${MENU_GRID}\n}\n")
 add_executable(menu_icon_regression test_menu_icon.cpp "${REPO}/modules/ui_shared/src/ui/menu/menu_profile.cpp")
 target_include_directories(menu_icon_regression PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${REPO}/modules/ui_shared/include")
-target_compile_definitions(menu_icon_regression PRIVATE ARDUINO_T_DECK)
+target_compile_definitions(menu_icon_regression PRIVATE ARDUINO_T_DECK TRAIL_MATE_LAYOUT_TEST=1)
 target_link_libraries(menu_icon_regression PRIVATE lvgl)
 if(MSVC)
     target_compile_options(menu_icon_regression PRIVATE /UNDEBUG)

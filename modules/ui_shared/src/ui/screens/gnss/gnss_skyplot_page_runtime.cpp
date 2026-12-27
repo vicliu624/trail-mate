@@ -7,6 +7,8 @@
 #include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/data_color.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 #include <algorithm>
@@ -682,17 +684,18 @@ void release_page_state()
 
 lv_color_t sys_color(SatInfo::Sys sys)
 {
+    using namespace ::ui::skin;
     switch (sys)
     {
     case SatInfo::GPS:
-        return lv_color_hex(kColorSysGps);
+        return lv_color_hex(data_rgb(kColorSysGps, &Palette::warning));
     case SatInfo::GLN:
-        return lv_color_hex(kColorSysGln);
+        return lv_color_hex(data_rgb(kColorSysGln, &Palette::link));
     case SatInfo::GAL:
-        return lv_color_hex(kColorSysGal);
+        return lv_color_hex(data_rgb(kColorSysGal, &Palette::accent));
     case SatInfo::BD:
     default:
-        return lv_color_hex(kColorSysBd);
+        return lv_color_hex(data_rgb(kColorSysBd, &Palette::error));
     }
 }
 
@@ -731,25 +734,27 @@ const char* sys_text(SatInfo::Sys sys)
 
 lv_color_t snr_color(SatInfo::SNRState state)
 {
+    using namespace ::ui::skin;
     switch (state)
     {
     case SatInfo::GOOD:
-        return lv_color_hex(kColorSnrGood);
+        return lv_color_hex(data_rgb(kColorSnrGood, &Palette::accent));
     case SatInfo::FAIR:
-        return lv_color_hex(kColorSnrFair);
+        return lv_color_hex(data_rgb(kColorSnrFair, &Palette::ink));
     case SatInfo::WEAK:
-        return lv_color_hex(kColorSnrWeak);
+        return lv_color_hex(data_rgb(kColorSnrWeak, &Palette::warning));
     case SatInfo::NOT_USED:
-        return lv_color_hex(kColorSnrNotUsed);
+        return lv_color_hex(data_rgb(kColorSnrNotUsed, &Palette::error));
     case SatInfo::IN_VIEW:
     default:
-        return lv_color_hex(kColorSnrInView);
+        return lv_color_hex(data_rgb(kColorSnrInView, &Palette::muted));
     }
 }
 
 lv_color_t text_on_color(lv_color_t bg)
 {
     const uint8_t lum = lv_color_luminance(bg);
+    if (::ui::skin::data_palette()) return lum > 128 ? lv_color_black() : lv_color_white();
     return lum > 160 ? lv_color_hex(kColorText) : lv_color_white();
 }
 
@@ -835,6 +840,7 @@ void ensure_sat_dot(int index)
     }
     SatDot& dot = s_ui.sats[index];
     dot.dot = lv_obj_create(s_ui.panel_sky);
+    ::ui::skin::mark_data_color(dot.dot);
     lv_obj_set_size(dot.dot, s_layout.dot_size, s_layout.dot_size);
     lv_obj_set_style_radius(dot.dot, s_layout.dot_radius, 0);
     lv_obj_set_style_bg_opa(dot.dot, LV_OPA_COVER, 0);
@@ -843,6 +849,7 @@ void ensure_sat_dot(int index)
     lv_obj_clear_flag(dot.dot, LV_OBJ_FLAG_SCROLLABLE);
 
     dot.label = lv_label_create(dot.dot);
+    ::ui::skin::mark_data_color(dot.label);
     lv_obj_set_style_text_font(dot.label, s_layout.sat_dot_font, 0);
     lv_obj_center(dot.label);
 
@@ -1051,9 +1058,12 @@ void apply_topbar_summary(const GnssStatus& st)
     {
         fix_text = "3D";
     }
-    const uint32_t use_color = kColorText;
-    const uint32_t hdop_color = kColorAmberDark;
-    const uint32_t fix_color = (st.fix == GnssStatus::NOFIX) ? kColorWarn : kColorOk;
+    // LVGL applies inline recolor spans after the normal label descriptor.
+    using namespace ::ui::skin;
+    const unsigned long use_color = data_rgb(kColorText, &Palette::ink);
+    const unsigned long hdop_color = data_rgb(kColorAmberDark, &Palette::warning);
+    const unsigned long fix_color = (st.fix == GnssStatus::NOFIX) ? data_rgb(kColorWarn, &Palette::error)
+                                                                  : data_rgb(kColorOk, &Palette::accent);
 
     char buf[128];
     const bool short_screen = s_layout.compact_layout && s_layout.screen_h <= 200;
@@ -1336,6 +1346,28 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
 
     const lv_coord_t screen_w = s_layout.screen_w;
     const lv_coord_t screen_h = s_layout.screen_h;
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::SkyPlot);
+    if (!plan.native())
+    {
+        if (s_ui.compact_layout)
+        {
+            // The satellite list is a dismissible overlay on small displays.
+            const auto margin = std::min<lv_coord_t>(plan.gap(), std::max<lv_coord_t>(0, screen_w - s_layout.status_panel_w));
+            s_layout.status_panel_x = plan.reverse() ? margin : screen_w - margin - s_layout.status_panel_w;
+        }
+        else if (s_layout.status_panel_y != s_layout.sky_panel_y)
+        {
+            const auto start = s_layout.sky_panel_y;
+            s_layout.sky_panel_y = start + (plan.reverse() ? s_layout.status_panel_h + plan.gap() : 0);
+            s_layout.status_panel_y = start + (plan.reverse() ? 0 : s_layout.sky_panel_h + plan.gap());
+        }
+        else
+        {
+            const auto start = (screen_w - s_layout.sky_panel_w - s_layout.status_panel_w - plan.gap()) / 2;
+            s_layout.sky_panel_x = start + (plan.reverse() ? s_layout.status_panel_w + plan.gap() : 0);
+            s_layout.status_panel_x = start + (plan.reverse() ? 0 : s_layout.sky_panel_w + plan.gap());
+        }
+    }
 
     s_ui.root = lv_obj_create(parent);
     lv_obj_set_size(s_ui.root, screen_w, screen_h);
@@ -1494,13 +1526,13 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
     struct LegendSys
     {
         const char* text;
-        uint32_t color;
+        SatInfo::Sys system;
     };
     const LegendSys sys_legend[] = {
-        {"GPS", kColorSysGps},
-        {"GLONASS", kColorSysGln},
-        {"Galileo", kColorSysGal},
-        {"BeiDou", kColorSysBd},
+        {"GPS", SatInfo::GPS},
+        {"GLONASS", SatInfo::GLN},
+        {"Galileo", SatInfo::GAL},
+        {"BeiDou", SatInfo::BD},
     };
     for (int i = 0; i < 4; ++i)
     {
@@ -1509,7 +1541,8 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
         lv_obj_t* block = lv_obj_create(s_ui.panel_sky);
         lv_obj_set_pos(block, x, y + s_layout.legend_block_y_offset);
         lv_obj_set_size(block, s_layout.legend_block_size, s_layout.legend_block_size);
-        lv_obj_set_style_bg_color(block, lv_color_hex(sys_legend[i].color), 0);
+        ::ui::skin::mark_data_color(block);
+        lv_obj_set_style_bg_color(block, sys_color(sys_legend[i].system), 0);
         lv_obj_set_style_bg_opa(block, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(block, 0, 0);
         lv_obj_set_style_radius(block, s_layout.legend_block_radius, 0);
@@ -1525,13 +1558,13 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
     struct LegendSnr
     {
         const char* text;
-        uint32_t color;
+        SatInfo::SNRState state;
     };
     const LegendSnr snr_legend[] = {
-        {"SNR Good", kColorSnrGood},
-        {"SNR Weak", kColorSnrWeak},
-        {"Not Used", kColorSnrNotUsed},
-        {"In View", kColorSnrInView},
+        {"SNR Good", SatInfo::GOOD},
+        {"SNR Weak", SatInfo::WEAK},
+        {"Not Used", SatInfo::NOT_USED},
+        {"In View", SatInfo::IN_VIEW},
     };
     for (int i = 0; i < 4; ++i)
     {
@@ -1540,7 +1573,8 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
         lv_obj_t* dot = lv_obj_create(s_ui.panel_sky);
         lv_obj_set_pos(dot, x, y + s_layout.legend_block_y_offset);
         lv_obj_set_size(dot, s_layout.legend_block_size, s_layout.legend_block_size);
-        lv_obj_set_style_bg_color(dot, lv_color_hex(snr_legend[i].color), 0);
+        ::ui::skin::mark_data_color(dot);
+        lv_obj_set_style_bg_color(dot, snr_color(snr_legend[i].state), 0);
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(dot, 0, 0);
         lv_obj_set_style_radius(dot, s_layout.legend_block_size / 2, 0);
@@ -1622,6 +1656,7 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
         for (int i = 0; i < 5; ++i)
         {
             r.cells[i] = lv_label_create(r.row);
+            if (i == 1) ::ui::skin::mark_data_color(r.cells[i]);
             lv_label_set_text(r.cells[i], "");
             lv_label_set_long_mode(r.cells[i], LV_LABEL_LONG_CLIP);
             lv_obj_set_style_text_color(r.cells[i], lv_color_hex(kColorText), 0);
@@ -1657,7 +1692,7 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
         s_ui.status_toggle_btn = lv_btn_create(s_ui.root);
         lv_obj_set_size(s_ui.status_toggle_btn, s_layout.status_toggle_btn_w, s_layout.status_toggle_btn_h);
         lv_obj_set_pos(s_ui.status_toggle_btn,
-                       screen_w - s_layout.status_toggle_btn_w - s_layout.status_panel_right_margin,
+                       plan.reverse() ? plan.gap() : screen_w - s_layout.status_toggle_btn_w - s_layout.status_panel_right_margin,
                        screen_h - s_layout.status_toggle_btn_h - s_layout.status_toggle_btn_bottom_margin);
         lv_obj_set_style_bg_color(s_ui.status_toggle_btn, lv_color_hex(kColorAmber), 0);
         lv_obj_set_style_bg_opa(s_ui.status_toggle_btn, LV_OPA_COVER, 0);

@@ -1339,3 +1339,40 @@ Item report	条目报告
 Status report	状态报告
 Other report	其他报告
 Unknown report	未知报告
+
+# Theme selection and page status
+Not enough memory	内存不足
+Load unavailable	无法加载路线
+Theme	主题
+Previous	上一个
+Uninstalled	未安装
+Default	默认
+Term List	Term 列表
+Term Grid	Term 网格
+Use List	使用列表
+Use Grid	使用网格
+Use Term List	使用 Term 列表
+Use Term Grid	使用 Term 网格
+Use Default	恢复默认
+Use theme	使用主题
+Recheck	重新检查
+Use Term	使用 Term
+SD unavailable	SD 卡不可用
+No compatible themes	没有兼容的主题
+Verification failed	验证失败
+Verified. Select Use theme.	已验证。请选择“使用主题”。
+Check theme files and SD	请检查主题文件和 SD 卡
+Default on restart	重启后恢复默认
+Theme saved for restart	主题已保存，重启后生效
+Term on restart	重启后使用 Term
+Grid saved for restart	网格已保存，重启后生效
+List saved for restart	列表已保存，重启后生效
+Term Grid on restart	重启后使用 Term 网格
+Term List on restart	重启后使用 Term 列表
+Changes take effect on restart.	更改将在重启后生效。
+Active theme: %s	当前主题：%s
+Next boot: %s  |  Menu: layout	下次启动：%s  |  菜单：布局
+%s\nNext: %s	%s\n下次启动：%s
+Verified	已验证
+%s | %ux%u | %u routes	%s | %ux%u | %u 个页面
+Theme unavailable	主题不可用

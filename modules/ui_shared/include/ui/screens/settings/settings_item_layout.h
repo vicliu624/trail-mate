@@ -10,9 +10,8 @@ constexpr lv_coord_t kInlineMinWidth = 280;
 inline void update(lv_event_t* event)
 {
     lv_obj_t* row = lv_event_get_target_obj(event);
-    if (lv_obj_get_child_count(row) != 2) return;
-    lv_obj_t* name = lv_obj_get_child(row, 0);
-    lv_obj_t* value = lv_obj_get_child(row, 1);
+    auto* name = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
+    auto* value = static_cast<lv_obj_t*>(lv_obj_get_user_data(name));
     const bool has_value = !lv_obj_has_flag(value, LV_OBJ_FLAG_HIDDEN);
     const bool stacked = has_value && (lv_obj_get_content_width(row) < kInlineMinWidth ||
                                        lv_label_get_long_mode(value) == LV_LABEL_LONG_WRAP);
@@ -45,7 +44,8 @@ inline void apply(lv_obj_t* row, lv_obj_t* name, lv_obj_t* value,
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     lv_label_set_long_mode(value, multiline_value ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
     if (!has_value) lv_obj_add_flag(value, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_event_cb(row, update, LV_EVENT_SIZE_CHANGED, nullptr);
+    lv_obj_set_user_data(name, value);
+    lv_obj_add_event_cb(row, update, LV_EVENT_SIZE_CHANGED, name);
     lv_obj_send_event(row, LV_EVENT_SIZE_CHANGED, nullptr);
 }
 } // namespace settings::ui::item_layout

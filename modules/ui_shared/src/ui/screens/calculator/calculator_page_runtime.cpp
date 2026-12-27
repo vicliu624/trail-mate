@@ -405,6 +405,7 @@ lv_obj_t* createButton(lv_obj_t* parent,
     lv_obj_add_event_cb(button, keyEvent, LV_EVENT_KEY, nullptr);
 
     lv_obj_t* text = lv_label_create(button);
+    lv_obj_set_user_data(button, text);
     lv_label_set_text(text, label);
     lv_obj_set_style_text_font(text,
                                height <= 18 ? &lv_font_montserrat_10
@@ -444,7 +445,7 @@ void updateFunctionRow()
                             clicked,
                             LV_EVENT_CLICKED,
                             reinterpret_cast<void*>(static_cast<uintptr_t>(specs[index].action)));
-        lv_obj_t* label = lv_obj_get_child(s_ui.function_buttons[index], 0);
+        lv_obj_t* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_ui.function_buttons[index]));
         if (label)
         {
             lv_label_set_text(label, specs[index].label);

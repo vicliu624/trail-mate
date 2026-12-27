@@ -12,6 +12,18 @@ if(NOT LVGL_LIBRARY)
     set(LVGL_LIBRARY lvgl)
 endif()
 add_executable(tracker_card_view_contract test_view.cpp ${REPO}/third_party/yxml/yxml.c)
+set(TRACKER "${REPO}/modules/ui_shared/src/ui/screens/tracker/tracker_page_components.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TRACKER}")
+file(READ "${TRACKER}" SOURCE)
+string(FIND "${SOURCE}" "void on_list_item_clicked(" FIRST REVERSE)
+string(FIND "${SOURCE}" "lv_obj_t* create_action_menu_button(" LAST REVERSE)
+if(FIRST LESS 0 OR LAST LESS_EQUAL FIRST)
+    message(FATAL_ERROR "Tracker card click handler not found")
+endif()
+math(EXPR LENGTH "${LAST} - ${FIRST}")
+string(SUBSTRING "${SOURCE}" ${FIRST} ${LENGTH} HANDLER)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tracker_click.inc" "${HANDLER}")
+target_include_directories(tracker_card_view_contract PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(tracker_card_view_contract PRIVATE
     ${REPO}/modules/ui_shared/include ${REPO}/modules/core_sys/include
     ${REPO}/modules/core_track_sharing/include ${REPO}/modules/core_gps/include
@@ -67,7 +79,9 @@ foreach(team_contract team_viewport_contract team_runtime_clock_contract)
 endforeach()
 
 add_executable(contacts_compact_card_contract ${REPO}/tests/contacts_card_view/test_view.cpp)
+include("${REPO}/tests/contacts_card_view/modal_fixture.cmake")
 target_include_directories(contacts_compact_card_contract PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}"
     ${REPO}/modules/ui_shared/include ${LVGL_DIR} ${REPO}/tests/contacts_card_view)
 target_compile_definitions(contacts_compact_card_contract PRIVATE LV_CONF_INCLUDE_SIMPLE)
 target_compile_options(contacts_compact_card_contract PRIVATE -UNDEBUG)

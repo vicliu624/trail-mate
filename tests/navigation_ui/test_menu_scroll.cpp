@@ -6,6 +6,8 @@
 #include "ui/menu/menu_layout.h"
 #include "ui/menu/menu_profile.h"
 #include "ui/menu/menu_runtime.h"
+#include "ui/support/app_panel.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include <algorithm>
 #include <cassert>
@@ -162,7 +164,18 @@ int main(int argc, char** argv)
     std::printf("launcher viewport y=%ld..%ld, bars=%ld\n", long(viewport.y1), long(viewport.y2), long(profile.top_bar_height));
     assert(viewport.y1 == profile.top_bar_height && viewport.y2 == height - 1 - profile.top_bar_height);
     lv_indev_delete(input);
+    auto* panel = ui::menu_layout::s_app_panel;
+    assert(panel && ui_app_panel() == panel);
+    auto* extra = lv_tileview_add_tile(main_screen, 1, 0, LV_DIR_HOR);
+    lv_obj_move_to_index(extra, 0);
+    assert(ui_app_panel() == panel);
+    lv_obj_move_to_index(panel, 0);
+    assert(ui_app_panel() == panel);
+    lv_obj_delete(panel);
+    assert(!ui_app_panel());
     lv_obj_delete(main_screen);
+    assert(!ui_app_panel());
+    main_screen = nullptr;
     lv_group_delete(menu_g);
     lv_display_delete(display);
     assert(!ui::menu::dashboard::dashboard_state());

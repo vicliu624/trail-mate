@@ -1,7 +1,7 @@
 #pragma once
 
 #include "app/app_config.h"
-#include "ui/screens/settings/settings_state.h"
+#include "ui/screens/settings/settings_data.h"
 #include <cstddef>
 #include <cstdint>
 
