@@ -18,6 +18,7 @@
 #include "app/input_event.h"
 #include "app/linux_app_services.h"
 #include "core/canvas.h"
+#include "linux_themes/library.h"
 #include "lvgl.h"
 #include "platform/ui/gps_runtime.h"
 #include "uconsole/uconsole_chat_workspace_model.h"
@@ -34,6 +35,8 @@ using clock = std::chrono::steady_clock;
 using InputEvent = cardputer_zero::app::InputEvent;
 using InputKey = cardputer_zero::app::InputKey;
 using Canvas = cardputer_zero::core::Canvas;
+using ThemeRoute = ::ui::skin::Route;
+using ThemeRelease = ::trail::themes::Release;
 
 constexpr int kConversationRows = 6;
 constexpr int kContactRows = 7;
@@ -165,6 +168,9 @@ struct QueuedKeyEvent
     case InputKey::Ctrl:
     case InputKey::Alt:
     case InputKey::Shift:
+    case InputKey::TextEdit:
+    case InputKey::CursorHome:
+    case InputKey::CursorEnd:
         return 0U;
     }
     return 0U;
@@ -190,11 +196,6 @@ struct QueuedKeyEvent
                                       expand5(blue));
 }
 
-[[nodiscard]] lv_color_t color(std::uint32_t hex) noexcept
-{
-    return lv_color_hex(hex);
-}
-
 void resetBox(lv_obj_t* obj)
 {
     lv_obj_remove_style_all(obj);
@@ -203,40 +204,133 @@ void resetBox(lv_obj_t* obj)
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
 }
 
-void applyPanel(lv_obj_t* obj,
-                std::uint32_t bg,
-                std::uint32_t border = embedded_palette::kBorder)
+// The same shell owns the library, widgets and image descriptors. A new
+// selection only changes the next launch, never a live image's backing data.
+class DesktopStyles
 {
-    resetBox(obj);
-    lv_obj_set_style_bg_color(obj, color(bg), 0);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(obj, color(border), 0);
-    lv_obj_set_style_border_width(obj, 1, 0);
-    lv_obj_set_style_radius(obj, 6, 0);
-    lv_obj_set_style_pad_all(obj, 14, 0);
-}
+  protected:
+    ::trail::themes::Library themes_{::trail::themes::Target::UConsole};
 
-void applyTransparent(lv_obj_t* obj)
-{
-    resetBox(obj);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_all(obj, 0, 0);
-}
+    lv_color_t pigment(unsigned index) const
+    {
+        ::ui::skin::Rgb rgb{};
+        if (index < 10)
+        {
+            const auto& palette = themes_.record().colors;
+            std::memcpy(&rgb, reinterpret_cast<const std::uint8_t*>(&palette) + index * 3, 3);
+        }
+        else if (const auto* design = themes_.design(); design && index < 14)
+        {
+            const auto* c = design->colors[index - 10];
+            rgb = {c[0], c[1], c[2]};
+        }
+        return lv_color_make(rgb.r, rgb.g, rgb.b);
+    }
 
-lv_obj_t* createLabel(lv_obj_t* parent,
-                      const char* text,
-                      const lv_font_t* font,
-                      std::uint32_t text_color,
-                      lv_label_long_mode_t long_mode = LV_LABEL_LONG_DOT)
-{
-    lv_obj_t* label = lv_label_create(parent);
-    lv_obj_set_style_text_color(label, color(text_color), 0);
-    lv_obj_set_style_text_font(label, font, 0);
-    lv_obj_set_style_pad_all(label, 0, 0);
-    lv_label_set_long_mode(label, long_mode);
-    lv_label_set_text(label, text);
-    return label;
-}
+    void surface(lv_obj_t* obj, const ::ui::skin::Surface& style, lv_style_selector_t state = 0) const
+    {
+        lv_obj_set_style_bg_color(obj, pigment(style.fill), state);
+        lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, state);
+        lv_obj_set_style_text_color(obj, pigment(style.ink), state);
+        lv_obj_set_style_border_color(obj, pigment(style.stroke), state);
+        lv_obj_set_style_border_side(obj, static_cast<lv_border_side_t>(style.sides), state);
+        lv_obj_set_style_border_width(obj, style.width, state);
+        lv_obj_set_style_radius(obj, style.radius, state);
+    }
+
+    [[nodiscard]] lv_color_t color(std::uint32_t hex) const noexcept
+    {
+        using namespace embedded_palette;
+        if (!themes_.record().console) return lv_color_hex(hex);
+        const auto* design = themes_.design();
+        switch (hex)
+        {
+        case kPageBg:
+            return pigment(0);
+        case kSurface:
+        case kPanelBg:
+            return pigment(design ? design->panel.fill : 1);
+        case kAccent:
+            return pigment(design ? design->focus.fill : 2);
+        case kHeaderText:
+            return pigment(design ? design->focus.ink : 4);
+        case kBorder:
+        case kSeparator:
+            return pigment(3);
+        case kText:
+            return pigment(design ? design->panel.ink : 4);
+        case kTextMuted:
+        case kTextDim:
+            return pigment(5);
+        case kAccentDark:
+        case kStatusGreen:
+        case kTextWarm:
+            return pigment(6);
+        case kWarn:
+            return pigment(7);
+        case kError:
+            return pigment(8);
+        case kStatusBlue:
+            return pigment(9);
+        case kMapBg:
+            return pigment(design ? design->map.fill : 0);
+        case kSoftBlue:
+        case kSoftGreen:
+        case kSoftWarn:
+        case kSoftAmber:
+        case kSurfaceAlt:
+        case kMapTile1:
+        case kMapTile3:
+        case kMapTile5:
+        case kMapTile7:
+            return lv_color_mix(pigment(6), pigment(1), 24);
+        case kMapTile2:
+        case kMapTile4:
+        case kMapTile6:
+        case kMapTile8:
+            return pigment(1);
+        default:
+            return lv_color_hex(hex);
+        }
+    }
+
+    void applyPanel(lv_obj_t* obj,
+                    std::uint32_t bg,
+                    std::uint32_t border = embedded_palette::kBorder)
+    {
+        resetBox(obj);
+        lv_obj_set_style_bg_color(obj, color(bg), 0);
+        lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(obj, color(border), 0);
+        lv_obj_set_style_border_width(obj, 1, 0);
+        lv_obj_set_style_radius(obj, 6, 0);
+        if (const auto* design = themes_.design(); design && bg == embedded_palette::kSurface)
+            surface(obj, design->panel);
+        lv_obj_set_style_pad_all(obj, 14, 0);
+    }
+
+    void applyTransparent(lv_obj_t* obj)
+    {
+        resetBox(obj);
+        lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_pad_all(obj, 0, 0);
+    }
+
+    lv_obj_t* createLabel(lv_obj_t* parent,
+                          const char* text,
+                          const lv_font_t* font,
+                          std::uint32_t text_color,
+                          lv_label_long_mode_t long_mode = LV_LABEL_LONG_DOT)
+    {
+        lv_obj_t* label = lv_label_create(parent);
+        lv_obj_set_style_text_color(label, color(text_color), 0);
+        lv_obj_set_style_text_font(label, font, 0);
+        lv_obj_set_style_pad_all(label, 0, 0);
+        lv_label_set_long_mode(label, long_mode);
+        lv_label_set_text(label, text);
+        return label;
+    }
+};
 
 void setLabel(lv_obj_t* label, const std::string& text)
 {
@@ -313,7 +407,7 @@ void setLabel(lv_obj_t* label, const char* text)
     case Section::Data:
         return "Map cache, downloads, tracks and local application storage.";
     case Section::Extensions:
-        return "Install and remove packages from the Trail Mate catalog.";
+        return "Manage local themes for this uConsole. Changes apply on restart.";
     case Section::Logs:
         return "Inspect decoded LoRa, GPS and MQTT traffic.";
     case Section::Settings:
@@ -350,7 +444,7 @@ void setLabel(lv_obj_t* label, const char* text)
     return options;
 }
 
-class UConsoleDesktopShell
+class UConsoleDesktopShell : private DesktopStyles
 {
   public:
     UConsoleDesktopShell()
@@ -370,6 +464,8 @@ class UConsoleDesktopShell
     {
         if (initialized_) return true;
         if (!services_.initialize()) return false;
+        if (!themes_.load()) theme_status_ = themes_.error();
+        launcher_ = themes_.layout(ThemeRoute::Dashboard);
 
         group_ = lv_group_create();
         if (group_ == nullptr)
@@ -397,6 +493,8 @@ class UConsoleDesktopShell
     {
         if (!initialized_) return;
 
+        if (theme_dirty_ && active_section_ == Section::Extensions)
+            rebuildDesktopPage();
         services_.tick();
         refreshMapPreview(false);
         const auto now = clock::now();
@@ -554,6 +652,15 @@ class UConsoleDesktopShell
 
     bool handleGlobalShortcut(const InputEvent& event)
     {
+        if (!shortcuts_visible_ && active_section_ == Section::Extensions &&
+            handleThemeKey(event))
+            return true;
+        if (!shortcuts_visible_ && active_section_ == Section::Gps && handleSkyKey(event))
+            return true;
+        if (!shortcuts_visible_ && active_section_ == Section::Overview &&
+            !launcher_.native() && !sidebar_collapsed_ && handleLauncherKey(event))
+            return true;
+
         if (event.key == InputKey::F1)
         {
             toggleShortcutOverlay();
@@ -775,6 +882,12 @@ class UConsoleDesktopShell
 
     void toggleSidebar()
     {
+        if (!launcher_.native() && active_section_ != Section::Overview)
+        {
+            sidebar_collapsed_ = false;
+            selectSection(Section::Overview);
+            return;
+        }
         if (sidebar_ == nullptr)
         {
             return;
@@ -788,11 +901,13 @@ class UConsoleDesktopShell
         {
             lv_obj_clear_flag(sidebar_, LV_OBJ_FLAG_HIDDEN);
             const auto index = static_cast<std::size_t>(active_section_);
-            if (index < nav_buttons_.size() && nav_buttons_[index] != nullptr)
+            if (!launcher_.native()) focusLauncher(launcher_index_);
+            else if (index < nav_buttons_.size() && nav_buttons_[index] != nullptr)
             {
                 lv_group_focus_obj(nav_buttons_[index]);
             }
         }
+        refreshSectionVisibility();
         refreshFooter();
     }
 
@@ -822,6 +937,14 @@ class UConsoleDesktopShell
 
     void selectSection(Section section)
     {
+        if (section == Section::Extensions)
+        {
+            theme_packages_ = themes_.list();
+            theme_index_ = 0;
+        }
+        else theme_packages_.clear();
+        theme_pending_ = ThemeAction::None;
+        theme_dirty_ = false;
         active_section_ = section;
         refreshNavStyles();
         setLabel(workspace_title_, sectionTitle(active_section_));
@@ -832,6 +955,14 @@ class UConsoleDesktopShell
             rebuildDesktopPage();
         }
         refreshSectionVisibility();
+        if (section == Section::Extensions && !theme_controls_.empty())
+            lv_group_focus_obj(theme_controls_.front().button);
+        if (!launcher_.native())
+        {
+            const bool visible = section == Section::Overview && !sidebar_collapsed_;
+            lv_obj_set_flag(sidebar_, LV_OBJ_FLAG_HIDDEN, !visible);
+            if (visible) focusLauncher(launcher_index_);
+        }
         if (active_section_ == Section::Chat)
         {
             refreshChatWorkspace(true);
@@ -852,6 +983,7 @@ class UConsoleDesktopShell
                               LV_FLEX_ALIGN_START);
 
         buildTopBar(root);
+        if (!launcher_.native() && !launcher_.list()) buildLauncher(root);
 
         lv_obj_t* body = lv_obj_create(root);
         applyTransparent(body);
@@ -863,7 +995,8 @@ class UConsoleDesktopShell
         lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START);
 
-        buildSidebar(body);
+        if (launcher_.native()) buildSidebar(body);
+        else if (launcher_.list()) buildLauncher(body);
         buildWorkspace(body);
         buildStatusPanel(body);
         buildBottomBar(root);
@@ -888,6 +1021,15 @@ class UConsoleDesktopShell
         lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
+
+        if (!launcher_.native())
+        {
+            auto* menu = createChip(bar, "Workspaces", embedded_palette::kSurface,
+                                    embedded_palette::kText);
+            auto* button = lv_obj_get_parent(menu);
+            lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(button, navEventCb, LV_EVENT_CLICKED, &nav_bindings_[0]);
+        }
 
         lv_obj_t* title_wrap = lv_obj_create(bar);
         applyTransparent(title_wrap);
@@ -939,7 +1081,7 @@ class UConsoleDesktopShell
         lv_obj_set_width(footer_shortcuts_row_, 0);
         lv_obj_set_height(footer_shortcuts_row_, LV_PCT(100));
         lv_obj_set_flex_grow(footer_shortcuts_row_, 1);
-        lv_obj_set_style_pad_column(footer_shortcuts_row_, 0, 0);
+        lv_obj_set_style_pad_column(footer_shortcuts_row_, 12, 0);
         lv_obj_set_flex_flow(footer_shortcuts_row_, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(footer_shortcuts_row_,
                               LV_FLEX_ALIGN_START,
@@ -953,12 +1095,12 @@ class UConsoleDesktopShell
     {
         lv_obj_t* keycap = lv_label_create(parent);
         lv_obj_set_size(keycap, width, 18);
-        lv_obj_set_style_bg_color(keycap, color(0xF8E6C3), 0);
+        lv_obj_set_style_bg_color(keycap, color(embedded_palette::kSurfaceAlt), 0);
         lv_obj_set_style_bg_opa(keycap, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_color(keycap, color(0x8A6E43), 0);
+        lv_obj_set_style_border_color(keycap, color(embedded_palette::kBorder), 0);
         lv_obj_set_style_border_width(keycap, 1, 0);
         lv_obj_set_style_radius(keycap, 3, 0);
-        lv_obj_set_style_text_color(keycap, color(0x25170D), 0);
+        lv_obj_set_style_text_color(keycap, color(embedded_palette::kText), 0);
         lv_obj_set_style_text_font(keycap, &lv_font_montserrat_10, 0);
         lv_obj_set_style_text_align(keycap, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(keycap, LV_LABEL_LONG_CLIP);
@@ -978,8 +1120,9 @@ class UConsoleDesktopShell
         lv_obj_t* group = lv_obj_create(footer_shortcuts_row_);
         resetBox(group);
         applyTransparent(group);
+        lv_obj_set_width(group, LV_SIZE_CONTENT);
         lv_obj_set_height(group, 22);
-        lv_obj_set_style_pad_column(group, 0, 0);
+        lv_obj_set_style_pad_column(group, 3, 0);
         lv_obj_set_flex_flow(group, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(group,
                               LV_FLEX_ALIGN_START,
@@ -997,7 +1140,7 @@ class UConsoleDesktopShell
         else
         {
             const lv_coord_t primary_width =
-                primary != nullptr && std::strlen(primary) > 2 ? 28 : 16;
+                primary != nullptr && std::strlen(primary) > 2 ? 42 : 16;
             createFooterKeycap(group, primary, primary_width);
         }
         if (secondary != nullptr && secondary[0] != '\0')
@@ -1023,6 +1166,19 @@ class UConsoleDesktopShell
 
         switch (active_section_)
         {
+        case Section::Gps:
+        {
+            const auto mode = themes_.layout(ThemeRoute::SkyPlot).interaction();
+            if (mode)
+            {
+                addFooterShortcut("<", ">", mode == 2 ? "Constellation" : mode == 3 ? "SNR floor"
+                                                                                    : "Satellite");
+                addFooterShortcut("Enter", nullptr, "Reset");
+            }
+            addFooterShortcut("\\", nullptr, "Nav");
+            addFooterShortcut("F1", nullptr, "Help");
+            break;
+        }
         case Section::Chat:
             addFooterShortcut("\\", nullptr, "Nav");
             addFooterShortcut("Tab", nullptr, "Focus");
@@ -1086,19 +1242,19 @@ class UConsoleDesktopShell
                     "composer.",
                     &lv_font_montserrat_12, embedded_palette::kTextMuted);
 
-        auto addKeycap = [](lv_obj_t* parent,
-                            const char* text,
-                            lv_coord_t width)
+        auto addKeycap = [this](lv_obj_t* parent,
+                                const char* text,
+                                lv_coord_t width)
         {
             lv_obj_t* keycap = lv_label_create(parent);
             lv_obj_set_size(keycap, width, 18);
-            lv_obj_set_style_bg_color(keycap, lv_color_hex(0xF8E6C3), 0);
+            lv_obj_set_style_bg_color(keycap, color(embedded_palette::kSurfaceAlt), 0);
             lv_obj_set_style_bg_opa(keycap, LV_OPA_COVER, 0);
             lv_obj_set_style_border_width(keycap, 1, 0);
-            lv_obj_set_style_border_color(keycap, lv_color_hex(0x8A6E43), 0);
+            lv_obj_set_style_border_color(keycap, color(embedded_palette::kBorder), 0);
             lv_obj_set_style_radius(keycap, 3, 0);
             lv_obj_set_style_text_font(keycap, &lv_font_montserrat_10, 0);
-            lv_obj_set_style_text_color(keycap, lv_color_hex(0x25170D), 0);
+            lv_obj_set_style_text_color(keycap, color(embedded_palette::kText), 0);
             lv_obj_set_style_text_align(keycap, LV_TEXT_ALIGN_CENTER, 0);
             lv_label_set_long_mode(keycap, LV_LABEL_LONG_CLIP);
             lv_label_set_text(keycap, text ? text : "");
@@ -1152,7 +1308,7 @@ class UConsoleDesktopShell
             lv_obj_set_width(text, 0);
             lv_obj_set_flex_grow(text, 1);
             lv_obj_set_style_text_font(text, &lv_font_montserrat_12, 0);
-            lv_obj_set_style_text_color(text, lv_color_hex(0x3E2B18), 0);
+            lv_obj_set_style_text_color(text, color(embedded_palette::kText), 0);
             lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
             lv_label_set_text(text, description ? description : "");
         };
@@ -1264,6 +1420,144 @@ class UConsoleDesktopShell
         return label;
     }
 
+    void focusLauncher(int index)
+    {
+        const int count = static_cast<int>(kNavLabels.size());
+        launcher_index_ = (index % count + count) % count;
+        const int capacity = launcher_.columns() * launcher_.rows();
+        const int first = launcher_index_ / capacity * capacity;
+        for (int i = 0; i < count; ++i)
+            lv_obj_set_flag(nav_buttons_[i], LV_OBJ_FLAG_HIDDEN, i < first || i >= first + capacity);
+        if (page_counter_)
+            setLabel(page_counter_, "Page " + formatCount(first / capacity + 1) + " / " +
+                                        formatCount((count + capacity - 1) / capacity));
+        lv_group_focus_obj(nav_buttons_[launcher_index_]);
+    }
+
+    bool handleLauncherKey(const InputEvent& event)
+    {
+        const int step = launcher_.list() || launcher_.rail() ? 1 : launcher_.columns();
+        switch (event.key)
+        {
+        case InputKey::Up:
+            focusLauncher(launcher_index_ - step);
+            break;
+        case InputKey::Down:
+            focusLauncher(launcher_index_ + step);
+            break;
+        case InputKey::Left:
+            focusLauncher(launcher_index_ - 1);
+            break;
+        case InputKey::Tab:
+        case InputKey::Next:
+        case InputKey::Right:
+            focusLauncher(launcher_index_ + 1);
+            break;
+        default:
+            return false;
+        }
+        return true;
+    }
+
+    void buildLauncher(lv_obj_t* root)
+    {
+        const int columns = launcher_.columns();
+        const int rows = launcher_.rows();
+        const int gap = launcher_.gap();
+        const int capacity = columns * rows;
+        const bool paged = capacity < static_cast<int>(kNavLabels.size());
+        const bool list = launcher_.list();
+        sidebar_ = lv_obj_create(root);
+        applyTransparent(sidebar_);
+        lv_obj_set_size(sidebar_, list ? LV_PCT(30) : LV_PCT(100),
+                        list ? LV_PCT(100) : launcher_.rail() ? 158
+                                                              : 260);
+        lv_obj_set_style_pad_all(sidebar_, 8, 0);
+        lv_obj_set_style_pad_row(sidebar_, 4, 0);
+        lv_obj_set_flex_flow(sidebar_, LV_FLEX_FLOW_COLUMN);
+
+        auto* cards = lv_obj_create(sidebar_);
+        applyTransparent(cards);
+        lv_obj_set_width(cards, LV_PCT(100));
+        lv_obj_set_flex_grow(cards, 1);
+        lv_obj_set_style_pad_row(cards, gap, 0);
+        lv_obj_set_style_pad_column(cards, gap, 0);
+        launcher_columns_.fill(LV_GRID_FR(1));
+        launcher_rows_.fill(LV_GRID_FR(1));
+        launcher_columns_[columns] = LV_GRID_TEMPLATE_LAST;
+        launcher_rows_[rows] = LV_GRID_TEMPLATE_LAST;
+        lv_obj_set_grid_dsc_array(cards, launcher_columns_.data(), launcher_rows_.data());
+        // Stable TMTB media slots. Missing media leaves the workspace's text intact.
+        constexpr std::array<unsigned, kNavLabels.size()> slots{
+            18, 8, 15, 9, 29, 34, 36, 26, 17, 13, 10, 1, 30};
+        const auto* design = themes_.design();
+        const bool horizontal = list || (design ? design->launcher.orientation == 1 : rows > 2);
+        for (std::size_t i = 0; i < kNavLabels.size(); ++i)
+        {
+            nav_bindings_[i] = {this, static_cast<Section>(i)};
+            auto* button = createNavButton(cards, kNavLabels[i], &nav_bindings_[i]);
+            nav_buttons_[i] = button;
+            const int cell = static_cast<int>(i) % capacity;
+            lv_obj_set_grid_cell(button, LV_GRID_ALIGN_STRETCH, cell % columns, 1,
+                                 LV_GRID_ALIGN_STRETCH, cell / columns, 1);
+            lv_obj_set_flex_flow(button, horizontal ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_COLUMN_REVERSE);
+            lv_obj_set_flex_align(button, list ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_row(button, 2, 0);
+            lv_obj_set_style_pad_column(button, 10, 0);
+            auto* label = lv_obj_get_child(button, 0);
+            lv_obj_set_width(label, LV_SIZE_CONTENT);
+            lv_obj_remove_local_style_prop(label, LV_STYLE_TEXT_COLOR, 0);
+            const auto image = themes_.image(slots[i]);
+            if (image.data)
+            {
+                auto& dsc = nav_images_[i];
+                dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+                dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
+                dsc.header.w = image.width;
+                dsc.header.h = image.height;
+                dsc.header.stride = image.width * 2;
+                dsc.data_size = image.width * image.height * 3;
+                dsc.data = image.data;
+                auto* icon = lv_image_create(button);
+                lv_image_set_src(icon, &dsc);
+                const int requested = design && design->launcher.icon ? design->launcher.icon : 64;
+                const int available = list ? lv_display_get_vertical_resolution(lv_display_get_default()) - 144 : paged ? 214
+                                                                                                                        : 240;
+                const int side = std::clamp(available / rows - gap - (horizontal ? 6 : 24), 8, requested);
+                lv_obj_set_size(icon, side, side);
+                lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CONTAIN);
+            }
+        }
+        if (paged)
+        {
+            auto* pager = lv_obj_create(sidebar_);
+            applyTransparent(pager);
+            lv_obj_set_size(pager, LV_PCT(100), 26);
+            lv_obj_set_flex_flow(pager, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(pager, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(pager, 12, 0);
+            for (int direction : {-1, 1})
+            {
+                auto* chip = createChip(pager, direction == -1 ? "< Previous" : "Next >",
+                                        embedded_palette::kSurface, embedded_palette::kText);
+                auto* button = lv_obj_get_parent(chip);
+                lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_add_event_cb(
+                    button, [](lv_event_t* e)
+                    {
+                    auto* shell = static_cast<UConsoleDesktopShell*>(lv_event_get_user_data(e));
+                    const int size = shell->launcher_.columns() * shell->launcher_.rows();
+                    const int pages = (static_cast<int>(kNavLabels.size()) + size - 1) / size;
+                    const int delta = lv_obj_get_index(lv_event_get_target_obj(e)) == 0 ? -1 : 1;
+                    shell->focusLauncher(((shell->launcher_index_ / size + delta + pages) % pages) * size); },
+                    LV_EVENT_CLICKED, this);
+                if (direction < 0)
+                    page_counter_ = createLabel(pager, "", &lv_font_montserrat_12, embedded_palette::kText);
+            }
+        }
+    }
+
     void buildSidebar(lv_obj_t* parent)
     {
         sidebar_ = lv_obj_create(parent);
@@ -1360,7 +1654,7 @@ class UConsoleDesktopShell
         metrics_panel_ = lv_obj_create(workspace);
         applyTransparent(metrics_panel_);
         lv_obj_set_width(metrics_panel_, LV_PCT(100));
-        lv_obj_set_height(metrics_panel_, 58);
+        lv_obj_set_height(metrics_panel_, launcher_.native() ? 58 : 44);
         lv_obj_set_style_pad_column(metrics_panel_, 8, 0);
         lv_obj_set_flex_flow(metrics_panel_, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(metrics_panel_, LV_FLEX_ALIGN_START,
@@ -1375,6 +1669,12 @@ class UConsoleDesktopShell
         applyPanel(conversation_panel_, embedded_palette::kSurface);
         lv_obj_set_width(conversation_panel_, LV_PCT(100));
         lv_obj_set_height(conversation_panel_, LV_SIZE_CONTENT);
+        if (!launcher_.native())
+        {
+            lv_obj_set_flex_grow(conversation_panel_, 1);
+            lv_obj_add_flag(conversation_panel_, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_pad_ver(conversation_panel_, 6, 0);
+        }
         lv_obj_set_style_pad_row(conversation_panel_, 2, 0);
         lv_obj_set_flex_flow(conversation_panel_, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(conversation_panel_, LV_FLEX_ALIGN_START,
@@ -1414,7 +1714,7 @@ class UConsoleDesktopShell
         lv_obj_t* row = lv_obj_create(conversation_panel_);
         applyTransparent(row);
         lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, 42);
+        lv_obj_set_height(row, launcher_.native() ? 42 : 28);
         lv_obj_set_style_pad_column(row, 10, 0);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
@@ -1432,33 +1732,39 @@ class UConsoleDesktopShell
         conversation_meta_labels_[index] =
             createLabel(row, "", &lv_font_montserrat_12,
                         embedded_palette::kTextDim, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(conversation_meta_labels_[index], 86);
+        lv_obj_set_width(conversation_meta_labels_[index], launcher_.native() ? 86 : 150);
         lv_obj_set_style_text_align(conversation_meta_labels_[index],
                                     LV_TEXT_ALIGN_RIGHT, 0);
     }
 
     void buildChatWorkspace(lv_obj_t* parent)
     {
+        const auto inbox = themes_.layout(ThemeRoute::ChatInbox);
+        const auto conversation = themes_.layout(ThemeRoute::ChatConversation);
+        const bool tiled = inbox.interaction() == 2;
         chat_panel_ = lv_obj_create(parent);
         applyPanel(chat_panel_, embedded_palette::kSurface);
         lv_obj_set_width(chat_panel_, LV_PCT(100));
         lv_obj_set_flex_grow(chat_panel_, 1);
         lv_obj_set_style_pad_column(chat_panel_, 10, 0);
-        lv_obj_set_flex_flow(chat_panel_, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_flow(chat_panel_, inbox.reverse() ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(chat_panel_, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
         lv_obj_t* conversation_list = lv_obj_create(chat_panel_);
         applyTransparent(conversation_list);
-        lv_obj_set_width(conversation_list, 280);
+        lv_obj_set_width(conversation_list, tiled ? 436 : inbox.interaction() == 1 ? 344
+                                                                                   : 280);
         lv_obj_set_height(conversation_list, LV_PCT(100));
         lv_obj_set_style_pad_row(conversation_list, 5, 0);
-        lv_obj_set_flex_flow(conversation_list, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_flow(conversation_list, tiled ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+        if (!inbox.native()) lv_obj_set_style_pad_gap(conversation_list, inbox.gap(), 0);
         lv_obj_set_flex_align(conversation_list, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
-        createLabel(conversation_list, "Conversations", &lv_font_montserrat_16,
-                    embedded_palette::kText);
+        auto* inbox_title = createLabel(conversation_list, "Conversations", &lv_font_montserrat_16,
+                                        embedded_palette::kText);
+        lv_obj_set_width(inbox_title, LV_PCT(100));
         for (int index = 0; index < kChatConversationRows; ++index)
         {
             buildChatConversationRow(conversation_list, index);
@@ -1494,7 +1800,8 @@ class UConsoleDesktopShell
         applyPanel(chat_messages_panel_, embedded_palette::kPanelBg);
         lv_obj_set_width(chat_messages_panel_, LV_PCT(100));
         lv_obj_set_flex_grow(chat_messages_panel_, 1);
-        lv_obj_set_style_pad_row(chat_messages_panel_, 5, 0);
+        lv_obj_set_style_pad_row(chat_messages_panel_, conversation.native() ? 5 : conversation.gap(), 0);
+        lv_obj_add_flag(chat_messages_panel_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_flex_flow(chat_messages_panel_, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(chat_messages_panel_, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -1513,7 +1820,8 @@ class UConsoleDesktopShell
         lv_obj_set_width(input_row, LV_PCT(100));
         lv_obj_set_height(input_row, 50);
         lv_obj_set_style_pad_column(input_row, 8, 0);
-        lv_obj_set_flex_flow(input_row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_flow(input_row, themes_.layout(ThemeRoute::ChatCompose).rank(2) == 3 ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_ROW);
+        if (conversation.reverse()) lv_obj_move_to_index(input_row, 1);
         lv_obj_set_flex_align(input_row, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -1524,6 +1832,12 @@ class UConsoleDesktopShell
         lv_textarea_set_placeholder_text(chat_input_, "Type a message");
         lv_obj_set_style_text_font(chat_input_, &lv_font_montserrat_14, 0);
         lv_obj_set_style_radius(chat_input_, 6, 0);
+        if (themes_.record().console)
+        {
+            lv_obj_set_style_bg_color(chat_input_, color(embedded_palette::kSurfaceAlt), 0);
+            lv_obj_set_style_text_color(chat_input_, color(embedded_palette::kText), 0);
+            lv_obj_set_style_border_color(chat_input_, color(embedded_palette::kBorder), 0);
+        }
         lv_group_add_obj(group_, chat_input_);
 
         chat_send_button_ = lv_btn_create(input_row);
@@ -1692,6 +2006,7 @@ class UConsoleDesktopShell
 
     void buildMapPreview()
     {
+        const auto plan = themes_.layout(ThemeRoute::Map);
         const auto snapshot = map_model_.snapshot();
         map_tile_cells_.fill(nullptr);
         map_tile_images_.fill(nullptr);
@@ -1709,11 +2024,19 @@ class UConsoleDesktopShell
         lv_obj_set_flex_flow(toolbar, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(toolbar, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        addActionPill(toolbar, "Terrain", embedded_palette::kSoftBlue,
-                      embedded_palette::kText);
-        addActionPill(toolbar, "Contours");
-        addActionPill(toolbar, "Recenter");
-        addActionPill(toolbar, "Measure");
+        constexpr std::array<const char*, 6> tools{"Layers", "Contours", "Recenter", "Measure", "Zoom -", "Zoom +"};
+        for (std::size_t i = 0; i < (plan.native() ? 4u : tools.size()); ++i)
+        {
+            auto* action = addActionPill(toolbar, tools[i]);
+            lv_obj_add_flag(action, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(
+                action, [](lv_event_t* event)
+                {
+                auto* shell = static_cast<UConsoleDesktopShell*>(lv_event_get_user_data(event));
+                const auto index = lv_obj_get_index(lv_event_get_target_obj(event));
+                shell->handleMapShortcut("locmqe"[index]); },
+                LV_EVENT_CLICKED, this);
+        }
 
         lv_obj_t* grid = lv_obj_create(map);
         resetBox(grid);
@@ -1825,10 +2148,30 @@ class UConsoleDesktopShell
         map_meta_label_ = createLabel(
             map, mapSummary(snapshot).c_str(), &lv_font_montserrat_12,
             embedded_palette::kTextMuted);
+        if (const auto* design = themes_.design())
+        {
+            surface(map, design->map);
+            lv_obj_set_style_text_color(lv_obj_get_child(map, 0), pigment(design->map.ink), 0);
+            lv_obj_set_style_text_color(map_meta_label_, pigment(design->map.ink), 0);
+        }
 
         lv_obj_t* download = createPreviewPanel(
-            desktop_page_panel_, "Map downloads", 220,
+            desktop_page_panel_, "Map downloads", plan.interaction() == 2 ? 320 : 220,
             embedded_palette::kSurface);
+        if (plan.interaction() == 1)
+        {
+            lv_obj_add_flag(toolbar, LV_OBJ_FLAG_FLOATING);
+            lv_obj_align(toolbar, LV_ALIGN_TOP_MID, 0, 32);
+            lv_obj_move_foreground(toolbar);
+            lv_obj_set_flex_align(toolbar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        }
+        else if (plan.interaction() == 2 || plan.interaction() == 3)
+        {
+            lv_obj_set_parent(toolbar, download);
+            lv_obj_set_height(toolbar, LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(toolbar, plan.interaction() == 2 ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_style_pad_gap(toolbar, plan.gap(), 0);
+        }
         map_cache_label_ =
             addPreviewRow(download, "Cache", mapCacheSummary(snapshot).c_str(),
                           embedded_palette::kStatusGreen);
@@ -1843,8 +2186,29 @@ class UConsoleDesktopShell
         requestMissingMapTiles(snapshot);
     }
 
+    bool handleSkyKey(const InputEvent& event)
+    {
+        const auto mode = themes_.layout(ThemeRoute::SkyPlot).interaction();
+        if (!mode) return false;
+        const int count = (mode == 2 ? 4 : mode == 3 ? 6
+                                                     : sky_count_) +
+                          1;
+        if (event.key == InputKey::Left || event.key == InputKey::Up)
+            sky_selection_ = (sky_selection_ + count - 1) % count;
+        else if (event.key == InputKey::Right || event.key == InputKey::Down)
+            sky_selection_ = (sky_selection_ + 1) % count;
+        else if (event.key == InputKey::Enter)
+            sky_selection_ = 0;
+        else
+            return false;
+        rebuildDesktopPage();
+        return true;
+    }
+
     void buildGpsPreview()
     {
+        const auto mode = themes_.layout(ThemeRoute::SkyPlot).interaction();
+        const bool signals_view = mode == 3;
         std::array<platform::ui::gps::GnssSatInfo, gps::kMaxGnssSats>
             live_satellites{};
         std::size_t live_satellite_count = 0;
@@ -1868,29 +2232,39 @@ class UConsoleDesktopShell
         lv_obj_set_style_border_width(stage, 1, 0);
         lv_obj_set_style_radius(stage, 6, 0);
 
-        constexpr int sky_x = 28;
-        constexpr int sky_y = 38;
-        constexpr int sky_size = 430;
-        constexpr int sky_radius = sky_size / 2;
-        constexpr int center_x = sky_x + sky_radius;
-        constexpr int center_y = sky_y + sky_radius;
-        constexpr std::uint32_t grid_color = 0xC9943F;
+        // Bound both axes by the actual viewport, including the desktop
+        // header, footer, native sidebar and the receiver or meter column.
+        const auto* design = themes_.design();
+        const auto chart_ink = design ? pigment(design->map.ink) : color(embedded_palette::kText);
+        auto* display = lv_display_get_default();
+        const int chart_width = lv_display_get_horizontal_resolution(display) - 54 -
+                                (launcher_.native() && !sidebar_collapsed_ ? 178 : 0) -
+                                (signals_view ? 482 : 330);
+        const int chart_height = lv_display_get_vertical_resolution(display) - 208;
+        const int sky_size = std::clamp(std::min(chart_height - 64, chart_width - 172), 120, 430);
+        const int sky_x = (chart_width - sky_size + (mode == 2 ? 108 : -108)) / 2;
+        const int sky_y = (chart_height - sky_size) / 2;
+        const int sky_radius = sky_size / 2;
+        const int center_x = sky_x + sky_radius;
+        const int center_y = sky_y + sky_radius;
+        const auto grid_color = design ? pigment(design->map.stroke)
+                                       : color(themes_.record().console ? embedded_palette::kBorder : 0xC9943F);
 
         lv_obj_t* vertical_axis = lv_obj_create(stage);
         resetBox(vertical_axis);
         lv_obj_set_pos(vertical_axis, center_x, sky_y);
         lv_obj_set_size(vertical_axis, 1, sky_size);
-        lv_obj_set_style_bg_color(vertical_axis, color(grid_color), 0);
+        lv_obj_set_style_bg_color(vertical_axis, grid_color, 0);
         lv_obj_set_style_bg_opa(vertical_axis, LV_OPA_COVER, 0);
 
         lv_obj_t* horizontal_axis = lv_obj_create(stage);
         resetBox(horizontal_axis);
         lv_obj_set_pos(horizontal_axis, sky_x, center_y);
         lv_obj_set_size(horizontal_axis, sky_size, 1);
-        lv_obj_set_style_bg_color(horizontal_axis, color(grid_color), 0);
+        lv_obj_set_style_bg_color(horizontal_axis, grid_color, 0);
         lv_obj_set_style_bg_opa(horizontal_axis, LV_OPA_COVER, 0);
 
-        constexpr std::array<int, 3> ring_sizes{
+        const std::array<int, 3> ring_sizes{
             sky_size, (sky_size * 2) / 3, sky_size / 3};
         for (std::size_t index = 0; index < ring_sizes.size(); ++index)
         {
@@ -1901,7 +2275,7 @@ class UConsoleDesktopShell
             lv_obj_set_pos(ring, center_x - ring_size / 2,
                            center_y - ring_size / 2);
             lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_color(ring, color(grid_color), 0);
+            lv_obj_set_style_border_color(ring, grid_color, 0);
             lv_obj_set_style_border_width(ring, index == 0 ? 2 : 1, 0);
             lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
         }
@@ -1923,7 +2297,7 @@ class UConsoleDesktopShell
             const lv_font_t* font;
             std::uint32_t text_color;
         };
-        constexpr std::array<PlotLabel, 8> plot_labels{{
+        const std::array<PlotLabel, 4> plot_labels{{
             {center_x - 6, sky_y - 26, "N", &lv_font_montserrat_16,
              embedded_palette::kText},
             {sky_x + sky_size + 11, center_y - 8, "E",
@@ -1932,20 +2306,13 @@ class UConsoleDesktopShell
              &lv_font_montserrat_16, embedded_palette::kText},
             {sky_x - 22, center_y - 8, "W", &lv_font_montserrat_16,
              embedded_palette::kText},
-            {sky_x + 34, sky_y + 37, "90 deg", &lv_font_montserrat_10,
-             embedded_palette::kTextDim},
-            {sky_x + 105, sky_y + 108, "60 deg", &lv_font_montserrat_10,
-             embedded_palette::kTextDim},
-            {center_x + sky_radius / 3 + 8, center_y - 18, "30 deg",
-             &lv_font_montserrat_10, embedded_palette::kTextDim},
-            {center_x + 9, center_y + 8, "Horizon",
-             &lv_font_montserrat_10, embedded_palette::kTextDim},
         }};
         for (const auto& item : plot_labels)
         {
             lv_obj_t* label =
                 createLabel(stage, item.text, item.font, item.text_color);
             lv_obj_set_pos(label, item.x, item.y);
+            lv_obj_set_style_text_color(label, chart_ink, 0);
         }
 
         struct SatelliteDot
@@ -1996,10 +2363,16 @@ class UConsoleDesktopShell
             }
             return std::uint32_t{0x6E6E6E};
         };
-        for (std::size_t index = 0;
-             index < live_satellite_count && index < satellites.size(); ++index)
+        constexpr std::array<const char*, 5> scopes{"All", "GPS", "GLN", "GAL", "BDS"};
+        sky_count_ = static_cast<int>(std::min(live_satellite_count, satellites.size()));
+        if (mode == 1 && sky_selection_ > sky_count_) sky_selection_ = 0;
+        for (int index = 0; index < sky_count_; ++index)
         {
             const auto& source = live_satellites[index];
+            if (sky_selection_ && ((mode == 1 && index + 1 != sky_selection_) ||
+                                   (mode == 2 && std::strcmp(system_name(source.sys), scopes[sky_selection_]) != 0) ||
+                                   (mode == 3 && source.snr < sky_selection_ * 10)))
+                continue;
             const auto fill_color = system_color(source.sys);
             const auto border_color =
                 source.used
@@ -2024,7 +2397,7 @@ class UConsoleDesktopShell
         for (std::size_t index = 0; index < satellite_count; ++index)
         {
             const auto& sat = satellites[index];
-            constexpr int dot_size = 31;
+            const int dot_size = sky_size < 360 ? 23 : 31;
             const float radius =
                 static_cast<float>(sky_radius) *
                 (1.0F - std::clamp(sat.elevation, 0.0F, 90.0F) / 90.0F);
@@ -2040,19 +2413,20 @@ class UConsoleDesktopShell
             lv_obj_set_size(dot, dot_size, dot_size);
             lv_obj_set_pos(dot, satellite_x - dot_size / 2,
                            satellite_y - dot_size / 2);
-            lv_obj_set_style_bg_color(dot, color(sat.fill_color), 0);
+            lv_obj_set_style_bg_color(dot, lv_color_hex(sat.fill_color), 0);
             lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
             lv_obj_set_style_border_color(dot, color(sat.border_color), 0);
-            lv_obj_set_style_border_width(dot, 3, 0);
+            lv_obj_set_style_border_width(dot, sat.used ? 3 : 1, 0);
             lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
 
             char id[8];
             std::snprintf(id, sizeof(id), "%d", sat.id);
             lv_obj_t* label = createLabel(
                 dot, id, &lv_font_montserrat_10, sat.text_color);
+            lv_obj_set_style_text_color(label, sat.fill_color == 0xE3B11F ? lv_color_black() : lv_color_white(), 0);
             lv_obj_center(label);
 
-            if (sat.used)
+            if (sat.used && mode == 1 && sky_selection_)
             {
                 lv_obj_t* use_tag = lv_obj_create(stage);
                 resetBox(use_tag);
@@ -2069,11 +2443,12 @@ class UConsoleDesktopShell
             }
         }
 
-        constexpr int legend_x = 494;
+        const int legend_x = mode == 2 ? 14 : chart_width - 104;
         lv_obj_t* constellation_title =
             createLabel(stage, "CONSTELLATION", &lv_font_montserrat_10,
                         embedded_palette::kTextDim);
-        lv_obj_set_pos(constellation_title, legend_x, 76);
+        lv_obj_set_pos(constellation_title, legend_x, 28);
+        lv_obj_set_style_text_color(constellation_title, chart_ink, 0);
 
         struct LegendItem
         {
@@ -2086,14 +2461,13 @@ class UConsoleDesktopShell
             {"Galileo", 0x3E7D3E},
             {"BeiDou", 0xB94A2C},
         }};
-        constexpr std::array<LegendItem, 4> signals{{
-            {"Good", 0x3E7D3E},
-            {"Weak", 0xC18B2C},
-            {"Not used", 0xB94A2C},
-            {"In view", 0x6E6E6E},
+        constexpr std::array<LegendItem, 3> signals{{
+            {"In fix", embedded_palette::kStatusGreen},
+            {"Weak", embedded_palette::kWarn},
+            {"In view", embedded_palette::kTextDim},
         }};
         const auto build_legend =
-            [stage](const std::array<LegendItem, 4>& items, int x, int y)
+            [this, stage, chart_ink](const auto& items, int x, int y, bool semantic)
         {
             for (std::size_t index = 0; index < items.size(); ++index)
             {
@@ -2102,7 +2476,7 @@ class UConsoleDesktopShell
                 lv_obj_set_size(swatch, 13, 13);
                 lv_obj_set_pos(swatch, x, y + static_cast<int>(index) * 28);
                 lv_obj_set_style_bg_color(
-                    swatch, color(items[index].color), 0);
+                    swatch, semantic ? color(items[index].color) : lv_color_hex(items[index].color), 0);
                 lv_obj_set_style_bg_opa(swatch, LV_OPA_COVER, 0);
                 lv_obj_set_style_radius(swatch, 4, 0);
 
@@ -2112,23 +2486,26 @@ class UConsoleDesktopShell
                                 embedded_palette::kTextMuted);
                 lv_obj_set_pos(label, x + 21,
                                y - 1 + static_cast<int>(index) * 28);
+                lv_obj_set_style_text_color(label, chart_ink, 0);
             }
         };
-        build_legend(systems, legend_x, 96);
+        build_legend(systems, legend_x, 48, false);
 
         lv_obj_t* signal_title =
             createLabel(stage, "SIGNAL BORDER", &lv_font_montserrat_10,
                         embedded_palette::kTextDim);
-        lv_obj_set_pos(signal_title, legend_x, 228);
-        build_legend(signals, legend_x, 250);
+        lv_obj_set_pos(signal_title, legend_x, 180);
+        lv_obj_set_style_text_color(signal_title, chart_ink, 0);
+        build_legend(signals, legend_x, 202, true);
 
         lv_obj_t* legend_note =
-            createLabel(stage, "Fill = constellation\nRing = signal state",
+            createLabel(stage, "Rings from edge\n0 / 30 / 60 deg",
                         &lv_font_montserrat_10,
                         embedded_palette::kTextDim, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(legend_note, 170);
+        lv_obj_set_width(legend_note, 100);
+        lv_obj_set_style_text_color(legend_note, chart_ink, 0);
         lv_obj_set_style_text_line_space(legend_note, 3, 0);
-        lv_obj_set_pos(legend_note, legend_x, 376);
+        lv_obj_set_pos(legend_note, legend_x, 308);
 
         char sky_meta[96];
         if (gps_state.has_alt)
@@ -2142,12 +2519,24 @@ class UConsoleDesktopShell
             std::snprintf(sky_meta, sizeof(sky_meta),
                           "North up  /  live 1 Hz  /  altitude --");
         }
+        if (sky_selection_)
+        {
+            if (mode == 1 && satellite_count)
+                std::snprintf(sky_meta, sizeof(sky_meta), "%s %d   /   AZ %.0f   EL %.0f   SNR %d",
+                              satellites[0].system, satellites[0].id, satellites[0].azimuth,
+                              satellites[0].elevation, satellites[0].snr);
+            if (mode == 2)
+                std::snprintf(sky_meta, sizeof(sky_meta), "%s   /   %zu visible", scopes[sky_selection_], satellite_count);
+            if (mode == 3)
+                std::snprintf(sky_meta, sizeof(sky_meta), "SNR >= %d   /   %zu visible", sky_selection_ * 10, satellite_count);
+        }
         createLabel(sky, sky_meta, &lv_font_montserrat_12,
                     embedded_palette::kTextWarm);
 
         lv_obj_t* receiver = createPreviewPanel(
-            desktop_page_panel_, "Satellite status", 330,
+            desktop_page_panel_, signals_view ? "Satellite signals" : "Satellite status", signals_view ? 482 : 330,
             embedded_palette::kSurface, true);
+        lv_obj_add_flag(receiver, LV_OBJ_FLAG_SCROLLABLE);
 
         char summary[96];
         const char* fix_name = "NO FIX";
@@ -2199,6 +2588,14 @@ class UConsoleDesktopShell
             lv_obj_set_pos(label, column_x[column], 7);
         }
 
+        if (signals_view)
+        {
+            std::stable_sort(satellites.begin(), satellites.begin() + satellite_count,
+                             [](const auto& a, const auto& b)
+                             { return a.snr > b.snr; });
+            auto* scale = createLabel(table_header, "SIGNAL  0 - 60", &lv_font_montserrat_10, embedded_palette::kTextDim);
+            lv_obj_set_pos(scale, 288, 7);
+        }
         for (std::size_t row_index = 0; row_index < satellite_count;
              ++row_index)
         {
@@ -2206,7 +2603,16 @@ class UConsoleDesktopShell
             lv_obj_t* row = lv_obj_create(receiver);
             resetBox(row);
             lv_obj_set_width(row, LV_PCT(100));
-            lv_obj_set_height(row, 37);
+            lv_obj_set_height(row, chart_height < 430 ? 23 : 32);
+            if (signals_view && sat.snr > 0)
+            {
+                auto* meter = lv_obj_create(row);
+                resetBox(meter);
+                lv_obj_set_pos(meter, 288, chart_height < 430 ? 6 : 11);
+                lv_obj_set_size(meter, std::min(sat.snr, 60) * 5 / 2, 10);
+                lv_obj_set_style_bg_color(meter, color(embedded_palette::kAccentDark), 0);
+                lv_obj_set_style_bg_opa(meter, LV_OPA_COVER, 0);
+            }
             lv_obj_set_style_bg_color(
                 row,
                 color(row_index % 2 == 0 ? embedded_palette::kPanelBg
@@ -2229,25 +2635,21 @@ class UConsoleDesktopShell
                 id, sat.system, elevation, snr, sat.used ? "YES" : "NO"};
             for (std::size_t column = 0; column < values.size(); ++column)
             {
-                const std::uint32_t value_color =
-                    column == 1
-                        ? sat.fill_color
-                        : (column == 4
-                               ? (sat.used ? embedded_palette::kStatusGreen
-                                           : embedded_palette::kWarn)
-                               : embedded_palette::kText);
+                const auto value_color = column == 4
+                                             ? (sat.used ? embedded_palette::kStatusGreen : embedded_palette::kWarn)
+                                             : embedded_palette::kText;
                 lv_obj_t* label =
                     createLabel(row, values[column],
                                 &lv_font_montserrat_12, value_color);
-                lv_obj_set_pos(label, column_x[column], 10);
+                lv_obj_set_pos(label, column_x[column], chart_height < 430 ? 4 : 8);
             }
         }
 
         if (satellite_count == 0)
         {
-            const char* waiting_text = have_gnss_snapshot
-                                           ? "Waiting for satellites / AIO2 GPS"
-                                           : "GPS runtime unavailable";
+            const char* waiting_text = sky_selection_       ? "No satellites match this filter"
+                                       : have_gnss_snapshot ? "Waiting for satellites / AIO2 GPS"
+                                                            : "GPS runtime unavailable";
             lv_obj_t* waiting =
                 createLabel(receiver, waiting_text, &lv_font_montserrat_12,
                             embedded_palette::kTextWarm);
@@ -2456,42 +2858,230 @@ class UConsoleDesktopShell
                       embedded_palette::kText);
     }
 
+    enum class ThemeAction
+    {
+        None,
+        Browse,
+        Refresh,
+        Install,
+        Main,
+        Alternate,
+        Restore,
+        Uninstall,
+        Confirm,
+        Cancel
+    };
+
+    struct ThemeControl
+    {
+        UConsoleDesktopShell* shell;
+        lv_obj_t* button;
+        ThemeAction action;
+        std::size_t index;
+    };
+
+    bool handleThemeKey(const InputEvent& event)
+    {
+        if (theme_dirty_) return true;
+        if (theme_pending_ != ThemeAction::None &&
+            (event.key == InputKey::Power || event.key == InputKey::Home))
+        {
+            dispatchTheme(ThemeAction::Cancel, 0);
+            return true;
+        }
+        if (theme_controls_.empty()) return false;
+        int step = 0;
+        switch (event.key)
+        {
+        case InputKey::Left:
+        case InputKey::Up:
+            step = -1;
+            break;
+        case InputKey::Tab:
+        case InputKey::Next:
+        case InputKey::Down:
+        case InputKey::Right:
+            step = 1;
+            break;
+        default:
+            return false;
+        }
+        int index = 0;
+        const auto* focus = lv_group_get_focused(group_);
+        const int count = static_cast<int>(theme_controls_.size());
+        for (int i = 0; i < count; ++i)
+            if (theme_controls_[i].button == focus)
+                index = (i + step + count) % count;
+        lv_group_focus_obj(theme_controls_[index].button);
+        return true;
+    }
+
+    void dispatchTheme(ThemeAction action, std::size_t index)
+    {
+        if (theme_dirty_ || active_section_ != Section::Extensions) return;
+        // LVGL still owns the clicked object until dispatch has finished.
+        // Rebuild from tick(), using the release captured at review time.
+        theme_dirty_ = true;
+        theme_status_.clear();
+        if (action == ThemeAction::Browse)
+            theme_index_ = index;
+        else if (action == ThemeAction::Refresh)
+            theme_packages_ = themes_.list();
+        else if (action == ThemeAction::Cancel)
+            theme_pending_ = ThemeAction::None;
+        else if (action != ThemeAction::Confirm)
+            theme_pending_ = action;
+        else
+        {
+            bool ok = false;
+            if (theme_pending_ == ThemeAction::Restore) ok = themes_.restore();
+            else if (theme_index_ < theme_packages_.size())
+            {
+                const auto& package = theme_packages_[theme_index_];
+                switch (theme_pending_)
+                {
+                case ThemeAction::Install:
+                    ok = themes_.install(package);
+                    break;
+                case ThemeAction::Uninstall:
+                    ok = themes_.remove(package);
+                    break;
+                case ThemeAction::Main:
+                case ThemeAction::Alternate:
+                    ok = themes_.select(package, theme_pending_ == ThemeAction::Alternate);
+                    break;
+                default:
+                    break;
+                }
+            }
+            if (!ok) theme_status_ = themes_.error();
+            else if (theme_pending_ == ThemeAction::Install)
+                theme_status_ = "Installed. Choose a layout to activate it.";
+            else if (theme_pending_ == ThemeAction::Uninstall)
+                theme_status_ = "Uninstalled. The local installation file is unchanged.";
+            else theme_status_ = "Saved. Restart Trail Mate to apply.";
+            theme_pending_ = ThemeAction::None;
+            theme_packages_ = themes_.list();
+        }
+        if (theme_index_ >= theme_packages_.size()) theme_index_ = 0;
+    }
+
+    lv_obj_t* themeButton(lv_obj_t* parent, const std::string& title,
+                          ThemeAction action, std::size_t index = 0)
+    {
+        auto* button = lv_button_create(parent);
+        resetBox(button);
+        lv_obj_set_size(button, LV_PCT(100), 40);
+        lv_obj_set_style_radius(button, 5, 0);
+        const bool selected = action == ThemeAction::Browse && index == theme_index_;
+        lv_obj_set_style_bg_color(button, color(selected ? embedded_palette::kSoftAmber : embedded_palette::kSurfaceAlt), 0);
+        lv_obj_set_style_text_color(button, color(embedded_palette::kText), 0);
+        lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(button, color(embedded_palette::kAccent), LV_STATE_FOCUSED);
+        lv_obj_set_style_text_color(button, color(embedded_palette::kHeaderText), LV_STATE_FOCUSED);
+        if (const auto* d = themes_.design())
+        {
+            surface(button, d->card);
+            surface(button, d->focus, LV_STATE_FOCUSED);
+            surface(button, d->pressed, LV_STATE_PRESSED);
+        }
+        lv_obj_t* caption = lv_label_create(button);
+        lv_obj_set_style_text_font(caption, &lv_font_montserrat_14, 0);
+        lv_label_set_text(caption, title.c_str());
+        lv_obj_center(caption);
+        theme_controls_.push_back({this, button, action, index});
+        lv_obj_add_event_cb(
+            button, [](lv_event_t* event)
+            {
+            auto& control = *static_cast<ThemeControl*>(lv_event_get_user_data(event));
+            control.shell->dispatchTheme(control.action, control.index); },
+            LV_EVENT_CLICKED, &theme_controls_.back());
+        lv_group_add_obj(group_, button);
+        return button;
+    }
+
     void buildExtensionsPreview()
     {
-        lv_obj_t* catalog = createPreviewPanel(
-            desktop_page_panel_, "Available packages", 0,
-            embedded_palette::kSurface);
-        addPreviewRow(catalog, "English language pack",
-                      "v1.4 / locale / 86 KB / installed",
-                      embedded_palette::kStatusGreen);
-        addPreviewRow(catalog, "Noto Sans CJK field font",
-                      "v2.1 / font / 4.8 MB / update available",
-                      embedded_palette::kAccentDark);
-        addPreviewRow(catalog, "Pinyin input method",
-                      "v1.2 / IME / 612 KB / available",
-                      embedded_palette::kStatusBlue);
-        addPreviewRow(catalog, "Emergency symbol set",
-                      "v1.0 / assets / 138 KB / available",
-                      embedded_palette::kTextWarm);
-        addPreviewRow(catalog, "Topographic map style",
-                      "v0.9 / map style / 244 KB / available",
-                      embedded_palette::kStatusGreen);
+        theme_dirty_ = false;
+        auto* catalog = createPreviewPanel(desktop_page_panel_, "Local themes", 0,
+                                           embedded_palette::kSurface, true);
+        auto* details = createPreviewPanel(desktop_page_panel_, "Theme details", 390,
+                                           embedded_palette::kSurface, true);
+        addPreviewRow(details, "Current", (themes_.active() + (themes_.alternate() ? " / alternate" : "")).c_str());
+        addPreviewRow(details, "Next launch", (themes_.selected() + (themes_.next_alternate() ? " / alternate" : "")).c_str());
+        const auto* package = theme_packages_.empty() ? nullptr : &theme_packages_[theme_index_];
+        const auto name = package ? package->id + " @ " + package->version : std::string{};
+        if (theme_pending_ != ThemeAction::None)
+        {
+            const char* question = "";
+            switch (theme_pending_)
+            {
+            case ThemeAction::Install:
+                question = "Install this package locally?";
+                break;
+            case ThemeAction::Main:
+                question = "Use the main layout on restart?";
+                break;
+            case ThemeAction::Alternate:
+                question = "Use the alternate layout on restart?";
+                break;
+            case ThemeAction::Restore:
+                question = "Restore the built-in theme on restart?";
+                break;
+            case ThemeAction::Uninstall:
+                question = "Uninstall this theme from uConsole?";
+                break;
+            default:
+                break;
+            }
+            addPreviewRow(catalog, question, theme_pending_ == ThemeAction::Restore ? "builtin.default" : name.c_str());
+            auto* cancel = themeButton(catalog, "Cancel", ThemeAction::Cancel);
+            auto* confirm = themeButton(catalog, "Confirm", ThemeAction::Confirm);
+            if (themes_.layout(ThemeRoute::ThemeActivate).rank(2) == 3)
+                lv_obj_swap(cancel, confirm);
+            lv_group_focus_obj(cancel);
+            return;
+        }
 
-        lv_obj_t* details = createPreviewPanel(
-            desktop_page_panel_, "Package details", 320,
-            embedded_palette::kSurface);
-        createLabel(details, "Noto Sans CJK field font",
-                    &lv_font_montserrat_16, embedded_palette::kText);
-        createLabel(details, "Typography for multilingual field messages,",
-                    &lv_font_montserrat_12, embedded_palette::kTextMuted);
-        createLabel(details, "maps, node names and team coordination.",
-                    &lv_font_montserrat_12, embedded_palette::kTextMuted);
-        addPreviewRow(details, "Compatibility", "Desktop / full memory profile",
-                      embedded_palette::kStatusGreen);
-        addPreviewRow(details, "Storage", "linux-local / 4.8 MB");
-        addPreviewRow(details, "Status", "Update available",
-                      embedded_palette::kAccentDark);
-        addActionPill(details, "Install update");
+        lv_obj_t* selected = nullptr;
+        constexpr std::size_t pageSize = 6;
+        const auto first = theme_index_ / pageSize * pageSize;
+        const auto last = std::min(theme_packages_.size(), first + pageSize);
+        for (auto i = first; i < last; ++i)
+        {
+            const auto& entry = theme_packages_[i];
+            std::string title = (i == theme_index_ ? ">  " : "") + entry.id + "  " + entry.version;
+            title += entry.active ? "   / current" : entry.selected ? "   / next"
+                                                 : entry.installed  ? "   / installed"
+                                                                    : "   / available";
+            auto* row = themeButton(catalog, title, ThemeAction::Browse, i);
+            if (i == theme_index_) selected = row;
+        }
+        if (first) themeButton(catalog, "Previous page", ThemeAction::Browse, first - pageSize);
+        if (last < theme_packages_.size()) themeButton(catalog, "Next page", ThemeAction::Browse, last);
+        if (!package)
+            addPreviewRow(catalog, "No compatible themes found", "Add signed packages to linux_uconsole/available.");
+        themeButton(catalog, "Refresh local packages", ThemeAction::Refresh);
+        if (package)
+        {
+            addPreviewRow(details, "Selected package", name.c_str());
+            if (!package->installed)
+                themeButton(details, "Install", ThemeAction::Install);
+            else
+            {
+                themeButton(details, "Use main layout", ThemeAction::Main);
+                themeButton(details, "Use alternate layout", ThemeAction::Alternate);
+                if (!package->active && !package->selected && !package->previous)
+                    themeButton(details, "Uninstall", ThemeAction::Uninstall);
+                else createLabel(details, "In use or reserved for recovery.", &lv_font_montserrat_12, embedded_palette::kTextMuted);
+            }
+        }
+        themeButton(details, "Restore built-in theme", ThemeAction::Restore);
+        const auto& message = theme_status_.empty() ? themes_.error() : theme_status_;
+        auto* status = createLabel(details, message.c_str(), &lv_font_montserrat_12,
+                                   embedded_palette::kText, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(status, LV_PCT(100));
+        lv_group_focus_obj(selected ? selected : theme_controls_.front().button);
     }
 
     void buildGenericFieldPreview(Section section)
@@ -2609,6 +3199,16 @@ class UConsoleDesktopShell
             return;
         }
         lv_obj_clean(desktop_page_panel_);
+        theme_controls_.clear();
+        constexpr std::array<ThemeRoute, kNavLabels.size()> routes{
+            ThemeRoute::Dashboard, ThemeRoute::ChatInbox, ThemeRoute::Map,
+            ThemeRoute::Contacts, ThemeRoute::SkyPlot, ThemeRoute::Team,
+            ThemeRoute::Tracker, ThemeRoute::Walkie, ThemeRoute::Node,
+            ThemeRoute::Maintenance, ThemeRoute::ExtensionsList, ThemeRoute::Probe,
+            ThemeRoute::SettingsList};
+        const auto layout = themes_.layout(routes[static_cast<std::size_t>(active_section_)]);
+        lv_obj_set_flex_flow(desktop_page_panel_, layout.reverse() ? LV_FLEX_FLOW_ROW_REVERSE : LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(desktop_page_panel_, layout.native() ? 10 : layout.gap(), 0);
         switch (active_section_)
         {
         case Section::Map:
@@ -2645,7 +3245,10 @@ class UConsoleDesktopShell
         lv_obj_t* button = lv_btn_create(parent);
         resetBox(button);
         lv_obj_set_width(button, LV_PCT(100));
-        lv_obj_set_height(button, 74);
+        const auto mode = themes_.layout(ThemeRoute::ChatInbox).interaction();
+        if (mode == 2) lv_obj_set_width(button, LV_PCT(48));
+        lv_obj_set_height(button, mode == 2 ? 92 : mode == 3 ? 60
+                                                             : 74);
         lv_obj_set_style_radius(button, 6, 0);
         lv_obj_set_style_pad_all(button, 8, 0);
         lv_obj_set_style_bg_color(button,
@@ -2680,7 +3283,9 @@ class UConsoleDesktopShell
         lv_obj_t* row = lv_obj_create(chat_messages_panel_);
         applyPanel(row, embedded_palette::kSurface);
         lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, 72);
+        const auto mode = themes_.layout(ThemeRoute::ChatConversation).interaction();
+        lv_obj_set_height(row, mode == 3 ? 58 : 72);
+        if (mode == 2) lv_obj_set_width(row, LV_PCT(82));
         lv_obj_set_style_pad_all(row, 8, 0);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
@@ -2767,6 +3372,24 @@ class UConsoleDesktopShell
         {
             lv_obj_t* button = nav_buttons_[index];
             if (button == nullptr) continue;
+            if (!launcher_.native())
+            {
+                if (const auto* d = themes_.design())
+                {
+                    surface(button, d->card);
+                    surface(button, d->focus, LV_STATE_FOCUSED);
+                    surface(button, d->pressed, LV_STATE_PRESSED);
+                }
+                else
+                {
+                    lv_obj_set_style_text_color(button, color(embedded_palette::kText), 0);
+                    lv_obj_set_style_bg_color(button, color(embedded_palette::kAccent), LV_STATE_FOCUSED);
+                    lv_obj_set_style_text_color(button, color(embedded_palette::kHeaderText), LV_STATE_FOCUSED);
+                    lv_obj_set_style_border_width(button, themes_.record().console ? 1 : 0, 0);
+                    lv_obj_set_style_border_color(button, color(embedded_palette::kBorder), 0);
+                }
+                continue;
+            }
             const bool active = index == active_index;
             lv_obj_set_style_bg_color(
                 button,
@@ -2795,7 +3418,8 @@ class UConsoleDesktopShell
         const bool desktop_page_active = !overview_active && !chat_active;
         if (metrics_panel_ != nullptr)
         {
-            if (!overview_active)
+            const auto* design = themes_.design();
+            if (!overview_active || (design && design->launcher.dashboard == 1 && !sidebar_collapsed_))
                 lv_obj_add_flag(metrics_panel_, LV_OBJ_FLAG_HIDDEN);
             else
                 lv_obj_clear_flag(metrics_panel_, LV_OBJ_FLAG_HIDDEN);
@@ -2995,6 +3619,18 @@ class UConsoleDesktopShell
                 color(item.failed ? embedded_palette::kError
                                   : embedded_palette::kTextMuted),
                 0);
+            if (const auto* d = themes_.design())
+            {
+                const auto& style = item.failed ? d->failed : item.outgoing ? d->outgoing
+                                                                            : d->incoming;
+                auto* row = chat_message_rows_[index];
+                surface(row, style);
+                lv_obj_set_style_pad_hor(row, d->chat.padding_x, 0);
+                lv_obj_set_style_pad_ver(row, d->chat.padding_y, 0);
+                lv_obj_set_style_text_color(chat_message_text_labels_[index], pigment(style.ink), 0);
+                lv_obj_set_style_text_color(chat_message_sender_labels_[index], pigment(style.ink), 0);
+                lv_obj_set_style_text_color(chat_message_meta_labels_[index], pigment(style.ink), 0);
+            }
         }
     }
 
@@ -3003,6 +3639,19 @@ class UConsoleDesktopShell
     UConsoleChatWorkspaceModel chat_model_;
     UConsoleMapWorkspaceModel map_model_;
     bool initialized_ = false;
+    ::ui::skin::Layout launcher_{};
+    std::array<lv_image_dsc_t, kNavLabels.size()> nav_images_{};
+    std::array<int32_t, kNavLabels.size() + 1> launcher_rows_{}, launcher_columns_{};
+    lv_obj_t* page_counter_ = nullptr;
+    int launcher_index_ = 0;
+    int sky_count_ = 0;
+    int sky_selection_ = 0;
+    bool theme_dirty_ = false;
+    ThemeAction theme_pending_ = ThemeAction::None;
+    std::size_t theme_index_ = 0;
+    std::vector<ThemeRelease> theme_packages_;
+    std::deque<ThemeControl> theme_controls_;
+    std::string theme_status_;
     bool sidebar_collapsed_ = false;
     bool shortcuts_visible_ = false;
     Section active_section_ = Section::Overview;

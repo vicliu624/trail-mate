@@ -311,6 +311,11 @@ lv_obj_t* TeamPageLvglRenderer::createActionButton(
     lv_event_cb_t cb) const
 {
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    // A numbered drawer owns a vertical flex column and its 1..3 focus
+    // shortcuts. Binding these buttons to the fixed 4..8 row would stack
+    // every command at the same height when the drawer opens.
+    const bool drawer = lv_obj_get_style_flex_flow(context.actions, LV_PART_MAIN) == LV_FLEX_FLOW_COLUMN;
+    if (!drawer && std::strcmp(text, "Members") == 0) text = "List";
     // Compact captions fit the physical key's cell; the action and its full
     // description remain unchanged on the other platforms.
     for (const auto& caption : {std::pair{"Create Team", "Create"},
@@ -328,6 +333,9 @@ lv_obj_t* TeamPageLvglRenderer::createActionButton(
         }
 #endif
     auto* button = createFittedButton(context.actions, text, cb);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    if (drawer) return button;
+#endif
     ::ui::input::cardputer::softkeys::bind_button(context.actions, button);
     return button;
 }

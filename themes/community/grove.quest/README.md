@@ -23,7 +23,22 @@ The extension ID is `grove.quest`. Each supported target has a complete data fil
 
 [Images](images/) contains all 40 original SD slots as editable PNGs. These were losslessly exported at the tested RGB565A8 precision. For example, [8](images/8.png) is Chat, [18](images/18.png) is the startup logo and [29](images/29.png) is the sky plot icon. Preserve each canvas size and alpha channel. The preview is a host capture and stays outside the package.
 
-## Check and pack
+## Linux devices
+
+The primary paged menu shows 3×2 on T-Display CM0, 4×2 on uConsole and 3×2 on Cardputer Zero. Each source also defines its alternate layout.
+
+- [T-Display CM0](linux/linux_t_display_cm0/theme.json)
+- [uConsole](linux/linux_uconsole/theme.json)
+- [Cardputer Zero](linux/linux_cardputer_zero/theme.json)
+
+Run these commands from the repository root to check and sign a uConsole release. Use an authorized Ed25519 key outside the source tree. The filename includes the exact Linux profile.
+
+```sh
+python -B scripts/theme_linux.py check --profile linux_uconsole --source themes/community/grove.quest/linux/linux_uconsole/theme.json
+python -B scripts/theme_linux.py pack --profile linux_uconsole --source themes/community/grove.quest/linux/linux_uconsole/theme.json --private-key "$PRIVATE_KEY" --out .codex-build/grove.quest-linux
+```
+
+## Check and pack for ESP
 
 Run from the repository root with Python 3.10+, cryptography and Pillow. The check uses a disposable key and never installs anything on hardware.
 

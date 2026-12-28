@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import struct
 import tempfile
+import time
 import zlib
 
 if __package__:
@@ -268,7 +269,18 @@ class Card:
                         (source/name).rename(target)
                 else:
                     destination.parent.mkdir(parents=True, exist_ok=True)
-                    source.rename(destination)
+                    # A transient open handle on a newly written file can
+                    # prevent Windows from publishing the whole directory.
+                    # Keep the atomic rename and never replace a competing release.
+                    for delay in (0.025, 0.05, 0.1, 0.2, None):
+                        try:
+                            source.rename(destination)
+                            break
+                        except PermissionError as exc:
+                            if (delay is None or getattr(exc, "winerror", None) not in (5, 32)
+                                    or destination.exists() or b._is_link(destination)):
+                                raise
+                            time.sleep(delay)
         if len(self.files(row, data)) != len(data):
             raise OSError("Incomplete installed payload")
         if old:

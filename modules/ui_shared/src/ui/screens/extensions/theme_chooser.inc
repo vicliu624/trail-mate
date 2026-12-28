@@ -62,10 +62,17 @@ void theme_chooser_layout(ChoiceMode mode, lv_obj_t* label)
     auto* back = s_runtime.detail_back_btn;
     const bool split = mode == ChoiceMode::Inspect;
     const bool commands = mode == ChoiceMode::Numbered;
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    const bool stack = commands && ::ui::skin::layout(::ui::skin::Route::ThemeActivate).columns() != 2;
+    constexpr int step = 21;
+#else
+    const bool stack = commands;
+    const int step = ::ui::page_profile::resolve_control_button_height() + 3;
+#endif
     const bool actions_first = lv_obj_get_index(back) < lv_obj_get_index(label);
     const bool swap = lv_obj_get_index(primary) < lv_obj_get_index(back);
     if (split) lv_obj_set_layout(body, LV_LAYOUT_NONE);
-    else if (commands)
+    else if (stack)
     {
         lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
         if (lv_display_get_vertical_resolution(lv_obj_get_display(body)) <= 240)
@@ -77,7 +84,6 @@ void theme_chooser_layout(ChoiceMode mode, lv_obj_t* label)
         lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     }
     const auto direction = actions_first ? 0 : LV_PCT(54);
-    const int step = ::ui::page_profile::resolve_control_button_height() + 3;
     lv_obj_set_width(label, split ? LV_PCT(52) : LV_PCT(100));
     lv_obj_set_pos(label, split && actions_first ? LV_PCT(48) : 0, 0);
     lv_obj_set_style_pad_ver(label, commands ? 0 : split ? 4
@@ -91,8 +97,8 @@ void theme_chooser_layout(ChoiceMode mode, lv_obj_t* label)
         const bool pair = child == primary || child == back;
         const int row = pair ? int((child == primary) != swap) : 2;
         lv_obj_set_pos(child, split ? direction : 0, split ? step * row : 0);
-        lv_obj_set_width(child, split ? LV_PCT(46) : pair && !commands ? LV_PCT(47)
-                                                                       : LV_PCT(100));
+        lv_obj_set_width(child, split ? LV_PCT(46) : pair && !stack ? LV_PCT(47)
+                                                                    : LV_PCT(100));
         if (pair || child == s_runtime.uninstall_btn)
             lv_obj_align(lv_obj_get_child(child, 0), commands ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER, commands ? 4 : 0, 0);
     }

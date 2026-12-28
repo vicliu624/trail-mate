@@ -4512,7 +4512,11 @@ lv_obj_t* create_map_control_button(lv_obj_t* parent,
     default:
         break;
     }
-    if (slot >= 0) ::ui::input::cardputer::softkeys::bind_button(parent, btn, slot);
+    // bind_button fixes positions to the five physical keys and removes
+    // buttons from flex layout. Authored tool rows, grids and rails keep
+    // their own geometry. The map key router already maps 4..8 to actions.
+    if (slot >= 0 && map_tools() == MapTools::Default)
+        ::ui::input::cardputer::softkeys::bind_button(parent, btn, slot);
 #endif
     return btn;
 }
@@ -4834,8 +4838,11 @@ void create_map_control_bar(lv_obj_t* viewport)
         s_map_menu_btn = create_map_control_button(
             s_map_control_bar, wide, ::ui::i18n::tr("Menu"), MapControlAction::Menu);
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-        lv_obj_add_flag(s_map_help_btn, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_map_zoom_label, LV_OBJ_FLAG_HIDDEN);
+        if (mode == MapTools::Default)
+        {
+            lv_obj_add_flag(s_map_help_btn, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_map_zoom_label, LV_OBJ_FLAG_HIDDEN);
+        }
 #endif
     }
     if (plan.reverse())

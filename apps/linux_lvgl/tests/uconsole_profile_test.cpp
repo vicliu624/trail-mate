@@ -20,6 +20,7 @@ int main(int argc, char** argv)
 {
     assert(argc == 2);
     const auto options = platform::desktop::loadDeviceOptions(argv[1]);
+    assert(options.theme_target == "linux_uconsole");
     assert(options.ux_pack == "t_display_p4_touch");
     assert((options.disabled_apps == std::vector<std::string>{"walkie_talkie", "sstv", "calculator", "music"}));
     assert(options.width == 1024 && options.height == 576);

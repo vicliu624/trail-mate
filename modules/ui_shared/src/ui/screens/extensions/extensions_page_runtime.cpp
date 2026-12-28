@@ -1635,6 +1635,12 @@ void show_theme(const char* result)
         { return std::strcmp(value, "Default") == 0 || std::strcmp(value, "Theme unavailable") == 0 ? ::ui::i18n::tr(value) : value; };
         set_header_title(::ui::i18n::format("Active: %s", identity(item->active)).c_str());
         if (result) set_status_text(::ui::i18n::tr(result));
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+        // Keep the locked-release instruction in the visible header. The
+        // 170 px display cannot fit a third paragraph under every layout.
+        else if (item->valid && item->locked && !item->confirming)
+            set_status_text(::ui::i18n::tr("To uninstall, use Default and restart."));
+#endif
         else if (item->valid)
         {
             const auto* status = ::ui::i18n::tr(item->offered ? "Available to install" : item->previous ? "Previous"
@@ -1649,8 +1655,10 @@ void show_theme(const char* result)
         if (std::strcmp(release, "SD unavailable") == 0 || std::strcmp(release, "No compatible themes") == 0)
             release = ::ui::i18n::tr(release);
         create_wrapped_label(body, ::ui::i18n::format("%s\nNext: %s", release, identity(item->next)).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+#if !defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
         if (item->valid && item->locked && !item->confirming)
             create_wrapped_label(body, ::ui::i18n::tr("To uninstall, use Default and restart."), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+#endif
     }
     else
     {
@@ -1667,6 +1675,27 @@ void show_theme(const char* result)
     s_runtime.primary_action_btn = create_action_button(body, ::ui::skin::selection_label(), on_theme_apply, nullptr, true);
     if (view && !confirm && view->removable())
         s_runtime.uninstall_btn = create_action_button(body, "Uninstall", on_theme_remove, nullptr, true);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    // The 170 px display has room for one action row below the release
+    // summary. Do not override author-provided activation or preview layouts.
+    using ::ui::skin::Route;
+    const bool compact = !view || !view->can_change_layout() ||
+                         (::ui::skin::layout(Route::ThemeActivate).native() &&
+                          ::ui::skin::layout(view->selected ? Route::Restore : Route::Preview).native());
+    if (compact)
+    {
+        lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_column(body, 4, 0);
+        lv_obj_set_style_pad_row(body, 1, 0);
+    }
+    for (auto* button : {s_runtime.detail_back_btn, s_runtime.primary_action_btn, s_runtime.uninstall_btn})
+    {
+        if (!button) continue;
+        lv_obj_set_height(button, 20);
+        if (compact) lv_obj_set_width(button, LV_PCT(s_runtime.uninstall_btn ? 32 : 49));
+    }
+#endif
     sync_focus_group(s_runtime.detail_back_btn);
 }
 

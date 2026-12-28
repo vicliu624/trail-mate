@@ -47,6 +47,22 @@ class OfferTests(unittest.TestCase):
             bundle.main()
         return out.getvalue()
 
+    def test_staged_windows_rename(self):
+        archive = self.package()
+        blocked = PermissionError("open handle")
+        blocked.winerror = 5
+        with patch.object(Path, "rename", side_effect=blocked) as publish, patch.object(card.time, "sleep"):
+            with self.assertRaises(PermissionError):
+                self.run_command("offer", archive)
+        self.assertEqual(publish.call_count, 5)
+        self.assertEqual(self.run_command("list"), "")
+        with patch.object(Path, "rename", side_effect=PermissionError("denied")) as publish:
+            with self.assertRaises(PermissionError):
+                self.run_command("offer", archive)
+        self.assertEqual(publish.call_count, 1)
+        self.run_command("offer", archive)
+        self.assertIn("ridge.test", self.run_command("list"))
+
     def test_offer_is_visible_but_cannot_be_activated(self):
         archive = self.package()
         with self.assertRaises(ValueError):

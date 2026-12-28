@@ -223,7 +223,12 @@ inline void finish(TeamPageLvglRendererContext& view, TeamPage page, Mode mode)
         auto* button = view.action_btns[i];
         if (!button) continue;
         ::ui::skin::mark_card(button);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+        // Keep the 1 px inset of the fixed-width physical key cells.
+        if (mode == Mode::Commands) lv_obj_set_style_pad_hor(button, 4, 0);
+#else
         lv_obj_set_style_pad_hor(button, 4, 0);
+#endif
         lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
         if (mode != Mode::Commands) continue;
         auto* label = lv_obj_get_child(button, 0);

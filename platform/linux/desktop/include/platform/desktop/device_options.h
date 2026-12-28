@@ -34,6 +34,9 @@ struct DeviceOptions
     std::string screen_power = "none";
     std::string screen_power_output;
     platform::linux_runtime::LinuxRuntimeMode runtime_mode = platform::linux_runtime::LinuxRuntimeMode::DeviceLocal;
+    // Empty on legacy and generic desktop profiles. Never infer an install
+    // target from the mutable window size, radio type or localized title.
+    std::string theme_target;
 };
 
 // Configuration belongs to the selected device, never to the window backend.

@@ -1,4 +1,8 @@
-# ESP offline themes
+# Trail Mate offline themes
+
+For **T-Display CM0, uConsole and Cardputer Zero on Linux**, use the
+[Linux authoring, packaging and installation guide](LINUX.md).
+The ESP commands below produce different packages and storage layouts.
 
 ## Editable projects
 

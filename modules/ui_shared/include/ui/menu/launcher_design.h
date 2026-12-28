@@ -226,11 +226,18 @@ inline void progress(lv_layer_t* layer, lv_obj_t* grid, lv_obj_t* button, skin::
     const int selected = plan.rail() ? position - 1 : (position - 1) / span;
     const int length = plan.rail() ? lv_area_get_width(&area) : lv_area_get_height(&area);
     const int step = std::min(10, (length - 12) / count);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    // A separate softkey bar already reserves the bottom of the display.
+    // Use the space below the focused tile, clear of its caption.
+    constexpr int meter_offset = 5;
+#else
+    constexpr int meter_offset = 18;
+#endif
     for (int i = 0; i < count; ++i)
     {
         const int offset = (length - (count - 1) * step) / 2 + i * step;
         const int half = i == selected ? 4 : 1;
-        if (plan.rail()) bar(layer, area.x1 + offset - half, area.y2 - 18, 2 * half + 1, 3, ink);
+        if (plan.rail()) bar(layer, area.x1 + offset - half, area.y2 - meter_offset, 2 * half + 1, 3, ink);
         else bar(layer, area.x2 - 3, area.y1 + offset - half, 3, 2 * half + 1, ink);
     }
 }

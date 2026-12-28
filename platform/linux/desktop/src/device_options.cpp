@@ -35,6 +35,9 @@ int integer(const std::string& value)
 
 void validateDeviceOptions(const DeviceOptions& options)
 {
+    if (!options.theme_target.empty() && options.theme_target != "linux_t_display_cm0" &&
+        options.theme_target != "linux_uconsole")
+        throw std::runtime_error("Unknown Linux LVGL theme target");
     if (options.radio.oneseg_gain_step > 13)
         throw std::runtime_error("1seg radio gain step must be in 0..13");
     if (options.radio.oneseg_sample_rate_hz != 450000 && options.radio.oneseg_sample_rate_hz != 500000 && options.radio.oneseg_sample_rate_hz != 576000)
@@ -122,6 +125,7 @@ DeviceOptions loadDeviceOptions(const std::string& path)
             else throw std::runtime_error("Unknown Linux runtime mode");
         }
         else if (key == "ux_pack") options.ux_pack = value;
+        else if (key == "theme_target") options.theme_target = value;
         else if (key == "disabled_apps")
         {
             options.disabled_apps.clear();
