@@ -1043,10 +1043,15 @@ static void touchpad_read(lv_indev_t* drv, lv_indev_data_t* data)
             }
 #endif
 
-            // Any touch wakes Sleeping -> WakePreview and refreshes the
-            // preview timeout. The touch is consumed by the screen-power
-            // layer and must not reach the underlying UI.
+#if defined(ARDUINO_HELTEC_V4_R8)
+            // V4 R8 has no keyboard. Treat a touch as confirmation so it
+            // restores the screen and returns directly to the saved page.
+            ::platform::ui::screen::request_resume();
+#else
+            // Other boards use touch to wake the preview. Consume it so it
+            // cannot reach the underlying UI.
             ::platform::ui::screen::handle_input();
+#endif
 
             data->state = LV_INDEV_STATE_REL;
             return;

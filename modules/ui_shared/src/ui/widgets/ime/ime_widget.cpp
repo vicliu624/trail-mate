@@ -168,6 +168,36 @@ static const char* const kCompactTouchSymbolMap[] = {
     "Shift", "/", ":", ";", "(", ")", "+", "!", "Bksp", "\n",
     "'", "`", "Space", ".", "Enter", ""};
 
+static const char* const kPortraitTouchEnMap[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+    "Shift", "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, "\n",
+    "123", ",", ".", "Space", "Enter", ""};
+
+static const char* const kPortraitTouchUpperMap[] = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
+    "Shift", "Z", "X", "C", "V", "B", "N", "M", LV_SYMBOL_BACKSPACE, "\n",
+    "123", ",", ".", "Space", "Enter", ""};
+
+static const char* const kPortraitTouchScriptMap[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+    "Shift", "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, "\n",
+    "EN", ",", ".", "Space", "Enter", ""};
+
+static const char* const kPortraitTouchNumMap[] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+    "@", "#", "$", "%", "&", "*", "-", "_", "=", "\n",
+    "Shift", "/", ":", ";", "(", ")", "+", "!", LV_SYMBOL_BACKSPACE, "\n",
+    "EN", "'", "Space", ".", "Enter", ""};
+
+static const char* const kPortraitTouchSymbolMap[] = {
+    "[", "]", "{", "}", "<", ">", "\\", "|", "~", "^", "\n",
+    "@", "#", "$", "%", "&", "*", "-", "_", "=", "\n",
+    "Shift", "/", ":", ";", "(", ")", "+", "!", LV_SYMBOL_BACKSPACE, "\n",
+    "EN", "'", "Space", ".", "Enter", ""};
+
 static const char* const kTouchNumMap[] = {
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Bksp", "\n",
     "-", "/", ":", ";", "(", ")", "$", "&", "@", "Enter", "\n",
@@ -268,7 +298,7 @@ bool translate_touch_token(const char* token, uint32_t& key)
     {
         return false;
     }
-    if (std::strcmp(token, "Bksp") == 0)
+    if (std::strcmp(token, "Bksp") == 0 || std::strcmp(token, LV_SYMBOL_BACKSPACE) == 0)
     {
         key = LV_KEY_BACKSPACE;
         return true;
@@ -295,6 +325,7 @@ bool touch_token_is_action(const char* token)
 {
     return token != nullptr &&
            (std::strcmp(token, "Bksp") == 0 ||
+            std::strcmp(token, LV_SYMBOL_BACKSPACE) == 0 ||
             std::strcmp(token, "Enter") == 0 ||
             std::strcmp(token, "Prev") == 0 ||
             std::strcmp(token, "Next") == 0 ||
@@ -473,6 +504,13 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
     lv_obj_clear_flag(container_, LV_OBJ_FLAG_SCROLLABLE);
 
     top_row_ = lv_obj_create(container_);
+    auto* display = lv_obj_get_display(parent);
+    const bool portrait = compact && lv_display_get_vertical_resolution(display) >
+                                         lv_display_get_horizontal_resolution(display);
+    if (portrait)
+    {
+        lv_obj_add_flag(top_row_, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_obj_set_size(top_row_, LV_PCT(100), profile.ime_bar_height);
     lv_obj_set_flex_flow(top_row_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top_row_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -556,7 +594,11 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
     lv_obj_add_event_cb(candidate_next_btn_, on_candidate_nav_clicked, LV_EVENT_CLICKED, this);
 
     keyboard_matrix_ = lv_btnmatrix_create(container_);
-    lv_obj_set_size(keyboard_matrix_, LV_PCT(100), profile.ime_keyboard_height);
+    const lv_coord_t keyboard_height =
+        portrait ? std::max<lv_coord_t>(profile.ime_keyboard_height,
+                                        lv_display_get_horizontal_resolution(display) * 3 / 5)
+                 : profile.ime_keyboard_height;
+    lv_obj_set_size(keyboard_matrix_, LV_PCT(100), keyboard_height);
     lv_obj_set_style_radius(keyboard_matrix_, 10, LV_PART_MAIN);
     lv_obj_set_style_bg_color(keyboard_matrix_, lv_color_hex(0xFFF7E9), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(keyboard_matrix_, LV_OPA_COVER, LV_PART_MAIN);
@@ -565,6 +607,11 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
     lv_obj_set_style_pad_all(keyboard_matrix_, compact ? 2 : 6, LV_PART_MAIN);
     lv_obj_set_style_pad_row(keyboard_matrix_, compact ? 2 : 6, LV_PART_ITEMS);
     lv_obj_set_style_pad_column(keyboard_matrix_, compact ? 2 : 6, LV_PART_ITEMS);
+    if (portrait)
+    {
+        lv_obj_set_style_pad_row(keyboard_matrix_, 2, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(keyboard_matrix_, 1, LV_PART_MAIN);
+    }
     lv_obj_set_style_text_font(
         keyboard_matrix_, ::ui::fonts::localized_font(::ui::fonts::ui_chrome_font()), LV_PART_ITEMS);
     lv_obj_set_style_text_color(keyboard_matrix_, lv_color_hex(0x3A2A1A), LV_PART_ITEMS);
@@ -981,11 +1028,32 @@ void ImeWidget::refresh_touch_keyboard()
     }
     const char* const* map = kTouchEnMap;
     const bool compact = ::ui::page_profile::current().compact_touch_keyboard;
-    if (compact) map = touch_shift_ && mode_ == Mode::EN ? kCompactTouchUpperMap : kCompactTouchEnMap;
+    const bool portrait_touch = compact && lv_obj_has_flag(top_row_, LV_OBJ_FLAG_HIDDEN);
+    if (compact)
+    {
+        if (portrait_touch)
+        {
+            map = mode_ == Mode::SCRIPT && pinyin_mode()
+                      ? kPortraitTouchScriptMap
+                      : (touch_shift_ && mode_ == Mode::EN
+                             ? kPortraitTouchUpperMap
+                             : kPortraitTouchEnMap);
+        }
+        else
+        {
+            map = touch_shift_ && mode_ == Mode::EN
+                      ? kCompactTouchUpperMap
+                      : kCompactTouchEnMap;
+        }
+    }
     const lv_font_t* font = ::ui::fonts::localized_font(::ui::fonts::ui_chrome_font());
     if (mode_ == Mode::NUM)
     {
-        map = compact ? (touch_shift_ ? kCompactTouchSymbolMap : kCompactTouchNumMap) : kTouchNumMap;
+        map = compact
+                  ? (portrait_touch
+                         ? (touch_shift_ ? kPortraitTouchSymbolMap : kPortraitTouchNumMap)
+                         : (touch_shift_ ? kCompactTouchSymbolMap : kCompactTouchNumMap))
+                  : kTouchNumMap;
     }
     else if (direct_keyboard_mode())
     {
@@ -1011,8 +1079,15 @@ void ImeWidget::refresh_touch_keyboard()
         {
             if (std::strcmp(map[index], "\n") == 0) continue;
             const bool wide = std::strcmp(map[index], "Shift") == 0 ||
-                              std::strcmp(map[index], "Bksp") == 0;
-            lv_buttonmatrix_set_button_width(keyboard_matrix_, button++, wide ? 2 : 1);
+                              std::strcmp(map[index], "Bksp") == 0 ||
+                              std::strcmp(map[index], LV_SYMBOL_BACKSPACE) == 0;
+            uint8_t width = wide ? 2 : 1;
+            if (portrait_touch)
+            {
+                if (std::strcmp(map[index], "Space") == 0) width = 4;
+                if (std::strcmp(map[index], "Enter") == 0) width = 2;
+            }
+            lv_buttonmatrix_set_button_width(keyboard_matrix_, button++, width);
         }
     }
 }
@@ -1026,9 +1101,16 @@ void ImeWidget::refresh_touch_candidates()
 
     const bool show_candidates = pinyin_mode() && ime_.hasBuffer();
     const auto& profile = ::ui::page_profile::current();
+    const bool portrait = profile.compact_touch_keyboard && top_row_ &&
+                          lv_obj_has_flag(top_row_, LV_OBJ_FLAG_HIDDEN);
+    lv_display_t* display = keyboard_matrix_ ? lv_obj_get_display(keyboard_matrix_) : nullptr;
+    const lv_coord_t matrix_height =
+        portrait ? std::max<lv_coord_t>(profile.ime_keyboard_height,
+                                        lv_display_get_horizontal_resolution(display) * 3 / 5)
+                 : profile.ime_keyboard_height;
     if (profile.compact_touch_keyboard && keyboard_matrix_)
     {
-        lv_obj_set_height(keyboard_matrix_, profile.ime_keyboard_height +
+        lv_obj_set_height(keyboard_matrix_, matrix_height +
                                                 (show_candidates ? 0 : profile.ime_candidate_button_height + 2));
     }
     if (!show_candidates)
@@ -1277,6 +1359,20 @@ void ImeWidget::on_touch_key_event(lv_event_t* e)
     }
 
     const char* token = lv_btnmatrix_get_btn_text(self->keyboard_matrix_, button_id);
+    if (token && ::ui::page_profile::current().compact_touch_keyboard &&
+        lv_obj_has_flag(self->top_row_, LV_OBJ_FLAG_HIDDEN))
+    {
+        if (std::strcmp(token, "123") == 0)
+        {
+            self->setMode(ImeWidget::Mode::NUM);
+            return;
+        }
+        if (std::strcmp(token, "EN") == 0)
+        {
+            self->setMode(ImeWidget::Mode::EN);
+            return;
+        }
+    }
     if (token && std::strcmp(token, "Shift") == 0)
     {
         self->touch_shift_ = !self->touch_shift_;

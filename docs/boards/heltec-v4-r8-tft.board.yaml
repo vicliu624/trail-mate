@@ -1,0 +1,99 @@
+board: "heltec_v4_r8_tft"
+platform: "esp32"
+status: "draft"
+
+source:
+  package: "boards/heltec_v4_r8"
+  variant: "variants/heltec_v4_r8"
+  board_json: "boards/heltec_v4_r8.json"
+
+facts:
+  display:
+    present: true
+    width: 240
+    height: 320
+    logical_width: 240
+    logical_height: 320
+    rotation: 0
+    driver: "st7789"
+    spi_bus: "spi1_hspi"
+    cs_pin: 47
+    dc_pin: 48
+    reset_pin: 21
+    backlight_pin: 44
+    sck_pin: 16
+    mosi_pin: 15
+    miso_pin: 45
+
+  input:
+    keyboard: false
+    buttons: true
+    touch: true
+    touch_controller: "chsc6x"
+    touch_bus: "i2c"
+    touch_i2c_address: "0x2E"
+    touch_sda_pin: 17
+    touch_scl_pin: 18
+    touch_interrupt_pin: null
+    touch_reset_pin: null
+    power_button_pin: 0
+    power_button_active_level: "low"
+    encoder: false
+    trackball: false
+
+  lora:
+    present: true
+    chip: "sx1262"
+    front_end: "kct8103l"
+    frequency_min_mhz: 860
+    frequency_max_mhz: 930
+    spi_bus: "spi2_fspi"
+    sck_pin: 9
+    miso_pin: 11
+    mosi_pin: 10
+    cs_pin: 8
+    reset_pin: 12
+    busy_pin: 13
+    dio1_pin: 14
+    power_enable_pin: 7
+    front_end_control_pins:
+      csd_pin: 2
+      ctx_pin: 5
+      cps_control: "sx1262_dio2"
+    default_receive_mode: "bypass"
+    dio2_as_rf_switch: true
+
+  gps:
+    present: true
+    uart: "uart1"
+    tx_pin: 39
+    rx_pin: 38
+    power_enable_pin: 42
+    reset_pin: null
+    wake_pin: null
+    pps_pin: 41
+
+  storage:
+    sd: true
+    sd_cs_pin: 3
+    spi_bus: "spi1_hspi"
+    internal_flash: true
+
+  power:
+    battery: true
+    battery_type: "single_cell_lipo"
+    charger: "cn3165"
+    charging_status_gpio: null
+    charging_status_available: false
+    battery_voltage_sense: "resistor_divider"
+    battery_voltage_divider:
+      upper_resistor_ohms: 390000
+      lower_resistor_ohms: 100000
+    battery_adc_pin: 1
+    deep_sleep: true
+    psram_size_mb: 8
+    flash_size_mb: 16
+
+  peripherals:
+    touch_controller: "chsc6x"
+    keyboard: false

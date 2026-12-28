@@ -1470,6 +1470,10 @@ static lv_obj_t* create_modal_root(int width, int height)
     lv_obj_add_flag(bg, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t* win = lv_obj_create(bg);
+    if (screen_h > screen_w && width > screen_w)
+    {
+        width = ::ui::page_profile::resolve_modal_size(width, height, screen).width;
+    }
     lv_obj_set_size(win, width, height);
     lv_obj_center(win);
     lv_obj_set_style_bg_color(win, lv_color_hex(kColorPanelBg), LV_PART_MAIN);

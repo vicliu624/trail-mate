@@ -151,6 +151,22 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w)
     w.len_label = lv_label_create(w.action_bar);
     ::ui::i18n::set_label_text_fmt(w.len_label, "Remain: %u", 233U);
     lv_obj_set_style_text_color(w.len_label, lv_color_hex(0x6A5646), 0);
+    // Keep the counter clear of the optional third action on portrait touch screens.
+    auto* display = lv_obj_get_display(w.container);
+    if (profile.compact_touch_keyboard &&
+        lv_display_get_vertical_resolution(display) > lv_display_get_horizontal_resolution(display))
+    {
+        lv_obj_set_parent(w.len_label, w.content);
+        lv_obj_set_width(w.len_label, LV_PCT(100));
+        lv_obj_set_style_text_align(w.len_label, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_add_flag(spacer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_pad_column(w.action_bar, 4, 0);
+        for (auto* button : {w.send_btn, w.position_btn, w.cancel_btn})
+        {
+            lv_obj_set_flex_grow(button, 1);
+            lv_obj_set_style_pad_hor(button, 2, 0);
+        }
+    }
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     ::ui::input::cardputer::softkeys::install_row(w.action_bar);
     ::ui::input::cardputer::softkeys::bind_button(w.action_bar, w.send_btn, 0);

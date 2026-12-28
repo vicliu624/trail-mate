@@ -16,6 +16,14 @@ constexpr uint32_t kSelection = 0xE8C98A;
 
 bool valid(lv_obj_t* object) { return object && lv_obj_is_valid(object); }
 
+bool use_horizontal_button_scroll(lv_obj_t* parent)
+{
+    lv_display_t* display = parent ? lv_obj_get_display(parent) : nullptr;
+    return display != nullptr &&
+           lv_display_get_vertical_resolution(display) >
+               lv_display_get_horizontal_resolution(display);
+}
+
 void plain(lv_obj_t* object)
 {
     lv_obj_set_style_border_width(object, 0, LV_PART_MAIN);
@@ -38,6 +46,14 @@ lv_obj_t* create(lv_obj_t* parent)
     lv_obj_set_style_pad_column(bar, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    if (use_horizontal_button_scroll(bar))
+    {
+        lv_obj_add_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(bar, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(bar, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+    }
     ::ui::input::cardputer::softkeys::install_row(bar);
     return bar;
 }
@@ -94,6 +110,10 @@ lv_obj_t* add_button(lv_obj_t* bar, const char* text, lv_event_cb_t callback, vo
     ::ui::i18n::set_label_text(label, text);
     style_button(button);
     lv_obj_set_style_pad_hor(button, 6, LV_PART_MAIN);
+    if (use_horizontal_button_scroll(bar))
+    {
+        lv_obj_set_style_min_width(button, 48, LV_PART_MAIN);
+    }
     lv_obj_set_size(button, LV_SIZE_CONTENT, kButtonHeight);
     lv_obj_set_width(label, LV_SIZE_CONTENT);
     lv_obj_center(label);

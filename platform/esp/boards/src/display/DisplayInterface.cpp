@@ -16,6 +16,7 @@ namespace
 constexpr uint32_t kDisplayFrameWaitMs = 45U;
 constexpr uint32_t kDisplayControlWaitMs = 50U;
 constexpr uint32_t kDisplayReadFrequencyHz = 8000000U;
+constexpr uint16_t kInitDelayMs[] = {120U, 10U, 200U, 300U};
 constexpr uint32_t kDisplayLockTimeoutLogIntervalMs = 1000;
 constexpr uint32_t kDisplayBusResource = platform::esp::common::SharedSpiCoordinator::kSharedBusResource;
 constexpr uint32_t kDisplayCommandId = 0x44495350U; // "DISP"
@@ -74,6 +75,14 @@ void log_display_lock_timeout(const char* op,
 void LilyGoDispArduinoSPI::setBrightness(uint8_t level)
 {
     _brightness = level;
+    if (_backlight != -1)
+    {
+        digitalWrite(_backlight, (_brightness > 0) ? HIGH : LOW);
+        Serial.printf("[DISPLAY][BACKLIGHT] pin=%d level=%u gpio=%d\n",
+                      _backlight,
+                      static_cast<unsigned>(_brightness),
+                      digitalRead(_backlight));
+    }
 }
 
 bool LilyGoDispArduinoSPI::init(int sck,
@@ -151,17 +160,24 @@ bool LilyGoDispArduinoSPI::init(int sck,
     bool init_commands_ok = true;
     for (uint32_t i = 0; i < _init_list_length; i++)
     {
+        const uint8_t delay_code =
+            static_cast<uint8_t>((_init_list[i].len >> 5U) & 0x03U);
+        const uint16_t delay_ms = (_init_list[i].len & 0x80U)
+                                      ? kInitDelayMs[delay_code]
+                                      : 0U;
         const bool sent =
             writeParams(_init_list[i].cmd, (uint8_t*)_init_list[i].data, _init_list[i].len & 0x1F);
         init_commands_ok = init_commands_ok && sent;
-        Serial.printf("[DISPLAY][INIT] cmd index=%lu cmd=0x%02X data_len=%u sent=%d\n",
+        Serial.printf("[DISPLAY][INIT] cmd index=%lu cmd=0x%02X data_len=%u "
+                      "delay_ms=%u sent=%d\n",
                       static_cast<unsigned long>(i),
                       static_cast<unsigned>(_init_list[i].cmd),
                       static_cast<unsigned>(_init_list[i].len & 0x1F),
+                      static_cast<unsigned>(delay_ms),
                       sent ? 1 : 0);
-        if (_init_list[i].len & 0x80)
+        if (delay_ms > 0U)
         {
-            delay(120);
+            delay(delay_ms);
         }
     }
     if (!init_commands_ok)

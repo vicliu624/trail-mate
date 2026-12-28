@@ -469,7 +469,8 @@ void GpsService::applyGnssConfig()
     {
         send_gnss = false;
     }
-#elif defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2)
+#elif defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || \
+    defined(ARDUINO_HELTEC_V4_R8)
     if ((send_rxm || send_gnss) && !canSendReceiverUbxConfig("applyGnssConfig"))
     {
         send_rxm = false;
@@ -539,7 +540,8 @@ void GpsService::applyInternalNmeaConfig()
         giveGpsUartLock();
         return;
     }
-#elif defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2)
+#elif defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || \
+    defined(ARDUINO_HELTEC_V4_R8)
     if (!canSendReceiverUbxConfig("applyInternalNmeaConfig"))
     {
         giveGpsUartLock();
@@ -581,7 +583,8 @@ void GpsService::giveGpsUartLock()
 
 bool GpsService::canSendReceiverUbxConfig(const char* source) const
 {
-#if defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2)
+#if defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || \
+    defined(ARDUINO_HELTEC_V4_R8)
     if (gps_board_ == nullptr)
     {
         return false;

@@ -636,25 +636,42 @@ bool format_current_gps_map_title(char* out, size_t out_len)
 
 void update_map_top_bar_title()
 {
+    auto set_title = [](const char* title, bool scroll_overflow)
+    {
+        ::ui::widgets::top_bar_set_title(s_top_bar, title);
+        if (!s_top_bar.title_label || !lv_obj_is_valid(s_top_bar.title_label))
+        {
+            return;
+        }
+
+        lv_label_set_long_mode(
+            s_top_bar.title_label,
+            scroll_overflow ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
+        lv_obj_set_style_anim_duration(
+            s_top_bar.title_label,
+            scroll_overflow ? 12000U : 0U,
+            0);
+    };
+
     if (s_location_request)
     {
-        ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("Choose on map"));
+        set_title(::ui::i18n::tr("Choose on map"), false);
         return;
     }
     if (s_projection != Projection::Map)
     {
-        ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("GPS"));
+        set_title(::ui::i18n::tr("GPS"), false);
         return;
     }
 
     char title[64]{};
     if (format_current_gps_map_title(title, sizeof(title)))
     {
-        ::ui::widgets::top_bar_set_title(s_top_bar, title);
+        set_title(title, true);
         return;
     }
 
-    ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("Map"));
+    set_title(::ui::i18n::tr("Map"), false);
 }
 
 void set_map_notice(const char* text, uint32_t duration_ms)

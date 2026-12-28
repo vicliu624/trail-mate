@@ -17,9 +17,10 @@ uint16_t framebuffer[320 * 240];
 void flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels)
 {
     const auto* source = reinterpret_cast<uint16_t*>(pixels);
+    const int stride = lv_display_get_horizontal_resolution(display);
     for (int y = area->y1; y <= area->y2; ++y)
         for (int x = area->x1; x <= area->x2; ++x)
-            framebuffer[y * 320 + x] = *source++;
+            framebuffer[y * stride + x] = *source++;
     lv_display_flush_ready(display);
 }
 
@@ -188,6 +189,34 @@ int main()
     owner.detach();
     assert(lv_obj_get_child_count(lv_layer_top()) == 0);
     lv_obj_delete(form);
+    test_pinyin_enabled = false;
+    lv_display_set_resolution(display, 240, 320);
+    auto* input = lv_textarea_create(lv_screen_active());
+    lv_textarea_set_text(input, "");
+    owner.init(lv_screen_active(), input);
+    assert(!find_class(lv_screen_active(), &lv_buttonmatrix_class));
+    lv_obj_send_event(input, LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_get_child_count(lv_layer_top()) == 1);
+    const auto check_bottom = []()
+    {
+        lv_obj_update_layout(lv_layer_top());
+        auto* keys = find_class(lv_layer_top(), &lv_buttonmatrix_class);
+        assert(keys);
+        lv_area_t bounds{};
+        lv_obj_get_coords(keys, &bounds);
+        assert(bounds.x1 >= 0 && bounds.x2 < 240 && bounds.y2 == 316);
+    };
+    check_bottom();
+    press_key("123");
+    check_bottom();
+    press_key("1");
+    press_key("EN");
+    check_bottom();
+    press_key("q");
+    click_label("OK");
+    assert(std::strcmp(lv_textarea_get_text(input), "1q") == 0);
+    owner.detach();
+    lv_obj_delete(input);
     lv_display_delete(display);
     std::puts("Touch editor interaction, bounds and lifetime checks passed.");
     return 0;
