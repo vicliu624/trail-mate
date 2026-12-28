@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../domain/chat_types.h"
+#include "chat/read/stored_conversation.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -152,6 +153,10 @@ class IChatStore
     virtual std::vector<ConversationMeta> loadConversationPage(size_t offset,
                                                                size_t limit,
                                                                size_t* total) = 0;
+
+    // Optional bounded query. A missing row at or beyond the end is a
+    // successful query with index >= total. A read failure must be distinct.
+    virtual bool readStoredConversation(MeshProtocol, size_t, read::StoredConversation&, size_t&) { return false; }
 
     /**
      * Load conversations owned by one product protocol partition.

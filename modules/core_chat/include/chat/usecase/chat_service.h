@@ -113,6 +113,29 @@ class ChatService
                                                       size_t* total) const;
     std::vector<ConversationMeta> getConversations(size_t offset, size_t limit, size_t* total) const;
 
+    // Synchronization clients can inspect a stored window without copying
+    // the full inbox or mixing in pending, not-yet-stored outbound writes.
+    bool readStoredConversation(MeshProtocol owner, size_t index, read::StoredConversation& out, size_t& total) const
+    {
+        out = {};
+        total = 0;
+        return owner == active_protocol_ && isDataReady() &&
+               store_.readStoredConversation(owner, index, out, total) &&
+               owner == active_protocol_ && (index >= total || out.id.protocol == owner);
+    }
+
+    std::vector<ChatMessage> readStoredMessage(const ConversationId& id, size_t offset, size_t& total) const
+    {
+        total = 0;
+        if (id.protocol != active_protocol_ || !infra::validMeshChannel(id.protocol, id.channel) || !isDataReady())
+            return {};
+        auto page = store_.loadPageFromLatest(id, offset, 1, &total);
+        if (id.protocol != active_protocol_ || page.size() != 1 || !page.front().store_sequence ||
+            !(conversationIdForMessage(page.front()) == id))
+            return {};
+        return page;
+    }
+
     /**
      * Report whether the store-backed conversation projection is available.
      *

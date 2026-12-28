@@ -12,6 +12,7 @@
 #include "platform/esp/common/settings_store_impl.h"
 #undef vprintf
 #include "platform/esp/common/wifi_profile_snapshot.h"
+#include "platform/esp/common/wifi_profile_store.h"
 
 namespace platform::ui::screen
 {

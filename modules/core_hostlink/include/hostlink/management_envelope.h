@@ -79,6 +79,10 @@ enum class Operation : uint16_t
     ChatCapabilities = 112,
     ChatSend = 113,
     ChatSendGet = 114,
+    ChatPeers = 115,
+    ChatConversations = 116,
+    ChatHistory = 117,
+    TeamHistory = 118,
 };
 
 enum class Status : uint16_t

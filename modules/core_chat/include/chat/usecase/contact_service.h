@@ -98,6 +98,14 @@ class ContactService
     /** Get the active protocol's complete peer-directory projection. */
     std::vector<PeerDirectoryItem> getAllPeers() const;
 
+    MeshProtocol getActiveProtocol() const { return active_protocol_; }
+
+    // Stream the active partition without allocating a full peer projection.
+    MeshPeerDirectoryStatus visitCurrentPeers(IMeshPeerDirectoryVisitor& visitor) const
+    {
+        return directory_.visit(active_protocol_, MeshPeerDirectoryView::All, visitor);
+    }
+
     // Card navigation and single-peer hydration do not build cached_nodes_.
     MeshPeerDirectoryStatus browsePeers(MeshPeerDirectoryView view,
                                         const char* query,

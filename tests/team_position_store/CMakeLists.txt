@@ -35,6 +35,18 @@ target_link_libraries(arduino_team_chat_recovery PRIVATE arduino_team_store_fixt
 target_compile_options(arduino_team_chat_recovery PRIVATE -UNDEBUG)
 add_test(NAME arduino_team_chat_recovery COMMAND arduino_team_chat_recovery)
 
+add_executable(esp_team_history test_team_history.cpp fake_sd_runtime.cpp
+    "${REPO}/platform/esp/arduino_common/src/ui/screens/team/team_ui_store.cpp"
+    "${REPO}/modules/ui_shared/src/ui/team_persistence/team_ui_snapshot_codec.cpp")
+target_compile_features(esp_team_history PRIVATE cxx_std_17)
+target_include_directories(esp_team_history PRIVATE
+    $<TARGET_PROPERTY:arduino_team_store_fixture,INCLUDE_DIRECTORIES>
+    "${REPO}/modules/core_hostlink/include")
+target_compile_options(esp_team_history PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
+target_compile_definitions(esp_team_history PRIVATE TRAIL_MATE_USB_HOSTLINK_AUTOSTART=1)
+target_link_options(esp_team_history PRIVATE -Wl,--gc-sections)
+add_test(NAME esp_team_history COMMAND esp_team_history)
+
 add_executable(arduino_team_position_map_bridge
     test_map_bridge.cpp
     "${REPO}/modules/ui_shared/src/ui/presentation_sources/team_map_overlay_source.cpp")

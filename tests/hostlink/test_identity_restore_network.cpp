@@ -67,6 +67,10 @@ struct Identity
 };
 struct LxmfAdapter
 {
+    struct
+    {
+        bool live = false;
+    } network_link_;
     Ledger delivery_attempt_ledger_;
     PageClient network_page_client_;
     Propagation propagation_client_;
@@ -96,5 +100,9 @@ int main()
     }
     LxmfAdapter idle;
     idle.link_manager_.sessions.push_back({LinkState::Closed});
+    // Link preparation can own the network before an active session exists.
+    idle.network_link_.live = true;
+    assert(idle.restoreDeviceIdentity(request, work.data(), work.size()) == Result::Unavailable && idle.identity_.calls == 0);
+    idle.network_link_.live = false;
     assert(idle.restoreDeviceIdentity(request, work.data(), work.size()) == Result::CommittedRebootRequired && idle.identity_.calls == 1);
 }

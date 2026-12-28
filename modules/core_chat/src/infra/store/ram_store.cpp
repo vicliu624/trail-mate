@@ -51,7 +51,7 @@ std::vector<ChatMessage> RamStore::loadPageFromLatest(const ConversationId& conv
                                                       size_t limit,
                                                       size_t* total)
 {
-    const ConversationStorage& storage = getConversationStorage(conv);
+    const ConversationStorage& storage = std::as_const(*this).getConversationStorage(conv);
     std::vector<ChatMessage> result;
 
     size_t count = storage.messages.size();
@@ -75,6 +75,25 @@ std::vector<ChatMessage> RamStore::loadPageFromLatest(const ConversationId& conv
     }
 
     return result;
+}
+
+bool RamStore::readStoredConversation(MeshProtocol owner, size_t index, read::StoredConversation& out, size_t& total)
+{
+    return read::selectStoredConversation(
+        conversations_, index, out, total,
+        [owner](const auto& pair, uint32_t& timestamp)
+        {
+            if (pair.first.protocol != owner || pair.second.messages.empty()) return false;
+            timestamp = pair.second.messages.back().timestamp;
+            return true;
+        },
+        [](const auto& pair, read::StoredConversation& row)
+        {
+            row.id = pair.first;
+            row.unread = static_cast<uint32_t>(pair.second.unread_count);
+            row.message_count = pair.second.messages.size();
+            row.latest_sequence = pair.second.messages.back().store_sequence;
+        });
 }
 
 std::vector<ConversationMeta> RamStore::loadConversationPage(size_t offset,

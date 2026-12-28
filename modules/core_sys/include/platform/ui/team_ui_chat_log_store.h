@@ -31,10 +31,32 @@ struct TeamChatLogEntry
     uint64_t local_id = 0;
 };
 
+enum class TeamHistoryStatus : uint8_t
+{
+    Ok,
+    Unsupported,
+    Unauthorized,
+    InvalidField,
+    Conflict,
+    Busy,
+    StorageUnavailable,
+    LimitExceeded,
+    StaleIdentity,
+};
+
 class ITeamUiChatLogStore
 {
   public:
     virtual ~ITeamUiChatLogStore() = default;
+    // Optional read-only export of the active journal. The caller owns the
+    // output and echoes total and the opaque media token on each continuation.
+    virtual bool supportsHistoryChunks() const { return false; }
+    virtual TeamHistoryStatus readHistoryChunk(const TeamId&, uint32_t, uint32_t, uint32_t&, uint32_t&,
+                                               uint8_t*, size_t, size_t& count) const
+    {
+        count = 0;
+        return TeamHistoryStatus::Unsupported;
+    }
     virtual TeamChatWrite recordIncoming(const TeamId&, uint32_t, uint32_t, team::proto::TeamChatType,
                                          const std::vector<uint8_t>&, const TeamChatSource&, uint32_t)
     {

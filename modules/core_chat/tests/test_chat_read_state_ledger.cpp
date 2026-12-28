@@ -101,5 +101,43 @@ int main()
     assert(fresh.markReadThrough(mt_direct, tail.front().store_sequence, remaining) && remaining == 1);
     fresh.append(incoming(96, mt_direct));
     assert(fresh.getUnread(mt_direct) == 2);
+
+    // The stored-only catalog selects one rank without cloning all message
+    // previews. Equal timestamps have stable order, including both extremes.
+    chat::RamStore catalog;
+    constexpr uint32_t stamps[] = {4, 4, 0, UINT32_MAX, 1, UINT32_MAX, 3, 2};
+    constexpr unsigned order[] = {3, 5, 0, 1, 6, 7, 4, 2};
+    for (unsigned i = 0; i < 8; ++i)
+    {
+        auto row = incoming(i + 1, mt_direct);
+        row.from = row.peer = 100 + i;
+        row.timestamp = stamps[i];
+        catalog.append(row);
+    }
+    auto other = incoming(1, mt_direct);
+    other.protocol = chat::MeshProtocol::MeshCore;
+    other.from = other.peer = 103;
+    catalog.append(other);
+    chat::read::StoredConversation summary;
+    size_t count = 0;
+    for (size_t i = 0; i < 8; ++i)
+    {
+        assert(catalog.readStoredConversation(mt_direct.protocol, i, summary, count));
+        assert(count == 8 && summary.id.peer == 100 + order[i] && summary.last_timestamp == stamps[order[i]]);
+        const auto row = catalog.loadPageFromLatest(summary.id, 0, 1, nullptr);
+        assert(row.size() == 1 && summary.message_count == 1 && summary.unread == 1);
+        assert(summary.latest_sequence == row.front().store_sequence && catalog.getUnread(summary.id) == 1);
+    }
+    assert(catalog.readStoredConversation(mt_direct.protocol, SIZE_MAX, summary, count));
+    assert(count == 8 && !summary.latest_sequence);
+    assert(catalog.readStoredConversation(other.protocol, 0, summary, count));
+    assert(count == 1 && summary.id == chat::conversationIdForMessage(other));
+    const auto original = summary.latest_sequence;
+    ++other.msg_id;
+    catalog.append(other);
+    assert(catalog.readStoredConversation(other.protocol, 0, summary, count));
+    assert(summary.message_count == 2 && summary.latest_sequence != original && summary.unread == 2);
+    assert(catalog.loadPageFromLatest(summary.id, 1, 1, nullptr).front().store_sequence == original);
+    assert(catalog.getUnread(summary.id) == 2);
     return 0;
 }

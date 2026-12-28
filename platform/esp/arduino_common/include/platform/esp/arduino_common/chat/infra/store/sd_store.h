@@ -96,6 +96,7 @@ class SdStore final : public IChatStore
         std::size_t offset,
         std::size_t limit,
         std::size_t* total) override;
+    bool readStoredConversation(MeshProtocol owner, size_t index, read::StoredConversation& out, size_t& total) override;
     bool markReadThrough(const ConversationId& conv, uint64_t sequence, int& remaining) override;
     int getUnread(const ConversationId& conv) const override;
     void clearConversation(const ConversationId& conv) override;
