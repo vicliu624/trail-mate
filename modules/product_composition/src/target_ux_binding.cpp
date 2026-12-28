@@ -14,6 +14,7 @@ constexpr TargetUxBinding kTargetUxBindings[] = {
     {"tlora_pager", "pager_compact", "pager_compact", "compatibility", false},
     {"tdeck", "deck_full", "deck_full", "compatibility", false},
     {"wio_tracker_l2", "deck_touch", "deck_touch", nullptr, true},
+    {"heltec_v4_r8_tft", "deck_touch", "deck_touch", nullptr, true},
     {"twatch", "watch_compact", "compatibility", "compatibility", false},
     {"uconsole", "uconsole_desktop", "uconsole_desktop", nullptr, true},
     {"linux_sim", "simulator_full", "simulator_full", nullptr, true},

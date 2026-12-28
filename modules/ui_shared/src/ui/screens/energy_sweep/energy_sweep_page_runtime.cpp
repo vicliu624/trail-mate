@@ -1495,7 +1495,7 @@ void refresh_status()
 
     if (s_ui.stop_label)
     {
-        const bool short_screen = s_layout.screen_w <= 320 && s_layout.screen_h <= 200;
+        const bool short_screen = s_layout.screen_w <= 320 || s_layout.screen_h > s_layout.screen_w;
         ::ui::i18n::set_label_text(s_ui.stop_label, short_screen ? (s_state.scanning ? "Stop" : "Start")
                                                                  : (s_state.scanning ? "S  STOP" : "S  START"));
     }
@@ -2011,6 +2011,14 @@ void build_topbar(lv_obj_t* root)
     config.height = s_layout.topbar_h;
     ::ui::widgets::top_bar_init(s_ui.top_bar, root, config);
     ::ui::widgets::top_bar_set_title(s_ui.top_bar, ::ui::i18n::tr("PROTOCOL PROBE"));
+    if (s_ui.top_bar.title_label && lv_obj_is_valid(s_ui.top_bar.title_label))
+    {
+        lv_label_set_long_mode(s_ui.top_bar.title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_anim_duration(
+            s_ui.top_bar.title_label,
+            12000U,
+            0);
+    }
     ::ui::widgets::top_bar_set_back_callback(s_ui.top_bar, top_bar_back_requested, nullptr);
     if (s_ui.top_bar.container)
     {
@@ -2151,6 +2159,7 @@ lv_obj_t* create_bottom_control(lv_obj_t* parent,
     lv_obj_set_style_border_color(button, lv_color_hex(kColorLine), 0);
     lv_obj_set_style_radius(button, 4, 0);
     lv_obj_set_style_outline_width(button, 0, LV_STATE_FOCUSED);
+    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
     if (callback)
     {
         lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, nullptr);
@@ -2159,6 +2168,9 @@ lv_obj_t* create_bottom_control(lv_obj_t* parent,
 
     lv_obj_t* label = lv_label_create(button);
     ::ui::i18n::set_label_text(label, text);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(kColorText), 0);
     lv_obj_center(label);
@@ -2171,7 +2183,7 @@ lv_obj_t* create_bottom_control(lv_obj_t* parent,
 
 void build_bottom_bar(lv_obj_t* root)
 {
-    const bool short_screen = s_layout.screen_w <= 320 && s_layout.screen_h <= 200;
+    const bool short_screen = s_layout.screen_w <= 320 || s_layout.screen_h > s_layout.screen_w;
     s_ui.bottom_bar = lv_obj_create(root);
     const auto detail = ::ui::skin::layout(::ui::skin::Route::ProbeDetail);
     lv_obj_set_pos(s_ui.bottom_bar, 0, detail.reverse() ? s_layout.work_top - detail.gap() - s_layout.bottom_bar_h : s_layout.work_bottom + detail.gap());

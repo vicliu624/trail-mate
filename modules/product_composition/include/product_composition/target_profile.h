@@ -44,6 +44,7 @@ enum class WirelessCompanionKind
 enum class DisplayOrientationPolicy
 {
     LandscapeLocked,
+    PortraitLocked,
     SensorLandscapeOnly,
     SensorAuto,
 };
