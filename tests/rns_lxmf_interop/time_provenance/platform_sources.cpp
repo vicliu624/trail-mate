@@ -209,6 +209,11 @@ struct GpsBoardPort : BoardTimePort
 };
 namespace boards::tlora_pager
 {
+struct I2CGuard
+{
+};
+// The physical PCF85063 transaction is exercised by tests/pager_clock.
+static void resumePagerRtc(uint32_t) {}
 struct TLoRaPagerBoard : GpsBoardPort
 {
     bool syncTimeFromGPS(uint32_t);

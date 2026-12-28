@@ -394,6 +394,10 @@ void TLoRaPagerBoard::initShareSPIPins()
     }
 }
 
+static bool readPagerUtc(uint32_t& epoch);
+static uint32_t s_rtc_boot_epoch = 0;
+static uint32_t s_rtc_boot_ms = 0;
+
 uint32_t TLoRaPagerBoard::beginDisplayHardware(uint32_t disable_hw_init)
 {
     display_only_boot_ = true;
@@ -582,6 +586,13 @@ uint32_t TLoRaPagerBoard::begin(uint32_t disable_hw_init)
                       LORA_MOSI);
 
         display_hardware_initialized_ = true;
+        // Sample before SensorLib clears STOP/12h. Check for real progress
+        // across the existing boot stages without adding a delay or a timer.
+        if (!(disable_hw_init & NO_HW_RTC))
+        {
+            if (!readPagerUtc(s_rtc_boot_epoch)) s_rtc_boot_epoch = 0;
+            s_rtc_boot_ms = millis();
+        }
         Serial.printf("[TLoRaPagerBoard::begin] ===== DISPLAY HARDWARE READY =====\n");
         if (display_only_boot_)
         {
@@ -864,6 +875,60 @@ bool TLoRaPagerBoard::initSensor()
     return res;
 }
 
+// Caller holds I2CGuard for the entire read or write/read-back transaction.
+static bool readPagerCalendar(uint32_t& epoch, uint8_t& control)
+{
+    // Read one coherent PCF85063 sample. SensorLib's hwClockRead uses local
+    // mktime and masks the oscillator-stop bit before converting the date.
+    constexpr uint8_t address = 0x51;
+    uint8_t registers[11]{};
+    Wire.beginTransmission(address);
+    Wire.write(0x00);
+    if (Wire.endTransmission() != 0 || Wire.requestFrom(address, sizeof(registers), true) != sizeof(registers))
+        return false;
+    for (auto& byte : registers)
+    {
+        const int value = Wire.read();
+        if (value < 0) return false;
+        byte = static_cast<uint8_t>(value);
+    }
+    const auto* data = registers + 4;
+    control = registers[0];
+    // Reject STOP, 12h and Seconds OS. EXT_TEST is checked by the caller.
+    if ((control & 0x22) || (data[0] & 0x80)) return false;
+    const auto decimal = [](uint8_t bcd) -> unsigned
+    {
+        const unsigned ones = bcd & 0x0F;
+        const unsigned tens = bcd >> 4;
+        return ones > 9 || tens > 9 ? 255U : 10U * tens + ones;
+    };
+    // Only share the calendar arithmetic. A retained clock does not establish
+    // a fresh time observation for Reticulum.
+    return sys::gnss_epoch(2000 + decimal(data[6]), decimal(data[5] & 0x1F), decimal(data[3] & 0x3F),
+                           decimal(data[2] & 0x3F), decimal(data[1] & 0x7F), decimal(data[0]), 0, epoch) &&
+           epoch <= static_cast<uint64_t>(std::numeric_limits<time_t>::max());
+}
+
+static bool readPagerUtc(uint32_t& epoch)
+{
+    I2CGuard i2c;
+    uint8_t control = 0;
+    return readPagerCalendar(epoch, control) && !(control & 0x80);
+}
+
+static bool restorePagerUtc(uint32_t first, uint32_t started_ms)
+{
+    uint32_t epoch = 0;
+    if (!first || !readPagerUtc(epoch) || epoch <= first) return false;
+    // Calendar resolution is one second. Allow for rounding and I2C latency.
+    const uint32_t elapsed_ms = millis() - started_ms;
+    const int64_t error_ms = 1000LL * (epoch - first) - elapsed_ms;
+    if (error_ms < -1100 || error_ms > 1100) return false;
+    timeval tv{};
+    tv.tv_sec = static_cast<time_t>(epoch);
+    return settimeofday(&tv, nullptr) == 0;
+}
+
 bool TLoRaPagerBoard::initRTC()
 {
     bool res = false;
@@ -877,7 +942,8 @@ bool TLoRaPagerBoard::initRTC()
     {
         devices_probe |= HW_RTC_ONLINE;
         log_d("Initializing PCF85063 succeeded");
-        rtc.hwClockRead(); // Synchronize RTC clock to system clock
+        if (!restorePagerUtc(s_rtc_boot_epoch, s_rtc_boot_ms))
+            log_w("PCF85063 UTC unavailable, waiting for time synchronization");
         rtc.setClockOutput(SensorPCF85063::CLK_LOW);
 
         pinMode(RTC_INT, INPUT_PULLUP);
@@ -2145,6 +2211,35 @@ uint8_t TLoRaPagerBoard::keyboardGetBrightness()
 #endif
 }
 
+// Called with I2CGuard held. SensorLib's start() clears STOP but leaves
+// EXT_TEST set. Only resume after a new UTC has replaced the frozen calendar.
+static void resumePagerRtc(uint32_t expected)
+{
+    uint8_t control = 0;
+    uint32_t calendar = 0;
+    if (!readPagerCalendar(calendar, control) || calendar != expected || !(control & 0x80)) return;
+    constexpr uint8_t address = 0x51;
+    Wire.beginTransmission(address);
+    Wire.write(0x00);
+    Wire.write(static_cast<uint8_t>(control & 0x05)); // Preserve CIE and CAP_SEL.
+    if (Wire.endTransmission() != 0) log_w("PCF85063 could not leave external test mode");
+}
+
+void persistObservedUtc(TLoRaPagerBoard& target)
+{
+    if (!target.isRTCReady()) return;
+    I2CGuard i2c;
+    const uint32_t current = sys::epoch_seconds_now();
+    if (!sys::has_fresh_epoch_observation(current)) return;
+    const time_t applied = static_cast<time_t>(current);
+    tm utc{};
+    if (gmtime_r(&applied, &utc) && utc.tm_year >= 120 && utc.tm_year < 200)
+    {
+        target.rtc.setDateTime(utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec);
+        resumePagerRtc(current);
+    }
+}
+
 bool TLoRaPagerBoard::syncTimeFromGPS(uint32_t gps_task_interval_ms)
 {
     (void)gps_task_interval_ms;
@@ -2152,19 +2247,13 @@ bool TLoRaPagerBoard::syncTimeFromGPS(uint32_t gps_task_interval_ms)
     const uint32_t age_ms = gps.time.age();
     uint32_t epoch = 0;
     if (!sys::gnss_epoch(gps.date.year(), gps.date.month(), gps.date.day(),
-                         gps.time.hour(), gps.time.minute(), gps.time.second(), age_ms, epoch)) return false;
+                         gps.time.hour(), gps.time.minute(), gps.time.second(), age_ms, epoch) ||
+        epoch > static_cast<uint64_t>(std::numeric_limits<time_t>::max())) return false;
     timeval tv{};
     tv.tv_sec = static_cast<time_t>(epoch);
     if (settimeofday(&tv, nullptr) != 0) return false;
-    (void)sys::observe_system_epoch(sys::EpochSource::Gnss, epoch);
-    if (isRTCReady())
-    {
-        // System time remains usable even if the optional RTC is unavailable.
-        const time_t applied = static_cast<time_t>(epoch);
-        tm utc{};
-        if (gmtime_r(&applied, &utc))
-            rtc.setDateTime(utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec);
-    }
+    if (sys::observe_system_epoch(sys::EpochSource::Gnss, epoch))
+        persistObservedUtc(*this);
     return true;
 }
 

@@ -30,7 +30,7 @@ trailmate-theme --profile "$profile" list
 | [Grove Quest](../../../../themes/community/grove.quest/linux/) | 分页物品栏 | 工具面板 | 观测范围 | 卡片 |
 | [Wasteland RAD-09](../../../../themes/community/wasteland.rad09/linux/) | 命令列表 | 侧栏 | 信号列表 | 明细列表 |
 
-上表列出共享界面的主布局意图。专用 uConsole 画布用自身的工作区实现相应操作。打开共享界面的 **Extensions → Menu → Theme**，或专用 uConsole 的 **Extensions**。选中可用包，确认安装，选择 A 或 B 布局，确认后重新启动应用。想卸载受保护的主题，先恢复默认，退出使用该包的所有实例，再次打开扩展页并卸载。卸载会移除已安装副本，保留原安装文件，因此主题还可以再次安装。
+上表列出共享界面的主布局意图。专用 uConsole 画布用自身的工作区实现相应操作。打开共享界面的 **Extensions → Theme → Uninstalled**，或专用 uConsole 的 **Extensions → Themes → Uninstalled**。选中可用包，确认安装，选择 A 或 B 布局，确认后重新启动应用。想卸载受保护的主题，先恢复默认，退出使用该包的所有实例，再次打开扩展页并卸载。卸载会移除已安装副本，保留原安装文件，因此主题还可以再次安装。
 
 下面的命令与应用使用同一套安装逻辑。每条命令都会重新启动一个进程，`status` 显示此时新进程加载的外观。正在运行的应用会保留当前画面和图标，直到退出。
 

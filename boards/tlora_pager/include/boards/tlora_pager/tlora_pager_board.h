@@ -540,6 +540,8 @@ class TLoRaPagerBoard : public BoardBase,
 extern TLoRaPagerBoard& instance;
 extern BoardBase& board;
 
+void persistObservedUtc(TLoRaPagerBoard& target);
+
 } // namespace boards::tlora_pager
 
 #define DEVICE_MAX_BRIGHTNESS_LEVEL 16

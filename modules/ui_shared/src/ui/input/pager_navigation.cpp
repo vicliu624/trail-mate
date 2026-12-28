@@ -10,6 +10,7 @@
 #include "ui/components/shortcut_help_modal.h"
 #include "ui/localization.h"
 #include "ui/menu/menu_runtime.h"
+#include "ui/support/item_caption.h"
 #include "ui/theme/layout.h"
 #include "ui/widgets/ime/ime_widget.h"
 #include <cstring>
@@ -148,6 +149,22 @@ void show_help(PageHelp& page, lv_group_t* group)
     }
     const char* title = page.title ? lv_label_get_text(page.title) : "";
     const bool creator = std::strncmp(title, ui::i18n::tr("Make TMAP"), std::strlen(ui::i18n::tr("Make TMAP"))) == 0;
+    // Only a theme review exposes the Extensions action menu. Its status
+    // directory has the same title but no Menu control in the focus group.
+    bool extension_menu = false;
+    if (id && !std::strcmp(id, "extensions") && !creator)
+    {
+        for (unsigned i = 0; i < lv_group_get_obj_count(group); ++i)
+        {
+            auto* button = lv_group_get_obj_by_index(group, i);
+            auto* label = ::ui::support::item_caption(button);
+            if (label && !std::strcmp(lv_label_get_text(label), ui::i18n::tr("Menu")))
+            {
+                extension_menu = true;
+                break;
+            }
+        }
+    }
     if (id && !std::strcmp(id, "oneseg_tv"))
     {
         rows[count++] = {"Space", nullptr, "Start / stop onboard receiver"};
@@ -214,9 +231,9 @@ void show_help(PageHelp& page, lv_group_t* group)
         rows[count++] = {"D", nullptr, "Confirm conversation deletion"};
     }
     else if (id && (std::strcmp(id, "contacts") == 0 || std::strcmp(id, "settings") == 0 ||
-                    std::strcmp(id, "tracker") == 0 || std::strcmp(id, "extensions") == 0 || std::strcmp(id, "network") == 0))
+                    std::strcmp(id, "tracker") == 0 || extension_menu || std::strcmp(id, "network") == 0))
         rows[count++] = {"M", nullptr, "Open / close page menu"};
-    if (!creator && id && (std::strcmp(id, "chat") == 0 || std::strcmp(id, "settings") == 0 || std::strcmp(id, "tracker") == 0 || std::strcmp(id, "extensions") == 0))
+    if (!creator && id && (std::strcmp(id, "chat") == 0 || std::strcmp(id, "settings") == 0 || std::strcmp(id, "tracker") == 0 || extension_menu))
         rows[count++] = {"Up/Down", "Enter", "Choose / activate an open menu item"};
     if (id && std::strcmp(id, "walkie_talkie") == 0)
     {

@@ -407,7 +407,7 @@ void setLabel(lv_obj_t* label, const char* text)
     case Section::Data:
         return "Map cache, downloads, tracks and local application storage.";
     case Section::Extensions:
-        return "Manage local themes for this uConsole. Changes apply on restart.";
+        return "Choose a section to manage extensions for this uConsole.";
     case Section::Logs:
         return "Inspect decoded LoRa, GPS and MQTT traffic.";
     case Section::Settings:
@@ -945,12 +945,11 @@ class UConsoleDesktopShell : private DesktopStyles
 
     void selectSection(Section section)
     {
-        if (section == Section::Extensions)
-        {
-            theme_packages_ = themes_.list();
-            theme_index_ = 0;
-        }
-        else theme_packages_.clear();
+        theme_packages_.clear();
+        theme_page_ = ThemePage::Sections;
+        theme_installed_ = true;
+        theme_index_ = 0;
+        theme_status_.clear();
         theme_pending_ = ThemeAction::None;
         theme_dirty_ = false;
         active_section_ = section;
@@ -2867,9 +2866,20 @@ class UConsoleDesktopShell : private DesktopStyles
                       embedded_palette::kText);
     }
 
+    enum class ThemePage
+    {
+        Sections,
+        Groups,
+        Packages
+    };
+
     enum class ThemeAction
     {
         None,
+        Themes,
+        Installed,
+        Uninstalled,
+        Back,
         Browse,
         Refresh,
         Install,
@@ -2892,10 +2902,10 @@ class UConsoleDesktopShell : private DesktopStyles
     bool handleThemeKey(const InputEvent& event)
     {
         if (theme_dirty_) return true;
-        if (theme_pending_ != ThemeAction::None &&
-            (event.key == InputKey::Power || event.key == InputKey::Home))
+        if ((event.key == InputKey::Power || event.key == InputKey::Home) &&
+            theme_page_ != ThemePage::Sections)
         {
-            dispatchTheme(ThemeAction::Cancel, 0);
+            dispatchTheme(theme_pending_ == ThemeAction::None ? ThemeAction::Back : ThemeAction::Cancel, 0);
             return true;
         }
         if (theme_controls_.empty()) return false;
@@ -2925,6 +2935,21 @@ class UConsoleDesktopShell : private DesktopStyles
         return true;
     }
 
+    void refreshThemeGroup()
+    {
+        auto packages = themes_.list();
+        packages.erase(std::remove_if(packages.begin(), packages.end(), [this](const ThemeRelease& entry)
+                                      { return entry.installed != theme_installed_; }),
+                       packages.end());
+        // Installation and removal move the same release between groups.
+        // Its previous index has no meaning in the destination group.
+        const auto* previous = theme_index_ < theme_packages_.size() ? &theme_packages_[theme_index_] : nullptr;
+        const auto selected = std::find_if(packages.begin(), packages.end(), [previous](const ThemeRelease& item)
+                                           { return previous ? item.id == previous->id && item.version == previous->version && item.digest == previous->digest : item.selected; });
+        theme_index_ = selected == packages.end() ? 0 : static_cast<std::size_t>(selected - packages.begin());
+        theme_packages_ = std::move(packages);
+    }
+
     void dispatchTheme(ThemeAction action, std::size_t index)
     {
         if (theme_dirty_ || active_section_ != Section::Extensions) return;
@@ -2932,10 +2957,24 @@ class UConsoleDesktopShell : private DesktopStyles
         // Rebuild from tick(), using the release captured at review time.
         theme_dirty_ = true;
         theme_status_.clear();
-        if (action == ThemeAction::Browse)
+        if (action == ThemeAction::Themes)
+            theme_page_ = ThemePage::Groups;
+        else if (action == ThemeAction::Installed || action == ThemeAction::Uninstalled)
+        {
+            theme_page_ = ThemePage::Packages;
+            theme_installed_ = action == ThemeAction::Installed;
+            refreshThemeGroup();
+        }
+        else if (action == ThemeAction::Back)
+        {
+            theme_page_ = theme_page_ == ThemePage::Packages ? ThemePage::Groups : ThemePage::Sections;
+            theme_packages_.clear();
+            theme_index_ = 0;
+        }
+        else if (action == ThemeAction::Browse)
             theme_index_ = index;
         else if (action == ThemeAction::Refresh)
-            theme_packages_ = themes_.list();
+            refreshThemeGroup();
         else if (action == ThemeAction::Cancel)
             theme_pending_ = ThemeAction::None;
         else if (action != ThemeAction::Confirm)
@@ -2969,8 +3008,10 @@ class UConsoleDesktopShell : private DesktopStyles
             else if (theme_pending_ == ThemeAction::Uninstall)
                 theme_status_ = "Uninstalled. The local installation file is unchanged.";
             else theme_status_ = "Saved. Restart Trail Mate to apply.";
+            if (ok && (theme_pending_ == ThemeAction::Install || theme_pending_ == ThemeAction::Uninstall))
+                theme_installed_ = theme_pending_ == ThemeAction::Install;
             theme_pending_ = ThemeAction::None;
-            theme_packages_ = themes_.list();
+            refreshThemeGroup();
         }
         if (theme_index_ >= theme_packages_.size()) theme_index_ = 0;
     }
@@ -2996,6 +3037,9 @@ class UConsoleDesktopShell : private DesktopStyles
         }
         lv_obj_t* caption = lv_label_create(button);
         lv_obj_set_style_text_font(caption, &lv_font_montserrat_14, 0);
+        lv_obj_set_width(caption, LV_PCT(96));
+        lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(caption, LV_LABEL_LONG_DOT);
         lv_label_set_text(caption, title.c_str());
         lv_obj_center(caption);
         theme_controls_.push_back({this, button, action, index});
@@ -3012,12 +3056,36 @@ class UConsoleDesktopShell : private DesktopStyles
     void buildExtensionsPreview()
     {
         theme_dirty_ = false;
-        auto* catalog = createPreviewPanel(desktop_page_panel_, "Local themes", 0,
+        setLabel(workspace_subtitle_, theme_page_ == ThemePage::Sections ? sectionSubtitle(Section::Extensions)
+                                      : theme_page_ == ThemePage::Groups ? "Choose which themes to browse."
+                                      : theme_installed_                 ? "Layout changes take effect on restart."
+                                                                         : "Install a signed package to make it available for use.");
+        const char* title = theme_page_ == ThemePage::Sections ? "Sections"
+                            : theme_page_ == ThemePage::Groups ? "Themes"
+                            : theme_installed_                 ? "Themes / Installed"
+                                                               : "Themes / Uninstalled";
+        auto* catalog = createPreviewPanel(desktop_page_panel_, title, 0,
                                            embedded_palette::kSurface, true);
         auto* details = createPreviewPanel(desktop_page_panel_, "Theme details", 390,
                                            embedded_palette::kSurface, true);
         addPreviewRow(details, "Current", (themes_.active() + (themes_.alternate() ? " / alternate" : "")).c_str());
         addPreviewRow(details, "Next launch", (themes_.selected() + (themes_.next_alternate() ? " / alternate" : "")).c_str());
+        if (theme_page_ == ThemePage::Sections)
+        {
+            auto* themes = themeButton(catalog, "Themes", ThemeAction::Themes);
+            addPreviewRow(details, "Device profile", "linux_uconsole");
+            lv_group_focus_obj(themes);
+            return;
+        }
+        if (theme_page_ == ThemePage::Groups)
+        {
+            auto* installed = themeButton(catalog, "Installed", ThemeAction::Installed);
+            auto* uninstalled = themeButton(catalog, "Uninstalled", ThemeAction::Uninstalled);
+            themeButton(catalog, "Back to sections", ThemeAction::Back);
+            addPreviewRow(details, "Local packages", "Signed themes in linux_uconsole/available");
+            lv_group_focus_obj(theme_installed_ ? installed : uninstalled);
+            return;
+        }
         const auto* package = theme_packages_.empty() ? nullptr : &theme_packages_[theme_index_];
         const auto name = package ? package->id + " @ " + package->version : std::string{};
         if (theme_pending_ != ThemeAction::None)
@@ -3060,17 +3128,18 @@ class UConsoleDesktopShell : private DesktopStyles
         {
             const auto& entry = theme_packages_[i];
             std::string title = (i == theme_index_ ? ">  " : "") + entry.id + "  " + entry.version;
-            title += entry.active ? "   / current" : entry.selected ? "   / next"
-                                                 : entry.installed  ? "   / installed"
-                                                                    : "   / available";
+            if (entry.active) title += "   / current";
+            else if (entry.selected) title += "   / next";
             auto* row = themeButton(catalog, title, ThemeAction::Browse, i);
             if (i == theme_index_) selected = row;
         }
         if (first) themeButton(catalog, "Previous page", ThemeAction::Browse, first - pageSize);
         if (last < theme_packages_.size()) themeButton(catalog, "Next page", ThemeAction::Browse, last);
         if (!package)
-            addPreviewRow(catalog, "No compatible themes found", "Add signed packages to linux_uconsole/available.");
+            addPreviewRow(catalog, theme_installed_ ? "No installed themes" : "No compatible themes found",
+                          theme_installed_ ? "Choose Uninstalled to add a theme." : "Add signed packages to linux_uconsole/available.");
         themeButton(catalog, "Refresh local packages", ThemeAction::Refresh);
+        themeButton(catalog, "Back to themes", ThemeAction::Back);
         if (package)
         {
             addPreviewRow(details, "Selected package", name.c_str());
@@ -3085,7 +3154,8 @@ class UConsoleDesktopShell : private DesktopStyles
                 else createLabel(details, "In use or reserved for recovery.", &lv_font_montserrat_12, embedded_palette::kTextMuted);
             }
         }
-        themeButton(details, "Restore built-in theme", ThemeAction::Restore);
+        if (theme_installed_ && themes_.selected() != "builtin.default")
+            themeButton(details, "Restore built-in theme", ThemeAction::Restore);
         const auto& message = theme_status_.empty() ? themes_.error() : theme_status_;
         auto* status = createLabel(details, message.c_str(), &lv_font_montserrat_12,
                                    embedded_palette::kText, LV_LABEL_LONG_WRAP);
@@ -3674,6 +3744,8 @@ class UConsoleDesktopShell : private DesktopStyles
     int sky_count_ = 0;
     int sky_selection_ = 0;
     bool theme_dirty_ = false;
+    ThemePage theme_page_ = ThemePage::Sections;
+    bool theme_installed_ = true;
     ThemeAction theme_pending_ = ThemeAction::None;
     std::size_t theme_index_ = 0;
     std::vector<ThemeRelease> theme_packages_;

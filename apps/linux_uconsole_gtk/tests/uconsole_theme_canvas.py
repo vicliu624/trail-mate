@@ -29,25 +29,42 @@ def exercise(canvas, cli, fixture, root):
     assert releases and all(" available " in row for row in releases)
     first = releases[0].split()[0]
     assert status() == "builtin.default primary"
-    # From the first entry, visit remaining entries and Refresh before Install.
-    first_action = "+" * (len(releases) + 1)
+    # Sections -> Themes -> Installed / Uninstalled. Each directory ends
+    # with Refresh and Back before the detail actions.
+    groups = "e!"
+    installed = groups + "!"
+    uninstalled = groups + "+!"
+    install = "+" * (len(releases) + 2)
+    primary = "+++"  # one installed row, Refresh, Back
     confirm = "!+!"
-    capture("decline", "e" + first_action + "!~")
+    sections = capture("sections", "e")
+    directory = capture("groups", groups)
+    assert sections != directory != capture("empty-installed", installed)
+    capture("decline", uninstalled + install + "!~")
     assert status("list").splitlines() == releases
-    capture("install", "e" + first_action + confirm)
+    # Return through both levels, then reopen the last group from Back.
+    capture("install", installed + "~~!+!~!" + install + confirm)
     assert status("list").startswith(first + " installed ")
     assert status() == "builtin.default primary"
-    capture("primary", "e" + first_action + confirm)
+    capture("primary", installed + primary + confirm)
     assert status() == first + " primary"
     main = capture("launcher", "")
-    capture("alternate", "e" + first_action + "+" + confirm)
+    capture("alternate", installed + primary + "+" + confirm)
     assert status() == first + " alternate"
     assert main != capture("other", "")
     # The active release has no Uninstall action. Restore and restart first.
-    capture("restore", "e" + first_action + "++" + confirm)
+    capture("restore", installed + primary + "++" + confirm)
     assert status() == "builtin.default primary"
-    capture("remove", "e" + first_action + "++" + confirm)
+    capture("remove", installed + primary + "++" + confirm)
     assert status("list").splitlines() == releases
+    # Installing the second offer selects it as the only installed row.
+    # After uninstall, it must be selected again at its old offer position.
+    if len(releases) > 1:
+        second = releases[1].split()[0]
+        add_second = install[1:] + confirm
+        capture("follow", uninstalled + "+!" + add_second + primary + "++" + confirm + add_second)
+        assert status("list").splitlines()[1].startswith(second + " installed ")
+        assert status("list").splitlines()[0] == releases[0]
 
 
 if __name__ == "__main__":

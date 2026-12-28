@@ -21,9 +21,10 @@ ThemePreview sample{};
 bool reviewing = false;
 int last_direction = 0;
 const ThemePreview* preview() { return reviewing ? &sample : nullptr; }
-void browse(int direction)
+void browse(int direction, ThemeScope scope)
 {
     last_direction = direction;
+    if (scope != ThemeScope::Current) sample.scope = scope;
     sample.confirming = false;
 }
 int catalog_writes = 0;
@@ -37,6 +38,8 @@ const char* manage()
     ++catalog_writes;
     sample.confirming = false;
     sample.offered = !sample.offered;
+    if (sample.scope != ThemeScope::All)
+        sample.scope = sample.offered ? ThemeScope::Uninstalled : ThemeScope::Installed;
     return sample.offered ? "Available to install" : "Installed";
 }
 const char* toggle_layout()
@@ -65,10 +68,35 @@ const char* toggle()
 
 namespace ui::runtime::packs
 {
-bool is_supported() { return false; }
-bool load_installed_packages(std::vector<InstalledPackageRecord>&, std::string&) { return false; }
+bool supported = true;
+bool online = true;
+int catalog_reads = 0;
+bool is_supported() { return supported; }
+bool load_installed_packages(std::vector<InstalledPackageRecord>& out, std::string&)
+{
+    out = {{"offline", "1.0"}};
+    return true;
+}
 PackageInstallStatus install_status() { return {}; }
-bool fetch_catalog(std::vector<PackageRecord>&, std::string&) { std::abort(); }
+bool fetch_catalog(std::vector<PackageRecord>& out, std::string& error)
+{
+    ++catalog_reads;
+    out.clear();
+    if (!online)
+    {
+        error = "Wi-Fi disconnected";
+        return false;
+    }
+    for (auto type : {"theme-bundle", "font-bundle", "installed", "content-bundle", "", "input-bundle", "ime-bundle", "locale-bundle"})
+    {
+        auto& pack = out.emplace_back();
+        pack.id = pack.package_type = type;
+        pack.installed = pack.package_type == "installed" || pack.package_type.empty();
+        if (pack.package_type.empty()) pack.id = "legacy";
+        pack.compatible_firmware = pack.package_type != "locale-bundle";
+    }
+    return true;
+}
 bool start_install_package(const PackageRecord&, std::string&) { std::abort(); }
 bool uninstall_package(const PackageRecord&, std::string&) { std::abort(); }
 } // namespace ui::runtime::packs
@@ -145,12 +173,17 @@ void set_linef(size_t i, const char* format, Args... args)
     std::snprintf(text, sizeof(text), format, args...);
     set_line(i, text);
 }
-void focus_action(size_t i) { assert(i == 0); }
+void focus_action(size_t i) { assert(i < s_state.action_count && visible[i]); }
 void set_field(size_t, const char*, const char*) {}
 void set_multiline(size_t, size_t, const char*) {}
 void set_list_position(size_t, size_t) {}
 void set_section(size_t, const char*) {}
-void set_list_item(size_t, bool, const char*, ...) {}
+template <typename... Args>
+void set_list_item(size_t i, bool selected, const char* format, Args... args)
+{
+    set_linef(i, format, args...);
+    lines[i].insert(0, selected ? ">" : " ");
+}
 size_t list_start(size_t, size_t) { return 0; }
 } // namespace ui::mono::screens::screen_240x320::detail
 
@@ -208,15 +241,85 @@ int main()
 {
     using namespace ui::mono::screens::screen_240x320::detail;
     namespace skin = ui::skin;
+    namespace packs = ui::runtime::packs;
+    using View = ExtensionsPageState::Route;
+    const auto visit = [](Action action, View expected)
+    {
+        assert(handle_extensions_action(action));
+        render_extensions();
+        configure_extensions_actions();
+        assert(s_extensions_page_state.route == expected);
+    };
     add_extensions_actions();
+    render_extensions();
     configure_extensions_actions();
-    assert(visible[5] && actions[5] == Action::ExtensionsTheme);
-    assert(handle_extensions_action(actions[5]));
-    configure_extensions_actions();
+    assert(lines[0] == "> Language packs" && lines[1] == "  Theme");
+    assert(!visible[2] && visible[3] && !visible[5] && !handle_extensions_action(Action::Back));
+    visit(actions[3], View::Groups);
+    assert(lines[0] == "> Installed" && lines[1] == "  Uninstalled");
+    visit(actions[3], View::List);
+    assert(!packs::catalog_reads && selected_extension()->id == "offline");
+    visit(actions[3], View::Detail);
+    visit(actions[0], View::ConfirmRemove);
+    visit(Action::Back, View::Detail);
+    visit(Action::Back, View::List);
+    visit(Action::Back, View::Groups);
+    visit(actions[1], View::Groups);
+    visit(actions[3], View::List);
+    assert(packs::catalog_reads == 1 && package_count() == 5 && selected_extension()->id == "font-bundle");
+    visit(actions[1], View::List);
+    assert(selected_extension()->id == "content-bundle");
+    visit(actions[3], View::Detail);
+    visit(actions[0], View::ConfirmInstall);
+    visit(actions[0], View::Detail);
+    visit(Action::Back, View::List);
+    assert(selected_extension()->id == "content-bundle");
+    visit(actions[1], View::List);
+    assert(selected_extension()->id == "input-bundle");
+    visit(actions[1], View::List);
+    assert(selected_extension()->id == "ime-bundle");
+    visit(actions[1], View::List);
+    visit(actions[3], View::Detail);
+    assert(selected_extension()->id == "locale-bundle" && !visible[0]);
+    assert(!handle_extensions_action(Action::ExtensionsApply));
+    visit(Action::Back, View::List);
+    visit(actions[1], View::List);
+    assert(selected_extension()->id == "font-bundle");
+    visit(Action::Back, View::Groups);
+    assert(lines[1] == "> Uninstalled");
+    visit(actions[0], View::Groups);
+    visit(actions[3], View::List);
+    assert(package_count() == 2 && selected_extension()->id == "installed");
+    visit(actions[0], View::List);
+    assert(selected_extension()->id == "legacy");
+    visit(Action::Back, View::Groups);
+    packs::online = false;
+    visit(actions[1], View::Groups);
+    visit(actions[3], View::List);
+    visit(actions[2], View::List);
+    assert(!selected_extension() && !visible[3] && lines[2] == "Connect Wi-Fi and reload");
+    assert(std::strcmp(s_state.notice, "Wi-Fi disconnected") == 0);
+    visit(Action::Back, View::Groups);
+    visit(actions[0], View::Groups);
+    visit(actions[3], View::List);
+    assert(selected_extension()->id == "offline" && packs::catalog_reads == 2);
+    visit(Action::Back, View::Groups);
+    visit(Action::Back, View::Sections);
+    assert(lines[0] == "> Language packs");
+    packs::supported = false;
+    visit(actions[1], View::Sections);
+    visit(actions[3], View::Groups);
+    visit(actions[1], View::Groups);
+    visit(actions[3], View::Theme);
+    assert(lines[0] == "No compatible themes" && !visible[1] && !visible[2]);
+    visit(Action::Back, View::Groups);
+    assert(lines[1] == "> Uninstalled");
+    visit(actions[0], View::Groups);
+    visit(actions[3], View::Theme);
     assert(!visible[5] && visible[0] && visible[1] && visible[2] && actions[2] == Action::ExtensionsTheme);
-    assert(handle_extensions_action(actions[0]));
-    assert(!skin::writes);
-    assert(handle_extensions_action(Action::ExtensionsTheme));
+    visit(actions[0], View::Groups);
+    assert(!skin::writes && lines[0] == "> Installed");
+    visit(actions[3], View::Theme);
     assert(handle_extensions_action(Action::ExtensionsRefresh));
     assert(handle_extensions_action(actions[1]));
     render_extensions();
@@ -233,9 +336,10 @@ int main()
     render_extensions();
     assert(!skin::next_alternate() && lines[1] == "Next boot  Term List" && skin::layout_writes == 2);
     assert(handle_extensions_action(actions[1]));
-    assert(!skin::saved && handle_extensions_action(Action::Back));
-    configure_extensions_actions();
-    assert(visible[5] && skin::writes == 3);
+    assert(!skin::saved && skin::writes == 3);
+    visit(Action::Back, View::Groups);
+    visit(Action::Back, View::Sections);
+    assert(!visible[5] && lines[1] == "> Theme" && packs::catalog_reads == 2);
 
     int open, stale;
     auto& state = color::s_runtime;
@@ -274,9 +378,9 @@ int main()
     assert(!skin::saved && skin::writes == 6);
     skin::reviewing = true;
     skin::sample = skin::ThemePreview{"trailmate.term 1.0.0 List", "Default", "2/2 ridge.night 1.0.0", 1, 4, 61, false, false, true, true};
-    assert(handle_extensions_action(Action::ExtensionsTheme));
-    configure_extensions_actions();
-    render_extensions();
+    visit(actions[3], View::Groups);
+    visit(actions[3], View::Theme);
+    assert(skin::sample.scope == skin::ThemeScope::Installed);
     assert(visible[3] && visible[4] && skin::last_direction == 0);
     assert(lines[4] == "2/2 ridge.night 1.0.0");
 #if TRAIL_MATE_PHONE_UI
@@ -284,6 +388,7 @@ int main()
 #endif
     assert(handle_extensions_action(actions[3]) && skin::last_direction == 1);
     assert(handle_extensions_action(actions[4]) && skin::last_direction == -1);
+    assert(skin::sample.scope == skin::ThemeScope::Installed);
     skin::sample.selected = true;
     render_extensions();
 #if TRAIL_MATE_PHONE_UI
@@ -320,21 +425,30 @@ int main()
     assert(skin::sample.confirming && !state.uninstall_btn);
     color::on_theme_apply(state.primary_action_btn);
     assert(skin::catalog_writes == 2 && skin::sample.offered && !state.uninstall_btn);
-    configure_extensions_actions();
+    visit(Action::Back, View::Groups);
+    visit(actions[1], View::Groups);
+    visit(actions[3], View::Theme);
+    assert(skin::sample.scope == skin::ThemeScope::Uninstalled);
     assert(!visible[2] && !visible[5]);
     assert(handle_extensions_action(actions[1]));
     configure_extensions_actions();
     assert(!visible[3] && !visible[4] && !visible[5] && skin::sample.confirming);
     assert(handle_extensions_action(actions[0]) && !skin::sample.confirming);
+    assert(skin::last_direction == 2 && skin::sample.scope == skin::ThemeScope::Uninstalled);
     assert(handle_extensions_action(actions[1]) && handle_extensions_action(actions[1]));
     configure_extensions_actions();
     assert(visible[5] && visible[2] && skin::catalog_writes == 3);
+    assert(s_extensions_page_state.installed && skin::sample.scope == skin::ThemeScope::Installed);
     skin::sample.locked = true;
     configure_extensions_actions();
     assert(!visible[5] && handle_extensions_action(Action::ExtensionsRemove) && !skin::sample.confirming);
     skin::sample.locked = false;
     assert(handle_extensions_action(actions[5]) && handle_extensions_action(actions[1]));
     assert(skin::catalog_writes == 4 && skin::sample.offered);
+    visit(Action::Back, View::Groups);
+    assert(lines[1] == "> Uninstalled" && skin::sample.scope == skin::ThemeScope::Uninstalled);
+    visit(Action::Back, View::Sections);
+    assert(lines[1] == "> Theme");
     skin::reviewing = false;
     color::show_theme(nullptr);
     assert(color::next == "下次启动：标准");

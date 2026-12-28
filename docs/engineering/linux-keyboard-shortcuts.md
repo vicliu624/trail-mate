@@ -24,7 +24,7 @@ shortcuts remain owned by the existing shared pages.
 | Calculator | s/c/t; Shift+S/C/T; l/G; I | Trigonometry; inverse trigonometry; logarithms; reciprocal |
 | Calculator | F/M; P/A; Q/R | Second functions/angle mode; pi/previous answer; square/root |
 | Help | Up/Down or W/S; H or Esc | Scroll; close and restore previous focus |
-| Extensions | M / m | Open or close the page menu; Esc also closes it |
+| Extensions → Theme → release | M / m | Open or close theme actions. Esc also closes the menu. |
 | Extensions | T / t | Open Make TMAP directly, including while the menu is open |
 | Map | WASD / arrows | Pan |
 | Map | Q/E, C | Zoom out/in, center on current position |
@@ -47,7 +47,7 @@ joins before page exit. Unknown sample rate stays unqualified. IQ values are
 diagnostics, not protocol evidence. The 320x170 view uses a bounded scrolling
 region so long errors cannot cover the footer; `S` returns to probing.
 
-Extensions exposes Make TMAP directly in its bottom action bar. Help can be
+Extensions exposes Make TMAP directly on its first screen. Help can be
 opened from the creator outside text editors, without losing the entered plan.
 
 For host review, the CM0 executable accepts `--open-app ID --page-help` together

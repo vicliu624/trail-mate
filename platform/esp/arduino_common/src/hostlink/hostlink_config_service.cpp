@@ -17,6 +17,8 @@
 
 #if defined(TRAIL_MATE_ESP_BOARD_TAB5)
 #include "platform/esp/idf_common/tab5_rtc_runtime.h"
+#elif defined(ARDUINO_T_LORA_PAGER)
+#include "platform/esp/boards/board_runtime.h"
 #endif
 
 #include <cstring>
@@ -298,6 +300,9 @@ bool set_time_epoch(uint64_t epoch_seconds)
     if (epoch_seconds > UINT32_MAX) return false;
 #if defined(TRAIL_MATE_ESP_BOARD_TAB5)
     return platform::esp::idf_common::tab5_rtc_runtime::apply_system_time_and_sync_rtc(
+        static_cast<time_t>(epoch_seconds), "hostlink", sys::EpochSource::Host);
+#elif defined(ARDUINO_T_LORA_PAGER)
+    return platform::esp::boards::applySystemTimeAndSyncBoardRtc(
         static_cast<time_t>(epoch_seconds), "hostlink", sys::EpochSource::Host);
 #else
     timeval tv;

@@ -17,7 +17,7 @@ specs = {
     'linux_manual': ('platform/linux/common/src/platform/ui/time_runtime.cpp', ['bool set_utc_time(']),
     'app': ('platform/esp/arduino_common/src/app_context_time_sync.cpp', ['bool AppContext::syncCurrentEpochSeconds(']),
     'host': ('platform/esp/arduino_common/src/hostlink/hostlink_config_service.cpp', ['bool set_time_epoch(']),
-    'pager': ('boards/tlora_pager/src/tlora_pager_board.cpp', ['bool TLoRaPagerBoard::syncTimeFromGPS(']),
+    'pager': ('boards/tlora_pager/src/tlora_pager_board.cpp', ['void persistObservedUtc(', 'bool TLoRaPagerBoard::syncTimeFromGPS(']),
     'tdeck': ('boards/tdeck/src/tdeck_board.cpp', ['bool TDeckBoard::syncTimeFromGPS(']),
     'tdeck_pro': ('boards/tdeck_pro/src/tdeck_pro_board.cpp', ['bool TDeckProBoard::syncTimeFromGPS(']),
     'wio': ('platform/esp/wio_tracker_l2/src/wio_tracker_l2_board.cpp', ['bool WioTrackerL2Board::syncTimeFromGPS(']),

@@ -497,7 +497,19 @@ void refreshTimeLabel()
     }
 
     char time_str[16];
-    if (formatMenuTime(time_str, sizeof(time_str)))
+    const bool valid = formatMenuTime(time_str, sizeof(time_str));
+#if defined(ARDUINO_T_LORA_PAGER) && defined(ESP_PLATFORM)
+    if (s_runtime.time_timer)
+    {
+        // A GNSS or network fix can arrive just after the menu opens. Use
+        // the existing timer and return to minute updates after the fix.
+        const auto now = std::time(nullptr);
+        const uint32_t seconds = valid && now > 0 ? 60U - static_cast<uint32_t>(now % 60) : 1U;
+        lv_timer_set_period(s_runtime.time_timer, seconds * 1000U);
+        lv_timer_reset(s_runtime.time_timer);
+    }
+#endif
+    if (valid)
     {
         static char last_time_str[16] = "";
         if (strcmp(time_str, last_time_str) != 0 || !strcmp(lv_label_get_text(s_runtime.time_label), "--:--"))
@@ -517,7 +529,10 @@ void refreshTimeLabel()
     }
     else
     {
-        lv_label_set_text(s_runtime.time_label, "--:--");
+#if defined(ARDUINO_T_LORA_PAGER) && defined(ESP_PLATFORM)
+        if (std::strcmp(lv_label_get_text(s_runtime.time_label), "--:--") != 0)
+#endif
+            lv_label_set_text(s_runtime.time_label, "--:--");
     }
 
     updateWatchFaceTime();

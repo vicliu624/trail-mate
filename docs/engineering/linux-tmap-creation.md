@@ -1,9 +1,9 @@
 # On-device TMAP creation
 
-CM0 and Cardputer Zero expose **Extensions → Make TMAP** directly in the bottom
-action bar, without opening Menu. It also opens directly with **T** while on
-Extensions; the button displays
-**T Make TMAP** and H Help lists the shortcut. Text editors keep literal T input.
+CM0 and Cardputer Zero show **Make TMAP** alongside **Language packs** and
+**Theme** on the first Extensions screen. It opens the wizard directly.
+Press **T** in Extensions for the same action. **H Help** lists the shortcut.
+Text editors keep literal T input.
 The shared LVGL wizard uses five pages: global administrative area, map content,
 save name, review, and progress/result. This follows Center's area-first authoring
 flow. Administrative search is the default; Coordinates switches to explicit

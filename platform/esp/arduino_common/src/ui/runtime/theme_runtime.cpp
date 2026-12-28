@@ -6,6 +6,9 @@
 #endif
 #include "ui/theme/draw_bindings.h"
 #include "ui/theme/images.h"
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "ui/theme/pager_directory.h"
+#endif
 #include "ui/theme/selection.h"
 #if __has_include("src/misc/cache/instance/lv_image_cache.h")
 #include "src/draw/lv_image_decoder_private.h"
@@ -446,7 +449,7 @@ struct Review
     ThemePreview text;
     Digest chosen;
     bool authored = false;
-    unsigned row = 0;
+    uint8_t row = 0, count = 0;
     uint32_t session = 0;
 };
 static_assert(sizeof(Review) <= 152, "Keep the review state within its original budget");
@@ -490,12 +493,19 @@ bool preview_stale()
 #endif
 }
 
-void browse(int direction)
+void browse(int direction, ThemeScope scope)
 {
 #if TM_SIGNED_LIBRARY
-    const auto old_row = review.row;
-    review = {};
+    if (scope == ThemeScope::Current) scope = review.text.scope;
+    const bool turn = (direction == 1 || direction == -1) && review.count;
+    const unsigned row = turn ? (review.row + review.count + direction) % review.count : 0;
+    // A release can change ordinal on installation. Keep its reference
+    // in place until the lookup finishes, without a second digest buffer.
+    const auto* wanted = direction == 2 && review.count ? &review.chosen : nullptr;
+    review.count = 0;
     auto& text = review.text;
+    text = {};
+    text.scope = scope;
     std::strcpy(text.active, "Default");
     std::strcpy(text.next, "Default");
     if (external())
@@ -522,31 +532,32 @@ void browse(int direction)
         std::snprintf(out, sizeof(out), "%02x%02x%02x%02x", a[0], a[1], a[2], a[3]);
     };
     char tag[9];
-    if (s->state.mode && s->find(&s->state.current, 0, true))
+    // Keep the pending choice visible even when browsing the other group.
+    // Only a matching group may use that lookup as its first page.
+    const auto pending_scope = scope == ThemeScope::Uninstalled ? ThemeScope::Installed : scope;
+    const bool has_pending = s->state.mode && s->find(&s->state.current, 0, true, nullptr, pending_scope);
+    if (has_pending)
     {
         short_tag(s->selected, tag);
         format_choice(text.next, s->selected.id, std::strlen(s->selected.id), s->selected.version, std::strlen(s->selected.version), tag, variant_label(library::word(s->selected.minor) != 0, s->state.mode == 2));
     }
-    else if (io.busy() || !s->find(nullptr, 0, true))
+    const bool use_pending = !direction && has_pending && scope != ThemeScope::Uninstalled;
+    if (!use_pending && (io.busy() || !s->find(wanted, row, true, nullptr, scope)))
     {
         if (io.busy() || !io.current())
         {
             std::strcpy(text.release, "SD unavailable");
             return;
         }
-        // Allow an explicit reset when the selected release disappeared.
-        text.selected = s->state.mode != 0;
+        // A deliberately empty group must never become a reset action.
+        text.selected = scope == ThemeScope::All && s->state.mode && !has_pending && !s->count;
         if (text.selected) std::strcpy(text.next, "Theme unavailable");
         std::snprintf(text.release, sizeof(text.release), "No compatible themes");
         return;
     }
-    if (direction)
-    {
-        unsigned index = direction == 2 ? old_row : (old_row + s->count + (direction > 0 ? 1 : -1)) % s->count;
-        if (!s->find(nullptr, index, true)) return;
-    }
-    review.row = s->position;
     if (!s->selected.reference(review.chosen)) return;
+    review.row = s->position;
+    review.count = s->count;
     text.multiple = s->count > 1;
     text.selected = library::same(s->state.current, review.chosen);
     text.offered = s->selected.offered();
@@ -574,8 +585,77 @@ void browse(int direction)
     text.routes = trial.count;
 #else
     (void)direction;
+    (void)scope;
 #endif
 }
+
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "pager_theme_sample.inc"
+
+bool read_theme_directory(ThemeScope scope, PagerThemeDirectory& directory, bool restore_focus)
+{
+#if TM_SIGNED_LIBRARY
+    directory.scope = scope;
+    directory.count = 0;
+    directory.focus = 0;
+    directory.available = false;
+    ThemeIO io;
+    directory.session = io.current() ? io.session() : 0;
+    std::unique_ptr<library::Session> session(new (std::nothrow) library::Session(io));
+    if (!io.current() || !session || !session->recover()) return true;
+    session->directory = &directory;
+    // One receipt scan per directory. Only opening a row verifies its
+    // complete layout and assets. The group must not change the boot pin.
+    if (!session->find(nullptr, 0, true, nullptr, scope))
+    {
+        directory.available = !directory.count && !io.busy() && io.current();
+        directory.count = 0;
+        return true;
+    }
+    directory.available = true;
+    for (unsigned i = 0; i < directory.count; ++i)
+    {
+        const auto& row = directory.rows[i];
+        if (restore_focus && review.count && !std::memcmp(row.reference, review.chosen.bytes, sizeof(row.reference)))
+        {
+            directory.focus = i;
+            break;
+        }
+        if (row.selected) directory.focus = i;
+    }
+    return true;
+#else
+    (void)scope;
+    (void)directory;
+    (void)restore_focus;
+    return false;
+#endif
+}
+
+bool theme_directory_stale(const PagerThemeDirectory& directory)
+{
+    const auto session = media::sd::sd_media_session();
+    return directory.session != (media::current(session) ? session : 0);
+}
+
+bool review_theme_release(const PagerThemeDirectory& directory, unsigned index)
+{
+#if TM_SIGNED_LIBRARY
+    if (!directory.available || index >= directory.count || theme_directory_stale(directory)) return false;
+    // Direction 2 resolves the reviewed digest again even if the catalog
+    // has been reordered. A lost row must never open its replacement.
+    const auto& row = directory.rows[index];
+    std::memcpy(review.chosen.bytes, row.reference, sizeof(row.reference));
+    review.count = directory.count;
+    browse(2, directory.scope);
+    return review.count && review.session == directory.session;
+#else
+    (void)directory;
+    (void)index;
+    return false;
+#endif
+}
+#endif
 
 const char* layout_label()
 {
@@ -622,7 +702,7 @@ const char* manage()
         ThemeIO io;
         const bool saved = io.current() && review.session == io.session() &&
                            library::set_installed(io, review.chosen, install);
-        browse(2);
+        browse(2, saved ? (install ? ThemeScope::Installed : ThemeScope::Uninstalled) : ThemeScope::Current);
         if (saved) return install ? "Installed" : "Available to install";
     }
 #endif

@@ -40,16 +40,34 @@ void extension_cases()
         assert(page.route == expected);
         parity::frame(route, name);
     };
-    visit(Action::ExtensionsRefresh, View::List, "MonoExtensions", "catalog");
+    visit(Action::ExtensionsDetails, View::Groups, "MonoExtensions", "language-groups");
+    assert(handle_extensions_action(Action::ExtensionsNext));
+    visit(Action::ExtensionsDetails, View::List, "MonoExtensions", "catalog");
+    assert(!page.installed && selected_extension() && !selected_extension()->installed);
     visit(Action::ExtensionsDetails, View::Detail, "MonoExtensions", "package");
     visit(Action::ExtensionsApply, View::ConfirmInstall, "ConfirmInstall", "install");
     assert(handle_extensions_action(Action::ExtensionsCancel));
+    assert(handle_extensions_action(Action::Back));
+    assert(handle_extensions_action(Action::Back));
+    assert(page.route == View::Groups && !page.installed);
+    // The simulator has no durable package storage. Mark one of its fixture
+    // records installed to exercise the real Installed -> Remove path.
+    page.packages.back().installed = true;
+    assert(handle_extensions_action(Action::ExtensionsPrevious));
+    visit(Action::ExtensionsDetails, View::List, "MonoExtensions", "installed-packs");
+    assert(selected_extension() && selected_extension()->installed);
+    assert(handle_extensions_action(Action::ExtensionsDetails));
     visit(Action::ExtensionsRemove, View::ConfirmRemove, "ConfirmRemove", "remove");
     assert(handle_extensions_action(Action::ExtensionsCancel));
     assert(handle_extensions_action(Action::Back));
-    visit(Action::ExtensionsTheme, View::Theme, "MonoExtensions", "actual-identity");
+    assert(handle_extensions_action(Action::Back));
+    assert(handle_extensions_action(Action::Back));
+    assert(page.route == View::Sections && !page.theme);
+    assert(handle_extensions_action(Action::ExtensionsNext));
+    visit(Action::ExtensionsDetails, View::Groups, "MonoExtensions", "theme-groups");
+    visit(Action::ExtensionsDetails, View::Theme, "MonoExtensions", "actual-identity");
     comparing = true;
-    controlled = {"Default", "Default", "author.mirror 1.0.0"};
+    controlled = ThemePreview{"Default", "Default", "author.mirror 1.0.0"};
     controlled.valid = true;
 #ifdef TRAIL_MATE_TDECK_PRO_A7682E
     controlled.routes = 45;

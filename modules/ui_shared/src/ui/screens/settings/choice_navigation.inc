@@ -139,7 +139,7 @@ static void configure_choices(lv_obj_t* list, lv_obj_t* back, ::ui::skin::Layout
         style::apply_label_primary(header);
         lv_obj_set_width(header, LV_PCT(100));
         lv_obj_set_style_text_align(header, LV_TEXT_ALIGN_CENTER, 0);
-        const char* name = ::ui::i18n::tr(s_option_clicks[0].item->label);
+        const char* name = ::ui::i18n::tr(dynamic_options().option_clicks[0].item->label);
         ::ui::i18n::set_label_text_raw(header, name);
         for (size_t i = 0; i < s_option_click_count; ++i)
         {
@@ -180,7 +180,7 @@ static void configure_choices(lv_obj_t* list, lv_obj_t* back, ::ui::skin::Layout
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
         // Only explicitly selected Wi-Fi tiles start the signal on its own
         // line. Keep the suffix intact even if the SSID contains parentheses.
-        const auto* item = s_option_clicks[i].item;
+        const auto* item = dynamic_options().option_clicks[i].item;
         if (plan.width == 3 && item_id(*item) == settings::ui::SettingId::WifiNetwork)
         {
             const auto* text = item->options[i].label;

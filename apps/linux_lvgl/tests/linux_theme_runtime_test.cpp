@@ -50,25 +50,47 @@ int main(int argc, char** argv)
             initialize(true);
             browse(0);
             const auto* view = preview();
-            assert(view->valid && view->multiple);
+            assert(view->valid && view->multiple && view->scope == ThemeScope::All);
             if (boot == 0)
             {
                 assert(view->offered);
+                browse(0, ThemeScope::Installed);
+                assert(!view->valid && !view->selected && !view->multiple && !view->removable());
+                browse(0, ThemeScope::Uninstalled);
+                assert(view->valid && view->multiple && view->offered);
+                const std::string first = view->release;
                 manage();
                 assert(view->confirming);
                 browse(1);
-                assert(!view->confirming && view->offered);
+                assert(!view->confirming && view->offered && view->scope == ThemeScope::Uninstalled);
                 browse(-1);
+                assert(view->release == first);
+                manage();
+                browse(2);
+                assert(view->release == first && !view->confirming && view->scope == ThemeScope::Uninstalled);
                 manage();
                 manage();
-                assert(view->removable());
+                assert(view->removable() && view->scope == ThemeScope::Installed && !view->multiple);
+                assert(std::string(view->release) == "1/1" + first.substr(first.find(' ')));
                 toggle_layout();
                 assert(view->selected && next_alternate() && !alternate());
                 assert(!active_console() && layout(Route::Dashboard).native());
+                // An empty group has no restore-default action, even with
+                // an installed theme pending for the next boot.
+                fs::rename(target / "available", target / "paused");
+                browse(0, ThemeScope::Uninstalled);
+                assert(!view->valid && !view->selected && !std::strcmp(selection_label(), "Recheck"));
+                toggle();
+                assert(!view->valid && view->scope == ThemeScope::Uninstalled && next_alternate());
+                fs::rename(target / "paused", target / "available");
             }
             else if (boot == 1)
             {
                 assert(view->selected && view->locked && alternate() && active_console());
+                browse(0, ThemeScope::Uninstalled);
+                assert(view->valid && view->offered && !view->selected && !view->removable());
+                browse(0, ThemeScope::Installed);
+                assert(view->selected && view->locked && !view->multiple);
                 lv_init();
                 auto* display = lv_display_create(320, 170);
                 auto* image = lv_image_create(lv_screen_active());
@@ -86,10 +108,15 @@ int main(int argc, char** argv)
             else
             {
                 assert(view->removable() && !alternate() && !active_console());
+                browse(0, ThemeScope::Installed);
+                const std::string installed = view->release;
                 manage();
                 assert(view->confirming);
                 manage();
                 assert(view->offered && !view->confirming);
+                assert(view->scope == ThemeScope::Uninstalled && view->multiple);
+                const std::string available = view->release;
+                assert(available.substr(available.find(' ')) == installed.substr(installed.find(' ')));
             }
             std::_Exit(0);
         }

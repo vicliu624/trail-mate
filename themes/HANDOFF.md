@@ -8,7 +8,7 @@ Base `d03cb1cf`. This branch includes the UI decoupling work, offline theme runt
 - For paired builds, verify the FFat factory theme first. A missing, incompatible or damaged SD theme must leave a usable factory UI. Invalid factory data must lead to firmware text recovery. Ordinary builds remain available. Never format an existing user volume.
 - Compare the launcher, map controls, chat, settings, Extensions and paper screens in the [host gallery](index.html). Check actual replacement artwork across 39 icons and the logo, Term List and Grid, touch and keyboard navigation, and binary ink on Pro. The gallery contains captured examples. Re-render modified sources for visual acceptance.
 - Filter by exact profile, compatible contract, signature and limits **before** counting, previewing or navigating in Extensions. With nine Term variants on one card, each simulated profile sees one. Add a T-Deck-only theme and only T-Deck should see two. Keep Pager radios, Pro models and P4 displays distinct. Physical Watch S3 has no SD menu.
-- Install and update without changing the active release. Check **Extensions → Menu → Theme**, Previous/Next, explicit selection, restart, List/Grid, rollback, card loss and restoration of Default. Pro uses **Theme → Apply**.
+- Install and update without changing the active release. Check **Extensions → Theme → Uninstalled**, installation, **Installed**, Previous/Next, explicit selection, restart, List/Grid, rollback, card loss and restoration of Default. Pro uses **Theme → Installed → Apply**.
 
 ## Author contract and reproduction
 
