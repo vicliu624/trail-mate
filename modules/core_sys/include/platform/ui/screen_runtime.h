@@ -10,6 +10,7 @@ enum class ResumeMethod : std::uint8_t
 {
     SpaceKey,
     SwipeUp,
+    AuxOrUser,
 };
 
 struct Hooks

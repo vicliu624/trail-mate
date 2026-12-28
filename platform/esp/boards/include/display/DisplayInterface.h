@@ -32,7 +32,13 @@ struct DispTransferConfig_t
 {
     bool rgb565_msb_first;
 
-    constexpr DispTransferConfig_t(bool msb = false) : rgb565_msb_first(msb) {}
+    // Optional panel timings indexed by bits 5-6 of a delayed command's length.
+    const uint16_t (*init_delays_ms)[4];
+
+    constexpr DispTransferConfig_t(bool msb = false, const uint16_t (*delays)[4] = nullptr)
+        : rgb565_msb_first(msb), init_delays_ms(delays)
+    {
+    }
 };
 
 typedef enum RotaryDir

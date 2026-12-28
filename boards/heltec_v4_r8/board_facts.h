@@ -16,6 +16,7 @@ struct HeltecV4R8BoardFacts
     const char* display_driver = "st7789";
     bool buttons_present = true;
     int user_button_pin = 0;
+    int aux_button_pin = 46;
     bool touch_present = true;
     const char* touch_controller = "chsc6x";
     bool lora_present = true;

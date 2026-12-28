@@ -10,6 +10,7 @@
 #pragma once
 
 #include "boards/heltec_v4_r8/heltec_v4_r8_board.h"
+#include "boards/heltec_v4_r8/button_bindings.h"
 #include "platform/esp/boards/board_runtime.h"
 #include "ui/LV_Helper.h"
 
@@ -39,6 +40,7 @@ inline void initializeDisplay()
 {
     beginLvglHelper(static_cast<LilyGo_Display&>(
         ::boards::heltec_v4_r8::HeltecV4R8Board::instance()));
+    ::boards::heltec_v4_r8::install_button_bindings();
 }
 
 inline bool initializeStorage()

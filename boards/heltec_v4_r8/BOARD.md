@@ -8,7 +8,9 @@ This record describes hardware facts only.
 - display size: 240 x 320
 - display driver: ST7789
 - keyboard present: no
-- buttons present: yes, low-active GPIO0 USER button
+- USER button: GPIO0, active low, also used for EXT0 deep sleep wake
+- auxiliary button: GPIO46, active high
+- RST and POWER are hardware controls, separate from the two firmware inputs
 - touch present: yes
 - touch controller: CHSC6X
 - trackball present: no

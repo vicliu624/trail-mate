@@ -67,11 +67,9 @@ class HeltecV4R8Board final : public BoardBase,
     DisplayTransferResult transferPixels(uint16_t x1, uint16_t y1,
                                          uint16_t x2, uint16_t y2,
                                          uint16_t* color) override;
-    bool pushColorsResult(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
-                          uint16_t* color) override;
+    using LilyGo_Display::pushColorsResult;
     uint16_t width() override;
     uint16_t height() override;
-    bool useDMA() override;
 
     bool isRadioOnline() const override;
     int transmitRadio(const uint8_t* data, size_t len) override;
@@ -106,16 +104,12 @@ class HeltecV4R8Board final : public BoardBase,
 
     uint32_t devices_probe_ = 0;
     uint8_t brightness_ = 8;
-    uint8_t rotation_ = 0;
     bool display_ready_ = false;
     bool radio_ready_ = false;
     bool gps_ready_ = false;
     bool touch_ready_ = false;
     bool buzzer_ready_ = false;
     uint8_t message_tone_volume_ = 45;
-    bool power_button_candidate_pressed_ = false;
-    bool power_button_stable_pressed_ = false;
-    uint32_t power_button_candidate_since_ms_ = 0;
     gps::GpsReceiverInitConfig gps_init_config_{};
     gps::GpsReceiverProtocol gps_receiver_protocol_ = gps::GpsReceiverProtocol::Unknown;
     GPS gps_{};

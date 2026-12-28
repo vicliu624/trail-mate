@@ -374,6 +374,8 @@ ResumeMethod resume_method()
 {
 #if defined(ARDUINO_WIO_TRACKER_L2)
     return ResumeMethod::SwipeUp;
+#elif defined(ARDUINO_HELTEC_V4_R8)
+    return ResumeMethod::AuxOrUser;
 #else
     return ResumeMethod::SpaceKey;
 #endif

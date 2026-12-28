@@ -60,6 +60,10 @@ void set_label_texts(int unread)
                 "Swipe up to resume");
             break;
 
+        case ::platform::ui::screen::ResumeMethod::AuxOrUser:
+            ::ui::i18n::set_label_text(s_hint_label, "Press AUX or USER to resume");
+            break;
+
         case ::platform::ui::screen::ResumeMethod::SpaceKey:
         default:
             ::ui::i18n::set_label_text(

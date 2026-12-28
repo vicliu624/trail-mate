@@ -631,42 +631,35 @@ bool format_current_gps_map_title(char* out, size_t out_len)
 
 void update_map_top_bar_title()
 {
-    auto set_title = [](const char* title, bool scroll_overflow)
+    char title[64]{};
+    const bool coordinates = !s_location_request && s_projection == Projection::Map &&
+                             format_current_gps_map_title(title, sizeof(title));
+    auto* label = s_top_bar.title_label;
+    const auto mode = coordinates ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT;
+    if (label && lv_obj_is_valid(label) && lv_label_get_long_mode(label) != mode)
     {
-        ::ui::widgets::top_bar_set_title(s_top_bar, title);
-        if (!s_top_bar.title_label || !lv_obj_is_valid(s_top_bar.title_label))
-        {
-            return;
-        }
-
-        lv_label_set_long_mode(
-            s_top_bar.title_label,
-            scroll_overflow ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
-        lv_obj_set_style_anim_duration(
-            s_top_bar.title_label,
-            scroll_overflow ? 12000U : 0U,
-            0);
-    };
+        lv_label_set_long_mode(label, mode);
+        lv_obj_set_style_anim_duration(label, coordinates ? 12000U : 0U, 0);
+    }
 
     if (s_location_request)
     {
-        set_title(::ui::i18n::tr("Choose on map"), false);
+        ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("Choose on map"));
         return;
     }
     if (s_projection != Projection::Map)
     {
-        set_title(::ui::i18n::tr("GPS"), false);
+        ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("GPS"));
         return;
     }
 
-    char title[64]{};
-    if (format_current_gps_map_title(title, sizeof(title)))
+    if (coordinates)
     {
-        set_title(title, true);
+        ::ui::widgets::top_bar_set_title(s_top_bar, title);
         return;
     }
 
-    set_title(::ui::i18n::tr("Map"), false);
+    ::ui::widgets::top_bar_set_title(s_top_bar, ::ui::i18n::tr("Map"));
 }
 
 void set_map_notice(const char* text, uint32_t duration_ms)

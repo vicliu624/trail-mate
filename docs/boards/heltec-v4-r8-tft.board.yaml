@@ -36,8 +36,10 @@ facts:
     touch_scl_pin: 18
     touch_interrupt_pin: null
     touch_reset_pin: null
-    power_button_pin: 0
-    power_button_active_level: "low"
+    user_button_pin: 0
+    user_button_active_level: "low"
+    aux_button_pin: 46
+    aux_button_active_level: "high"
     encoder: false
     trackball: false
 

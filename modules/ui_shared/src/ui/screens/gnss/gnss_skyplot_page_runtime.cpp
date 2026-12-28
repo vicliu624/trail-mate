@@ -562,16 +562,15 @@ SkyPlotLayout resolve_layout(lv_coord_t parent_w, lv_coord_t parent_h, lv_coord_
         layout.status_panel_x = margin;
         layout.status_panel_y = layout.sky_panel_y;
         layout.status_panel_w = layout.sky_panel_w;
-        layout.top_bar_title_font = layout.legend_font;
         return layout;
     }
 
-    const bool compact_layout = (parent_w > 0 && parent_w <= kCompactMaxWidth);
-    if (::ui::page_profile::is_dense() && compact_layout)
+    if (::ui::page_profile::is_dense() && parent_w > 0 && parent_w <= kCompactMaxWidth)
     {
         return make_dense_compact_layout(parent_w, parent_h, top_bar_h);
     }
 
+    const bool compact_layout = (parent_w > 0 && parent_w <= kCompactMaxWidth);
     return make_classic_layout(compact_layout, parent_w, parent_h);
 }
 
@@ -1099,8 +1098,7 @@ void apply_topbar_summary(const GnssStatus& st)
                                                                   : data_rgb(kColorOk, &Palette::accent);
 
     char buf[128];
-    const bool short_screen = s_layout.compact_layout &&
-                              (s_layout.screen_h <= 200 || s_layout.screen_h > s_layout.screen_w);
+    const bool short_screen = s_layout.compact_layout && s_layout.screen_h <= 200;
     snprintf(buf,
              sizeof(buf),
              short_screen ? "#%06lX S:%d/%d# #%06lX H:%.1f# #%06lX %s#"

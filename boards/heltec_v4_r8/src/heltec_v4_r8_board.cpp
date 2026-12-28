@@ -8,8 +8,8 @@
  */
 
 #include "boards/heltec_v4_r8/heltec_v4_r8_board.h"
+#include "boards/heltec_v4_r8/buttons.h"
 
-#include "display/drivers/ST7789TDeck.h"
 #include "platform/esp/boards/board_runtime.h"
 #include "platform/esp/arduino_common/power/battery_adc.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
@@ -40,7 +40,6 @@ constexpr uint32_t kSharedSpiSdHz = 10000000U;
 constexpr uint32_t kSharedSpiBusOwnerId = 0x56345238U;
 constexpr uint32_t kSharedSpiRadioWaitMs = 250U;
 constexpr uint32_t kTouchI2cFrequencyHz = 400000U;
-constexpr uint32_t kPowerButtonDebounceMs = 30U;
 constexpr uint8_t kTouchI2cAddress = 0x2EU;
 constexpr uint8_t kTouchFrameSize = 16U;
 constexpr uint8_t kBuzzerLedcChannel = 0U;
@@ -125,6 +124,19 @@ uint16_t scaleTouchAxis(uint16_t value, uint16_t lower, uint16_t upper,
     return static_cast<uint16_t>(
         (numerator + denominator / 2U) / denominator);
 }
+
+// V4 R8 MADCTL settings for 0, 90, 180 and 270 degrees, with no panel offsets.
+constexpr DispRotationConfig_t kPanelRotations[] =
+{
+    {0x00, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0},
+    {0x60, SCREEN_HEIGHT, SCREEN_WIDTH, 0, 0},
+    {0xC0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0},
+    {0xA0, SCREEN_HEIGHT, SCREEN_WIDTH, 0, 0},
+};
+
+// Display on, sleep in, software reset and sleep out, respectively.
+constexpr uint16_t kPanelDelaysMs[] = {120U, 10U, 200U, 300U};
+constexpr DispTransferConfig_t kPanelTransfer{true, &kPanelDelaysMs};
 
 const CommandTable_t kHeltecV4R8DisplayInit[] = {
     {0x10, {0}, 0xA0},
@@ -220,9 +232,7 @@ HeltecV4R8Board::HeltecV4R8Board()
                            kHeltecV4R8DisplayInit,
                            sizeof(kHeltecV4R8DisplayInit) /
                                sizeof(kHeltecV4R8DisplayInit[0]),
-                           display::drivers::ST7789TDeck::getRotationConfig(
-                               SCREEN_WIDTH, SCREEN_HEIGHT),
-                           display::drivers::ST7789TDeck::getTransferConfig())
+                           kPanelRotations, kPanelTransfer)
 {
 }
 
@@ -237,11 +247,7 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
     (void)disable_hw_init;
     Serial.begin(115200);
 
-    pinMode(POWER_BUTTON_PIN, INPUT_PULLUP);
-    power_button_candidate_pressed_ =
-        digitalRead(POWER_BUTTON_PIN) == POWER_BUTTON_ACTIVE;
-    power_button_stable_pressed_ = power_button_candidate_pressed_;
-    power_button_candidate_since_ms_ = millis();
+    buttons::begin();
 
     pinMode(PIN_VEXT_EN, OUTPUT);
     digitalWrite(PIN_VEXT_EN, !PIN_VEXT_EN_ACTIVE);
@@ -279,7 +285,6 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
     {
         s_display_sd_spi.setFrequency(kDisplaySpiHz);
         LilyGoDispArduinoSPI::setRotation(0);
-        rotation_ = LilyGoDispArduinoSPI::getRotation();
         setBrightness(brightness_);
     }
 
@@ -297,17 +302,6 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
     int radio_rc = RADIOLIB_ERR_UNKNOWN;
     {
         RadioGuard guard(radio_spi_);
-        Serial.printf(
-            "[RADIO][INIT] spi_host=VSPI sck=%d miso=%d mosi=%d cs=%d "
-            "rst=%d busy=%d dio1=%d guard=%d\n",
-            LORA_SCK,
-            LORA_MISO,
-            LORA_MOSI,
-            LORA_CS,
-            LORA_RST,
-            LORA_BUSY,
-            LORA_IRQ,
-            guard.locked() ? 1 : 0);
         if (!guard.locked())
         {
             Serial.println("[RADIO][INIT] failed reason=spi_lock");
@@ -353,37 +347,17 @@ void HeltecV4R8Board::wakeUp()
 
 void HeltecV4R8Board::handlePowerButton()
 {
-    const uint32_t now_ms = millis();
-    const bool pressed = digitalRead(POWER_BUTTON_PIN) == POWER_BUTTON_ACTIVE;
-    if (pressed != power_button_candidate_pressed_)
+    buttons::poll([]() -> bool
     {
-        power_button_candidate_pressed_ = pressed;
-        power_button_candidate_since_ms_ = now_ms;
-        return;
-    }
-
-    if (pressed == power_button_stable_pressed_ ||
-        static_cast<uint32_t>(now_ms - power_button_candidate_since_ms_) <
-            kPowerButtonDebounceMs)
-    {
-        return;
-    }
-
-    power_button_stable_pressed_ = pressed;
-    if (!pressed)
-    {
-        return;
-    }
-
-    if (::platform::ui::screen::is_sleeping() ||
-        ::platform::ui::screen::is_saver_active())
-    {
-        ::platform::ui::screen::request_resume();
-    }
-    else
-    {
+        if (::platform::ui::screen::is_sleeping() ||
+            ::platform::ui::screen::is_saver_active())
+        {
+            ::platform::ui::screen::request_resume();
+            return true;
+        }
         ::platform::ui::screen::record_activity();
-    }
+        return false;
+    });
 }
 
 void HeltecV4R8Board::softwareShutdown()
@@ -402,9 +376,9 @@ void HeltecV4R8Board::softwareShutdown()
     }
 
     setBrightness(0);
-    pinMode(POWER_BUTTON_PIN, INPUT_PULLUP);
+    pinMode(USER_BUTTON_PIN, INPUT_PULLUP);
     (void)esp_sleep_enable_ext0_wakeup(
-        static_cast<gpio_num_t>(POWER_BUTTON_PIN), 0);
+        static_cast<gpio_num_t>(USER_BUTTON_PIN), USER_BUTTON_ACTIVE);
     esp_deep_sleep_start();
 }
 
@@ -416,6 +390,8 @@ void HeltecV4R8Board::setBrightness(uint8_t level)
         return;
     }
     LilyGoDispArduinoSPI::setBrightness(level);
+    // The V4 R8 backlight uses an active-high enable pin.
+    digitalWrite(DISP_BL, level > 0 ? HIGH : LOW);
 }
 
 uint8_t HeltecV4R8Board::getBrightness()
@@ -469,7 +445,7 @@ uint8_t HeltecV4R8Board::getPoint(int16_t* x, int16_t* y, uint8_t count)
     const uint16_t mapped_x = scaleTouchAxis(raw_x, 14U, 231U, 239U);
     const uint16_t mapped_y = raw_y;
 
-    switch (rotation_ & 0x03U)
+    switch (getRotation() & 0x03U)
     {
     case 1U:
         *x = static_cast<int16_t>(319U - mapped_y);
@@ -549,7 +525,7 @@ bool HeltecV4R8Board::installSD()
 
 bool HeltecV4R8Board::ensureSDReady()
 {
-    sd_ready_ = isCardReady() || installSD();
+    sd_ready_ = SdBoard::ensureSDReady();
     if (sd_ready_)
     {
         devices_probe_ |= HW_SD_ONLINE;
@@ -634,12 +610,11 @@ uint8_t HeltecV4R8Board::getMessageToneVolume() const
 void HeltecV4R8Board::setRotation(uint8_t rotation)
 {
     LilyGoDispArduinoSPI::setRotation(rotation);
-    rotation_ = LilyGoDispArduinoSPI::getRotation();
 }
 
 uint8_t HeltecV4R8Board::getRotation()
 {
-    return rotation_;
+    return LilyGoDispArduinoSPI::getRotation();
 }
 
 void HeltecV4R8Board::pushColors(uint16_t x1, uint16_t y1, uint16_t x2,
@@ -654,13 +629,6 @@ DisplayTransferResult HeltecV4R8Board::transferPixels(
     return LilyGoDispArduinoSPI::transferPixels(x1, y1, x2, y2, color);
 }
 
-bool HeltecV4R8Board::pushColorsResult(uint16_t x1, uint16_t y1,
-                                       uint16_t x2, uint16_t y2,
-                                       uint16_t* color)
-{
-    return LilyGoDispArduinoSPI::pushColorsResult(x1, y1, x2, y2, color);
-}
-
 uint16_t HeltecV4R8Board::width()
 {
     return LilyGoDispArduinoSPI::_width;
@@ -669,11 +637,6 @@ uint16_t HeltecV4R8Board::width()
 uint16_t HeltecV4R8Board::height()
 {
     return LilyGoDispArduinoSPI::_height;
-}
-
-bool HeltecV4R8Board::useDMA()
-{
-    return false;
 }
 
 bool HeltecV4R8Board::isRadioOnline() const

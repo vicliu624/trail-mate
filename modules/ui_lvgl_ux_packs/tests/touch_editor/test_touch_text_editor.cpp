@@ -3,6 +3,7 @@
 #include "ui_lvgl_ux_packs/common/input_layout.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 #include "ui_lvgl_ux_packs/packs/deck_touch_ux_pack.h"
+#include "src/widgets/buttonmatrix/lv_buttonmatrix_private.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -205,6 +206,16 @@ int main()
         lv_area_t bounds{};
         lv_obj_get_coords(keys, &bounds);
         assert(bounds.x1 >= 0 && bounds.x2 < 240 && bounds.y2 == 316);
+        // Check the actual key rectangles after LVGL distributes row widths.
+        const auto* matrix = reinterpret_cast<const lv_buttonmatrix_t*>(keys);
+        const auto* font = lv_obj_get_style_text_font(keys, LV_PART_ITEMS);
+        for (uint32_t id = 0; id < matrix->btn_cnt; ++id)
+        {
+            const char* label = lv_buttonmatrix_get_button_text(keys, id);
+            lv_point_t size{};
+            lv_text_get_size(&size, label, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            assert(size.x + 2 <= lv_area_get_width(&matrix->button_areas[id]));
+        }
     };
     check_bottom();
     press_key("123");
