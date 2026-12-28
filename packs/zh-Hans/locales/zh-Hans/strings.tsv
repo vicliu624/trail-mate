@@ -1382,5 +1382,224 @@ Active theme: %s	当前主题：%s
 Next boot: %s  |  Menu: layout	下次启动：%s  |  菜单：布局
 %s\nNext: %s	%s\n下次启动：%s
 Verified	已验证
+Unverified	未验证
+Local trust	本地信任
+Key known	已知公钥
+MC Key	MC 公钥
+RT Dest	RT 目标
+Ping	探测
+Call	呼叫
+Saving contact...	正在保存联系人...
+Saving local contact	正在本机保存联系人
+Updating SD address book	正在更新 SD 卡通讯录
 %s | %ux%u | %u routes	%s | %ux%u | %u 个页面
 Theme unavailable	主题不可用
+
+# APRS fixed station and beacon status
+Station status	电台状态
+Fixed station setup	固定台设置
+1/4 Identity	1/4 电台身份
+2/4 Fixed position	2/4 固定位置
+3/4 Beacon & radio	3/4 信标与电台
+4/4 Review	4/4 核对设置
+Review	核对
+Apply settings	应用设置
+Timed interval	定时间隔
+Minimum gap	最小间隔
+Slow interval	低速间隔
+Fast interval	高速间隔
+Min turn gap	转向最小间隔
+Max fix age	定位最大有效期
+Seconds	秒
+Minutes	分钟
+Hours	小时
+%s s	%s 秒
+%s min	%s 分钟
+%s h	%s 小时
+Next beacon	下次信标
+Last beacon	上次信标
+Packets received	已收数据包
+Beacons accepted	电台已接受的信标
+Automatic beacon off	自动信标已关闭
+RF transmit off	射频发射已关闭
+APRS off	APRS 已关闭
+Waiting for radio	等待电台就绪
+Waiting for position	等待有效位置
+Waiting for motion	等待移动
+Due now	已到发送时间
+On air confirmed	已确认空口发射
+No beacons yet	暂无信标
+Beacon failed	信标发送失败
+Precise	精确
+~185 m	约 185 米
+~1.85 km	约 1.85 公里
+~18.5 km	约 18.5 公里
+~111 km	约 111 公里
+Area height, not a privacy guarantee.	仅表示区域南北跨度，无法保证隐私。
+Anyone in range can receive this position.	接收范围内的任何人都能收到此位置。
+Enter both coordinates.	请同时输入经度和纬度。
+Interval: 30 s to 1 h	间隔：30 秒至 1 小时
+Timed beacons use the manual position.	定时信标使用手动设置的位置。
+Radio saved; APRS not saved.	电台设置已保存，APRS 设置未保存。
+Radio unavailable	电台不可用
+Check callsign and SSID	请检查呼号和 SSID
+Edit symbol	编辑符号
+Save & continue	保存并继续
+Automatic beacon ready	自动信标已就绪
+Beacon requested	已请求发送信标
+Radio and APRS settings saved	电台与 APRS 设置已保存
+Channel key missing	缺少频道密钥
+Peer key missing	缺少对方密钥
+Peer unresolved; retry Send	尚未找到对方，请重试发送
+TX disabled	已禁用发射
+Radio offline	电台离线
+TX rate limited	发射速率受限
+Radio TX failed	电台发射失败
+Identity missing	缺少身份信息
+Radio busy	电台忙
+Conversation unsupported	不支持此会话
+Message unavailable	消息不可用
+Radio not ready	电台未就绪
+Retry unavailable	暂时无法重试
+Message not retryable	此消息无法重试
+Retry failed	重试失败
+Retry queued	已加入重试队列
+Chat destination unavailable	聊天目标不可用
+Chat deleted	已删除会话
+No more messages	没有更多消息
+Team chat unsupported	不支持团队聊天
+Team location not ready	团队位置未就绪
+Team location unsupported	不支持团队位置
+Team location send failed	团队位置发送失败
+Key verification unavailable	暂时无法校验密钥
+Key verification unsupported	不支持密钥校验
+Key verification failed	密钥校验失败
+Anonymous Peer	匿名节点
+Path requested	已请求路径
+Path pending	等待路径
+Ping unavailable	暂时无法探测
+Ping unsupported	不支持探测
+Peer identity missing	缺少对方身份信息
+Ping setup failed	探测初始化失败
+Ping send failed	探测请求发送失败
+Ping failed	探测失败
+Display Name	显示名称
+LXMF Address	LXMF 地址
+Identity Hash	身份哈希
+Node ID	节点 ID
+Hops	跳数
+Peer	对方
+RX %d%% C:cancel	接收 %d%% C:取消
+Incoming message cancelled	已取消接收消息
+Unable to cancel incoming message	无法取消接收消息
+Received	已接收
+Volatile: lost on restart	临时存储，重启后丢失
+Loading messages...	正在加载消息...
+Search chats	搜索会话
+Cannot send here	无法在此发送
+Previous page	上一页
+Next page	下一页
+Switch symbol table	切换符号表
+Show all symbols	显示全部符号
+Assigned symbols only	仅显示已分配符号
+Remove from Contacts	从联系人中移除
+Add to Contacts	添加到联系人
+Unsupported	不支持
+Text	文本
+Chat runtime unavailable	聊天服务不可用
+Group address already in use	群组地址已被占用
+Announced	已通告
+Pinging	正在探测
+Timeout after 30 s	30 秒未响应
+Waiting for response	等待响应
+Unable to send	无法发送
+Latency: %lu ms | Hops: %u	延迟 %lu 毫秒，%u 跳
+Reachable	可达
+Timeout after %lu s	%lu 秒未响应
+Call unavailable	呼叫不可用
+Invalid peer	无效节点
+Call unsupported	不支持呼叫
+Wi-Fi gateway unavailable	Wi-Fi 网关不可用
+Call setup failed	呼叫初始化失败
+Gateway send failed	网关发送失败
+Call already active	正在通话
+Call failed	呼叫失败
+Calling	正在呼叫
+Answer	接听
+Hang up	挂断
+Decline	拒接
+Mic	麦克风
+Speaker	扬声器
+Reticulum call	Reticulum 通话
+Preparing call screen	正在准备通话界面
+Identifying caller	正在识别来电
+Incoming call	来电
+Closing call	正在结束通话
+Network gateway unavailable	网络网关不可用
+Audio hardware unavailable	音频设备不可用
+Connecting to peer	正在连接对方
+Hanging up	正在挂断
+Establishing audio	正在建立音频连接
+Secure call over Reticulum	Reticulum 安全通话
+Mic off	麦克风关
+Mic on	麦克风开
+Spk off	静音
+Spk on	外放
+TX on	发射中
+Call could not start	无法发起呼叫
++/- Volume %u%%	+/- 音量 %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu 收 %lu/%luB 发 %lu/%luB 丢 %lu/%lu
+Dest	目标
+Configure	配置
+Local	本地
+Group %u	群组 %u
+Address pending	地址待保存
+Address save unsupported	不支持保存地址
+Address save failed	地址保存失败
+Search current contacts list	搜索当前联系人列表
+Search contacts	搜索联系人
+Invalid LXMF address	LXMF 地址无效
+Contact saved	联系人已保存
+Contact added; SD pending	已添加联系人，等待写入 SD 卡
+Contact added; wait announce	已添加联系人，等待通告
+LXMF address is Reticulum only	LXMF 地址仅用于 Reticulum
+Add LXMF Address	添加 LXMF 地址
+Search names	按名称搜索
+Add LXMF address	添加 LXMF 地址
+Show or hide filters	显示或隐藏筛选项
+Open selected item	打开所选项目
+Return or close	返回或关闭
+Close help	关闭帮助
+Add opens group config	选择添加以设置群组
+Contacts Help	联系人帮助
+Contact	联系人
+%u hops	%u 跳
+Mesh not ready	Mesh 未就绪
+Packet build failed	数据包生成失败
+Signature failed	签名失败
+Invalid action	无效操作
+ID local sent	已在本地发送 ID
+ID bcast sent	已广播 ID
+ID local fail	本地 ID 发送失败
+ID bcast fail	ID 广播失败
+SD card required	需要 SD 卡
+Destination required	请输入目标地址
+Destination must be 32 hex chars	目标地址须为 32 位十六进制数
+Destination contains non-hex chars	目标地址含有非十六进制字符
+5s	5秒
+Add Group	添加群组
+Group not found	未找到群组
+Blank keeps an existing key	留空保留原密钥
+Invalid destination	目标地址无效
+Reticulum required	请先启用 Reticulum
+Configuration busy	正在更新配置
+Group recovery pending; check storage	群组待恢复，请检查存储
+Group list full	群组列表已满
+Name needs valid UTF-8, max 31 bytes	名称须为有效 UTF-8，最多 31 字节
+Key needs 64 or 128 hex digits	密钥须为 64 或 128 位十六进制数
+Shared key required	请输入共享密钥
+Cannot save Reticulum group	无法保存 Reticulum 群组
+Cannot remove Reticulum group	无法删除 Reticulum 群组
+Reticulum group saved	已保存 Reticulum 群组
+Stored in working configuration	已存入当前配置
+Team message	团队消息

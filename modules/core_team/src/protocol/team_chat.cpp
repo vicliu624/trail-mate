@@ -5,6 +5,8 @@
 
 #include "team/protocol/team_chat.h"
 
+#include "../../../core_communication/include/communication/position.h"
+
 namespace team::proto
 {
 namespace
@@ -130,6 +132,7 @@ bool decodeTeamChatMessage(const uint8_t* data, size_t len, TeamChatMessage* out
 bool encodeTeamChatLocation(const TeamChatLocation& loc, std::vector<uint8_t>& out)
 {
     out.clear();
+    if (!::communication::position::validE7(loc.lat_e7, loc.lon_e7)) return false;
     out.reserve(4 + 4 + 2 + 2 + 4 + 1 + 2 + loc.label.size());
     write_i32_le(out, loc.lat_e7);
     write_i32_le(out, loc.lon_e7);
@@ -157,7 +160,7 @@ bool decodeTeamChatLocation(const uint8_t* data, size_t len, TeamChatLocation* o
     {
         return false;
     }
-    if (!read_i32_le(data, len, off, out->lon_e7))
+    if (!read_i32_le(data, len, off, out->lon_e7) || !::communication::position::validE7(out->lat_e7, out->lon_e7))
     {
         return false;
     }
@@ -194,6 +197,7 @@ bool decodeTeamChatLocation(const uint8_t* data, size_t len, TeamChatLocation* o
 bool encodeTeamChatCommand(const TeamChatCommand& cmd, std::vector<uint8_t>& out)
 {
     out.clear();
+    if (!::communication::position::validE7(cmd.lat_e7, cmd.lon_e7)) return false;
     out.reserve(1 + 4 + 4 + 2 + 1 + 2 + cmd.note.size());
     out.push_back(static_cast<uint8_t>(cmd.cmd_type));
     write_i32_le(out, cmd.lat_e7);
@@ -221,7 +225,7 @@ bool decodeTeamChatCommand(const uint8_t* data, size_t len, TeamChatCommand* out
     {
         return false;
     }
-    if (!read_i32_le(data, len, off, out->lon_e7))
+    if (!read_i32_le(data, len, off, out->lon_e7) || !::communication::position::validE7(out->lat_e7, out->lon_e7))
     {
         return false;
     }

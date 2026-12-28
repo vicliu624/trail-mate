@@ -1892,10 +1892,14 @@ bool LinuxRawLoraMeshAdapter::parseMeshCoreAdvert(const ::platform::linux_runtim
     update->via_mqtt = mqttActive();
     update->has_public_key = true;
     const bool published = ::sys::EventBus::publish(update, 0);
-    if (published && advert.advert.has_location)
+    int32_t lat = 0, lon = 0;
+    if (published && advert.advert.has_location &&
+        ::communication::position::e6ToE7(advert.advert.latitude_i6, advert.advert.longitude_i6, lat, lon))
         ::sys::EventBus::publish(new ::sys::NodePositionUpdateEvent(peer,
-                                                                    advert.advert.latitude_i6 * 10, advert.advert.longitude_i6 * 10,
-                                                                    false, 0, now_seconds(), 0, 0, 0, 0, 0),
+                                                                    lat, lon, false, 0,
+                                                                    ::chat::is_valid_epoch(advert.advert.timestamp) ? advert.advert.timestamp : 0,
+                                                                    0, 0, 0, 0, 0,
+                                                                    ::chat::contacts::NodePositionOrigin::meshcore(public_key.data())),
                                  0);
     return published;
 }
@@ -2461,6 +2465,24 @@ bool LinuxRawLoraMeshAdapter::isPkiReady() const
 {
     if (active_protocol_ == ::chat::MeshProtocol::MeshCore) return meshcore_identity_.ready();
     return active_protocol_ == ::chat::MeshProtocol::Meshtastic && pki_ready_;
+}
+
+bool LinuxRawLoraMeshAdapter::matchesRecipient(::chat::MeshProtocol protocol, ::chat::NodeId peer,
+                                               const std::array<std::uint8_t, 32>& credential) const
+{
+    if (active_protocol_ != protocol || !peer || peer == kBroadcastNodeId) return false;
+    if (protocol != ::chat::MeshProtocol::MeshCore && protocol != ::chat::MeshProtocol::Meshtastic) return false;
+    const auto& keys = protocol == ::chat::MeshProtocol::MeshCore ? meshcore_peer_keys_ : node_public_keys_;
+    const auto current = keys.find(peer);
+    if (current == keys.end() || current->second != credential) return false;
+    if (!peer_directory_) return true;
+    ::chat::MeshPeerRecord record;
+    const auto status = peer_directory_->findByNodeId(protocol, peer, record);
+    if (!status.succeeded()) return status.code == ::chat::MeshPeerDirectoryStatusCode::NotFound;
+    if (record.flags.ignored) return false;
+    const auto* key = ::chat::meshPeerVerificationKey(record);
+    if (!key) return protocol == ::chat::MeshProtocol::Meshtastic && !record.meshtastic.key_manually_verified;
+    return std::equal(credential.begin(), credential.end(), key);
 }
 
 bool LinuxRawLoraMeshAdapter::hasPkiKey(::chat::NodeId dest) const
@@ -3211,6 +3233,23 @@ bool LinuxRawLoraMeshAdapter::initPkiKeys()
     return pki_ready_;
 }
 
+bool LinuxRawLoraMeshAdapter::applyPinnedKey(::chat::NodeId node_id,
+                                             std::array<std::uint8_t, 32>& key, bool& pinned) const
+{
+    pinned = false;
+    if (!peer_directory_) return true;
+    ::chat::MeshPeerRecord record;
+    const auto identity = ::chat::makeMeshPeerNodeIdentity(::chat::MeshProtocol::Meshtastic, node_id);
+    const auto found = peer_directory_->find(identity, record);
+    if (!found.succeeded()) return found.code == ::chat::MeshPeerDirectoryStatusCode::NotFound;
+    if (!record.meshtastic.key_manually_verified) return true;
+    const auto* expected = ::chat::meshPeerVerificationKey(record);
+    if (!expected) return false;
+    pinned = true;
+    std::copy_n(expected, key.size(), key.begin());
+    return true;
+}
+
 void LinuxRawLoraMeshAdapter::loadPkiNodeKeys()
 {
     ::platform::linux_runtime::mesh::LinuxSqlitePeerKeyStore store;
@@ -3227,6 +3266,8 @@ void LinuxRawLoraMeshAdapter::loadPkiNodeKeys()
     {
         std::array<std::uint8_t, 32> key_copy{};
         std::memcpy(key_copy.data(), peer_key.public_key, key_copy.size());
+        bool pinned = false;
+        if (!applyPinnedKey(peer_key.node_id.value, key_copy, pinned)) continue;
         node_public_keys_[peer_key.node_id.value] = key_copy;
         node_key_last_seen_[peer_key.node_id.value] = peer_key.updated_at_ms;
     }
@@ -3245,7 +3286,14 @@ void LinuxRawLoraMeshAdapter::savePkiNodeKey(::chat::NodeId node_id,
 
     std::array<std::uint8_t, 32> key_copy{};
     std::memcpy(key_copy.data(), key, key_copy.size());
+    bool pinned = false;
+    if (!applyPinnedKey(node_id, key_copy, pinned)) return;
+    const auto previous = node_public_keys_.find(node_id);
+    if (previous != node_public_keys_.end() && previous->second != key_copy && kv_remote_node_ == node_id)
+        resetKeyVerificationState();
     node_public_keys_[node_id] = key_copy;
+    // A conflicting announcement cannot extend the verified credential's lifetime.
+    if (pinned && !std::equal(key_copy.begin(), key_copy.end(), key)) return;
     touchPkiNodeKey(node_id);
     savePkiKeysToStore();
 }
@@ -3292,6 +3340,14 @@ void LinuxRawLoraMeshAdapter::savePkiKeysToStore()
 
 void LinuxRawLoraMeshAdapter::forgetPkiNodeKey(::chat::NodeId node_id)
 {
+    bool pinned = false;
+    std::array<std::uint8_t, 32> expected{};
+    if (!applyPinnedKey(node_id, expected, pinned)) return;
+    if (pinned)
+    {
+        node_public_keys_[node_id] = expected;
+        return;
+    }
     if (node_public_keys_.erase(node_id) > 0)
     {
         node_key_last_seen_.erase(node_id);
@@ -4308,7 +4364,8 @@ bool LinuxRawLoraMeshAdapter::consumeMeshtasticData(
                         node.position.pdop,
                         node.position.hdop,
                         node.position.vdop,
-                        node.position.gps_accuracy_mm),
+                        node.position.gps_accuracy_mm,
+                        ::chat::contacts::NodePositionOrigin::meshtastic()),
                     0);
             }
             append_lora_system_log(
@@ -4422,7 +4479,8 @@ bool LinuxRawLoraMeshAdapter::consumeMeshtasticData(
                     position.position.pdop,
                     position.position.hdop,
                     position.position.vdop,
-                    position.position.gps_accuracy_mm),
+                    position.position.gps_accuracy_mm,
+                    ::chat::contacts::NodePositionOrigin::meshtastic()),
                 0);
             append_lora_system_log(
                 "Meshtastic position RX",

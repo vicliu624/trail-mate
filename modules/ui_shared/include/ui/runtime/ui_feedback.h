@@ -18,6 +18,12 @@ struct NoticeIntent
     const char* text = "";
     uint32_t duration_ms = 3000;
     Severity severity = Severity::Info;
+    // Already localized title and raw preview separated by a newline.
+    // A zero duration keeps an incoming message until dismissal.
+    bool incoming = false;
+    // Optional owner-supplied id. The existing feedback queue carries only
+    // the ticket, never a borrowed pointer to conversation or widget state.
+    uint32_t incoming_id = 0;
 };
 
 class IFeedbackPresenter

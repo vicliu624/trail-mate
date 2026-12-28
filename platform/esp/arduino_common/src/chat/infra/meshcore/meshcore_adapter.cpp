@@ -2786,6 +2786,8 @@ MeshActionResult MeshCoreAdapter::sendIdentityAdvertDetailed(bool broadcast)
 MeshActionResult MeshCoreAdapter::sendIdentityAdvertDetailed(bool broadcast, bool include_location,
                                                              int32_t lat_i6, int32_t lon_i6)
 {
+    if (include_location && !::communication::position::validE6(lat_i6, lon_i6))
+        return MeshActionResult::fail(MeshOperationFailure::InvalidInput);
     if (!identity_.isReady())
     {
         MESHCORE_LOG("[MESHCORE] TX ADVERT dropped (identity unavailable)\n");
@@ -2927,7 +2929,7 @@ bool MeshCoreAdapter::exportAdvertFrame(const uint8_t* pubkey, size_t len,
                               memcmp(pubkey, identity_.publicKey(), MeshCoreIdentity::kPubKeySize) == 0));
     if (wants_self)
     {
-        if (!identity_.isReady())
+        if (!identity_.isReady() || (include_location && !::communication::position::validE6(lat_i6, lon_i6)))
         {
             return false;
         }
@@ -4444,28 +4446,15 @@ void MeshCoreAdapter::handleRawPacketInternal(const uint8_t* data, size_t size, 
             0);
     };
 
-    auto publishMeshcorePosition = [&](NodeId node, int32_t lat_i6, int32_t lon_i6, uint32_t ts) -> void
+    auto publishMeshcorePosition = [&](NodeId node, const uint8_t* key, int32_t lat_i6, int32_t lon_i6, uint32_t ts) -> void
     {
         if (node == 0)
         {
             return;
         }
 
-        if (!is_valid_epoch(ts))
-        {
-            ts = now_message_timestamp();
-        }
-
-        const int64_t lat_i7_raw = static_cast<int64_t>(lat_i6) * 10LL;
-        const int64_t lon_i7_raw = static_cast<int64_t>(lon_i6) * 10LL;
-        const int32_t lat_i7 = static_cast<int32_t>(clampValue<int64_t>(
-            lat_i7_raw,
-            static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
-            static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
-        const int32_t lon_i7 = static_cast<int32_t>(clampValue<int64_t>(
-            lon_i7_raw,
-            static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
-            static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
+        int32_t lat_i7 = 0, lon_i7 = 0;
+        if (!::communication::position::e6ToE7(lat_i6, lon_i6, lat_i7, lon_i7)) return;
 
         sys::EventBus::publish(
             new sys::NodePositionUpdateEvent(node,
@@ -4478,7 +4467,8 @@ void MeshCoreAdapter::handleRawPacketInternal(const uint8_t* data, size_t size, 
                                              0,
                                              0,
                                              0,
-                                             0),
+                                             0,
+                                             ::chat::contacts::NodePositionOrigin::meshcore(key)),
             0);
     };
 
@@ -5604,7 +5594,7 @@ void MeshCoreAdapter::handleRawPacketInternal(const uint8_t* data, size_t size, 
         publishMeshcoreNodeInfo(node, name, name, role, hops, snr, rssi, now_message_timestamp());
         if (advert.has_location)
         {
-            publishMeshcorePosition(node, advert.latitude_i6, advert.longitude_i6, ts);
+            publishMeshcorePosition(node, pubkey, advert.latitude_i6, advert.longitude_i6, is_valid_epoch(advert_ts) ? advert_ts : 0);
         }
         Event ev{};
         ev.type = Event::Type::Advert;

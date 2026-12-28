@@ -8,7 +8,7 @@ namespace ble
 
 class MeshtasticBleService;
 
-class MeshtasticBleObserverBridge final : public chat::ChatService::IncomingTextObserver,
+class MeshtasticBleObserverBridge final : public chat::ChatService::IncomingMessageObserver,
                                           public chat::ChatService::OutgoingTextObserver,
                                           public chat::ChatService::IncomingDataObserver
 {
@@ -19,7 +19,7 @@ class MeshtasticBleObserverBridge final : public chat::ChatService::IncomingText
     void registerObservers();
     void unregisterObservers();
 
-    void onIncomingText(const chat::MeshIncomingText& msg) override;
+    void onCommittedMessage(const chat::ChatMessage& owner, const chat::MeshIncomingText& msg) override;
     void onOutgoingText(const chat::MeshIncomingText& msg) override;
     void onIncomingData(const chat::MeshIncomingData& msg) override;
 

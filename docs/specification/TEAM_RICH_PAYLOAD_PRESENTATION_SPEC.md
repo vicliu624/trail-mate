@@ -1,132 +1,32 @@
-# Team Rich Payload Presentation Specification
+# Team chat presentation
 
-## Purpose
+`TeamRichPayloadProjector` decodes stored Team chat entries. It produces a body, optional labels, and one shared message kind. The sender, team identity, direction, timestamp and record identity come from the log and the current team snapshot.
 
-Define the Phase 7.8 ownership boundary for Team location and command display projection.
-
-## Core Rule
-
-Team rich payload display is presentation projection, not controller formatting.
-
-Team payload encoding belongs to Team action/runtime adapters. Team payload decoding for chat display belongs to a Team presentation projector.
-
-## Types
-
-Phase 7.8 defines:
-
-- `TeamRichPayloadKind`
-- `TeamCommandDisplayKind`
-- `TeamLocationDisplay`
-- `TeamCommandDisplay`
-- `TeamRichPayloadDisplay`
-- `TeamRichPayloadProjector`
-
-## TeamRichPayloadDisplay
-
-`TeamRichPayloadDisplay` is a UI-ready read DTO.
-
-It may contain:
-
-- display kind
-- title
-- summary text
-- badge text
-- location display fields
-- command display fields
-
-It must not contain:
-
-- raw packet bytes
-- PSK material
-- raw Team protocol message ownership
-- LVGL widgets
-- send/retry action state
-
-## TeamRichPayloadProjector
-
-`TeamRichPayloadProjector` maps:
+## Projection contract
 
 ```text
 TeamChatLogEntry -> TeamRichPayloadDisplay
 ```
 
-It may call legacy Team payload decode helpers because Phase 7.8 is an anti-corruption display projection.
+| Stored content | Shared kind | Display |
+| --- | --- | --- |
+| Text | `MessageKind::Text` | Message body |
+| Location or marker | `MessageKind::SharedLocation` | Coordinates and optional label, with a Location or Marker badge |
+| Command | `MessageKind::Command` | Command name, optional coordinates and note, with a Command badge |
+| Unknown type, unknown command or malformed structured message | `MessageKind::Unsupported` | Readable, non-actionable placeholder |
 
-It must remain portable shared code. Shared portable code must remain C++11-compatible unless explicitly marked target-local. Target-local code may use a higher standard provided by its target toolchain.
+A shared marker is a designated point. Displaying it does not update a participant's current position. The Team log retains the original bytes, including altitude, marker identifier, command radius and priority. A display summary cannot be used to reconstruct a command.
 
-It must not:
+`TeamChatPresentationSource` copies the projected kind to `ref.kind`. This is the only discriminator for message semantics. It copies the summary to `MessageRow::text`, the badge to `MessageRow::content_badge`, and the title to `MessageRow::content_title`. The conversation preview uses the same summary. A placeholder keeps the surrounding history readable and cannot be retried.
 
-- render LVGL widgets
-- access `ChatUiController`
-- call `sendTeamAction(...)`
-- encode Team location or command payloads
-- mutate `TeamUiStore`
-- build `ChatWorkspaceSnapshot`
-- map Team chat to DirectPeer or Channel chat
-- allocate display summaries through `std::string`
-- use `std::vector`, `iostream`, `sstream`, or `<format>` for projection formatting
+## Rendering
 
-## Embedded Hardening
+The color renderer displays the body and any structured labels. Watch uses a compact badge prefix. Mono displays the same body. Each renderer works with generic row fields. A missing badge or title affects only the presentation. Resetting a row clears the labels so a later text message cannot inherit them.
 
-`TeamRichPayloadProjector` must build summary text with fixed buffers, `std::snprintf`, bounded copies, and `ui::copyText`.
+`ChatUiController` selects conversations and forwards user actions. The Team runtime owns sending and encoding. Only the Team projector decodes stored locations and commands for display. The shared row and renderers have no dependency on the Team codec, log entries, or command types.
 
-The projector may read legacy payload strings after decode, but it must not allocate temporary strings while projecting display rows.
+## Resource bounds
 
-## Team Row Projection
+The projector writes directly into fixed buffers. The body holds up to 159 bytes of UTF-8 plus a terminator. When a valid text payload exceeds the limit, the projector reserves three bytes for an ellipsis and cuts at a code point boundary. Legacy Team decode helpers may return strings. The projector does not allocate additional strings for formatting.
 
-`TeamChatPresentationSource` consumes `TeamRichPayloadProjector`.
-
-It maps `TeamRichPayloadDisplay` into `MessageRow::team_rich_payload` and sets
-`MessageRow::has_team_rich_payload`.
-
-`MessageRow::text` and conversation subtitles may still receive
-`TeamRichPayloadDisplay::summary` as fallback text. The fallback is not the
-owner boundary. Structured Team row fields are the render contract for Team
-location and command rows.
-
-`ui_presentation` must not depend on `ui_shared` Team projector types. The row
-model carries a presentation-native `TeamMessageRichPayload` shape so Chat
-renderers can consume structured Team display data without depending on Team
-runtime or Team Page state.
-
-## Controller Rule
-
-`ChatUiController` may:
-
-- select Team conversation UI
-- render rows from `team_chat_model_.snapshot()`
-- open Team position picker UI
-- submit Team action requests
-
-`ChatUiController` must not:
-
-- define `format_team_chat_entry(...)`
-- call `decodeTeamChatLocation(...)`
-- call `decodeTeamChatCommand(...)`
-- construct `TeamChatLocation` or `TeamChatCommand` for display formatting
-- format Team rich payload rows from raw Team payloads
-
-## Non-goals
-
-Phase 7.8 does not:
-
-- change Team protocol packet format
-- change Team action send path
-- keep Team rich display separate from `TeamActionRuntimeSink`
-- change `TeamUiStore` schema
-- add Map overlays
-- require a full Team rich card visual redesign
-- rewrite `ChatWorkspaceModel`
-- replace the legacy `TeamUiStore` recent-log API
-
-## Legacy Store Boundary
-
-`TeamChatPresentationSource` still consumes `std::vector<TeamChatLogEntry>` because the legacy `TeamUiStore` recent-log API returns a vector.
-
-Exit condition:
-
-```text
-TeamUiStore exposes a fixed-capacity recent-log visitor or equivalent bounded iterator.
-```
-
-C++11 has no `std::span`, so a future portable API should prefer an explicit visitor/callback over introducing a higher-standard dependency into shared embedded UI code.
+The Team log API returns a vector of recent entries. The source requests at most the workspace message capacity for a conversation. The projection neither mutates the log nor changes its schema or the radio packet format.

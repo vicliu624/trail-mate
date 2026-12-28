@@ -14,11 +14,9 @@
 #include "lvgl.h"
 #include "ui/components/floating_search_box.h"
 #include "ui/widgets/top_bar.h"
+#include "ui_presentation/chat/chat_workspace_model.h"
 #include <string>
 #include <vector>
-#if defined(TRAIL_MATE_LINUX_APRS)
-#include "radio_aprs/aprs_service.h"
-#endif
 
 namespace chat
 {
@@ -28,6 +26,8 @@ namespace ui
 class ChatMessageListScreen
 {
   public:
+    using ListId = ::ui::chat::ConversationId;
+
     enum class ActionIntent
     {
         SelectConversation,
@@ -40,19 +40,22 @@ class ChatMessageListScreen
     explicit ChatMessageListScreen(lv_obj_t* parent);
     ~ChatMessageListScreen();
 
-    void setConversations(const std::vector<chat::ConversationMeta>& convs);
+    void setConversations(const std::vector<chat::ConversationMeta>& convs,
+                          const std::vector<::ui::chat::ConversationRow>& extra = {});
+    void setSelectedConversation(const ::chat::ConversationId& conv);
     // A false-ready chat snapshot is not an empty inbox. Keep that transient
     // projection distinct from a successfully loaded list with zero rows.
     void setDataLoading(bool loading);
     void updateBatteryFromBoard();
 
     void setSelected(int index);
-    void setSelectedConversation(const chat::ConversationId& conv);
-    bool tryGetSelectedConversation(chat::ConversationId* conv) const;
-    chat::ConversationId getSelectedConversation() const;
+    void setSelectedConversation(const ListId& conv);
+    bool tryGetSelectedConversation(ListId* conv) const;
+    ListId getSelectedConversation() const;
 
+    void bindWorkspace(const ::ui::chat::ChatWorkspaceModel& model) { workspace_ = &model; }
     void setActionCallback(void (*cb)(ActionIntent intent,
-                                      const chat::ConversationId& conv,
+                                      const ListId& conv,
                                       void*),
                            void* user_data);
 
@@ -65,6 +68,8 @@ class ChatMessageListScreen
     lv_obj_t* getBackButton() const { return top_bar_.back_btn; }
     lv_obj_t* getListBackButton() const { return list_back_btn_; }
     size_t getItemCount() const { return items_.size(); }
+    size_t getNavigationCount() const { return items_.size() + (next_btn_ != nullptr) + (previous_btn_ != nullptr); }
+    lv_obj_t* getNavigationButton(size_t index) const;
     lv_obj_t* getItemButton(size_t index) const;
     int getSelectedIndex() const { return selected_index_; }
     bool isFilterPanelVisible() const { return filter_panel_visible_; }
@@ -72,18 +77,6 @@ class ChatMessageListScreen
     bool openSelectedActionMenu();
 
   private:
-    enum class TimerDomain
-    {
-        ScreenGeneral,
-        Input
-    };
-
-    struct TimerEntry
-    {
-        lv_timer_t* timer = nullptr;
-        TimerDomain domain = TimerDomain::ScreenGeneral;
-    };
-
     struct LifetimeGuard
     {
         bool alive = false;
@@ -94,11 +87,11 @@ class ChatMessageListScreen
     {
         LifetimeGuard* guard = nullptr;
         void (*action_cb)(ActionIntent intent,
-                          const chat::ConversationId& conv,
+                          const ListId& conv,
                           void*) = nullptr;
         void* user_data = nullptr;
         ActionIntent intent = ActionIntent::SelectConversation;
-        chat::ConversationId conv{};
+        ListId conv{};
     };
 
     enum class FilterMode
@@ -132,11 +125,18 @@ class ChatMessageListScreen
     lv_obj_t* broadcast_btn_ = nullptr;
     lv_obj_t* team_btn_ = nullptr;
     lv_obj_t* list_back_btn_ = nullptr;
+    lv_obj_t* next_btn_ = nullptr;
+    lv_obj_t* previous_btn_ = nullptr;
+    static constexpr size_t kPageSize = 16;
+    size_t page_offset_ = 0;
+    size_t filtered_count_ = 0;
+    size_t unread_end_ = 0;
+    size_t most_unread_ = 0;
     lv_obj_t* action_menu_modal_ = nullptr;
     lv_obj_t* delete_confirm_modal_ = nullptr;
     lv_group_t* modal_group_ = nullptr;
     lv_group_t* modal_prev_group_ = nullptr;
-    chat::ConversationId modal_conv_{};
+    ListId modal_conv_{};
     ModalButtonContext modal_button_contexts_[5]{};
 
     int selected_index_ = -1;
@@ -152,50 +152,54 @@ class ChatMessageListScreen
     ::ui::components::floating_search_box::State search_box_{};
 
     void (*action_cb_)(ActionIntent intent,
-                       const chat::ConversationId& conv,
+                       const ListId& conv,
                        void*) = nullptr;
     void* action_cb_user_data_ = nullptr;
+    const ::ui::chat::ChatWorkspaceModel* workspace_ = nullptr;
+    bool supports(const ListId& id, ::ui::chat::ConversationCommand action) const
+    {
+        return workspace_ && workspace_->supports(id, action);
+    }
 
     struct MessageItem
     {
-        chat::ConversationId conv{};
-#if defined(TRAIL_MATE_LINUX_APRS)
-        bool aprs = false;
-        communication::ConversationKey aprs_conversation;
-#endif
+        ListId conv{};
         lv_obj_t* btn = nullptr;
         lv_obj_t* name_label = nullptr;
         lv_obj_t* preview_label = nullptr;
         lv_obj_t* time_label = nullptr;
         lv_obj_t* unread_label = nullptr;
-        int unread_count = 0;
     };
 
+    // The existing row widget consumes ConversationMeta for its labels only.
+    // All selection, filtering and dispatch use the full list identity.
+    struct ListRow
+    {
+        chat::ConversationMeta display;
+        ListId key{};
+        ListId identity() const;
+    };
     std::vector<MessageItem> items_;
-    std::vector<chat::ConversationMeta> convs_;
-#if defined(TRAIL_MATE_LINUX_APRS)
-    std::uint64_t aprs_revision_ = 0;
-    bool aprs_rebuild_pending_ = false;
-    bool openAprsSelection(bool information, bool actions);
-#endif
+    std::vector<ListRow> convs_;
 
     LifetimeGuard* guard_ = nullptr;
-    std::vector<TimerEntry> timers_;
     message_list::input::Controller input_controller_{};
 
     void rebuildList();
+    void rebuildPage(size_t offset, const ListId* preferred);
+    static void change_page_cb(lv_event_t* event);
+    bool updateListInPlace();
     lv_obj_t* inbox_strip() const;
     void inbox_build_tools();
-    void inbox_filter(std::vector<chat::ConversationMeta>& rows) const;
+    void inbox_filter(std::vector<const ListRow*>& rows);
     void inbox_action(unsigned id);
     static void inbox_action_cb(lv_event_t* e);
-    bool updateListInPlace(const std::vector<chat::ConversationMeta>& convs);
     void updateListItem(size_t index, const chat::ConversationMeta& conv);
     void updateFilterHighlight();
     void setFilterMode(FilterMode mode);
     bool searchActive() const;
-    bool conversationMatchesSearch(const chat::ConversationMeta& conv) const;
-    void buildFilteredConversations(std::vector<chat::ConversationMeta>& out) const;
+    bool conversationMatchesSearch(const ListRow& row) const;
+    void buildFilteredConversations(std::vector<const ListRow*>& out);
     void openSearchModal();
     void toggleFilterPanel();
     void applyFilterPanelVisibility();
@@ -218,18 +222,15 @@ class ChatMessageListScreen
     static void handle_back(void* user_data);
 
     void handle_root_deleted();
-    void openActionMenu(const chat::ConversationId& conv);
-    void openDeleteConfirm(const chat::ConversationId& conv);
+    void openActionMenu(const ListId& conv);
+    void openDeleteConfirm(const ListId& conv);
     void closeActionMenu();
     void closeDeleteConfirm();
     void closeModal(lv_obj_t*& modal);
     void prepareModalGroup();
     void restoreModalGroup();
     bool isModalOpen() const;
-    void schedule_action_async(ActionIntent intent, const chat::ConversationId& conv);
-    lv_timer_t* add_timer(lv_timer_cb_t cb, uint32_t period_ms, void* user_data, TimerDomain domain);
-    void clear_timers(TimerDomain domain);
-    void clear_all_timers();
+    void schedule_action_async(ActionIntent intent, const ListId& conv);
 };
 
 } // namespace ui

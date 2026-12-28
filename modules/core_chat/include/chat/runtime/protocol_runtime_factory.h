@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chat/infra/mesh_protocol_traits.h"
 #include "chat/runtime/mesh_protocol_facade.h"
 #include "chat/runtime/protocol_runtime.h"
 
@@ -62,7 +63,7 @@ struct ProtocolRuntimeBundle
 
 inline MeshProtocol protocolRuntimeProductProtocol(MeshProtocol protocol)
 {
-    return protocol == MeshProtocol::RNode ? MeshProtocol::Reticulum : protocol;
+    return infra::canonicalMeshProtocol(protocol);
 }
 
 inline IProtocolRuntime* selectProtocolRuntime(MeshProtocol protocol,

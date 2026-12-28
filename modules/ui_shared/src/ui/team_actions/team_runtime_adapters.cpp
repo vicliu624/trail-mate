@@ -2,6 +2,7 @@
 
 #include "platform/ui/gps_runtime.h"
 #include "team/usecase/team_controller.h"
+#include "ui_presentation/position/position_policy.h"
 
 namespace ui::team_actions
 {
@@ -33,7 +34,7 @@ bool TeamControllerChatCommandPort::sendTeamChat(
 bool GpsTeamLocationSource::currentTeamLocation(TeamLocationSnapshot& out)
 {
     const auto gps_state = platform::ui::gps::get_data();
-    if (!gps_state.valid)
+    if (!ui::position::currentDevice(gps_state))
     {
         out = {};
         return false;

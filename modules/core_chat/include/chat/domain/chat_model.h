@@ -42,7 +42,7 @@ class ChatModel
     void onSendResult(MessageId msg_id, bool ok);
 
     int getUnread(const ConversationId& conv) const;
-    void markRead(const ConversationId& conv);
+    void reconcileUnread(const ConversationId& conv, int remaining);
     std::vector<ChatMessage> getRecent(const ConversationId& conv, size_t limit) const;
 
     /**

@@ -178,6 +178,9 @@ bool encodeTeamUiSnapshot(const ::team::ui::TeamUiSnapshot& snapshot,
     }
 
     appendU32(out, snapshot.team_chat_unread);
+    // Old snapshots end after unread. This optional suffix counts only
+    // arrivals that carry a durable receipt, never historical display rows.
+    if (snapshot.team_chat_received) appendU32(out, snapshot.team_chat_received);
     return true;
 }
 
@@ -290,6 +293,7 @@ bool decodeTeamUiSnapshot(const uint8_t* data,
     if (off + sizeof(chat_unread) <= len && readU32(data, len, off, chat_unread))
     {
         decoded.team_chat_unread = chat_unread;
+        if (off < len && !readU32(data, len, off, decoded.team_chat_received)) return false;
     }
 
     (void)reserved;

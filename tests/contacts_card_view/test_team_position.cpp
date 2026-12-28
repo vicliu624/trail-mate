@@ -30,6 +30,14 @@ int main()
     fix.lng = 181;
     assert(sendTeamPosition(fix, 42, send, record) == PositionSendResult::NoFix && !attempts);
     fix.lng = 180;
+    fix.age = UINT32_MAX;
+    assert(sendTeamPosition(fix, 42, send, record) == PositionSendResult::NoFix && !attempts);
+    fix.age = 5001;
+    assert(sendTeamPosition(fix, 42, send, record) == PositionSendResult::NoFix && !attempts);
+    fix.age = 5000;
+    fix.simulated = true;
+    assert(sendTeamPosition(fix, 42, send, record) == PositionSendResult::NoFix && !attempts);
+    fix.simulated = false;
     assert(sendTeamPosition(fix, 42, send, record) == PositionSendResult::Rejected);
     assert(!wire.flags && !records && attempts == 1);
     accept = true;
@@ -39,7 +47,7 @@ int main()
     fix.course_deg = 360;
     fix.satellites = 12;
     assert(sendTeamPosition(fix, 42, send, record) == PositionSendResult::Sent);
-    assert(wire.ts == 42 && wire.lat_e7 == -900000000 && wire.lon_e7 == 1800000000);
+    assert(wire.ts == 37 && wire.lat_e7 == -900000000 && wire.lon_e7 == 1800000000);
     assert(wire.alt_m == -32768 && wire.speed_dmps == 65535 && wire.course_cdeg == 35999);
     assert(wire.sats_in_view == 12 && records == 1 && attempts == 2);
     fix.alt_m = 123.5;
@@ -48,4 +56,44 @@ int main()
     assert(sendTeamPosition(fix, 43, send, record) == PositionSendResult::Sent);
     assert(wire.alt_m == 124 && wire.speed_dmps == 33 && !teamPositionHasCourse(wire));
     assert(records == 2 && attempts == 3);
+
+    using team::position::shareMemberPosition;
+    const team::TeamId selected{1, 0, 0, 0, 0, 0, 0, 2};
+    team::position::ReportAccess grant{selected, 19, true};
+    bool save_ok = true;
+    const auto submit = [&]
+    {
+        return shareMemberPosition(
+            selected, grant, fix, 44,
+            [&](const team::TeamId& owner, uint32_t round, const auto& payload)
+            {
+                assert(owner == selected);
+                return round == 19 && send(payload);
+            },
+            [&](const team::TeamId& owner, const auto& pos)
+            {
+                assert(owner == selected && pos.ts == 39);
+                record(pos);
+                return save_ok;
+            });
+    };
+    grant.team_id[7] = 3;
+    assert(submit() == PositionSendResult::Unavailable);
+    grant.team_id = selected;
+    grant.permitted = false;
+    assert(submit() == PositionSendResult::Unavailable);
+    grant.permitted = true;
+    grant.security_round = 20;
+    assert(submit() == PositionSendResult::Rejected);
+    assert(records == 2 && attempts == 3);
+    grant.security_round = 19;
+    fix.lat = 30.12345678;
+    fix.lng = -97.76543219;
+    fix.alt_m = std::numeric_limits<double>::quiet_NaN();
+    assert(submit() == PositionSendResult::Sent);
+    assert(wire.lat_e7 == 301234568 && wire.lon_e7 == -977654322);
+    assert(!teamPositionHasAltitude(wire) && records == 3 && attempts == 4);
+    save_ok = false;
+    assert(submit() == PositionSendResult::SentNotRecorded);
+    assert(records == 4 && attempts == 5);
 }

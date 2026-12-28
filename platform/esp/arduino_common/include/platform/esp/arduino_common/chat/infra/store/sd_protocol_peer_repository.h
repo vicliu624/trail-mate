@@ -83,6 +83,7 @@ class SdProtocolPeerRepository final : public IProtocolPeerRepository
     MeshPeerDirectoryStatus setKeyManuallyVerified(
         const MeshPeerIdentity& identity,
         bool verified) override;
+    MeshPeerDirectoryStatus verifyKeyIfCurrent(const MeshPeerIdentity&, bool, const uint8_t*) override;
     MeshPeerDirectoryStatus remove(const MeshPeerIdentity& identity) override;
     MeshPeerDirectoryStatus clearProtocol(MeshProtocol protocol) override;
     MeshPeerDirectoryCapacity capacityFor(MeshProtocol protocol) const override;
@@ -145,7 +146,7 @@ class SdProtocolPeerRepository final : public IProtocolPeerRepository
 
     std::size_t findPeerIndex(const MeshPeerIdentity& identity) const;
     std::size_t findPeerIndexByNodeId(MeshProtocol protocol,
-                                      NodeId node_id) const;
+                                      NodeId node_id, bool* ambiguous = nullptr) const;
     std::size_t findContactIndex(const MeshPeerIdentity& identity) const;
     bool stableContactIdentity(const MeshPeerRecord& peer,
                                MeshPeerIdentity& out_identity) const;

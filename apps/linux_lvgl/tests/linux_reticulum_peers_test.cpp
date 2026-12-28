@@ -112,7 +112,12 @@ void identityProjection()
     service.applyNodeUpdate(0x1234, update);
     chat::MeshPeerRecord out;
     assert(directory.find(first.identity, out).succeeded() && out.flags.trusted && !out.flags.ignored);
-    assert(directory.find(second.identity, out).succeeded() && out.flags.ignored && !std::strcmp(out.display_name, "Second identity"));
+    assert(directory.find(second.identity, out).succeeded() && !out.flags.ignored && !std::strcmp(out.display_name, "Second identity"));
+    chat::contacts::PeerBrowseEntry entry;
+    assert(chat::contacts::PeerBrowseEntry::fromRecord(out, entry));
+    assert(service.setNodeIgnored(entry, true));
+    assert(directory.find(second.identity, out).succeeded() && out.flags.ignored);
+    assert(directory.find(first.identity, out).succeeded() && out.flags.trusted && !out.flags.ignored);
     update.reticulum_identity = zero.identity.reticulum;
     update.long_name = "Zero projection";
     update.has_is_ignored = false;

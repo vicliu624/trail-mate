@@ -111,6 +111,7 @@ struct TeamPageState
     bool waiting_new_keys = false;
     uint32_t pending_join_started_s = 0;
     uint32_t team_chat_unread = 0;
+    uint32_t team_chat_received = 0;
 
     std::vector<TeamMemberUi> members;
 };
@@ -433,6 +434,10 @@ TeamPageEventState event_state_from_page()
 
 void apply_event_state_to_page(const TeamPageEventState& state)
 {
+    if (state.has_team_id != team_page_state().has_team_id || state.team_id != team_page_state().team_id)
+        team_page_state().team_chat_received = state.has_team_id ? team_ui_chat_log_store().latestReceived(state.team_id) : 0;
+    team_page_state().team_chat_unread = retainedTeamUnread(team_page_state().has_team_id, team_page_state().team_id,
+                                                            state.has_team_id, state.team_id, team_page_state().team_chat_unread);
     team_page_state().in_team = state.in_team;
     team_page_state().pending_join = state.pending_join;
     team_page_state().pending_join_started_s = state.pending_join_started_s;
@@ -582,13 +587,17 @@ TeamPageActivityState activity_state_from_page()
     state.team_id = team_page_state().team_id;
     state.has_team_id = team_page_state().has_team_id;
     state.team_chat_unread = team_page_state().team_chat_unread;
+    state.team_chat_received = team_page_state().team_chat_received;
     return state;
 }
 
 void apply_activity_state_to_page(const TeamPageActivityState& state)
 {
     team_page_state().team_chat_unread = state.team_chat_unread;
+    team_page_state().team_chat_received = state.team_chat_received;
 }
+
+TeamPagePersistentState persistent_state_from_page();
 
 TeamPageActivitySink current_activity_sink()
 {
@@ -599,6 +608,14 @@ TeamPageActivitySink current_activity_sink()
     context.now_s = now_secs();
     context.self_node_id = ::ui::presentation_sources::selfNodeId();
     context.team_chat_visible = runtime::is_team_chat_visible();
+    context.commit_chat = [](const TeamPageActivityState& activity)
+    {
+        auto state = persistent_state_from_page();
+        if (!state.has_team_id || state.team_id != activity.team_id) return false;
+        state.team_chat_unread = activity.team_chat_unread;
+        state.team_chat_received = activity.team_chat_received;
+        return team_page_context().state_store.save(team_ui_snapshot_store(), state, true);
+    };
     return TeamPageActivitySink(store,
                                 store,
                                 gps_track_loader,
@@ -705,6 +722,10 @@ TeamPageCommandState command_state_from_page()
 
 void apply_command_state_to_page(const TeamPageCommandState& state)
 {
+    if (state.has_team_id != team_page_state().has_team_id || state.team_id != team_page_state().team_id)
+        team_page_state().team_chat_received = state.has_team_id ? team_ui_chat_log_store().latestReceived(state.team_id) : 0;
+    team_page_state().team_chat_unread = retainedTeamUnread(team_page_state().has_team_id, team_page_state().team_id,
+                                                            state.has_team_id, state.team_id, team_page_state().team_chat_unread);
     team_page_state().in_team = state.in_team;
     team_page_state().pending_join = state.pending_join;
     team_page_state().pending_join_started_s = state.pending_join_started_s;
@@ -1079,6 +1100,7 @@ TeamPagePersistentState persistent_state_from_page()
     state.self_is_leader = team_page_state().self_is_leader;
     state.last_event_seq = team_page_state().last_event_seq;
     state.team_chat_unread = team_page_state().team_chat_unread;
+    state.team_chat_received = team_page_state().team_chat_received;
     state.team_id = team_page_state().team_id;
     state.has_team_id = team_page_state().has_team_id;
     state.team_name = team_page_state().team_name;
@@ -1099,6 +1121,7 @@ void apply_persistent_state_to_page(const TeamPagePersistentState& state)
     team_page_state().self_is_leader = state.self_is_leader;
     team_page_state().last_event_seq = state.last_event_seq;
     team_page_state().team_chat_unread = state.team_chat_unread;
+    team_page_state().team_chat_received = state.team_chat_received;
     team_page_state().team_id = state.team_id;
     team_page_state().has_team_id = state.has_team_id;
     team_page_state().team_name = state.team_name;
@@ -1987,8 +2010,10 @@ bool team_page_handle_event(sys::Event* event)
         break;
     case sys::EventType::TeamChat:
         handle_team_chat(static_cast<sys::TeamChatEvent*>(event)->data);
-        changed = true;
-        break;
+        // The activity sink commits the snapshot before publishing unread.
+        // Saving the page again here would mask a failed storage operation.
+        if (is_team_ui_active()) team_page_refresh();
+        return true;
     case sys::EventType::TeamError:
         handle_team_error(static_cast<sys::TeamErrorEvent*>(event)->data);
         changed = true;

@@ -38,6 +38,7 @@ void testSuspension(const std::filesystem::path& root)
     aprs::Snapshot snapshot;
     runtime.snapshot(snapshot);
     assert(!snapshot.radio_ready && !snapshot.tx_permitted);
+    assert(snapshot.beacon.state == aprs::BeaconState::Suspended && snapshot.beacon.remaining_ms == 0);
     aprs::Settings settings;
     std::uint64_t before = 0, after = 0;
     runtime.settings(settings, before);

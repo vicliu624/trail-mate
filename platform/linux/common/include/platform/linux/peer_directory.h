@@ -23,6 +23,7 @@ class LinuxPeerDirectory final : public ::chat::IMeshPeerDirectory
     ::chat::MeshPeerDirectoryStatus setUserAlias(const ::chat::MeshPeerIdentity&, const char*) override;
     ::chat::MeshPeerDirectoryStatus setUserFlags(const ::chat::MeshPeerIdentity&, const ::chat::MeshPeerUserFlags&) override;
     ::chat::MeshPeerDirectoryStatus setKeyManuallyVerified(const ::chat::MeshPeerIdentity&, bool) override;
+    ::chat::MeshPeerDirectoryStatus verifyKeyIfCurrent(const ::chat::MeshPeerIdentity&, bool, const uint8_t*) override;
     ::chat::MeshPeerDirectoryStatus remove(const ::chat::MeshPeerIdentity&) override;
     ::chat::MeshPeerDirectoryStatus clearProtocol(::chat::MeshProtocol) override;
     ::chat::MeshPeerDirectoryCapacity capacityFor(::chat::MeshProtocol) const override;

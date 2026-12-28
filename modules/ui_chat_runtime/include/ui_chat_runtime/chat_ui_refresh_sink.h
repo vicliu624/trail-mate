@@ -11,7 +11,7 @@ class IChatUiRefreshSink
   public:
     virtual ~IChatUiRefreshSink() = default;
 
-    virtual void onRuntimeMessageArrived(chat::MessageId msg_id) = 0;
+    virtual void onRuntimeMessageArrived(uint8_t source_protocol) = 0;
     virtual void onRuntimeSendResult(
         chat::MessageId msg_id,
         bool has_protocol = false,

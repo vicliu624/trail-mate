@@ -22,8 +22,11 @@ class FakeChatActionSink final : public ui::chat::IChatActionSink
         return send_result;
     }
 
-    ui::UiActionResult markRead(ui::chat::ConversationId id) override
+    ui::UiActionResult markReadThrough(ui::chat::ConversationId id, const ui::chat::MessageRef& row,
+                                       uint64_t& ticket) override
     {
+        ticket = 0;
+        last_sequence = row.local_id;
         ++mark_read_count;
         last_mark_read = id;
         return mark_read_result;
@@ -32,6 +35,7 @@ class FakeChatActionSink final : public ui::chat::IChatActionSink
     int select_count = 0;
     int send_count = 0;
     int mark_read_count = 0;
+    uint64_t last_sequence = 0;
 
     ui::chat::ConversationId last_selected{};
     ui::chat::SendMessageView last_message{};

@@ -88,7 +88,7 @@ void ChatPageRuntimeEventPump::handleEvent(sys::Event* event)
 void ChatPageRuntimeEventPump::handleChatNewMessage(
     const sys::ChatNewMessageEvent& event)
 {
-    if (ui_ != nullptr)
+    if (ui_ != nullptr && ::communication::business::isConversationContent(event.content_kind))
     {
         if (event.content_kind == sys::ChatMessageContentKind::Voice)
         {
@@ -99,7 +99,7 @@ void ChatPageRuntimeEventPump::handleChatNewMessage(
         }
         else
         {
-            ui_->onRuntimeMessageArrived(event.msg_id);
+            ui_->onRuntimeMessageArrived(event.source_protocol);
         }
     }
 }

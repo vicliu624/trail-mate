@@ -146,8 +146,18 @@ std::string iso_time(std::time_t t)
 
 struct TeamUiRuntimeMemory
 {
-    std::map<uint64_t, std::deque<TeamChatLogEntry>> chat_logs{};
-    std::map<uint64_t, std::deque<TeamPosSample>> latest_positions{};
+    struct ChatRow : TeamChatLogEntry
+    {
+        TeamChatSource source{};
+        uint32_t received = 0;
+    };
+    struct Point
+    {
+        TeamPosSample sample;
+        PositionKind kind;
+    };
+    std::map<uint64_t, std::deque<ChatRow>> chat_logs{};
+    std::map<uint64_t, std::deque<Point>> latest_positions{};
 };
 
 TeamUiRuntimeMemory& runtime_memory()
@@ -165,6 +175,35 @@ ITeamUiSnapshotStore* s_snapshot_store = &s_snapshot_memory_store;
 class TeamUiRuntimeChatLogStore final : public ITeamUiChatLogStore
 {
   public:
+    uint32_t latestReceived(const TeamId& team_id) override
+    {
+        const auto it = runtime_memory().chat_logs.find(team_id_to_u64(team_id));
+        if (it == runtime_memory().chat_logs.end()) return 0;
+        for (auto row = it->second.rbegin(); row != it->second.rend(); ++row)
+            if (row->received) return row->received;
+        return 0;
+    }
+
+    TeamChatWrite recordIncoming(const TeamId& team_id, uint32_t peer, uint32_t ts,
+                                 team::proto::TeamChatType type, const std::vector<uint8_t>& payload,
+                                 const TeamChatSource& source, uint32_t accounted) override
+    {
+        auto& rows = runtime_memory().chat_logs[team_id_to_u64(team_id)];
+        const auto latest = std::max(accounted, latestReceived(team_id));
+        std::size_t inspected = 0;
+        for (auto row = rows.rbegin(); row != rows.rend() && inspected < kTeamChatReplayWindow; ++row)
+        {
+            if (!row->received) continue;
+            ++inspected;
+            if (row->peer_id == peer && row->type == type && source.matches(row->source, ts, row->ts) && row->payload == payload)
+                return {true, false, latest};
+        }
+        if (latest == UINT32_MAX || !appendStructured(team_id, peer, true, ts, type, payload)) return {};
+        rows.back().source = source;
+        rows.back().received = latest + 1;
+        return {true, true, latest + 1};
+    }
+
     bool appendText(const TeamId& team_id,
                     uint32_t peer_id,
                     bool incoming,
@@ -186,8 +225,10 @@ class TeamUiRuntimeChatLogStore final : public ITeamUiChatLogStore
                           team::proto::TeamChatType type,
                           const std::vector<uint8_t>& payload) override
     {
+        if (!next_id_) return false;
         auto& chat_log = runtime_memory().chat_logs[team_id_to_u64(team_id)];
-        TeamChatLogEntry entry;
+        TeamUiRuntimeMemory::ChatRow entry;
+        entry.local_id = next_id_++;
         entry.incoming = incoming;
         entry.ts = ts;
         entry.peer_id = peer_id;
@@ -205,7 +246,15 @@ class TeamUiRuntimeChatLogStore final : public ITeamUiChatLogStore
                     std::size_t max_count,
                     std::vector<TeamChatLogEntry>& out) override
     {
+        std::size_t total = 0;
+        return loadPage(team_id, 0, max_count, out, total);
+    }
+
+    bool loadPage(const TeamId& team_id, std::size_t offset, std::size_t max_count,
+                  std::vector<TeamChatLogEntry>& out, std::size_t& total) override
+    {
         out.clear();
+        total = 0;
         const auto it = runtime_memory().chat_logs.find(team_id_to_u64(team_id));
         if (it == runtime_memory().chat_logs.end())
         {
@@ -213,14 +262,36 @@ class TeamUiRuntimeChatLogStore final : public ITeamUiChatLogStore
         }
 
         const auto& log = it->second;
-        const size_t available = log.size();
+        total = log.size();
+        if (offset >= total) return false;
+        const size_t available = total - offset;
         const size_t count = std::min(max_count, available);
         out.reserve(count);
-        auto start = log.end();
-        std::advance(start, -static_cast<long long>(count));
-        out.assign(start, log.end());
+        const auto end = log.begin() + available;
+        out.assign(end - count, end);
         return !out.empty();
     }
+
+    bool countIncomingAfter(const TeamId& team_id, uint64_t through, uint32_t& remaining) override
+    {
+        const auto it = runtime_memory().chat_logs.find(team_id_to_u64(team_id));
+        if (!through || it == runtime_memory().chat_logs.end()) return false;
+        uint32_t newer = 0;
+        for (auto row = it->second.rbegin(); row != it->second.rend(); ++row)
+        {
+            if (!row->incoming) continue;
+            if (row->local_id == through)
+            {
+                remaining = newer;
+                return true;
+            }
+            ++newer;
+        }
+        return false;
+    }
+
+  private:
+    uint64_t next_id_ = 1;
 };
 
 TeamUiRuntimeChatLogStore s_chat_log_store{};
@@ -239,6 +310,7 @@ bool TeamUiSnapshotMemoryStore::load(TeamUiSnapshot& out)
     }
 
     out = snapshot_;
+    if (this == s_snapshot_store) reconcileTeamChat(out, team_ui_chat_log_store());
     return true;
 }
 
@@ -297,11 +369,13 @@ bool team_ui_append_key_event(const TeamId& team_id,
     (void)len;
 
     TeamUiSnapshot snapshot{};
-    if (!team_ui_snapshot_store().load(snapshot))
+    if (team_ui_snapshot_store().load(snapshot) && snapshot.has_team_id && snapshot.team_id != team_id)
     {
-        snapshot = TeamUiSnapshot{};
+        if (type != TeamKeyEventType::TeamCreated) return false;
+        snapshot = {};
     }
-
+    if (!snapshot.has_team_id) snapshot.team_chat_received = team_ui_chat_log_store().latestReceived(team_id);
+    snapshot.team_chat_unread = retainedTeamUnread(snapshot.has_team_id, snapshot.team_id, true, team_id, snapshot.team_chat_unread);
     snapshot.team_id = team_id;
     snapshot.has_team_id = true;
     snapshot.last_event_seq = event_seq;
@@ -313,8 +387,7 @@ bool team_ui_append_key_event(const TeamId& team_id,
         snapshot.kicked_out = false;
     }
 
-    team_ui_snapshot_store().save(snapshot);
-    return true;
+    return team_ui_snapshot_store().trySave(snapshot);
 }
 
 bool team_ui_posring_append(const TeamId& team_id,
@@ -323,7 +396,8 @@ bool team_ui_posring_append(const TeamId& team_id,
                             int32_t lon_e7,
                             int16_t alt_m,
                             uint16_t speed_dmps,
-                            uint32_t ts)
+                            uint32_t ts,
+                            PositionKind kind)
 {
     auto& positions = runtime_memory().latest_positions[team_id_to_u64(team_id)];
     TeamPosSample sample;
@@ -333,7 +407,7 @@ bool team_ui_posring_append(const TeamId& team_id,
     sample.alt_m = alt_m;
     sample.speed_dmps = speed_dmps;
     sample.ts = ts;
-    positions.push_back(sample);
+    positions.push_back({sample, kind});
     while (positions.size() > kMaxPosSamplesPerTeam)
     {
         positions.pop_front();
@@ -341,7 +415,7 @@ bool team_ui_posring_append(const TeamId& team_id,
     return true;
 }
 
-bool team_ui_posring_load_latest(const TeamId& team_id, std::vector<TeamPosSample>& out)
+bool team_ui_posring_load_latest(const TeamId& team_id, std::vector<TeamPosSample>& out, PositionKind kind)
 {
     out.clear();
     const auto it = runtime_memory().latest_positions.find(team_id_to_u64(team_id));
@@ -353,8 +427,10 @@ bool team_ui_posring_load_latest(const TeamId& team_id, std::vector<TeamPosSampl
     // Match the ESP position-ring contract: one newest sample per member.
     // The bounded ring is history; its oldest entry must not become the map's
     // selected current location after a newer RF update arrives.
-    for (const auto& sample : it->second)
+    for (const auto& point : it->second)
     {
+        if (point.kind != kind) continue;
+        const auto& sample = point.sample;
         auto member = std::find_if(out.begin(), out.end(), [&](const TeamPosSample& value)
                                    { return value.member_id == sample.member_id; });
         if (member == out.end()) out.push_back(sample);
@@ -403,17 +479,19 @@ bool team_ui_save_keys_now(const TeamId& team_id,
                            const std::array<uint8_t, team::proto::kTeamChannelPskSize>& psk)
 {
     TeamUiSnapshot snapshot{};
-    if (!team_ui_snapshot_store().load(snapshot))
+    if (team_ui_snapshot_store().load(snapshot) && snapshot.has_team_id && snapshot.team_id != team_id)
     {
-        snapshot = TeamUiSnapshot{};
+        if (snapshot.in_team && !snapshot.pending_join) return false;
+        snapshot = {};
     }
+    if (!snapshot.has_team_id) snapshot.team_chat_received = team_ui_chat_log_store().latestReceived(team_id);
+    snapshot.team_chat_unread = retainedTeamUnread(snapshot.has_team_id, snapshot.team_id, true, team_id, snapshot.team_chat_unread);
     snapshot.team_id = team_id;
     snapshot.has_team_id = true;
     snapshot.security_round = key_id;
     snapshot.team_psk = psk;
     snapshot.has_team_psk = true;
-    team_ui_snapshot_store().save(snapshot);
-    return true;
+    return team_ui_snapshot_store().trySave(snapshot);
 }
 
 bool team_ui_append_member_track(const TeamId& team_id,

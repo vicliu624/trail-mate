@@ -16,7 +16,7 @@ namespace
 
 const char* protocolLabel(chat::MeshProtocol protocol)
 {
-    return protocol == chat::MeshProtocol::MeshCore ? "MC" : "MT";
+    return chat::infra::meshProtocolShortName(protocol);
 }
 
 } // namespace
@@ -27,20 +27,18 @@ void RuntimeApplyService::applyMesh(app::AppConfig& config,
                                     ble::BleManager* ble_manager,
                                     BoardBase* board) const
 {
+    const auto* selected = config.meshConfigFor(config.mesh_protocol);
+    auto* router = static_cast<chat::MeshAdapterRouterCore*>(mesh_router);
+    if (!selected || !router || !router->setActiveProtocol(config.mesh_protocol)) return;
     platform::nrf52::debug_console::printf("[nrf52][cfg] applyMesh start proto=%u ok_to_mqtt=%u ignore_mqtt=%u\n",
                                            static_cast<unsigned>(config.mesh_protocol),
                                            config.meshtastic_config.config_ok_to_mqtt ? 1U : 0U,
                                            config.meshtastic_config.ignore_mqtt ? 1U : 0U);
 
-    if (mesh_router)
-    {
-        auto* router = static_cast<chat::MeshAdapterRouterCore*>(mesh_router);
-        router->setActiveProtocol(config.mesh_protocol);
-        mesh_router->applyConfig(config.activeMeshConfig());
-    }
+    mesh_router->applyConfig(*selected);
     if (board)
     {
-        board->applyRadioConfig(config.mesh_protocol, config.activeMeshConfig());
+        board->applyRadioConfig(config.mesh_protocol, *selected);
     }
     if (chat_service)
     {

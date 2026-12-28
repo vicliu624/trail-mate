@@ -29,7 +29,8 @@ foreach(METHOD cleanupComposeIme prepareComposeScreen)
     string(SUBSTRING "${TAIL}" 0 ${LENGTH} BODY)
     file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/compose_owner.inc" "${BODY}\n")
 endforeach()
-add_executable(chat_compose_contract test_compose.cpp
+set(COMPOSE_CONTRACT_SOURCES test_compose.cpp
+    ${UI}/tests/support/ui_feedback_capture.cpp
     ${CHAT}/chat_compose_components.cpp ${CHAT}/chat_compose_input.cpp
     ${CHAT}/chat_compose_layout.cpp ${CHAT}/chat_compose_styles.cpp ${CHAT}/chat_conversation_layout.cpp
     ${UI}/src/ui/widgets/text_candidate_picker.cpp ${UI}/src/ui/widgets/text_candidate_data.cpp
@@ -38,20 +39,45 @@ add_executable(chat_compose_contract test_compose.cpp
     ${UI}/src/ui/widgets/ime/ime_input_mode_descriptor.cpp
     ${UX}/tests/touch_editor/test_support.cpp
     ${UX}/src/common/touch_text_editor.cpp ${UX}/src/common/input_layout.cpp)
-target_compile_features(chat_compose_contract PRIVATE cxx_std_17)
-target_include_directories(chat_compose_contract PRIVATE
-    "${CMAKE_CURRENT_BINARY_DIR}"
-    ${UI}/tests/geocaching/stubs ${UX}/tests/touch_editor/stubs
-    ${REPO}/modules/ui_lvgl_core/include ${UI}/include ${UX}/include ${REPO}/modules/core_chat/include ${REPO}/modules/core_sys/include
-    ${REPO}/tests/contacts_card_view ${LVGL_DIR} ${REPO}/platform/linux/common/include)
-target_compile_definitions(chat_compose_contract PRIVATE LV_CONF_INCLUDE_SIMPLE UI_SHARED_TOUCH_IME_ENABLED=1 TRAIL_MATE_LAYOUT_TEST=1)
-target_compile_options(chat_compose_contract PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-target_link_libraries(chat_compose_contract PRIVATE ${LVGL_LIBRARY})
-add_test(NAME chat_compose_contract COMMAND chat_compose_contract)
+function(add_compose_test target)
+    add_executable(${target} ${COMPOSE_CONTRACT_SOURCES})
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_include_directories(${target} PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}"
+        ${UI}/tests/geocaching/stubs ${UX}/tests/touch_editor/stubs ${UI}/tests/support
+        ${REPO}/modules/ui_lvgl_core/include ${UI}/include ${UX}/include ${REPO}/modules/core_chat/include ${REPO}/modules/core_sys/include
+        ${REPO}/modules/ui_presentation/include ${REPO}/modules/core_team/include
+        ${REPO}/tests/contacts_card_view ${LVGL_DIR} ${REPO}/platform/linux/common/include)
+    target_compile_definitions(${target} PRIVATE LV_CONF_INCLUDE_SIMPLE UI_SHARED_TOUCH_IME_ENABLED=1 TRAIL_MATE_LAYOUT_TEST=1)
+    target_compile_options(${target} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+    target_link_libraries(${target} PRIVATE ${LVGL_LIBRARY})
+    add_test(NAME ${target} COMMAND ${target})
+endfunction()
+add_compose_test(chat_compose_contract)
 
-add_executable(watch_chat_contract test_watch.cpp ${UX}/tests/touch_editor/test_support.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Exercise the actual physical softkey placement and bindings. Discard
+    # unrelated keyboard handlers for other apps in this standalone test.
+    add_library(compose_softkeys OBJECT ${UI}/src/ui/input/cardputer_keyboard.cpp)
+    target_compile_features(compose_softkeys PRIVATE cxx_std_20)
+    target_compile_definitions(compose_softkeys PRIVATE LV_CONF_INCLUDE_SIMPLE TRAIL_MATE_CARDPUTER_ZERO_LINUX=1
+        TRAIL_MATE_LORA_TX_POWER_MAX_DBM=22)
+    target_compile_options(compose_softkeys PRIVATE -ffunction-sections -fdata-sections)
+    target_include_directories(compose_softkeys PRIVATE ${REPO}/tests/contacts_card_view ${LVGL_DIR}
+        ${UI}/include ${REPO}/modules/ui_presentation/include ${REPO}/modules/core_chat/include
+        ${REPO}/modules/core_sys/include ${REPO}/modules/core_music/include
+        ${REPO}/modules/core_gps/include ${REPO}/platform/linux/common/include)
+    add_compose_test(zero_chat_compose_contract)
+    target_compile_definitions(zero_chat_compose_contract PRIVATE TRAIL_MATE_CARDPUTER_ZERO_LINUX=1)
+    target_link_libraries(zero_chat_compose_contract PRIVATE compose_softkeys)
+    target_link_options(zero_chat_compose_contract PRIVATE -Wl,--gc-sections)
+endif()
+
+add_executable(watch_chat_contract test_watch.cpp ${UX}/tests/touch_editor/test_support.cpp
+    ${REPO}/modules/chat_presentation_adapters/src/chat_conversation_mapper.cpp)
 target_compile_features(watch_chat_contract PRIVATE cxx_std_17)
 target_include_directories(watch_chat_contract PRIVATE watch_fakes
+    ${REPO}/modules/chat_presentation_adapters/include ${REPO}/modules/core_team/include
     ${UI}/src/ui/screens/chat_watch ${UI}/include ${REPO}/modules/ui_presentation/include
     ${REPO}/modules/core_chat/include ${REPO}/modules/core_sys/include
     ${REPO}/tests/contacts_card_view ${LVGL_DIR} ${REPO}/platform/linux/common/include)

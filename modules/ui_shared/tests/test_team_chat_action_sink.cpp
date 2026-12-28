@@ -1,6 +1,7 @@
 #include "platform/ui/team_ui_chat_log_store.h"
 #include "platform/ui/team_ui_snapshot_store.h"
 #include "ui/presentation_sources/team_chat_action_sink.h"
+#include "ui/presentation_sources/team_identity.h"
 
 #include <cassert>
 #include <cstring>
@@ -59,6 +60,7 @@ team::TeamId testTeamId()
 team::ui::TeamUiSnapshot makeSnapshot(bool has_psk = true)
 {
     team::ui::TeamUiSnapshot snap;
+    snap.in_team = true;
     snap.has_team_id = true;
     snap.team_id = testTeamId();
     snap.team_name = "Bravo";
@@ -74,11 +76,7 @@ team::ui::TeamUiSnapshot makeSnapshot(bool has_psk = true)
 
 ui::chat::ConversationId teamConversation()
 {
-    ui::chat::ConversationId id;
-    id.kind = ui::chat::ConversationKind::Team;
-    id.protocol = ui::chat::ChatProtocolKind::TrailMate;
-    id.primary = 1;
-    return id;
+    return ui::presentation_sources::teamConversationId(testTeamId());
 }
 
 ui::chat::ConversationId directConversation()
@@ -125,6 +123,19 @@ int main()
         7);
 
     assert(sink.selectConversation(teamConversation()).ok);
+    auto changed = makeSnapshot();
+    changed.team_id[7] ^= 0x80;
+    store.save(changed);
+    assert(!sink.selectConversation(teamConversation()).ok);
+    assert(!sink.sendMessage(sendView(teamConversation(), "stale")).ok);
+    uint64_t ticket = 0;
+    ui::chat::MessageRef visible;
+    visible.origin = ui::chat::MessageOrigin::RemoteStored;
+    visible.local_id = 1;
+    assert(!sink.markReadThrough(teamConversation(), visible, ticket).ok);
+    assert(fake_port.set_keys_count == 0 && fake_port.send_count == 0);
+    assert(store.load(changed) && changed.team_chat_unread == 4);
+    store.save(makeSnapshot());
     const auto direct_select = sink.selectConversation(directConversation());
     assert(!direct_select.ok);
     assert(direct_select.failure == ui::UiActionFailure::Unsupported);
@@ -184,13 +195,18 @@ int main()
     team::ui::TeamUiSnapshot snap;
     assert(store.load(snap));
     assert(snap.team_chat_unread == 4);
-    assert(sink.markRead(teamConversation()).ok);
+    auto& history = team::ui::team_ui_chat_log_store();
+    assert(history.appendText(testTeamId(), 42, true, 1720000010, "incoming"));
+    assert(history.loadRecent(testTeamId(), 1, entries) && entries.size() == 1);
+    visible.local_id = entries.back().local_id;
+    assert(visible.local_id && entries.back().incoming);
+    assert(sink.markReadThrough(teamConversation(), visible, ticket).ok && !ticket);
     assert(store.load(snap));
     assert(snap.team_chat_unread == 0);
 
-    const auto mark_direct = sink.markRead(directConversation());
+    const auto mark_direct = sink.markReadThrough(directConversation(), visible, ticket);
     assert(!mark_direct.ok);
-    assert(mark_direct.failure == ui::UiActionFailure::Unsupported);
+    assert(mark_direct.failure == ui::UiActionFailure::InvalidInput);
 
     fake_port.send_ok = false;
     const auto rejected = sink.sendMessage(sendView(teamConversation(), "reject"));

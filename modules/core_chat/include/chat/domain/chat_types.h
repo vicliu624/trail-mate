@@ -376,6 +376,9 @@ enum class MessageStatus
  */
 struct ChatMessage
 {
+    // Issued by local history on read. Zero denotes an unstored row.
+    // Never serialized into a packet or used for delivery correlation.
+    uint64_t store_sequence = 0;
     MeshProtocol protocol;
     ChannelId channel;
     NodeId from; // 0 for local messages

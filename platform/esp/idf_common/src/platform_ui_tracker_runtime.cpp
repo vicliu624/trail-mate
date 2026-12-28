@@ -1,3 +1,4 @@
+#include "gps/domain/location_fix.h"
 #include "gps/gpx/track_writer.h"
 #include "platform/esp/arduino_common/gps/sd_gpx_output.h"
 #include "platform/esp/idf_common/tracker_snapshot_runtime.h"
@@ -383,7 +384,7 @@ void poll()
 
     const platform::ui::gps::GpsState gps = platform::ui::gps::get_data();
     runtime.last_sample_ms = now;
-    if (!gps.valid)
+    if (!::gps::isFreshGpsState(gps, static_cast<uint32_t>(std::min<uint64_t>(interval_ms - 1, UINT32_MAX / 2))))
     {
         return;
     }

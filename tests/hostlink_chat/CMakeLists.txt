@@ -17,6 +17,7 @@ target_compile_options(chat_journal PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_include_directories(chat_journal PRIVATE ../../modules/core_hostlink/include ../../modules/core_geocaching/include)
 add_test(NAME chat_journal COMMAND chat_journal)
 add_executable(chat_runtime test_runtime.cpp
+    ../../modules/core_chat/src/infra/mesh_protocol_utils.cpp
     ../../modules/ui_shared/src/ui/team_actions/team_chat_command_runtime.cpp
     ../../modules/ui_shared/tests/support/ui_feedback_capture.cpp
     ../../modules/core_team/src/protocol/team_chat.cpp)
@@ -26,3 +27,9 @@ target_compile_definitions(chat_runtime PRIVATE TRAIL_MATE_USB_HOSTLINK_AUTOSTAR
 target_include_directories(chat_runtime PRIVATE ../../modules/ui_shared/tests/support)
 target_include_directories(chat_runtime PRIVATE fakes ../../modules/core_hostlink/include ../../modules/core_chat/include ../../modules/core_team/include ../../modules/core_sys/include ../../modules/ui_shared/include ../../modules/ui_presentation/include ../../modules/core_geocaching/include ../../platform/esp/arduino_common/include)
 add_test(NAME chat_runtime COMMAND chat_runtime)
+add_executable(phone_text test_phone_text.cpp ../../modules/core_chat/src/infra/mesh_protocol_utils.cpp)
+target_compile_features(phone_text PRIVATE cxx_std_17)
+target_compile_options(phone_text PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+target_include_directories(phone_text PRIVATE fakes ../../modules/core_chat/include
+    ../../modules/core_phone/include ../../modules/core_sys/include ../../platform/shared/include)
+add_test(NAME phone_text COMMAND phone_text)

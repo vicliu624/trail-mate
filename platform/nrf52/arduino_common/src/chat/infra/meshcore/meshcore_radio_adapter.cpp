@@ -8,6 +8,8 @@
 #include "chat/runtime/self_identity_policy.h"
 #include "chat/time_utils.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/native_conversation.h"
+#include "chat/usecase/node_observations.h"
 #include "platform/nrf52/arduino_common/chat/infra/radio_packet_io.h"
 #include "platform/nrf52/arduino_common/device_identity.h"
 #include "platform/nrf52/arduino_common/sys/event_bus.h"
@@ -90,6 +92,10 @@ MeshCoreRadioAdapter::MeshCoreRadioAdapter(const ::chat::runtime::SelfIdentityPr
 ::chat::MeshCapabilities MeshCoreRadioAdapter::getCapabilities() const
 {
     ::chat::MeshCapabilities caps{};
+    // This encoder carries neither a destination nor a channel selector.
+    // Only the unkeyed public slot can be represented by its text frames.
+    const auto& slot = config_.meshCoreChannel(0);
+    if (slot.enabled && ::chat::isAllZeroKeyBytes(slot.key, sizeof(slot.key))) caps.broadcast_text_channels = 1;
     caps.supports_unicast_appdata = true;
     caps.supports_broadcast_appdata = true;
     caps.supports_appdata_ack = true;
@@ -133,6 +139,9 @@ bool MeshCoreRadioAdapter::sendTextWithId(::chat::ChannelId channel, const std::
                                                               ::chat::MessageId forced_msg_id,
                                                               ::chat::NodeId peer)
 {
+    const ::chat::ConversationId target(channel, peer, ::chat::MeshProtocol::MeshCore);
+    if (!::chat::native::supportsTextTarget(getCapabilities(), target))
+        return ::chat::MeshSendResult::fail(::chat::MeshOperationFailure::Unsupported);
     const ::chat::MessageId msg_id = allocateMessageId(forced_msg_id);
     if (text.empty())
     {
@@ -758,9 +767,8 @@ bool MeshCoreRadioAdapter::executeSelfAnnouncementEffect(const ::chat::runtime::
                       effect.protocol != ::chat::MeshProtocol::MeshCore ? "protocol" : "tx_disabled");
         return false;
     }
-    (void)effect.include_location;
-    (void)effect.lat_i6;
-    (void)effect.lon_i6;
+    // This backend only implements identity-only announcements.
+    if (effect.include_location) return false;
     const bool ok = sendAdvert(effect.broadcast);
     Serial.printf("[MESHCORE] TX ADVERT mode=%s ok=%u\n",
                   effect.broadcast ? "broadcast" : "local",
@@ -1007,25 +1015,8 @@ void MeshCoreRadioAdapter::handleRawPacket(const uint8_t* data, size_t size)
                                                          ::chat::meshcore::kMeshCorePubKeySize);
             if (advert_node != 0 && advert_node != node_id_ && contact_service_)
             {
-                peer_record_scratch_ = {};
-                peer_record_scratch_.valid = true;
-                if (::chat::makeMeshPeerPublicKeyIdentity(
-                        ::chat::MeshProtocol::MeshCore,
-                        pubkey,
-                        ::chat::meshcore::kMeshCorePubKeySize,
-                        peer_record_scratch_.identity))
-                {
-                    peer_record_scratch_.source =
-                        ::chat::MeshPeerSource::RuntimeRx;
-                    peer_record_scratch_.last_seen_s =
-                        ::chat::now_epoch_seconds();
-                    peer_record_scratch_.meshcore.has_public_key = true;
-                    std::memcpy(peer_record_scratch_.meshcore.public_key,
-                                pubkey,
-                                ::chat::meshcore::kMeshCorePubKeySize);
-                    peer_record_scratch_.meshcore.node_id_hint = advert_node;
-                    (void)contact_service_->recordPeer(peer_record_scratch_);
-                }
+                // Identity and location must commit against the very same
+                // full key, even when two advertisements share a short ID.
                 ::chat::contacts::NodeUpdate update{};
                 if (advert.has_name)
                 {
@@ -1038,20 +1029,20 @@ void MeshCoreRadioAdapter::handleRawPacket(const uint8_t* data, size_t size)
                 update.hops_away = static_cast<uint8_t>(parsed.path_len);
                 update.has_channel = true;
                 update.channel = static_cast<uint8_t>(::chat::ChannelId::PRIMARY);
-                update.has_protocol = true;
-                update.protocol =
-                    static_cast<uint8_t>(::chat::contacts::NodeProtocolType::MeshCore);
+                const auto origin = ::chat::contacts::NodePositionOrigin::meshcore(pubkey);
+                if (!::chat::contacts::observations::bindPositionOrigin(update, advert_node, origin)) return;
                 update.has_role = true;
                 update.role = ::chat::meshcore::mapAdvertTypeToRole(advert.node_type);
                 update.has_public_key = true;
                 update.public_key_present = true;
-                if (advert.has_location)
+                if (advert.has_location &&
+                    ::communication::position::e6ToE7(advert.latitude_i6, advert.longitude_i6, update.position.latitude_i, update.position.longitude_i))
                 {
+                    uint32_t sent_at = 0;
+                    std::memcpy(&sent_at, timestamp, sizeof(sent_at));
                     update.has_position = true;
                     update.position.valid = true;
-                    update.position.latitude_i = advert.latitude_i6 * 10;
-                    update.position.longitude_i = advert.longitude_i6 * 10;
-                    update.position.timestamp = update.last_seen;
+                    update.position.timestamp = ::chat::is_valid_epoch(sent_at) ? sent_at : 0;
                 }
                 contact_service_->applyNodeUpdate(advert_node, update);
                 Serial.printf("[MESHCORE] RX advert node=%08lX name='%s' type=%u\n",

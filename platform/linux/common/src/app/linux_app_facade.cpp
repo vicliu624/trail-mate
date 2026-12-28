@@ -328,6 +328,9 @@ void MinimalLinuxAppFacade::tickEventRuntime()
 void MinimalLinuxAppFacade::dispatchPendingEvents(std::size_t max_events)
 {
     services_.dispatchPendingEvents(max_events);
+    // Chat also observes published projections that have no Mesh bus event.
+    // Read the current binding after dispatch: navigation can detach a page.
+    if (chat_ui_runtime_) chat_ui_runtime_->update();
 }
 
 } // namespace trailmate::cardputer_zero::linux_ui

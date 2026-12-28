@@ -67,6 +67,29 @@ def main():
                    paired(result, configured, first) and not response['error'] and
                    (operation == 'delete_pending' or response['saved_notice']), [response, result])
 
+        job = directory('explicit-create-and-edit')
+        for operation in ('delete_pending', 'save_stale', 'save_blank'):
+            response = invoke(job, operation)
+            record(operation + '-empty', response['error'] and response['writes'] == 0 and
+                   (operation == 'save_blank' or response['missing']) and paired(response, False, 0), [response])
+        assert invoke(job, 'save_pending')['saved_notice']
+        assert invoke(job, 'save_collision_source')['saved_notice']
+        for operation, reason in (('save_duplicate', 'duplicate'), ('save_redirect', 'redirected')):
+            response = invoke(job, operation)
+            result = invoke(job, 'inspect')
+            other = invoke(job, 'inspect_collision_source')
+            record(operation, response[reason] and response['writes'] == 0 and
+                   not response['saved_notice'] and paired(result, True, 170) and
+                   result['groups'] == 2 and paired(other, True, 187), [response, result, other])
+        response = invoke(job, 'upsert')
+        result = invoke(job, 'inspect')
+        record('noninteractive-upsert-preserved', paired(result, True, 204), [response, result])
+        response = invoke(job, 'delete_pending', fault='fail-after', at=1)
+        result = invoke(job, 'inspect')
+        record('delete-distinguishes-uncertain-from-absent',
+               response['recovery_pending'] and not response['missing'] and paired(result, True, 204),
+               [response, result])
+
         for operation in ('save_key_failure', 'save_metadata_failure'):
             job = directory(operation)
             response = invoke(job, operation)

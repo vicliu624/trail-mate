@@ -77,10 +77,18 @@ def check_apps_directory(failures: list[str]) -> None:
         "README.md",
         "esp32_lvgl",
         "linux_cardputer_zero",
+        "linux_lvgl",
         "nrf52_node",
         "linux_uconsole_gtk",
         "linux_sim_shell",
     }
+    require_tokens("builds/linux_cmake/CMakeLists.txt", ["apps/linux_lvgl"], failures)
+    require_tokens(
+        "apps/linux_lvgl/CMakeLists.txt",
+        ["trailmate_add_linux_common(trailmate_desktop_linux_common",
+         "trailmate_add_linux_ui_shell(trailmate_desktop_ui trailmate_desktop_linux_common"],
+        failures,
+    )
     apps_root = ROOT / "apps"
     for path in apps_root.iterdir():
         if path.name not in allowed:

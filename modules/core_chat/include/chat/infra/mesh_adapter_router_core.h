@@ -2,6 +2,8 @@
 
 #include "../domain/chat_types.h"
 #include "../ports/i_mesh_adapter.h"
+#include "chat/infra/mesh_protocol_traits.h"
+#include <array>
 #include <memory>
 
 namespace chat
@@ -20,7 +22,7 @@ class MeshAdapterRouterCore : public IMeshAdapter
     // so it cannot contend with the active backend for a shared radio.
     bool processServiceQueue(MeshProtocol protocol);
     bool isServiceBackend(MeshProtocol protocol) const;
-    void setActiveProtocol(MeshProtocol protocol);
+    bool setActiveProtocol(MeshProtocol protocol);
     bool hasBackend() const;
     MeshProtocol backendProtocol() const;
     IMeshAdapter* backendForProtocol(MeshProtocol protocol);
@@ -79,9 +81,7 @@ class MeshAdapterRouterCore : public IMeshAdapter
     IMeshAdapter* activeBackend();
     const IMeshAdapter* activeBackend() const;
 
-    std::unique_ptr<IMeshAdapter> meshtastic_backend_;
-    std::unique_ptr<IMeshAdapter> meshcore_backend_;
-    std::unique_ptr<IMeshAdapter> reticulum_backend_;
+    std::array<std::unique_ptr<IMeshAdapter>, infra::kProtocolSlotCount> backends_;
     MeshProtocol active_protocol_ = MeshProtocol::Meshtastic;
     // Only explicitly installed service backends may run while inactive.
     uint8_t service_backend_mask_ = 0;

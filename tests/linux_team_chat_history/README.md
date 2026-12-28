@@ -25,12 +25,10 @@ failure uses a real SQLite shared read lock rather than a mocked result. The
 actual incoming event path must preserve unread on append failure and report a
 warning. A successful transport send followed by append failure must report a
 warning and remain successful, so the workflow cannot retry the send as failed.
-The two Team-only UI send branch bodies are copied verbatim from the controller
-at configure time, with source/body/generated hashes and line locations in
-`team_ui_branches.json`. They run against the real workflow and SQLite failure,
-then the actual feedback queue/policy/runtime drains the captured notices. Each
-branch must leave one visible storage warning after a failed append, and one
-normal Sent notice after a successful append. The existing result fields carry
+The suite submits drafts through the shared production composer and the Team
+provider with a real SQLite failure. The feedback queue, policy and runtime
+drain the captured notices. Each submission leaves one storage warning after
+a failed append and one Sent notice after a successful append. The existing result fields carry
 `ok=true, failure=StorageError` for the local-history warning; this preserves the
 actual send success while preventing the controller from overwriting it.
 The capture-to-runtime conversion checks text/severity selection. It does not
@@ -60,5 +58,5 @@ performed by this suite.
 
 The empty-history controller guard is source-reviewed separately. This suite
 exercises the real empty projection and preserved snapshot count, but does not
-execute the full controller or LVGL lifetime. The exact extracted send branches
-and real queue drain prove notice selection; on-device rendering is not covered.
+execute the full controller or LVGL lifetime. The shared submission path and real
+queue drain verify notice selection. This suite excludes on-device rendering.

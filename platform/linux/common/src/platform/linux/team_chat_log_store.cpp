@@ -113,6 +113,14 @@ bool TeamChatLogStore::open()
             sqlite3_column_type(version.value, 0) != SQLITE_INTEGER || sqlite3_column_int64(version.value, 0) != 1 ||
             sqlite3_step(version.value) != SQLITE_DONE) return false;
     }
+    // Old writers name their columns explicitly. Keep the original table
+    // and sequence, with zero receipt fields for all legacy display rows.
+    if (sqlite3_table_column_metadata(database_, nullptr, "team_chat_entries", "rx_seq",
+                                      nullptr, nullptr, nullptr, nullptr, nullptr) != SQLITE_OK &&
+        !exec(database_, "ALTER TABLE team_chat_entries ADD COLUMN rx_seq INTEGER NOT NULL DEFAULT 0;"
+                         "ALTER TABLE team_chat_entries ADD COLUMN rx_round INTEGER NOT NULL DEFAULT 0;"
+                         "ALTER TABLE team_chat_entries ADD COLUMN rx_wire INTEGER NOT NULL DEFAULT 0;"
+                         "ALTER TABLE team_chat_entries ADD COLUMN rx_has_ts INTEGER NOT NULL DEFAULT 0;")) return false;
     if (!transaction.commit()) return false;
     ready_ = true;
     return true;
@@ -126,9 +134,67 @@ bool TeamChatLogStore::appendText(const team::TeamId& id, uint32_t peer, bool in
 bool TeamChatLogStore::appendStructured(const team::TeamId& id, uint32_t peer, bool incoming, uint32_t ts,
                                         team::proto::TeamChatType type, const std::vector<uint8_t>& payload)
 {
+    return persist(id, peer, incoming, ts, type, payload, {}, nullptr);
+}
+
+uint32_t TeamChatLogStore::latestReceived(const team::TeamId& id)
+{
+    std::error_code ec;
+    if (!valid(id) || (!ready_ && !std::filesystem::exists(path_, ec)) || !open()) return 0;
+    Statement last;
+    if (!last.prepare(database_, "SELECT rx_seq FROM team_chat_entries WHERE team=?1 AND rx_seq>0 ORDER BY sequence DESC LIMIT 1") ||
+        !bindTeam(last.value, id) || sqlite3_step(last.value) != SQLITE_ROW) return 0;
+    const auto value = sqlite3_column_int64(last.value, 0);
+    return value > 0 && value <= UINT32_MAX ? static_cast<uint32_t>(value) : 0U;
+}
+
+team::TeamChatWrite TeamChatLogStore::recordIncoming(const team::TeamId& id, uint32_t peer, uint32_t ts,
+                                                     team::proto::TeamChatType type, const std::vector<uint8_t>& payload,
+                                                     const team::TeamChatSource& source, uint32_t accounted)
+{
+    team::TeamChatWrite result{true, true, accounted};
+    if (!persist(id, peer, true, ts, type, payload, source, &result)) return {};
+    return result;
+}
+
+bool TeamChatLogStore::persist(const team::TeamId& id, uint32_t peer, bool incoming, uint32_t ts,
+                               team::proto::TeamChatType type, const std::vector<uint8_t>& payload,
+                               const team::TeamChatSource& source, team::TeamChatWrite* receipt)
+{
     if (!valid(id) || payload.empty() || payload.size() > limits_.payload_bytes || !open()) return false;
     Transaction transaction(database_);
     if (!transaction.active) return fail();
+    if (receipt)
+    {
+        Statement recent;
+        if (!recent.prepare(database_, "SELECT rx_seq,peer,ts,type,rx_round,rx_wire,rx_has_ts,payload FROM team_chat_entries "
+                                       "WHERE team=?1 AND rx_seq>0 ORDER BY sequence DESC LIMIT ?2") ||
+            !bindTeam(recent.value, id) ||
+            sqlite3_bind_int(recent.value, 2, team::kTeamChatReplayWindow) != SQLITE_OK) return fail();
+        int step;
+        while ((step = sqlite3_step(recent.value)) == SQLITE_ROW)
+        {
+            const auto seq = sqlite3_column_int64(recent.value, 0);
+            if (seq <= 0 || seq > UINT32_MAX) return fail();
+            receipt->received = std::max(receipt->received, static_cast<uint32_t>(seq));
+            if (!source.wire_id) break;
+            if (sqlite3_column_int64(recent.value, 1) != peer ||
+                sqlite3_column_int(recent.value, 3) != static_cast<int>(type) ||
+                sqlite3_column_int64(recent.value, 4) != source.round ||
+                sqlite3_column_int64(recent.value, 5) != source.wire_id ||
+                sqlite3_column_int(recent.value, 6) != static_cast<int>(source.sender_time) ||
+                (source.sender_time && sqlite3_column_int64(recent.value, 2) != ts) ||
+                sqlite3_column_bytes(recent.value, 7) != static_cast<int>(payload.size())) continue;
+            const void* bytes = sqlite3_column_blob(recent.value, 7);
+            if (bytes && !std::memcmp(bytes, payload.data(), payload.size()))
+            {
+                receipt->inserted = false;
+                return true;
+            }
+        }
+        if ((step != SQLITE_DONE && step != SQLITE_ROW) || receipt->received == UINT32_MAX) return fail();
+        ++receipt->received;
+    }
     {
         Statement teams;
         if (!teams.prepare(database_, "SELECT count(DISTINCT team),EXISTS(SELECT 1 FROM team_chat_entries WHERE team=?1) FROM team_chat_entries") ||
@@ -137,11 +203,16 @@ bool TeamChatLogStore::appendStructured(const team::TeamId& id, uint32_t peer, b
     }
     {
         Statement insert;
-        if (!insert.prepare(database_, "INSERT INTO team_chat_entries(team,peer,incoming,ts,type,payload) VALUES(?1,?2,?3,?4,?5,?6)") ||
+        if (!insert.prepare(database_, "INSERT INTO team_chat_entries(team,peer,incoming,ts,type,payload,rx_seq,rx_round,rx_wire,rx_has_ts) "
+                                       "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)") ||
             !bindTeam(insert.value, id) || sqlite3_bind_int64(insert.value, 2, peer) != SQLITE_OK ||
             sqlite3_bind_int(insert.value, 3, incoming ? 1 : 0) != SQLITE_OK || sqlite3_bind_int64(insert.value, 4, ts) != SQLITE_OK ||
             sqlite3_bind_int(insert.value, 5, static_cast<uint8_t>(type)) != SQLITE_OK ||
             sqlite3_bind_blob(insert.value, 6, payload.data(), static_cast<int>(payload.size()), SQLITE_STATIC) != SQLITE_OK ||
+            sqlite3_bind_int64(insert.value, 7, receipt ? receipt->received : 0) != SQLITE_OK ||
+            sqlite3_bind_int64(insert.value, 8, source.round) != SQLITE_OK ||
+            sqlite3_bind_int64(insert.value, 9, source.wire_id) != SQLITE_OK ||
+            sqlite3_bind_int(insert.value, 10, source.sender_time ? 1 : 0) != SQLITE_OK ||
             sqlite3_step(insert.value) != SQLITE_DONE) return fail();
     }
     {
@@ -155,22 +226,37 @@ bool TeamChatLogStore::appendStructured(const team::TeamId& id, uint32_t peer, b
 }
 bool TeamChatLogStore::loadRecent(const team::TeamId& id, size_t count, std::vector<team::ui::TeamChatLogEntry>& out)
 {
+    size_t total = 0;
+    return loadPage(id, 0, count, out, total);
+}
+
+bool TeamChatLogStore::loadPage(const team::TeamId& id, size_t offset, size_t count,
+                                std::vector<team::ui::TeamChatLogEntry>& out, size_t& total)
+{
     out.clear();
-    if (!valid(id) || !count || !open()) return false;
+    total = 0;
+    if (!valid(id) || !count || offset > INT64_MAX || !open()) return false;
+    Statement size;
+    if (!size.prepare(database_, "SELECT COUNT(*) FROM team_chat_entries WHERE team=?1") ||
+        !bindTeam(size.value, id) || sqlite3_step(size.value) != SQLITE_ROW) return fail();
+    total = static_cast<size_t>(sqlite3_column_int64(size.value, 0));
+    if (offset >= total) return false;
     Statement query;
-    if (!query.prepare(database_, "SELECT peer,incoming,ts,type,payload FROM team_chat_entries WHERE team=?1 ORDER BY sequence DESC LIMIT ?2") ||
+    if (!query.prepare(database_, "SELECT peer,incoming,ts,type,payload,sequence FROM team_chat_entries WHERE team=?1 ORDER BY sequence DESC LIMIT ?2 OFFSET ?3") ||
         !bindTeam(query.value, id) ||
-        sqlite3_bind_int(query.value, 2, static_cast<int>(std::min<size_t>(count, limits_.entries_per_team))) != SQLITE_OK) return fail();
+        sqlite3_bind_int(query.value, 2, static_cast<int>(std::min<size_t>(count, limits_.entries_per_team))) != SQLITE_OK ||
+        sqlite3_bind_int64(query.value, 3, static_cast<sqlite3_int64>(offset)) != SQLITE_OK) return fail();
     int status = SQLITE_DONE;
     while ((status = sqlite3_step(query.value)) == SQLITE_ROW)
     {
         const auto peer = sqlite3_column_int64(query.value, 0), ts = sqlite3_column_int64(query.value, 2);
         const auto incoming = sqlite3_column_int64(query.value, 1), type = sqlite3_column_int64(query.value, 3);
         const auto bytes = sqlite3_column_bytes(query.value, 4);
+        const auto sequence = sqlite3_column_int64(query.value, 5);
         const auto* payload = static_cast<const uint8_t*>(sqlite3_column_blob(query.value, 4));
         if (sqlite3_column_type(query.value, 0) != SQLITE_INTEGER || sqlite3_column_type(query.value, 1) != SQLITE_INTEGER ||
             sqlite3_column_type(query.value, 2) != SQLITE_INTEGER || sqlite3_column_type(query.value, 3) != SQLITE_INTEGER ||
-            sqlite3_column_type(query.value, 4) != SQLITE_BLOB ||
+            sqlite3_column_type(query.value, 4) != SQLITE_BLOB || sequence <= 0 ||
             peer < 0 || peer > UINT32_MAX || ts < 0 || ts > UINT32_MAX || incoming < 0 || incoming > 1 ||
             type < 0 || type > UINT8_MAX || bytes <= 0 || static_cast<uint32_t>(bytes) > limits_.payload_bytes || !payload)
         {
@@ -178,6 +264,7 @@ bool TeamChatLogStore::loadRecent(const team::TeamId& id, size_t count, std::vec
             return fail();
         }
         team::ui::TeamChatLogEntry entry;
+        entry.local_id = static_cast<uint64_t>(sequence);
         entry.peer_id = static_cast<uint32_t>(peer);
         entry.incoming = incoming != 0;
         entry.ts = static_cast<uint32_t>(ts);
@@ -192,5 +279,23 @@ bool TeamChatLogStore::loadRecent(const team::TeamId& id, size_t count, std::vec
     }
     std::reverse(out.begin(), out.end());
     return !out.empty();
+}
+
+bool TeamChatLogStore::countIncomingAfter(const team::TeamId& id, uint64_t through, uint32_t& remaining)
+{
+    if (!valid(id) || !through || through > INT64_MAX || !open()) return false;
+    // Validate the boundary and count newer inbound messages in one SQLite
+    // snapshot, even if the displayed row has moved out of the latest page.
+    Statement query;
+    if (!query.prepare(database_, "SELECT MIN(sequence),COUNT(*) FROM team_chat_entries "
+                                  "WHERE team=?1 AND sequence>=?2 AND incoming=1") ||
+        !bindTeam(query.value, id) ||
+        sqlite3_bind_int64(query.value, 2, static_cast<sqlite3_int64>(through)) != SQLITE_OK ||
+        sqlite3_step(query.value) != SQLITE_ROW) return fail();
+    if (sqlite3_column_int64(query.value, 0) != static_cast<sqlite3_int64>(through)) return false;
+    const auto count = sqlite3_column_int64(query.value, 1);
+    if (count <= 0 || count - 1 > UINT32_MAX) return false;
+    remaining = static_cast<uint32_t>(count - 1);
+    return true;
 }
 } // namespace platform::linux_runtime

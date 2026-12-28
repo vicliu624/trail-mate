@@ -8,18 +8,26 @@
  *
  * A registered runtime and a runtime that is immediately ready to send are
  * intentionally different states.  The latter can be delayed while the
- * durable attachment inbox is restored after boot.  Compose uses the bound
- * state to keep its Voice control discoverable, and uses send readiness only
- * to report why a press cannot yet begin recording.
+ * durable attachment inbox is restored after boot. Compose checks the
+ * requested target and capture capability before offering Voice.
  */
 
 #pragma once
 
+#include "../../../core_communication/include/communication/voice.h"
 #include <cstddef>
 #include <cstdint>
 
 namespace ui::chat_voice
 {
+
+using ::communication::business::voice::conversationPeer;
+using ::communication::business::voice::DeliveryState;
+using ::communication::business::voice::kMaxMessages;
+using ::communication::business::voice::matchesConversation;
+using ::communication::business::voice::mergeConversations;
+using ::communication::business::voice::MessageSummary;
+using ::communication::business::voice::VisibleClips;
 
 enum class StartResult : uint8_t
 {
@@ -30,45 +38,7 @@ enum class StartResult : uint8_t
     ResourceUnavailable = 5,
 };
 
-/** Local-only presentation state of one VMP voice attachment. */
-enum class DeliveryState : uint8_t
-{
-    Received = 0U,
-    Sending = 1U,
-    Sent = 2U,
-    Failed = 3U,
-};
-
-/** @brief A local-only summary of one VMP object for chat projection. */
-struct MessageSummary
-{
-    uint64_t local_id = 0U;
-    uint32_t sender_id = 0U;
-    uint32_t target_id = 0U;
-    uint32_t received_at_seconds = 0U;
-    uint16_t duration_ms = 0U;
-    bool private_message = false;
-    bool source_unverified = false;
-    bool outgoing = false;
-    DeliveryState delivery = DeliveryState::Received;
-    /** Stable local conversation binding; never VMP media bytes. */
-    uint8_t presentation_protocol = 0U;
-    uint8_t presentation_channel = 0U;
-    bool read = true;
-};
-
-// One conversation projection holds eight summaries.  Keep this descriptor
-// small and media-free: encoded audio belongs exclusively to the PSRAM VMP
-// attachment store, never to the LVGL/controller working set.
-static_assert(sizeof(MessageSummary) <= 32U,
-              "Voice message UI summaries must remain within their fixed memory budget");
-
-struct SendRequest
-{
-    uint32_t target_id = 0U;
-    uint8_t presentation_protocol = 0U;
-    uint8_t presentation_channel = 0U;
-};
+using SendRequest = ::communication::business::VoiceTarget;
 
 class IVoiceMessageRuntime
 {
@@ -76,6 +46,7 @@ class IVoiceMessageRuntime
     virtual ~IVoiceMessageRuntime() = default;
 
     virtual bool isAvailable() const = 0;
+    virtual bool supportsRecording(const SendRequest& request) const = 0;
     virtual bool canRecordAndSend() const = 0;
     virtual StartResult requestRecordAndSend(const SendRequest& request) = 0;
     /** Requests that the current press-to-talk capture stop after its current frame. */
@@ -92,19 +63,14 @@ class IVoiceMessageRuntime
     virtual bool markConversationRead(uint8_t presentation_protocol,
                                       uint8_t presentation_channel,
                                       uint32_t peer_id,
-                                      bool broadcast) = 0;
-    virtual bool requestPlayback(uint64_t local_id) = 0;
+                                      bool broadcast, const VisibleClips* visible = nullptr) = 0;
+    virtual bool requestPlayback(uint64_t local_id, const SendRequest* expected = nullptr) = 0;
 };
 
 /** @brief Binds the device-specific VMP service during platform startup. */
 void setRuntime(IVoiceMessageRuntime* runtime);
 
-/**
- * @brief True when this device has registered its isolated VMP integration.
- *
- * This is a UI affordance capability, not a readiness check: a bound Pager
- * keeps the compact Voice control visible while durable storage is restoring.
- */
+/** @brief True for any VMP binding, including playback-only devices. */
 bool isRuntimeBound();
 
 /** @brief True only when this device has initialized an isolated VMP service. */
@@ -112,6 +78,8 @@ bool isAvailable();
 
 /** @brief True when the active VMP carrier currently permits recording/sending. */
 bool canRecordAndSend();
+bool supportsRecording(const SendRequest& request);
+bool canRecordAndSend(const SendRequest& request);
 
 /** @brief Requests an asynchronous record-and-send operation through VMP only. */
 StartResult requestRecordAndSend(const SendRequest& request);
@@ -132,6 +100,10 @@ bool isOutboundActive();
  */
 std::size_t listMessages(MessageSummary* out_messages, std::size_t capacity);
 
+int unreadCount(uint8_t active_protocol);
+const char* previewKey(const MessageSummary& summary);
+bool markConversationRead(const SendRequest& target, const VisibleClips& visible);
+
 /** Persists read state for accepted VMP objects in one displayed thread. */
 bool markConversationRead(uint8_t presentation_protocol,
                           uint8_t presentation_channel,
@@ -146,6 +118,6 @@ std::size_t listReceivedMessages(MessageSummary* out_messages,
                                  std::size_t capacity);
 
 /** @brief Requests asynchronous playback of a local VMP object. */
-bool requestPlayback(uint64_t local_id);
+bool requestPlayback(uint64_t local_id, const SendRequest* expected = nullptr);
 
 } // namespace ui::chat_voice

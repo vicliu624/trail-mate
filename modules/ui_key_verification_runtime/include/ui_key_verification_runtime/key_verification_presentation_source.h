@@ -41,6 +41,7 @@ class KeyVerificationPresentationSource final
     void clear();
 
   private:
+    bool beginChallenge(uint32_t peer_id, uint64_t nonce, bool sender);
     ::ui::key_verification::VerificationProtocol currentProtocol() const;
     void copyPeerLabel(uint32_t peer_id,
                        ::ui::key_verification::KeyVerificationSnapshot& out) const;

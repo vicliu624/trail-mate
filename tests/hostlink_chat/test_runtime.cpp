@@ -1,4 +1,5 @@
 #include "../../platform/esp/arduino_common/src/hostlink/hostlink_chat_runtime.cpp"
+#include "platform/esp/arduino_common/hostlink/hostlink_text.h"
 #include <cassert>
 using namespace hostlink;
 using namespace hostlink::chat_management;
@@ -91,6 +92,27 @@ int main()
     bool deferred = false;
     body = {0x90};
     assert(command(Operation::ChatCapabilities, deferred) == Status::Ok && !deferred);
+    auto prepare_target = [&](uint8_t op, uint8_t protocol, uint8_t channel, uint8_t kind, ByteView address)
+    {
+        auto* current = chat_runtime::get();
+        uint8_t op_id[16] = {op};
+        CmpWriter request(output, sizeof(output));
+        assert(request.array(4) && request.array(2) && request.binary({current->store, 16}) &&
+               request.binary({current->current_context, 16}) && request.binary({op_id, 16}) &&
+               request.array(4) && request.unsignedInteger(protocol) && request.unsignedInteger(channel) &&
+               request.unsignedInteger(kind) && request.binary(address) && request.text("v1 target"));
+        body.assign(output, output + request.size());
+    };
+    const uint8_t broadcast_id[] = {255, 255, 255, 255};
+    prepare_target(9, 1, 0, 1, {broadcast_id, sizeof(broadcast_id)});
+    assert(command(Operation::ChatSend, deferred) == Status::Unsupported && !deferred);
+    prepare_target(9, 5, 0, 0, {});
+    assert(command(Operation::ChatSend, deferred) == Status::Unsupported && !deferred);
+    fake_app::config.value.mesh_protocol = static_cast<chat::MeshProtocol>(5);
+    body = {0x90};
+    assert(command(Operation::ChatCapabilities, deferred) == Status::Unsupported);
+    fake_app::config.value.mesh_protocol = chat::MeshProtocol::Meshtastic;
+    assert(command(Operation::ChatCapabilities, deferred) == Status::Ok && fake_app::service.sends == 0);
     fake_app::service.before_send = []
     {
         assert(fake_nvs::durable.count("s0"));
@@ -174,5 +196,83 @@ int main()
     assert(command(Operation::ChatSend, deferred) == Status::Ok);
     pump(true);
     assert(team_sends == 1 && log_store.appends == 1); // Partial success must not resend.
+    fake_app::service.before_send = {};
+    fake_app::config.value.mesh_protocol = chat::MeshProtocol::MeshCore;
+    auto& seventh = fake_app::config.value.meshcore_config.meshCoreChannel(7);
+    seventh.enabled = true;
+    seventh.key[0] = 1;
+    body = {0x90};
+    assert(command(Operation::ChatCapabilities, deferred) == Status::Ok);
+    prepare_target(5, 2, 7, 0, {});
+    assert(command(Operation::ChatSend, deferred) == Status::Ok && deferred);
+    pump(true);
+    assert(fake_app::service.sends == 2 && uint8_t(fake_app::service.message.channel) == 7);
+    bool checked = false;
+    for (const auto& item : fake_nvs::durable)
+    {
+        SubmissionRecord record;
+        if (!decodeRecord({item.second.data(), item.second.size()}, record) || record.operation[0] != 5) continue;
+        chat_runtime::refreshDelivery(record);
+        assert(record.delivery_state != 0);
+        fake_app::service.message.peer = 42;
+        chat_runtime::refreshDelivery(record);
+        assert(record.delivery_state == 0);
+        checked = true;
+    }
+    assert(checked);
+    seventh.enabled = false;
+    body = {0x90};
+    assert(command(Operation::ChatCapabilities, deferred) == Status::Ok);
+    prepare_target(7, 2, 7, 0, {});
+    assert(command(Operation::ChatSend, deferred) == Status::Ok && deferred);
+    pump(true);
+    assert(fake_app::service.sends == 2);
+    fake_app::config.value.mesh_protocol = chat::MeshProtocol::Reticulum;
+    body = {0x90};
+    assert(command(Operation::ChatCapabilities, deferred) == Status::Ok);
+    prepare_target(6, 4, 0, 0, {});
+    assert(command(Operation::ChatSend, deferred) == Status::Unsupported && !deferred);
+    const uint8_t hash[16] = {9};
+    prepare_target(6, 4, 0, 1, {hash, sizeof(hash)});
+    assert(command(Operation::ChatSend, deferred) == Status::Ok && deferred);
+    pump(true);
+    assert(fake_app::service.sends == 3 && chat::sameReticulumDestinationHash(fake_app::service.message.reticulum_identity, hash));
+    fake_app::messaging.contacts.ignored = true;
+    prepare_target(8, 4, 0, 1, {hash, sizeof(hash)});
+    assert(command(Operation::ChatSend, deferred) == Status::Ok && deferred);
+    pump(true);
+    assert(fake_app::service.sends == 3);
     reboot();
+
+    static_assert(sizeof(PendingCommand) == 528);
+    auto& config = fake_app::config.value;
+    auto& contacts = fake_app::messaging.contacts;
+    contacts.ignored = false;
+    config.mesh_protocol = chat::MeshProtocol::Meshtastic;
+    PendingCommand queued{};
+    queued.to = UINT32_MAX;
+    queued.payload_len = kMaxFrameLen - 8;
+    std::memset(queued.payload, 'v', queued.payload_len);
+    const auto execute = [&]()
+    { return hostlink::text::execute(queued, fake_app::messaging, config); };
+    assert(hostlink::text::capture(queued, config.mesh_protocol, contacts));
+    assert(execute() == ErrorCode::Ok && !fake_app::service.message.peer);
+    assert(fake_app::service.message.text == std::string(queued.payload_len, 'v'));
+    config.mesh_protocol = chat::MeshProtocol::MeshCore;
+    assert(execute() == ErrorCode::InvalidParam);
+    queued.to = 77;
+    contacts.row.protocol = chat::contacts::NodeProtocolType::MeshCore;
+    contacts.row.node_id = queued.to;
+    contacts.row.channel = 0;
+    contacts.row.meshcore_public_key[0] = 77;
+    assert(!hostlink::text::capture(queued, config.mesh_protocol, contacts));
+    queued.payload_len = hostlink::text::kPeerOffset;
+    assert(hostlink::text::capture(queued, config.mesh_protocol, contacts));
+    assert(execute() == ErrorCode::Ok && fake_app::service.message.peer == 77);
+    assert(fake_app::service.message.text == std::string(queued.payload_len, 'v'));
+    contacts.unique = false;
+    assert(execute() != ErrorCode::Ok);
+    contacts.unique = true;
+    contacts.row.meshcore_public_key.back() = 8;
+    assert(execute() != ErrorCode::Ok && fake_app::service.sends == 5);
 }

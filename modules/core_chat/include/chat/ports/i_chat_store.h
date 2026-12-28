@@ -20,6 +20,16 @@ enum class ChatStorePersistence : uint8_t
     Persistent
 };
 
+// Only Inserted creates an unread item or notifies observers. A replay can
+// still complete a transport receipt, while a conflicting identity cannot.
+enum class IncomingWriteResult : uint8_t
+{
+    Inserted,
+    AlreadyStored,
+    Conflict,
+    Deferred
+};
+
 /**
  * @brief Chat storage interface
  * Abstracts storage implementation (RAM, Flash, etc.)
@@ -75,6 +85,14 @@ class IChatStore
     virtual bool appendIncomingDurably(const ChatMessage& msg)
     {
         return appendDurably(msg);
+    }
+
+    // Preserve the existing bounded duplicate window for stores without an
+    // authoritative insert result. Persistent stores may recheck the hint.
+    virtual IncomingWriteResult recordIncoming(const ChatMessage& msg, bool recently_seen)
+    {
+        if (recently_seen) return IncomingWriteResult::AlreadyStored;
+        return appendIncomingDurably(msg) ? IncomingWriteResult::Inserted : IncomingWriteResult::Deferred;
     }
 
     /**
@@ -182,12 +200,10 @@ class IChatStore
             filtered.begin() + static_cast<std::ptrdiff_t>(end));
     }
 
-    /**
-     * @brief Set unread count for conversation
-     * @param conv Conversation ID
-     * @param unread Unread count
-     */
-    virtual bool setUnread(const ConversationId& conv, int unread) = 0;
+    // Commit a visible incoming row in this conversation. The store must
+    // verify the row and preserve newer arrivals under one write boundary.
+    // Unsupported stores fail closed, never acknowledging an unseen suffix.
+    virtual bool markReadThrough(const ConversationId&, uint64_t, int&) { return false; }
 
     /**
      * @brief Get unread count for conversation
@@ -201,6 +217,13 @@ class IChatStore
      * @param conv Conversation ID
      */
     virtual void clearConversation(const ConversationId& conv) = 0;
+    // Persistent stores report failure before the service drops in-memory
+    // state. In-memory stores retain their existing infallible operation.
+    virtual bool tryClearConversation(const ConversationId& conv)
+    {
+        clearConversation(conv);
+        return true;
+    }
 
     /**
      * @brief Clear all messages for all channels

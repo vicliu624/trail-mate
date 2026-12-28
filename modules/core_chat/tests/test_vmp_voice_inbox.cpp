@@ -231,7 +231,7 @@ void test_conversation_binding_and_read_scope_are_local_only()
 {
     VoiceMessageInbox inbox;
     const auto first = privateOffer(0x1111U, 0x111U, 7U);
-    const auto second = privateOffer(0x2222U, 0x222U, 7U);
+    const auto second = first; // Independent protocols may reuse both sender and session.
     const std::array<uint8_t, 7> media = {4U, 3U, 2U, 1U, 0U, 1U, 2U};
     uint64_t first_id = 0U;
     uint64_t second_id = 0U;
@@ -262,10 +262,23 @@ void test_conversation_binding_and_read_scope_are_local_only()
     assert(!voiceMessageRead(first_view.metadata));
     assert(!voiceMessageRead(second_view.metadata));
 
+    // The UI submits the IDs of the bubbles it actually retained. A later
+    // arrival from the same sender must stay unread even on the same channel.
+    VisibleClips shown;
+    shown.ids[shown.count++] = first_id;
+    shown.ids[shown.count++] = second_id;
+    auto next = first;
+    ++next.session_id;
+    uint64_t late_id = 0;
+    assert(inbox.store(next, media.data(), media.size(), true, 202U, VoicePresentationProtocol::Meshtastic, 1U, &late_id) ==
+           VoiceInboxStoreResult::Stored);
+    assert(!inbox.markConversationRead(VoicePresentationProtocol::Meshtastic, 1U, UINT32_MAX, false, &shown));
     assert(inbox.markConversationRead(VoicePresentationProtocol::Meshtastic,
                                       1U,
                                       first.sender_id,
-                                      false));
+                                      false, &shown));
+    VoiceMessageView late{};
+    assert(inbox.get(late_id, &late) && !voiceMessageRead(late.metadata));
     assert(inbox.get(first_id, &first_view));
     assert(inbox.get(second_id, &second_view));
     assert(voiceMessageRead(first_view.metadata));
@@ -273,7 +286,24 @@ void test_conversation_binding_and_read_scope_are_local_only()
     assert(!inbox.markConversationRead(VoicePresentationProtocol::Meshtastic,
                                        1U,
                                        second.sender_id,
-                                       false));
+                                       false, &shown));
+    assert(first_id != second_id);
+    VoiceMessageInbox restored;
+    assert(restored.restore(first_view.metadata, media.data(), media.size()));
+    auto conflict = second_view.metadata;
+    conflict.local_id = first_id;
+    assert(!restored.restore(conflict, media.data(), media.size()));
+    assert(restored.restore(second_view.metadata, media.data(), media.size()));
+    assert(restored.size() == 2U);
+    assert(restored.store(first, media.data(), media.size(), true, 201U, VoicePresentationProtocol::MeshCore, 1U) ==
+           VoiceInboxStoreResult::Duplicate);
+    const auto extension = static_cast<VoicePresentationProtocol>(5U);
+    assert(restored.storeOutgoing(first, media.data(), media.size(), 202U, extension, 1U) ==
+           VoiceInboxStoreResult::Stored);
+    assert(restored.storeOutgoing(first, media.data(), media.size(), 203U, extension, 1U) ==
+           VoiceInboxStoreResult::Duplicate);
+    assert(!isValidVoicePresentationBinding(VoicePresentationProtocol::Unknown, 0U));
+    assert(!isValidVoicePresentationBinding(extension, 8U));
 }
 
 void test_snapshot_newest_first_restore_preserves_timeline_order()

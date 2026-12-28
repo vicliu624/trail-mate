@@ -52,9 +52,12 @@ static void set_detail(bool show)
     contacts_focus_to_list();
 }
 
-static bool enter_detail()
+static bool enter_detail(const chat::contacts::PeerBrowseEntry* expected)
 {
-    if (detail() == Native || inspecting() || !uses_node_card() || !get_selected_node()) return false;
+    if (detail() == Native || inspecting()) return false;
+    const auto* entry = expected ? expected : selected_mesh_entry();
+    ::communication::business::Peer peer;
+    if (!entry || !resolve_card(*entry, peer) || !peer.capabilities.details) return false;
     set_detail(true);
     return true;
 }
@@ -119,6 +122,31 @@ static bool step_detail(int delta)
     return true;
 }
 
+static uint32_t last_seen(size_t index)
+{
+    const auto& s = g_contacts_state;
+    if (index < s.card_entries.size()) return s.card_entries[index].last_seen;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    const auto station = index - s.card_entries.size();
+    if (station < s.aprs_entries.size() && s.aprs_display_settings && s.aprs_display_settings->presentation.show_age)
+        return ::ui::aprs_runtime::resolvePeer(s.aprs_entries[station]).heard_at;
+#endif
+    return 0;
+}
+
+static void row_identity(size_t index, char* text, size_t capacity)
+{
+    const auto& s = g_contacts_state;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (index >= s.card_entries.size())
+    {
+        std::snprintf(text, capacity, "%s", ::ui::i18n::tr("APRS / RF"));
+        return;
+    }
+#endif
+    std::snprintf(text, capacity, "!%08lX", static_cast<unsigned long>(s.card_entries[index].node_id));
+}
+
 static bool prepare()
 {
     auto& s = g_contacts_state;
@@ -143,15 +171,35 @@ static bool prepare()
     // entries, reusing the one peer scratch and restoring the selected peer
     // before any event can dispatch. Never request the full peer cache.
     const int first = start();
-    const int count = static_cast<int>(s.card_entries.size());
+    const int count = static_cast<int>(node_card_count());
     const auto token = reinterpret_cast<void*>(static_cast<intptr_t>(first + 1));
     if (lv_obj_get_user_data(s.card_counter) != token || s.contacts_data_revision != s.rendered_data_revision)
     {
+#if defined(TRAIL_MATE_LINUX_APRS)
+        if (list() != Tiles && !s.aprs_entries.empty())
+        {
+            if (!s.aprs_display_settings) s.aprs_display_settings = std::make_unique<::aprs::Settings>();
+            std::uint64_t revision = 0;
+            if (auto* service = ::platform::ui::aprs::service()) service->settings(*s.aprs_display_settings, revision);
+        }
+#endif
         const int last = std::min(count, first + span());
         for (int i = first; i < last; ++i)
         {
             auto* label = slot(i - first);
             lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+#if defined(TRAIL_MATE_LINUX_APRS)
+            if (static_cast<size_t>(i) >= s.card_entries.size())
+            {
+                const auto& contact = s.aprs_entries[static_cast<size_t>(i) - s.card_entries.size()];
+                const auto* station = std::get_if<communication::AprsStationId>(&contact.address.value);
+                auto name = station ? ::ui::aprs_runtime::chatStationName(*station) : "--";
+                // Ledger can replace its identity column with age.
+                if (list() == Ledger) name = std::string(::ui::i18n::tr("APRS")) + " " + name;
+                ::ui::i18n::set_content_label_text_raw(label, name.c_str());
+                continue;
+            }
+#endif
             if (s.contact_service && s.contact_service->readPeer(s.card_entries[i], s.card_peer).succeeded())
                 ::ui::i18n::set_content_label_text_raw(label, layout::preferred_node_display_name(s.card_peer).c_str());
             else lv_label_set_text(label, "--");
@@ -160,7 +208,7 @@ static bool prepare()
         lv_obj_set_user_data(s.card_counter, token);
     }
     enable_button(s.prev_btn, s.card_index > 0);
-    enable_button(s.next_btn, s.card_index + 1 < s.card_entries.size());
+    enable_button(s.next_btn, s.card_index + 1 < node_card_count());
     return true;
 }
 
@@ -244,7 +292,7 @@ static void draw_list(const Surface& p)
     const auto& s = g_contacts_state;
     // Keep names and signal readings out of a translucent search editor.
     if (::ui::components::floating_search_box::is_open(s.search_box)) return;
-    const int count = static_cast<int>(s.card_entries.size());
+    const int count = static_cast<int>(node_card_count());
     const auto mode = list();
     const int first = start(), index = static_cast<int>(s.card_index);
     const bool show_id = mode == Ledger && lv_obj_has_state(s.node_card, LV_STATE_USER_3);
@@ -273,7 +321,7 @@ static void draw_list(const Surface& p)
     else
     {
         if (mode == Ledger && !show_id && index < count)
-            std::snprintf(line, sizeof(line), "!%08lX", static_cast<unsigned long>(s.card_entries[index].node_id));
+            row_identity(index, line, sizeof(line));
         else std::snprintf(line, sizeof(line), "%d / %d", index + 1, count);
         draw_shortcut(p, 1, line, false);
         draw_shortcut(p, 2, mode == Preview ? "R  Latest" : show_id ? "T  Seen"
@@ -281,7 +329,6 @@ static void draw_list(const Surface& p)
     }
     for (int i = 0; i < span() && first + i < count; ++i)
     {
-        const auto& entry = s.card_entries[first + i];
         const bool selected = index == first + i;
         const auto fg = selected ? p.contrast : p.ink;
         const auto hint = selected ? p.contrast : p.muted;
@@ -291,7 +338,7 @@ static void draw_list(const Surface& p)
         const int height = h * (selected && mode == Preview ? 2 : 1);
         const auto fill = selected ? p.selection : ::ui::skin::pigment(1);
         p.box(x + 2, y + 1, w - 4, height - 2, fill, mode == Ledger ? 0 : 6);
-        std::snprintf(line, sizeof(line), "!%08lX", static_cast<unsigned long>(entry.node_id));
+        row_identity(first + i, line, sizeof(line));
         if (mode == Tiles)
         {
             const char number[] = {static_cast<char>('1' + i), 0};
@@ -308,10 +355,11 @@ static void draw_list(const Surface& p)
                 if (selected) p.text(5, y + h / 2, 20, ">", fg);
                 if (!show_id)
                 {
-                    if (!entry.last_seen || entry.last_seen > now) std::snprintf(line, sizeof(line), "--");
+                    const auto seen = last_seen(first + i);
+                    if (!seen || seen > now) std::snprintf(line, sizeof(line), "--");
                     else
                     {
-                        const auto age = now - entry.last_seen;
+                        const auto age = now - seen;
                         const unsigned unit = age < 60 ? 1 : age < 3600 ? 60
                                                          : age < 86400  ? 3600
                                                                         : 86400;
@@ -324,11 +372,12 @@ static void draw_list(const Surface& p)
             }
             p.label(left, y + h / 2, w - left - 106, slot(i), fg);
             p.text(w - 102, y + h / 2, 92, line, hint, &lv_font_montserrat_12, LV_TEXT_ALIGN_RIGHT);
-            if (selected && mode == Preview && s.card_peer_valid)
+            if (selected && mode == Preview)
             {
                 const auto& peer = s.card_peer;
-                const auto age = peer.last_seen && peer.last_seen <= now ? format_time_status(peer.last_seen) : "--";
-                if (peer.has_snr && std::isfinite(peer.snr))
+                const auto seen = last_seen(first + i);
+                const auto age = seen && seen <= now ? format_time_status(seen) : "--";
+                if (s.card_peer_valid && peer.has_snr && std::isfinite(peer.snr))
                     std::snprintf(line, sizeof(line), "SNR %.1f dB", peer.snr);
                 else line[0] = 0;
                 p.text(10, y + h * 3 / 2, w / 2, age.c_str(), fg, ::ui::page_profile::resolve_caption_font());
@@ -409,7 +458,7 @@ static bool contact_shortcut(uint32_t key)
     auto& s = g_contacts_state;
     const auto mode = list();
     if (mode == Card || inspecting()) return false;
-    const int count = static_cast<int>(s.card_entries.size());
+    const int count = static_cast<int>(node_card_count());
     if ((key == 'x' || key == 'X') && search_active()) on_search_clear(nullptr);
     else if (mode == Preview && (key == 'r' || key == 'R'))
     {
@@ -420,7 +469,7 @@ static bool contact_shortcut(uint32_t key)
         uint32_t latest = 0;
         for (int i = 0; i < count; ++i)
         {
-            const auto seen = s.card_entries[i].last_seen;
+            const auto seen = last_seen(i);
             if (seen <= latest || seen > now) continue;
             best = i;
             latest = seen;
@@ -512,7 +561,7 @@ static bool activate(lv_event_t* event)
     }
     if (!tap || list() == Card) return false;
     const int top = command_height();
-    const int count = static_cast<int>(g_contacts_state.card_entries.size());
+    const int count = static_cast<int>(node_card_count());
     if (point.y < top)
     {
         const int part = point.x * 3 / std::max<int>(1, lv_obj_get_width(card));

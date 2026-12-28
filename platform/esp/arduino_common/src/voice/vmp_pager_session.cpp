@@ -117,14 +117,14 @@ uint32_t voiceTimestampSeconds()
     return ::sys::epoch_seconds_now();
 }
 
-void publishIncomingVoiceMessage(uint8_t conversation_channel, uint64_t local_id)
+void publishIncomingVoiceMessage(uint8_t conversation_channel, uint64_t local_id, uint8_t protocol)
 {
     // The inbox owns the metadata and media.  Send the standard incoming-chat
     // event only after releasing its mutex, and never wait on the UI from an
     // RF/MQTT receive path.  The voice variant carries just an identifier;
     // it never duplicates Codec2 media or a UI projection buffer.
     sys::Event* const event =
-        new (std::nothrow) sys::ChatVoiceMessageEvent(conversation_channel, local_id);
+        new (std::nothrow) sys::ChatVoiceMessageEvent(conversation_channel, local_id, protocol);
     const bool queued = event && sys::EventBus::publish(event, 0U);
     Serial.printf("[VMP][RX] chat_new_voice local_id=%llu channel=%u queued=%u pending=%u\n",
                   static_cast<unsigned long long>(local_id),
@@ -254,6 +254,21 @@ class PagerReceiveSession final
         return true;
     }
 
+    bool supportsRecording(uint32_t target_id, uint8_t protocol, uint8_t channel) const
+    {
+        const auto presentation = static_cast<vmp::VoicePresentationProtocol>(protocol);
+        if (!initialized_ || !media_ || !media_->audio.canCapture() ||
+            !target_id || target_id == self_node_id_ ||
+            !vmp::isValidVoicePresentationBinding(presentation, channel) || !lockState())
+        {
+            return false;
+        }
+        const bool supported = presentation == presentation_protocol_ &&
+                               (direct_rf_voice_supported_ || mqtt_uplink_enabled_);
+        unlockState();
+        return supported;
+    }
+
     bool canRecordAndSend() const
     {
         if (!initialized_ || !media_ || !inbox_ready_ ||
@@ -266,8 +281,9 @@ class PagerReceiveSession final
         // completed CONNACK; it cannot fall through to RF or LXMF. LR1121
         // remains recordable through its direct-RF fallback while MQTT is
         // disconnected.
-        const bool available = direct_rf_voice_supported_ ||
-                               (mqtt_uplink_enabled_ && mqtt_uplink_online_);
+        const bool available = !active_ && !outbound_task_ && !playback_task_ &&
+                               !mqtt_pending_local_id_ && !media_->mqtt_transmit.hasNext() &&
+                               (direct_rf_voice_supported_ || (mqtt_uplink_enabled_ && mqtt_uplink_online_));
         unlockState();
         return available;
     }
@@ -442,7 +458,7 @@ class PagerReceiveSession final
                                   volume_percent) == audio::PlaybackResult::Complete;
     }
 
-    bool requestPlayback(uint64_t local_id)
+    bool requestPlayback(uint64_t local_id, const vmp::VoiceTarget* expected)
     {
         if (!initialized_ || !inbox_ready_ || local_id == 0U || !lockState())
         {
@@ -491,6 +507,7 @@ class PagerReceiveSession final
         }
         vmp::VoiceMessageView view{};
         if (!media_->inbox.get(local_id, &view) || !view.encoded_media ||
+            (expected && !vmp::matchesVoiceTarget(view.metadata, *expected)) ||
             view.metadata.encoded_media_len > sizeof(media_->playback_media))
         {
             unlockState();
@@ -630,6 +647,7 @@ class PagerReceiveSession final
         {
             return;
         }
+        if (presentation != presentation_protocol_) contact_secret_cache_stale_ = true;
         presentation_protocol_ = presentation;
         unlockState();
     }
@@ -714,11 +732,12 @@ class PagerReceiveSession final
             media_->mqtt_receive.clear();
             stored = stored_voice;
         }
+        const auto completed_protocol = static_cast<uint8_t>(presentation_protocol_);
         unlockState();
         if (stored && completed_local_id != 0U)
         {
             publishIncomingVoiceMessage(completed_conversation_channel,
-                                        completed_local_id);
+                                        completed_local_id, completed_protocol);
         }
         return stored;
     }
@@ -751,12 +770,14 @@ class PagerReceiveSession final
                           attachment_store_ready_ ? 1U : 0U);
             return StartSendResult::Unsupported;
         }
-        if ((!broadcast && target_id == 0U) ||
-            !vmp::isValidVoicePresentationBinding(presentation,
-                                                  presentation_channel) ||
-            !lockState())
+        if (!target_id || target_id == self_node_id_ || !media_->audio.canCapture() ||
+            !vmp::isValidVoicePresentationBinding(presentation, presentation_channel))
         {
-            Serial.printf("[VMP][TX] hold begin rejected reason=invalid_target_or_lock\n");
+            return StartSendResult::Unsupported;
+        }
+        if (!lockState())
+        {
+            Serial.printf("[VMP][TX] hold begin rejected reason=lock\n");
             return StartSendResult::Busy;
         }
         const OutboundCarrier candidate_carrier =
@@ -792,7 +813,7 @@ class PagerReceiveSession final
             selectOutboundCarrierLocked(broadcast);
         const bool selected_mqtt_delivery_pending =
             mqtt_pending_local_id_ != 0U || media_->mqtt_transmit.hasNext();
-        if (active_ || outbound_task_ || playback_task_ ||
+        if (presentation != presentation_protocol_ || active_ || outbound_task_ || playback_task_ ||
             selected_carrier == OutboundCarrier::None || selected_mqtt_delivery_pending)
         {
             unlockState();
@@ -872,7 +893,7 @@ class PagerReceiveSession final
     bool markConversationRead(uint8_t presentation_protocol,
                               uint8_t presentation_channel,
                               uint32_t peer_id,
-                              bool broadcast)
+                              bool broadcast, const vmp::VisibleClips* visible)
     {
         const auto protocol =
             static_cast<vmp::VoicePresentationProtocol>(presentation_protocol);
@@ -886,7 +907,7 @@ class PagerReceiveSession final
         const bool changed = media_->inbox.markConversationRead(protocol,
                                                                 presentation_channel,
                                                                 peer_id,
-                                                                broadcast);
+                                                                broadcast, visible);
         const bool persisted =
             !changed || !requires_durable_attachment_store_ ||
             ::platform::esp::arduino_common::chat_attachment::persistVoiceInbox(
@@ -1187,7 +1208,10 @@ class PagerReceiveSession final
             contacts_.clear();
             contact_secret_cache_stale_ = false;
         }
-        if (contacts_.hasVerifiedContactSecret(peer_id))
+        // The live directory can revoke or replace this peer without a
+        // protocol change. Only a standalone provisioned session has no
+        // directory owner to consult at admission.
+        if (!contact_secret_deriver_ && contacts_.hasVerifiedContactSecret(peer_id))
         {
             unlockState();
             return true;
@@ -1846,6 +1870,7 @@ class PagerReceiveSession final
             return false;
         }
         const uint8_t completed_conversation_channel = incoming_control_.conversation_channel;
+        const auto completed_protocol = static_cast<uint8_t>(presentation_protocol_);
         uint64_t completed_local_id = 0U;
         const bool stored = storeCompletedVoice(incoming_control_,
                                                 media_->received_media,
@@ -1857,7 +1882,7 @@ class PagerReceiveSession final
         if (stored && completed_local_id != 0U)
         {
             publishIncomingVoiceMessage(completed_conversation_channel,
-                                        completed_local_id);
+                                        completed_local_id, completed_protocol);
         }
         return stored;
     }
@@ -2256,6 +2281,11 @@ bool canRecordAndSend()
     return s_session.canRecordAndSend();
 }
 
+bool supportsRecording(uint32_t target_id, uint8_t protocol, uint8_t channel)
+{
+    return s_session.supportsRecording(target_id, protocol, channel);
+}
+
 void onPersistentStorageReady()
 {
     s_session.onPersistentStorageReady();
@@ -2300,9 +2330,9 @@ bool playInboxMessage(uint64_t local_id, uint8_t volume_percent)
     return s_session.playInboxMessage(local_id, volume_percent);
 }
 
-bool requestPlayback(uint64_t local_id)
+bool requestPlayback(uint64_t local_id, const ::chat::voice::vmp::VoiceTarget* expected)
 {
-    return s_session.requestPlayback(local_id);
+    return s_session.requestPlayback(local_id, expected);
 }
 
 bool peekMqttEnvelope(uint8_t* out, std::size_t* inout_len)
@@ -2369,12 +2399,12 @@ StartSendResult requestRecordAndSend(uint32_t target_id,
 bool markConversationRead(uint8_t presentation_protocol,
                           uint8_t presentation_channel,
                           uint32_t peer_id,
-                          bool broadcast)
+                          bool broadcast, const ::chat::voice::vmp::VisibleClips* visible)
 {
     return s_session.markConversationRead(presentation_protocol,
                                           presentation_channel,
                                           peer_id,
-                                          broadcast);
+                                          broadcast, visible);
 }
 
 bool requestStopRecording()
@@ -2400,6 +2430,11 @@ bool initialize(uint32_t, bool)
 }
 
 bool canRecordAndSend()
+{
+    return false;
+}
+
+bool supportsRecording(uint32_t, uint8_t, uint8_t)
 {
     return false;
 }
@@ -2442,7 +2477,7 @@ bool playInboxMessage(uint64_t, uint8_t)
     return false;
 }
 
-bool requestPlayback(uint64_t)
+bool requestPlayback(uint64_t, const ::chat::voice::vmp::VoiceTarget*)
 {
     return false;
 }
@@ -2496,7 +2531,7 @@ StartSendResult requestRecordAndSend(uint32_t, uint8_t, uint8_t)
     return StartSendResult::Unsupported;
 }
 
-bool markConversationRead(uint8_t, uint8_t, uint32_t, bool)
+bool markConversationRead(uint8_t, uint8_t, uint32_t, bool, const ::chat::voice::vmp::VisibleClips*)
 {
     return false;
 }

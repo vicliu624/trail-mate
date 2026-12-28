@@ -25,6 +25,16 @@ target_link_libraries(arduino_team_position_store_contract PRIVATE arduino_team_
 target_compile_options(arduino_team_position_store_contract PRIVATE -UNDEBUG)
 add_test(NAME arduino_team_position_store_contract COMMAND arduino_team_position_store_contract)
 
+add_executable(arduino_team_chat_receipt test_chat_receipt.cpp)
+target_link_libraries(arduino_team_chat_receipt PRIVATE arduino_team_store_fixture)
+target_compile_options(arduino_team_chat_receipt PRIVATE -UNDEBUG)
+add_test(NAME arduino_team_chat_receipt COMMAND arduino_team_chat_receipt)
+
+add_executable(arduino_team_chat_recovery test_chat_recovery.cpp)
+target_link_libraries(arduino_team_chat_recovery PRIVATE arduino_team_store_fixture)
+target_compile_options(arduino_team_chat_recovery PRIVATE -UNDEBUG)
+add_test(NAME arduino_team_chat_recovery COMMAND arduino_team_chat_recovery)
+
 add_executable(arduino_team_position_map_bridge
     test_map_bridge.cpp
     "${REPO}/modules/ui_shared/src/ui/presentation_sources/team_map_overlay_source.cpp")

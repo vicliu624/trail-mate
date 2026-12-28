@@ -136,7 +136,7 @@ VoiceInboxStoreResult VoiceMessageInbox::store(const ControlFrame& control,
     {
         return VoiceInboxStoreResult::Invalid;
     }
-    if (isDuplicate(control))
+    if (isDuplicate(control, presentation_protocol))
     {
         return VoiceInboxStoreResult::Duplicate;
     }
@@ -216,7 +216,7 @@ VoiceInboxStoreResult VoiceMessageInbox::storeOutgoing(
     {
         return VoiceInboxStoreResult::Invalid;
     }
-    if (isDuplicate(control))
+    if (isDuplicate(control, presentation_protocol))
     {
         return VoiceInboxStoreResult::Duplicate;
     }
@@ -294,9 +294,9 @@ bool VoiceMessageInbox::updateDeliveryState(uint64_t local_id,
 bool VoiceMessageInbox::markConversationRead(VoicePresentationProtocol protocol,
                                              uint8_t channel,
                                              uint32_t peer_id,
-                                             bool broadcast)
+                                             bool broadcast, const VisibleClips* visible)
 {
-    if (!isValidVoicePresentationBinding(protocol, channel))
+    if (!isValidVoicePresentationBinding(protocol, channel) || broadcast != (peer_id == 0U) || peer_id == UINT32_MAX)
     {
         return false;
     }
@@ -305,11 +305,8 @@ bool VoiceMessageInbox::markConversationRead(VoicePresentationProtocol protocol,
     {
         VoiceMessageMetadata& metadata = slot.metadata;
         if (!slot.occupied || voiceMessageOutgoing(metadata) ||
-            voiceMessageRead(metadata) || metadata.presentation_protocol != protocol ||
-            metadata.presentation_channel != channel ||
-            (broadcast ? metadata.mode != DeliveryMode::Broadcast
-                       : (metadata.mode != DeliveryMode::Private ||
-                          metadata.sender_id != peer_id)))
+            voiceMessageRead(metadata) || (visible && !visible->contains(metadata.local_id)) ||
+            !matchesVoiceTarget(metadata, {broadcast ? UINT32_MAX : peer_id, static_cast<uint8_t>(protocol), channel}))
         {
             continue;
         }
@@ -428,13 +425,19 @@ bool VoiceMessageInbox::restore(const VoiceMessageMetadata& metadata,
         }
         if (slot.metadata.local_id == restored_metadata.local_id)
         {
-            return slot.metadata.sender_id == restored_metadata.sender_id &&
+            return slot.metadata.presentation_protocol == restored_metadata.presentation_protocol &&
+                   slot.metadata.presentation_channel == restored_metadata.presentation_channel &&
+                   slot.metadata.sender_id == restored_metadata.sender_id &&
+                   slot.metadata.target_id == restored_metadata.target_id &&
+                   slot.metadata.mode == restored_metadata.mode &&
+                   voiceMessageOutgoing(slot.metadata) == voiceMessageOutgoing(restored_metadata) &&
                    slot.metadata.session_id == restored_metadata.session_id &&
                    slot.metadata.object_fingerprint ==
                        restored_metadata.object_fingerprint &&
                    slot.metadata.encoded_media_len == encoded_media_len;
         }
-        if (slot.metadata.sender_id == restored_metadata.sender_id &&
+        if (slot.metadata.presentation_protocol == restored_metadata.presentation_protocol &&
+            slot.metadata.sender_id == restored_metadata.sender_id &&
             slot.metadata.session_id == restored_metadata.session_id)
         {
             return true;
@@ -508,11 +511,12 @@ void VoiceMessageInbox::clear()
     size_ = 0U;
 }
 
-bool VoiceMessageInbox::isDuplicate(const ControlFrame& control) const
+bool VoiceMessageInbox::isDuplicate(const ControlFrame& control, VoicePresentationProtocol protocol) const
 {
     for (const Slot& slot : slots_)
     {
-        if (slot.occupied && slot.metadata.sender_id == control.sender_id &&
+        if (slot.occupied && slot.metadata.presentation_protocol == protocol &&
+            slot.metadata.sender_id == control.sender_id &&
             slot.metadata.session_id == control.session_id)
         {
             return true;

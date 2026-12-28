@@ -1,6 +1,7 @@
 #include "ui/presentation_sources/team_map_overlay_source.h"
 
 #include "sys/clock.h"
+#include "ui/presentation_sources/team_position_view.h"
 #include "ui/team_presentation/team_member_label.h"
 
 #if defined(ESP_PLATFORM)
@@ -23,11 +24,6 @@ constexpr std::size_t kLabelBytesPerMember = 32U;
 constexpr std::size_t kLabelStorageBytes =
     ::ui::map::MapOverlaySnapshot::kMaxItems * kLabelBytesPerMember;
 
-bool sampleHasCoordinate(const ::team::ui::TeamPosSample& sample)
-{
-    return sample.lat_e7 != 0 || sample.lon_e7 != 0;
-}
-
 } // namespace
 
 TeamMapOverlaySource::TeamMapOverlaySource(
@@ -49,7 +45,7 @@ TeamMapOverlaySource::~TeamMapOverlaySource()
 bool TeamMapOverlaySource::loadSnapshot(
     ::team::ui::TeamUiSnapshot& out) const
 {
-    return snapshot_store_.load(out) && out.in_team && out.has_team_id;
+    return snapshot_store_.load(out) && canReadTeamChat(out);
 }
 
 bool TeamMapOverlaySource::loadCachedPositions(
@@ -68,7 +64,8 @@ bool TeamMapOverlaySource::loadCachedPositions(
         cached_team_id_ == snapshot.team_id &&
         static_cast<uint32_t>(now_ms - cached_positions_ms_) < kPositionCacheTtlMs)
     {
-        snapshot = cached_snapshot_;
+        // Only the read samples are cached. Use the current roster even
+        // during a cache hit so removing a member takes effect immediately.
         samples = &cached_samples_;
         return true;
     }
@@ -76,7 +73,6 @@ bool TeamMapOverlaySource::loadCachedPositions(
     cached_samples_.clear();
     if (!::team::ui::team_ui_posring_load_latest(snapshot.team_id, cached_samples_))
     {
-        cached_snapshot_ = snapshot;
         cached_team_id_ = snapshot.team_id;
         cached_positions_ms_ = now_ms;
         cached_positions_valid_ = true;
@@ -84,7 +80,6 @@ bool TeamMapOverlaySource::loadCachedPositions(
         return true;
     }
 
-    cached_snapshot_ = snapshot;
     cached_team_id_ = snapshot.team_id;
     cached_positions_ms_ = now_ms;
     cached_positions_valid_ = true;
@@ -111,19 +106,21 @@ std::size_t TeamMapOverlaySource::latestTeamPoints(
     std::size_t written = 0;
     for (const auto& sample : *samples)
     {
+        if (!visibleTeamMemberPosition(snapshot, sample)) continue;
         if (written >= capacity)
         {
-            break;
+            ++written;
+            continue;
         }
 
         out[written].node_id = sample.member_id;
         out[written].label = labelForMember(snapshot, sample.member_id, written);
         out[written].lat = static_cast<double>(sample.lat_e7) / 10000000.0;
         out[written].lon = static_cast<double>(sample.lon_e7) / 10000000.0;
-        out[written].valid = sampleHasCoordinate(sample);
+        out[written].valid = true;
         ++written;
     }
-    return samples->size();
+    return written;
 }
 
 std::size_t TeamMapOverlaySource::latestTeamLocations(
@@ -145,6 +142,7 @@ std::size_t TeamMapOverlaySource::latestTeamLocations(
     std::size_t count = 0;
     for (const auto& sample : *samples)
     {
+        if (!visibleTeamMemberPosition(snapshot, sample)) continue;
         if (count >= capacity)
         {
             break;
@@ -174,7 +172,7 @@ bool TeamMapOverlaySource::loadMemberLocation(
 
     for (const auto& sample : *samples)
     {
-        if (sample.member_id != member_id)
+        if (sample.member_id != member_id || !visibleTeamMemberPosition(snapshot, sample))
         {
             continue;
         }
@@ -197,7 +195,7 @@ TeamMapLocation TeamMapOverlaySource::locationFromSample(
     out.alt_m = sample.alt_m;
     out.ts = sample.ts;
     out.color = colorForMember(snapshot, sample.member_id);
-    out.valid = sampleHasCoordinate(sample);
+    out.valid = true; // Both callers filter through visibleTeamMemberPosition.
     return out;
 }
 

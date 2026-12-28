@@ -485,15 +485,17 @@ def check_docs() -> int:
             "send Team actions",
         ],
         "docs/specification/TEAM_RICH_PAYLOAD_PRESENTATION_SPEC.md": [
-            "Team rich payload display is presentation projection, not controller formatting",
-            "TeamRichPayloadKind",
-            "TeamCommandDisplayKind",
+            "MessageKind::SharedLocation",
+            "MessageKind::Command",
+            "MessageKind::Unsupported",
             "TeamRichPayloadDisplay",
             "TeamRichPayloadProjector",
             "TeamChatLogEntry -> TeamRichPayloadDisplay",
             "TeamChatPresentationSource",
-            "TeamMessageRichPayload",
-            "has_team_rich_payload",
+            "MessageRow::text",
+            "MessageRow::content_badge",
+            "MessageRow::content_title",
+            "ref.kind",
         ],
         "docs/specification/TEAM_POSITION_PICKER_RENDERER_SPEC.md": [
             "Picker rendering belongs to `TeamPositionPickerRenderer`",
@@ -948,47 +950,55 @@ def check_presentation_source_enrichment() -> int:
 
 
 def check_composition_roots_own_delivery() -> int:
-    failures = 0
-    active_legacy_roots = [
-        "legacy/app_implementations/linux_sim/src/linux_sim_composition_root.h",
-        "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.h",
-        "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.cpp",
-    ]
-    if not any(exists(path) for path in active_legacy_roots):
-        return failures
-
-    roots = {
-        "legacy/app_implementations/linux_sim/src/linux_sim_composition_root.h": [
-            "ChatDeliveryReadModel delivery_read_model_",
-            "ChatDeliveryEventProjector delivery_projector_",
-            "ProjectingChatDeliveryEventPort delivery_event_port_",
-            "ChatDeliveryActionService delivery_action_service_",
-            "deliveryReadModel()",
-            "deliveryProjector()",
-            "deliveryEventPort()",
-            "deliveryActionSink()",
-        ],
-        "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.h": [
-            "ChatDeliveryReadModel delivery_read_model_",
-            "ChatDeliveryEventProjector delivery_projector_",
-            "ProjectingChatDeliveryEventPort delivery_event_port_",
-            "ChatDeliveryActionService delivery_action_service_",
-            "deliveryReadModel()",
-            "deliveryProjector()",
-            "deliveryEventPort()",
-            "deliveryActionSink()",
-        ],
-        "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.cpp": [
-            "&delivery_read_model_",
-            "ChatPresentationSource",
-            "deliveryEventPort()",
-        ],
+    # The LVGL runtime borrows a complete facade pair or owns one projection
+    # stack for the page lifetime. Native uConsole reads the service ledger.
+    owners = {
+        "cmake/TrailMateLinuxSources.cmake": (
+            "app/linux_app_services.cpp", "chat_message_ledger.cpp", "chat_delivery_read_model.cpp",
+            "chat_delivery_event_projector.cpp", "chat_delivery_event_port.cpp", "chat_delivery_action_service.cpp",
+            "chat_delivery_action_port_adapter.cpp", "chat_delivery_event_projection_adapter.cpp",
+            "chat_page_runtime_event_pump.cpp", "ui/screens/chat/chat_page_runtime.cpp",
+        ),
+        "modules/ui_shared/src/ui/screens/chat/chat_page_runtime.cpp": (
+            "messagingFacade().getChatDeliveryReadModel()", "messagingFacade().getChatDeliveryEventPort()",
+            "delivery_read_model != nullptr && delivery_event_port != nullptr", "if (!using_facade_delivery)",
+            "new ::chat::delivery::ChatDeliveryReadModel(", "new ::chat::delivery::ChatDeliveryEventProjector(",
+            "new ::chat::delivery::ProjectingChatDeliveryEventPort(", "new ::chat::delivery::ChatDeliveryActionService(",
+            "new ::ui_chat_runtime::ChatDeliveryEventProjectionAdapter(",
+            "new ::ui_chat_runtime::ChatDeliveryActionPortAdapter(",
+            "delivery_read_model = s_delivery_read_model.get()", "delivery_event_port = s_delivery_event_port.get()",
+            "new ::ui::presentation_sources::ChatPresentationSource(", "delivery_read_model,",
+            "s_delivery_action_adapter->retryMessage(", "s_delivery_read_model.reset()",
+        ),
+        "apps/linux_uconsole_gtk/CMakeLists.txt": (
+            "trailmate_uconsole_linux_common", "chat_message_ledger.cpp", "chat_outbox_service.cpp",
+            "uconsole_chat_workspace_model.cpp", "uconsole_desktop_shell.cpp",
+        ),
+        "platform/linux/uconsole/src/uconsole_desktop_shell.cpp": (
+            "LinuxAppServices services_", "chat_model_(services_)", "services_.tick()", "chat_model_.snapshot(",
+        ),
+        "platform/linux/common/src/app/linux_app_services.cpp": (
+            "chat_service(chat_model, mesh_adapter, chat_store)",
+            "impl_->chat_service.handleSendResultForProtocol(outcome.message, outcome.protocol",
+        ),
+        "modules/core_chat/src/usecase/chat_service.cpp": (
+            "ChatService::handleSendResultForProtocol(", "message_ledger_.applyOutboundStatusForProtocol(",
+        ),
+        "platform/linux/uconsole/src/uconsole_chat_workspace_model.cpp": (
+            "::chat::native::history(services_.chat(),", "statusLabel(message.status)",
+            "message.status == ::chat::MessageStatus::Failed", "::chat::native::sendText(services_.chat(),",
+        ),
     }
-
-    for path, tokens in roots.items():
+    failures = 0
+    for path, tokens in owners.items():
         if not exists(path):
+            failures += fail(f"missing delivery owner: {path}")
             continue
         text = read_text(path)
+        if path.endswith((".cmake", "CMakeLists.txt")):
+            text = re.sub(r"#[^\n]*", "", text)
+        else:
+            text = strip_cpp_comments(text)
         for token in tokens:
             if token not in text:
                 failures += fail(f"{path} missing delivery ownership token: {token}")
@@ -1012,10 +1022,17 @@ def check_ui_presentation_and_renderers_do_not_own_delivery() -> int:
         ROOT / "modules/ui_shared/src/ui/screens",
         ROOT / "modules/ui_shared/src/ui/widgets",
         ROOT / "modules/ui_shared/src/ui/menu",
-        ROOT / "legacy/app_implementations/linux_uconsole/src/platform/gtk",
+        ROOT / "apps/linux_uconsole_gtk/src",
+        ROOT / "apps/linux_sim_shell/src",
+        ROOT / "platform/linux/uconsole/src",
+        ROOT / "modules/ui_gtk_runtime/src",
+        ROOT / "modules/ui_ascii_runtime/src",
     ]
+    for root in renderer_roots:
+        if not root.is_dir():
+            failures += fail(f"missing renderer root: {root.relative_to(ROOT)}")
     for path in iter_code_files(*renderer_roots):
-        if path.name == "chat_page_runtime.cpp":
+        if path == ROOT / "modules/ui_shared/src/ui/screens/chat/chat_page_runtime.cpp":
             continue
         text = strip_cpp_comments(path.read_text(encoding="utf-8", errors="ignore"))
         forbidden_delivery_tokens = [
@@ -1023,6 +1040,7 @@ def check_ui_presentation_and_renderers_do_not_own_delivery() -> int:
             "ChatDeliveryReadModel",
             "ChatDeliveryEventProjector",
             "ProjectingChatDeliveryEventPort",
+            "ChatDeliveryActionService",
         ]
         for token in forbidden_delivery_tokens:
             if token in text:
@@ -1194,15 +1212,23 @@ def check_delivery_action_bridge_boundary() -> int:
         if not exists(path):
             continue
         text = strip_cpp_comments(read_text(path))
+        # A user-visible retry label carries no delivery authority.
+        code = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
         for token in [
             "ChatDeliveryAction",
             "IChatDeliveryActionSink",
             "Retry",
+            "retryMessage(",
+            "IMeshAdapter",
             "CancelPending",
             "ClearFailure",
         ]:
-            if token in text:
+            if token in code:
                 failures += fail(f"{path} owns delivery action token: {token}")
+        if path.endswith("chat_workspace_model.cpp"):
+            for token in ("isConversationContent(ref.kind)", "actions(selected_).retry", "route->retry(selected_, ref)"):
+                if token not in code:
+                    failures += fail(f"Workspace missing bounded retry delegation: {token}")
 
     return failures
 
@@ -1340,10 +1366,9 @@ def check_chat_ui_team_action_migration() -> int:
 
     if exists(header):
         text = strip_cpp_comments(read_text(header))
-        for token in ["ChatTeamWorkflow", "team_workflow_"]:
-            if token not in text:
-                failures += fail(f"ChatUiController header missing Team workflow token: {token}")
         for token in [
+            "ChatTeamWorkflow",
+            "team_workflow_",
             "ITeamActionSink",
             "TeamActionRequest",
             "team_action_sink_",
@@ -1357,14 +1382,15 @@ def check_chat_ui_team_action_migration() -> int:
     if exists(source):
         text = strip_cpp_comments(read_text(source))
         for token in [
-            "ChatTeamWorkflow",
-            "team_workflow_.sendText",
-            "team_workflow_.sendCurrentLocationMarker",
-            "team_workflow_.buildSelectedSnapshot",
+            "submitDraft(chat_model_",
+            "chat_model_.buildSnapshot(chat_snapshot_buffer_)",
+            "chat_model_.shareMarker(icon_id)",
         ]:
             if token not in text:
-                failures += fail(f"ChatUiController source missing Team workflow token: {token}")
+                failures += fail(f"ChatUiController missing shared workspace operation: {token}")
         for token in [
+            "ChatTeamWorkflow",
+            "team_workflow_",
             "TeamActionRequest",
             "TeamActionKind::LocationMarker",
             "sendTeamAction",
@@ -1386,6 +1412,21 @@ def check_chat_ui_team_action_migration() -> int:
     else:
         failures += fail("ChatUiController source is missing")
 
+    for path, tokens in [
+        ("modules/ui_shared/src/ui/screens/chat/chat_page_runtime.cpp",
+         ("ChatTeamWorkflow::provider(", "share_marker = shareTeamMarker",
+          "ChatTeamWorkflow::sendCurrentLocationMarker(", "ConversationBindings")),
+        ("modules/ui_presentation/src/chat/chat_workspace_model.cpp",
+         ("actions(selected_).share_location", "route->share_marker(selected_, icon)")),
+    ]:
+        if not exists(path):
+            failures += fail(f"Missing Team action binding: {path}")
+            continue
+        code = strip_cpp_comments(read_text(path))
+        for token in tokens:
+            if token not in code:
+                failures += fail(f"{path} missing Team provider delegation: {token}")
+
     for path in [workflow_header, workflow_source]:
         if not exists(path):
             failures += fail(f"missing Chat Team workflow file: {path}")
@@ -1398,6 +1439,9 @@ def check_chat_ui_team_action_migration() -> int:
     if exists(workflow_source):
         text = strip_cpp_comments(read_text(workflow_source))
         for token in [
+            "ChatTeamWorkflow::provider",
+            "ChatProtocolKind::TrailMate",
+            "request.expected_team = &selected",
             "TeamActionRequest",
             "TeamActionKind::LocationMarker",
             "sendTeamAction",
@@ -2595,10 +2639,26 @@ def check_team_page_activity_sink_boundary() -> int:
             "appendStructuredChat",
             "decodeTeamChatLocation",
             "publishTeamUnread",
-            "std::numeric_limits<uint32_t>::max()",
+            "if (incoming) accountTeamChat(write.received, candidate.team_chat_received, candidate.team_chat_unread)",
         ]:
             if token not in text:
                 failures += fail(f"Team Page activity sink source missing token: {token}")
+
+    receipts = "modules/core_team/include/team/domain/chat_receipt.h"
+    if not exists(receipts):
+        failures += fail(f"missing Team receipt accounting: {receipts}")
+    else:
+        text = strip_cpp_comments(read_text(receipts))
+        for token in [
+            "accountTeamChat(uint32_t latest, uint32_t& received, uint32_t& unread)",
+            "if (latest <= received) return",
+            "delta = latest - received",
+            "maximum = std::numeric_limits<uint32_t>::max()",
+            "unread = delta > maximum - unread ? maximum : unread + delta",
+            "received = latest",
+        ]:
+            if token not in text:
+                failures += fail(f"Team receipt accounting missing token: {token}")
 
     if exists(adapters):
         text = read_text(adapters)
@@ -3036,7 +3096,13 @@ def check_team_page_state_store_boundary() -> int:
             "team_color_index_from_node_id",
             "loaded_ = true",
             "store.load(snapshot)",
-            "store.save(snapshotFromState(state))",
+            "snapshot = snapshotFromState(state)",
+            "store.readSince(state.team_id, read_generation_, state.team_chat_unread)",
+            "return refresh(store, state, color_context)",
+            "!store.readSince(snapshot.team_id, read_generation_, snapshot.team_chat_unread)) return false",
+            "current.team_id != state.team_id",
+            "if (!store.trySave(snapshot)) return false",
+            "store.save(snapshot)",
             "assignTeamPageMemberColors",
         ]:
             if token not in text:
@@ -3161,48 +3227,57 @@ def check_team_rich_payload_presentation_boundary() -> int:
     message_row_header = "modules/ui_presentation/include/ui_presentation/chat/chat_workspace_snapshot.h"
     chat_renderer = "modules/ui_shared/src/ui/screens/chat/chat_conversation_components.cpp"
     watch_renderer = "modules/ui_shared/src/ui/screens/chat_watch/chat_conversation_components_watch.cpp"
+    mono_renderer = "modules/ui_mono/src/screens/screen_240x320/chat_conversation_page.cpp"
     display_header = "modules/ui_shared/include/ui/team_presentation/team_rich_payload_display.h"
     projector_header = "modules/ui_shared/include/ui/team_presentation/team_rich_payload_projector.h"
     projector_source = "modules/ui_shared/src/ui/team_presentation/team_rich_payload_projector.cpp"
 
+    forbidden_ui = (
+        "TeamMessageRichPayload",
+        "TeamMessageLocationPayload",
+        "TeamMessageCommandPayload",
+        "TeamMessageCommandKind",
+        "team_rich_payload",
+        "TeamRichPayloadDisplay",
+        "TeamRichPayloadKind",
+        "TeamChatLogEntry",
+        "TeamChatType",
+        "decodeTeamChat",
+        "team/protocol",
+    )
     if exists(message_row_header):
         text = strip_cpp_comments(read_text(message_row_header))
         for token in [
-            "enum class TeamMessageRichPayloadKind",
-            "TeamMessageLocationPayload",
-            "TeamMessageCommandPayload",
-            "TeamMessageRichPayload",
-            "has_team_rich_payload",
-            "team_rich_payload",
+            "struct MessageRow : ::communication::business::Message",
+            "content_title",
+            "content_badge",
             "resetMessageRow",
+            "row.content_title.clear()",
+            "row.content_badge.clear()",
         ]:
             if token not in text:
-                failures += fail(f"MessageRow missing structured Team rich payload token: {token}")
-        for token in ["lvgl.h", "TeamRichPayloadDisplay", "TeamChatLogEntry", "team/protocol"]:
+                failures += fail(f"MessageRow missing shared presentation field or reset: {token}")
+        for token in (*forbidden_ui, "lvgl.h"):
             if token in text:
                 failures += fail(f"MessageRow owns forbidden Team rich dependency token: {token}")
 
     if exists(display_header):
-        text = read_text(display_header)
+        text = strip_cpp_comments(read_text(display_header))
         for token in [
-            "enum class TeamRichPayloadKind",
-            "Text",
-            "Location",
-            "Command",
-            "Unsupported",
-            "enum class TeamCommandDisplayKind",
-            "MoveTo",
-            "RallyPoint",
-            "Hold",
-            "TeamLocationDisplay",
-            "TeamCommandDisplay",
+            "MessageKind kind",
+            "MessageKind::Unsupported",
             "TeamRichPayloadDisplay",
+            "title",
             "summary",
             "badge",
         ]:
             if token not in text:
                 failures += fail(f"TeamRichPayloadDisplay missing token: {token}")
         for token in [
+            "TeamRichPayloadKind",
+            "TeamCommandDisplayKind",
+            "TeamLocationDisplay",
+            "TeamCommandDisplay",
             "lvgl.h",
             "lv_obj_t",
             "ChatWorkspaceModel",
@@ -3227,11 +3302,12 @@ def check_team_rich_payload_presentation_boundary() -> int:
             "TeamRichPayloadProjector::project",
             "decodeTeamChatLocation",
             "decodeTeamChatCommand",
-            "TeamRichPayloadKind::Location",
-            "TeamRichPayloadKind::Command",
-            "TeamRichPayloadKind::Unsupported",
-            "TeamCommandDisplayKind::MoveTo",
-            "TeamCommandDisplayKind::Hold",
+            "MessageKind::Text",
+            "MessageKind::SharedLocation",
+            "MessageKind::Command",
+            "TeamCommandType::MoveTo",
+            "TeamCommandType::Hold",
+            "TeamCommandType::RallyTo",
             "team_location_marker_icon_name",
         ]:
             if token not in text:
@@ -3268,17 +3344,18 @@ def check_team_rich_payload_presentation_boundary() -> int:
         for token in [
             "TeamRichPayloadProjector",
             "TeamRichPayloadDisplay",
-            "display.summary",
-            "copyRichPayload",
-            "has_team_rich_payload",
-            "team_rich_payload",
-            "TeamMessageRichPayloadKind",
+            "row.ref.kind = display.kind",
+            "row.text = display.summary",
+            "row.content_badge = display.badge",
+            "row.content_title = display.title",
         ]:
             if token not in text:
                 failures += fail(
                     f"TeamChatPresentationSource missing Team rich projection token: {token}"
                 )
         for token in [
+            "TeamChatType::",
+            "copyRichPayload",
             "formatTeamChatEntry",
             "teamCommandName",
             "decodeTeamChatLocation",
@@ -3291,16 +3368,21 @@ def check_team_rich_payload_presentation_boundary() -> int:
                     f"TeamChatPresentationSource still owns inline rich payload formatter token: {token}"
                 )
 
-    for path in [chat_renderer, watch_renderer]:
-        if exists(path):
-            text = strip_cpp_comments(read_text(path))
-            for token in [
-                "has_team_rich_payload",
-                "team_rich_payload",
-                "format_team_rich_payload_text",
-            ]:
-                if token not in text:
-                    failures += fail(f"{path} missing structured Team rich render token: {token}")
+    for path, fields in [
+        (chat_renderer, ("row.text", "row.content_badge", "row.content_title")),
+        (watch_renderer, ("row.text", "row.content_badge")),
+        (mono_renderer, ("message.text",)),
+    ]:
+        if not exists(path):
+            failures += fail(f"Missing chat renderer: {path}")
+            continue
+        text = strip_cpp_comments(read_text(path))
+        for token in fields:
+            if token not in text:
+                failures += fail(f"{path} missing shared message display field: {token}")
+        for token in forbidden_ui:
+            if token in text:
+                failures += fail(f"{path} interprets a Team payload instead of shared message fields: {token}")
 
     if exists(controller):
         text = strip_cpp_comments(read_text(controller))
@@ -3373,7 +3455,7 @@ def check_team_position_picker_renderer_boundary() -> int:
             "team_position_picker_->close(restore_group)",
             "team_position_picker_->updateHint(icon_id)",
             "team_position_picker_->isOpen()",
-            "team_workflow_.sendCurrentLocationMarker",
+            "chat_model_.shareMarker(icon_id)",
         ]:
             if token not in text:
                 failures += fail(f"ChatUiController missing Team picker delegation token: {token}")
@@ -4192,11 +4274,16 @@ def check_team_consumer_shadow_state_closeout() -> int:
         text = strip_cpp_comments(read_text(app_events))
         for token in [
             "isTeamRuntimeEvent",
-            "team::ui::shell::handle_event(nullptr, event)",
+            "const bool handled = team::ui::shell::handle_event(nullptr, event)",
+            "handled && team_runtime_event && (!team_chat || committed)",
             "hostlink::bridge::on_team_state_changed()",
         ]:
             if token not in text:
                 failures += fail(f"ESP app event runtime missing Team state sync token: {token}")
+        if text.find("hostlink::bridge::on_team_state_changed()") < text.find("team::ui::shell::handle_event(nullptr, event)"):
+            failures += fail("HostLink may publish Team state only after the Team owner handles the event")
+    else:
+        failures += fail(f"missing ESP Team event owner: {app_events}")
 
     if exists(esp_gps_map):
         text = strip_cpp_comments(read_text(esp_gps_map))
@@ -4246,7 +4333,7 @@ def check_team_consumer_shadow_state_closeout() -> int:
             "contacts_team_snapshot_source.h",
             "contacts_team_snapshot_source",
             "load_contacts_team_snapshot",
-            "contacts_team_title",
+            "contacts::ui::contactsTeamDisplayName(team_snapshot,",
         ]:
             if token not in text:
                 failures += fail(f"Contacts page missing Team snapshot closeout token: {token}")
@@ -4663,16 +4750,34 @@ def check_key_verification_bridge_boundary() -> int:
     if exists(sink_header):
         failures += fail(f"LegacyKeyVerificationActionSink header must stay absent: {sink_header}")
     if exists(sink_impl):
-        text = read_text(sink_impl)
+        text = strip_cpp_comments(read_text(sink_impl))
         for token in [
             "startKeyVerification",
             "submitKeyVerificationNumber",
-            "setNodeKeyManuallyVerified",
+            "session_.subject.confirm(*contacts_, mesh_->backendProtocol(), peer_id)",
             "VerificationState::Verified",
             "VerificationState::Rejected",
         ]:
             if token not in text:
                 failures += fail(f"LegacyKeyVerificationActionSink source missing token: {token}")
+        if "setNodeKeyManuallyVerified" in text:
+            failures += fail("Verification sink must use the captured subject to grant trust")
+
+    subject = "modules/core_chat/include/chat/usecase/peer_verification.h"
+    if not exists(subject):
+        failures += fail(f"missing verification subject: {subject}")
+    else:
+        text = strip_cpp_comments(read_text(subject))
+        for token in [
+            "entry.protocol != protocol",
+            "entry.node_id != node",
+            "service.hasUniqueAddress(entry)",
+            "current == credential",
+            "matches(service, protocol, node) &&",
+            "service.setNodeKeyManuallyVerified(entry, true, credential.data())",
+        ]:
+            if token not in text:
+                failures += fail(f"Verification must bind the captured identity and key: {token}")
 
     return failures
 

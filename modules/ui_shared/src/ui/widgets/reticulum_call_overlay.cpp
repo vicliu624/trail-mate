@@ -11,6 +11,7 @@
 #include "ui/app_runtime.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/callback_app_screen.h"
+#include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/support/app_panel.h"
@@ -131,7 +132,7 @@ void update_shortcut_hint()
     char hint[48] = {};
     std::snprintf(hint,
                   sizeof(hint),
-                  "+/- Volume %u%%",
+                  ::ui::i18n::tr("+/- Volume %u%%"),
                   static_cast<unsigned>(call::speaker_volume()));
     set_label(s_page.shortcut_hint, hint, kTextDim, caption_font());
 }
@@ -340,6 +341,7 @@ lv_obj_t* create_action_button(lv_obj_t* parent,
                     ::ui::page_profile::resolve_control_button_min_width(),
                     ::ui::page_profile::resolve_control_button_height());
     style_button(button, background, pressed);
+    lv_obj_set_style_pad_hor(button, 2, LV_PART_MAIN);
     lv_obj_add_event_cb(button,
                         action_cb,
                         LV_EVENT_ALL,
@@ -347,7 +349,9 @@ lv_obj_t* create_action_button(lv_obj_t* parent,
 
     lv_obj_t* label = lv_label_create(button);
     lv_obj_set_user_data(button, label);
-    set_label(label, text, 0xFFFFFF, body_font());
+    lv_obj_set_style_max_width(label, LV_PCT(100), LV_PART_MAIN);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    set_label(label, ::ui::i18n::tr(text), 0xFFFFFF, body_font());
     lv_obj_center(label);
     if (s_page.group)
     {
@@ -478,9 +482,9 @@ void enter_page(lv_obj_t* parent)
                                 LV_TEXT_ALIGN_CENTER,
                                 LV_PART_MAIN);
     s_page.activation_armed_ms = lv_tick_get() + kActivationGuardMs;
-    set_label(s_page.title, "Reticulum call", kText, body_font());
-    set_label(s_page.peer, "Connecting", kText, body_font());
-    set_label(s_page.status, "Preparing call screen", kTextDim, caption_font());
+    set_label(s_page.title, ::ui::i18n::tr("Reticulum call"), kText, body_font());
+    set_label(s_page.peer, ::ui::i18n::tr("Connecting"), kText, body_font());
+    set_label(s_page.status, ::ui::i18n::tr("Preparing call screen"), kTextDim, caption_font());
     update_shortcut_hint();
 }
 
@@ -551,7 +555,7 @@ void format_peer_name(const call::Snapshot& snapshot,
     }
     else if (hash_has_value(snapshot.peer_destination_hash))
     {
-        format_hash_prefix("Dest", snapshot.peer_destination_hash, out, out_len);
+        format_hash_prefix(::ui::i18n::tr("Dest"), snapshot.peer_destination_hash, out, out_len);
     }
     else if (hash_has_value(snapshot.peer_identity_hash))
     {
@@ -559,7 +563,7 @@ void format_peer_name(const call::Snapshot& snapshot,
     }
     else
     {
-        std::snprintf(out, out_len, "%s", "Identifying caller");
+        std::snprintf(out, out_len, "%s", ::ui::i18n::tr("Identifying caller"));
     }
 }
 
@@ -584,11 +588,11 @@ void update_page(const call::Snapshot& snapshot)
                          snapshot.realtime_phase != s_page.last_phase;
 
     set_label(s_page.title,
-              (identifying || incoming) ? "Incoming call"
-                                        : (closing ? "Closing call"
-                                                   : (snapshot.state == call::State::Outgoing
-                                                          ? "Calling"
-                                                          : "Reticulum call")),
+              ::ui::i18n::tr((identifying || incoming) ? "Incoming call"
+                                                       : (closing ? "Closing call"
+                                                                  : (snapshot.state == call::State::Outgoing
+                                                                         ? "Calling"
+                                                                         : "Reticulum call"))),
               kText,
               body_font());
 
@@ -599,27 +603,27 @@ void update_page(const call::Snapshot& snapshot)
     char status[96] = {};
     if (!snapshot.wifi_ready)
     {
-        std::snprintf(status, sizeof(status), "%s", "Network gateway unavailable");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Network gateway unavailable"));
     }
     else if (!snapshot.media_supported)
     {
-        std::snprintf(status, sizeof(status), "%s", "Audio hardware unavailable");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Audio hardware unavailable"));
     }
     else if (identifying)
     {
-        std::snprintf(status, sizeof(status), "%s", "Identifying caller");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Identifying caller"));
     }
     else if (snapshot.preparing)
     {
-        std::snprintf(status, sizeof(status), "%s", "Connecting to peer");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Connecting to peer"));
     }
     else if (closing)
     {
-        std::snprintf(status, sizeof(status), "%s", "Hanging up");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Hanging up"));
     }
     else if (starting)
     {
-        std::snprintf(status, sizeof(status), "%s", "Establishing audio");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Establishing audio"));
     }
     else if (active)
     {
@@ -629,7 +633,7 @@ void update_page(const call::Snapshot& snapshot)
                 : (sys::millis_now() - snapshot.active_since_ms) / 1000U;
         std::snprintf(status,
                       sizeof(status),
-                      "%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu",
+                      ::ui::i18n::tr("%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu"),
                       static_cast<unsigned long>(elapsed_s / 60U),
                       static_cast<unsigned long>(elapsed_s % 60U),
                       static_cast<unsigned long>(snapshot.rx_packets),
@@ -641,7 +645,7 @@ void update_page(const call::Snapshot& snapshot)
     }
     else
     {
-        std::snprintf(status, sizeof(status), "%s", "Secure call over Reticulum");
+        std::snprintf(status, sizeof(status), "%s", ::ui::i18n::tr("Secure call over Reticulum"));
     }
     set_label(s_page.status, status, kTextDim, caption_font());
     update_shortcut_hint();
@@ -654,15 +658,15 @@ void update_page(const call::Snapshot& snapshot)
                   0xFFFFFF,
                   caption_font());
         set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.microphone_btn)),
-                  snapshot.microphone_muted ? "Mic off" : "Mic on",
+                  ::ui::i18n::tr(snapshot.microphone_muted ? "Mic off" : "Mic on"),
                   0xFFFFFF,
                   caption_font());
         set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.speaker_btn)),
-                  snapshot.speaker_muted ? "Spk off" : "Spk on",
+                  ::ui::i18n::tr(snapshot.speaker_muted ? "Spk off" : "Spk on"),
                   0xFFFFFF,
                   caption_font());
         set_label(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_page.ptt_btn)),
-                  snapshot.ptt_pressed ? "TX on" : "PTT",
+                  snapshot.ptt_pressed ? ::ui::i18n::tr("TX on") : "PTT",
                   0xFFFFFF,
                   caption_font());
         if (snapshot.duplex_mode == call::DuplexMode::Full)

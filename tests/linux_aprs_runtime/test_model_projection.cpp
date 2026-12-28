@@ -113,7 +113,7 @@ struct Journal final : aprs::runtime::IJournal
     std::vector<aprs::MessageView> rows;
     Fault fault = Fault::None;
     mutable std::size_t maximum_capacity = 0;
-    Error append(aprs::MessageView&) override { return Error::Unsupported; }
+    Error append(aprs::MessageView&, bool) override { return Error::Unsupported; }
     Error replace(const aprs::MessageView&) override { return Error::Unsupported; }
     Error sizes(std::size_t& messages, std::size_t& contacts) const override
     {

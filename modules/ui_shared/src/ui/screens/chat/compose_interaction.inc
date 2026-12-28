@@ -1,13 +1,5 @@
 // The controls belong to this composer. No shared keyboard state, text
 // history, callbacks or device actions are supplied by the theme.
-enum class DraftMode : uint8_t
-{
-    Standard,
-    Focus,
-    Review,
-    Commands
-};
-
 void ChatComposeScreen::prepare_editor()
 {
     const auto plan = compose::editor_layout(conv_);
@@ -24,7 +16,7 @@ void ChatComposeScreen::prepare_editor()
     lv_obj_set_style_shadow_width(control, 0, 0);
     lv_obj_set_parent(w.len_label, control);
     lv_obj_set_flex_grow(w.len_label, 0);
-    lv_obj_set_width(w.len_label, LV_PCT(100));
+    lv_obj_set_size(w.len_label, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_text_align(w.len_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(w.len_label, LV_LABEL_LONG_DOT);
     lv_obj_center(w.len_label);
@@ -57,6 +49,11 @@ void ChatComposeScreen::prepare_editor()
     // Keep the quick-select digit separate from each translated caption.
     for (auto* button : {w.send_btn, w.position_btn, w.cancel_btn})
     {
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+        // Keep the hardware shortcuts, but let the command column place
+        // its buttons instead of the horizontal softkey strip.
+        lv_obj_remove_flag(button, LV_OBJ_FLAG_IGNORE_LAYOUT);
+#endif
         lv_obj_set_width(button, LV_PCT(100));
         lv_obj_set_style_min_width(button, LV_PCT(100), 0);
         lv_obj_set_style_max_width(button, LV_PCT(100), 0);

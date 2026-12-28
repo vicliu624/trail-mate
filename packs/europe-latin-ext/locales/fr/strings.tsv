@@ -1382,5 +1382,224 @@ Active theme: %s	Thème actif : %s
 Next boot: %s  |  Menu: layout	Au démarrage : %s  |  Menu : disposition
 %s\nNext: %s	%s\nAu démarrage : %s
 Verified	Vérifié
+Unverified	Non vérifié
+Local trust	Confiance locale
+Key known	Clé connue
+MC Key	Clé MC
+RT Dest	Destination RT
+Ping	Ping
+Call	Appeler
+Saving contact...	Enregistrement du contact...
+Saving local contact	Enregistrement local
+Updating SD address book	Mise à jour du carnet sur SD
 %s | %ux%u | %u routes	%s | %ux%u | %u vues
 Theme unavailable	Thème indisponible
+
+# APRS fixed station and beacon status
+Station status	État de la station
+Fixed station setup	Configurer la station fixe
+1/4 Identity	1/4 Identité
+2/4 Fixed position	2/4 Position fixe
+3/4 Beacon & radio	3/4 Balise et radio
+4/4 Review	4/4 Vérification
+Review	Vérifier
+Apply settings	Appliquer
+Timed interval	Intervalle d’envoi
+Minimum gap	Intervalle minimal
+Slow interval	Intervalle lent
+Fast interval	Intervalle rapide
+Min turn gap	Délai min. de virage
+Max fix age	Âge max. de position
+Seconds	Secondes
+Minutes	Minutes
+Hours	Heures
+%s s	%s s
+%s min	%s min
+%s h	%s h
+Next beacon	Prochaine balise
+Last beacon	Dernière balise
+Packets received	Paquets reçus
+Beacons accepted	Balises acceptées
+Automatic beacon off	Balise auto désactivée
+RF transmit off	Émission RF coupée
+APRS off	APRS désactivé
+Waiting for radio	En attente de la radio
+Waiting for position	En attente de position
+Waiting for motion	En attente de mouvement
+Due now	Envoi à présent
+On air confirmed	Émission RF confirmée
+No beacons yet	Aucune balise
+Beacon failed	Échec de la balise
+Precise	Précise
+~185 m	env. 185 m
+~1.85 km	env. 1,85 km
+~18.5 km	env. 18,5 km
+~111 km	env. 111 km
+Area height, not a privacy guarantee.	Hauteur de zone. Confidentialité non garantie.
+Anyone in range can receive this position.	Tout récepteur à portée peut capter cette position.
+Enter both coordinates.	Saisir les deux coordonnées.
+Interval: 30 s to 1 h	Intervalle : 30 s à 1 h
+Timed beacons use the manual position.	Les balises périodiques utilisent la position manuelle.
+Radio saved; APRS not saved.	Radio enregistrée, APRS non enregistré.
+Radio unavailable	Radio indisponible
+Check callsign and SSID	Vérifier indicatif et SSID
+Edit symbol	Modifier le symbole
+Save & continue	Enregistrer et continuer
+Automatic beacon ready	Balise auto prête
+Beacon requested	Balise demandée
+Radio and APRS settings saved	Réglages radio et APRS enregistrés
+Channel key missing	Clé du canal manquante
+Peer key missing	Clé du pair manquante
+Peer unresolved; retry Send	Pair introuvable, renvoyez le message
+TX disabled	Émission désactivée
+Radio offline	Radio hors ligne
+TX rate limited	Débit d’émission limité
+Radio TX failed	Échec de l’émission radio
+Identity missing	Identité manquante
+Radio busy	Radio occupée
+Conversation unsupported	Discussion non prise en charge
+Message unavailable	Message indisponible
+Radio not ready	Radio non prête
+Retry unavailable	Nouvel essai indisponible
+Message not retryable	Impossible de renvoyer ce message
+Retry failed	Échec du nouvel essai
+Retry queued	Nouvel essai en attente
+Chat destination unavailable	Destinataire indisponible
+Chat deleted	Discussion supprimée
+No more messages	Aucun autre message
+Team chat unsupported	Discussion d’équipe non prise en charge
+Team location not ready	Position d’équipe pas encore prête
+Team location unsupported	Position d’équipe non prise en charge
+Team location send failed	Échec de l’envoi de la position d’équipe
+Key verification unavailable	Vérification de clé indisponible
+Key verification unsupported	Vérification de clé non prise en charge
+Key verification failed	Échec de la vérification de clé
+Anonymous Peer	Pair anonyme
+Path requested	Chemin demandé
+Path pending	En attente du chemin
+Ping unavailable	Ping indisponible
+Ping unsupported	Ping non pris en charge
+Peer identity missing	Identité du pair manquante
+Ping setup failed	Échec de la préparation du ping
+Ping send failed	Échec de l’envoi du ping
+Ping failed	Échec du ping
+Display Name	Nom affiché
+LXMF Address	Adresse LXMF
+Identity Hash	Empreinte d’identité
+Node ID	ID du nœud
+Hops	Sauts
+Peer	Pair
+RX %d%% C:cancel	Réception %d%% C:annuler
+Incoming message cancelled	Réception du message annulée
+Unable to cancel incoming message	Impossible d’annuler la réception
+Received	Reçu
+Volatile: lost on restart	Perdu au redémarrage
+Loading messages...	Chargement des messages...
+Search chats	Rechercher une discussion
+Cannot send here	Envoi impossible ici
+Previous page	Page précédente
+Next page	Page suivante
+Switch symbol table	Changer de table de symboles
+Show all symbols	Afficher tous les symboles
+Assigned symbols only	Symboles attribués uniquement
+Remove from Contacts	Retirer des contacts
+Add to Contacts	Ajouter aux contacts
+Unsupported	Non pris en charge
+Text	Texte
+Chat runtime unavailable	Service de discussion indisponible
+Group address already in use	Adresse de groupe déjà utilisée
+Announced	Annoncés
+Pinging	Ping en cours
+Timeout after 30 s	Délai dépassé après 30 s
+Waiting for response	En attente de réponse
+Unable to send	Envoi impossible
+Latency: %lu ms | Hops: %u	Latence %lu ms, sauts %u
+Reachable	Joignable
+Timeout after %lu s	Délai dépassé après %lu s
+Call unavailable	Appel indisponible
+Invalid peer	Pair non valide
+Call unsupported	Appel non pris en charge
+Wi-Fi gateway unavailable	Passerelle Wi-Fi indisponible
+Call setup failed	Échec de préparation de l’appel
+Gateway send failed	Échec d’envoi par la passerelle
+Call already active	Appel déjà en cours
+Call failed	Échec de l’appel
+Calling	Appel en cours
+Answer	Répondre
+Hang up	Fin
+Decline	Refuser
+Mic	Micro
+Speaker	Audio
+Reticulum call	Appel Reticulum
+Preparing call screen	Préparation de l’écran d’appel
+Identifying caller	Identification de l’appelant
+Incoming call	Appel entrant
+Closing call	Fin de l’appel
+Network gateway unavailable	Passerelle réseau indisponible
+Audio hardware unavailable	Matériel audio indisponible
+Connecting to peer	Connexion au pair
+Hanging up	Déconnexion
+Establishing audio	Connexion audio
+Secure call over Reticulum	Appel sécurisé via Reticulum
+Mic off	Micro -
+Mic on	Micro +
+Spk off	Muet
+Spk on	Son
+TX on	Émission
+Call could not start	Impossible de lancer l’appel
++/- Volume %u%%	+/- Son %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB perdus %lu/%lu
+Dest	Cible
+Configure	Configurer
+Local	À proximité
+Group %u	Groupe %u
+Address pending	Adresse en attente
+Address save unsupported	Enregistrement d’adresse non pris en charge
+Address save failed	Échec d’enregistrement de l’adresse
+Search current contacts list	Rechercher dans cette liste de contacts
+Search contacts	Rechercher des contacts
+Invalid LXMF address	Adresse LXMF non valide
+Contact saved	Contact enregistré
+Contact added; SD pending	Contact ajouté, écriture SD en attente
+Contact added; wait announce	Contact ajouté, en attente d’annonce
+LXMF address is Reticulum only	Adresse LXMF réservée à Reticulum
+Add LXMF Address	Ajouter une adresse LXMF
+Search names	Rechercher des noms
+Add LXMF address	Ajouter une adresse LXMF
+Show or hide filters	Afficher ou masquer les filtres
+Open selected item	Ouvrir la sélection
+Return or close	Retour ou fermer
+Close help	Fermer l’aide
+Add opens group config	Ajouter ouvre les réglages du groupe
+Contacts Help	Aide des contacts
+Contact	Correspondant
+%u hops	%u sauts
+Mesh not ready	Réseau maillé non prêt
+Packet build failed	Échec de création du paquet
+Signature failed	Échec de signature
+Invalid action	Action non valide
+ID local sent	ID envoyé localement
+ID bcast sent	ID diffusé
+ID local fail	Échec d’envoi local de l’ID
+ID bcast fail	Échec de diffusion de l’ID
+SD card required	Carte SD requise
+Destination required	Destination requise
+Destination must be 32 hex chars	La destination doit avoir 32 chiffres hexadécimaux
+Destination contains non-hex chars	La destination contient des caractères non hexadécimaux
+5s	5 s
+Add Group	Ajouter un groupe
+Group not found	Groupe introuvable
+Blank keeps an existing key	Laisser vide pour garder la clé
+Invalid destination	Destination non valide
+Reticulum required	Reticulum requis
+Configuration busy	Configuration en cours
+Group recovery pending; check storage	Récupération en attente, vérifiez le stockage
+Group list full	Liste de groupes pleine
+Name needs valid UTF-8, max 31 bytes	Nom en UTF-8 valide, 31 octets maximum
+Key needs 64 or 128 hex digits	Clé de 64 ou 128 chiffres hexadécimaux
+Shared key required	Clé partagée requise
+Cannot save Reticulum group	Impossible d’enregistrer le groupe Reticulum
+Cannot remove Reticulum group	Impossible de supprimer le groupe Reticulum
+Reticulum group saved	Groupe Reticulum enregistré
+Stored in working configuration	Enregistré dans la configuration actuelle
+Team message	Message d’équipe

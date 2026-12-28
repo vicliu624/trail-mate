@@ -10,8 +10,15 @@
 #include "chat/runtime/meshtastic_runtime.h"
 #include "chat/runtime/protocol_runtime_factory.h"
 #include "chat/runtime/self_identity_policy.h"
+#include "chat/usecase/channel_policy.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/native_conversation.h"
+#include "chat/usecase/node_observations.h"
+#include "chat/usecase/peer_actions.h"
+#include "chat/usecase/peer_discovery.h"
+#include "chat/usecase/position_actions.h"
+#include "chat/usecase/visible_history.h"
 #include "generated/meshtastic/mesh.pb.h"
 #include "platform/ui/screen_runtime.h"
 #include "ui/mono/assets/trailmate_sleep_logo.h"
@@ -314,12 +321,6 @@ constexpr const char* kMessageMenuItems[] = {
     "INFO",
     "SEND",
     "RETRY",
-};
-
-constexpr const char* kNewChatItems[] = {
-    "PRIMARY",
-    "SECONDARY",
-    "CANCEL",
 };
 
 constexpr size_t kNodeActionItemCount = 7;
@@ -1352,25 +1353,19 @@ const char* protocolShortLabel(chat::MeshProtocol protocol)
 
 const char* protocolMarker(chat::MeshProtocol protocol)
 {
-    return protocol == chat::MeshProtocol::MeshCore ? "C" : "T";
+    if (chat::infra::isReticulumMeshProtocol(protocol)) return "R";
+    if (protocol == chat::MeshProtocol::Meshtastic) return "T";
+    return protocol == chat::MeshProtocol::MeshCore ? "C" : "?";
 }
 
 const char* nodeProtocolMarker(chat::contacts::NodeProtocolType protocol)
 {
-    switch (protocol)
-    {
-    case chat::contacts::NodeProtocolType::Meshtastic:
-        return "T";
-    case chat::contacts::NodeProtocolType::MeshCore:
-        return "C";
-    default:
-        return "?";
-    }
+    return protocolMarker(chat::infra::meshProtocolFromNodeProtocol(protocol));
 }
 
 const char* protocolLabel(chat::MeshProtocol protocol)
 {
-    return protocol == chat::MeshProtocol::MeshCore ? "MeshCore" : "Meshtastic";
+    return chat::infra::meshProtocolName(protocol);
 }
 
 bool encryptEnabled(const app::AppConfig& config);
@@ -2373,7 +2368,7 @@ void Runtime::bindChatObservers()
         return;
     }
 
-    app()->getChatService().addIncomingTextObserver(this);
+    app()->getChatService().addIncomingMessageObserver(this);
     app()->getChatService().addIncomingDataObserver(this);
     chat_observers_bound_ = true;
 }
@@ -2388,24 +2383,25 @@ void Runtime::showNotice(const char* title, const char* message, uint32_t durati
     render();
 }
 
-void Runtime::onIncomingText(const chat::MeshIncomingText& msg)
+void Runtime::onCommittedMessage(const chat::ChatMessage& message, const chat::MeshIncomingText& incoming)
 {
+    if (message.status != chat::MessageStatus::Incoming) return;
     MessageMetaEntry& entry = message_meta_[message_meta_cursor_ % kMessageMetaCapacity];
     entry.used = true;
-    entry.protocol = app() ? app()->getChatService().getActiveProtocol() : chat::MeshProtocol::Meshtastic;
-    entry.channel = msg.channel;
-    entry.from = msg.from;
-    entry.msg_id = msg.msg_id;
-    entry.to = msg.to;
-    entry.hop_limit = msg.hop_limit;
-    entry.encrypted = msg.encrypted;
-    entry.rx_meta = msg.rx_meta;
+    entry.protocol = message.protocol;
+    entry.channel = message.channel;
+    entry.from = message.from;
+    entry.msg_id = message.msg_id;
+    entry.to = incoming.to;
+    entry.hop_limit = incoming.hop_limit;
+    entry.encrypted = incoming.encrypted;
+    entry.rx_meta = incoming.rx_meta;
     ++message_meta_cursor_;
-    if (host_.play_message_tone_fn)
+    if (host_.play_message_tone_fn && (!host_.message_tone_volume_fn || host_.message_tone_volume_fn() > 0))
     {
         host_.play_message_tone_fn();
     }
-    if (host_.play_message_light_fn)
+    if (host_.play_message_light_fn && (!host_.message_light_enabled_fn || host_.message_light_enabled_fn()))
     {
         host_.play_message_light_fn();
     }
@@ -2580,10 +2576,11 @@ void Runtime::handleInput(InputAction action)
 
     case Page::ChatList:
     {
-        const size_t item_count = conversation_count_ + 1U;
+        const size_t offset = app() && chat::channels::channelCount(app()->readConfig().mesh_protocol) ? 1U : 0U;
+        const size_t item_count = conversation_count_ + offset;
         if (chat_list_index_ >= item_count)
         {
-            chat_list_index_ = item_count - 1U;
+            chat_list_index_ = item_count ? item_count - 1U : 0U;
         }
         if (action == InputAction::Up && chat_list_index_ > 0)
         {
@@ -2599,13 +2596,24 @@ void Runtime::handleInput(InputAction action)
         }
         else if (action == InputAction::Right || action == InputAction::Select || action == InputAction::Primary)
         {
-            if (chat_list_index_ == 0)
+            if (chat_list_index_ < offset)
             {
                 enterPage(Page::NewChatPage);
             }
-            else if ((chat_list_index_ - 1U) < conversation_count_)
+            else if ((chat_list_index_ - offset) < conversation_count_)
             {
-                active_conversation_ = conversations_[chat_list_index_ - 1U].id;
+                if (!app()) break;
+                const auto& target = conversations_[chat_list_index_ - offset].id;
+                auto& contacts = app()->getContactService();
+                const auto selection = chat::native::historySelection(target, contacts, active_conversation_, active_peer_);
+                if (!chat::native::open(selection, app()->readConfig().mesh_protocol, contacts,
+                                        active_conversation_, active_peer_))
+                {
+                    showTransientPopup("MESSAGE", "CONTACT CHANGED");
+                    break;
+                }
+                last_read_sequence_ = 0;
+                message_index_ = 0;
                 enterPage(Page::Conversation);
             }
         }
@@ -2617,7 +2625,7 @@ void Runtime::handleInput(InputAction action)
         {
             --new_chat_index_;
         }
-        else if (action == InputAction::Down && new_chat_index_ + 1 < arrayCount(kNewChatItems))
+        else if (action == InputAction::Down && new_chat_index_ < chat::channels::channelCount(new_chat_protocol_))
         {
             ++new_chat_index_;
         }
@@ -2744,7 +2752,7 @@ void Runtime::handleInput(InputAction action)
             }
             else if (message_menu_index_ == 1)
             {
-                if (!app() || !app()->getChatService().canSendToConversation(active_conversation_))
+                if (!canSendActiveConversation())
                 {
                     showTransientPopup("MESSAGE", "VIEW ONLY", 2000U);
                     break;
@@ -3226,6 +3234,7 @@ void Runtime::render()
 
     display_.setPowerSave(false);
     display_.clear();
+    const chat::ChatMessage* visible_incoming = nullptr;
     switch (page_)
     {
     case Page::BootLog:
@@ -3259,7 +3268,7 @@ void Runtime::render()
         renderNodeCompass();
         break;
     case Page::Conversation:
-        renderConversation();
+        visible_incoming = renderConversation();
         break;
     case Page::MessageMenu:
         renderMessageMenu();
@@ -3301,11 +3310,13 @@ void Runtime::render()
 
     if (setting_popup_active_)
     {
+        visible_incoming = nullptr;
         renderSettingPopup();
     }
 
     if (transient_popup_active_)
     {
+        visible_incoming = nullptr;
         renderTransientPopup();
     }
 
@@ -3316,6 +3327,7 @@ void Runtime::render()
         ble_status.requires_passkey &&
         ble_status.is_pairing_active)
     {
+        visible_incoming = nullptr;
         display_.fillRect(0, 45, display_.width(), 19, false);
         display_.drawHLine(0, 44, display_.width());
         char line1[24] = {};
@@ -3328,6 +3340,9 @@ void Runtime::render()
 #endif
 
     display_.present();
+    if (visible_incoming && visible_incoming->store_sequence != last_read_sequence_ && app() &&
+        chat::read::acknowledgeVisible(app()->getChatService(), active_conversation_, visible_incoming, true))
+        last_read_sequence_ = visible_incoming->store_sequence;
 }
 
 void Runtime::renderBootLog()
@@ -3615,9 +3630,10 @@ void Runtime::renderChatList()
 {
     rebuildConversationList();
     const size_t page_size = visibleRowsFrom(10);
-    const size_t item_count = conversation_count_ + 1U;
+    const size_t offset = app() && chat::channels::channelCount(app()->readConfig().mesh_protocol) ? 1U : 0U;
+    const size_t item_count = conversation_count_ + offset;
     const size_t total_pages = std::max<size_t>(1U, (item_count + page_size - 1U) / page_size);
-    const size_t selected = std::min(chat_list_index_, item_count - 1U);
+    const size_t selected = item_count ? std::min(chat_list_index_, item_count - 1U) : 0U;
     const size_t start = (selected / page_size) * page_size;
     const size_t current_page = (start / page_size) + 1U;
     char pos[16] = {};
@@ -3637,13 +3653,13 @@ void Runtime::renderChatList()
         const bool selected_row = (item_index == selected);
         char line[32] = {};
         const char* marker = app() ? protocolMarker(app()->readConfig().mesh_protocol) : "";
-        if (item_index == 0)
+        if (item_index < offset)
         {
             std::snprintf(line, sizeof(line), "+ NEW CHANNEL");
         }
         else
         {
-            const auto& conv = conversations_[item_index - 1U];
+            const auto& conv = conversations_[item_index - offset];
             std::snprintf(line, sizeof(line), "%s%s",
                           conv.unread > 0 ? "*" : "",
                           conv.name.c_str());
@@ -3657,7 +3673,27 @@ void Runtime::renderChatList()
 
 void Runtime::renderNewChatPage()
 {
-    drawMenuList("NEW CHAT", kNewChatItems, arrayCount(kNewChatItems), new_chat_index_);
+    static constexpr const char* slots[] = {
+        "SLOT 0", "SLOT 1", "SLOT 2", "SLOT 3", "SLOT 4", "SLOT 5", "SLOT 6", "SLOT 7"};
+    static_assert(arrayCount(slots) == chat::kMeshCoreChannelMaxCount);
+    const auto count = chat::channels::channelCount(new_chat_protocol_);
+    const char* labels[arrayCount(slots) + 1]{};
+    for (size_t i = 0; i < count; ++i)
+    {
+        labels[i] = slots[i];
+        if (!app() || app()->readConfig().mesh_protocol != new_chat_protocol_) continue;
+        chat::channels::BroadcastTarget slot;
+        if (!chat::channels::readBroadcastTarget(static_cast<int>(i), app()->readConfig(), slot)) continue;
+        if (slot.role == chat::channels::Role::Primary) labels[i] = "PRIMARY";
+        else if (slot.role == chat::channels::Role::Secondary) labels[i] = "SECONDARY";
+        else
+        {
+            const auto& configured = app()->readConfig().meshcore_config.meshCoreChannel(slot.channel_index);
+            if (configured.name[0]) labels[i] = configured.name;
+        }
+    }
+    labels[count] = "CANCEL";
+    drawMenuList("NEW CHAT", labels, count + 1, new_chat_index_);
 }
 
 void Runtime::renderNodeList()
@@ -3700,6 +3736,8 @@ void Runtime::renderNodeList()
     }
 
     const size_t visible = std::min(node_count_ - start, page_size);
+    const auto gps = host_.gps_data_fn ? host_.gps_data_fn() : platform::ui::gps::GpsState{};
+    const bool has_origin = ::communication::position::currentDevice(gps);
 
     for (size_t i = 0; i < visible; ++i)
     {
@@ -3735,8 +3773,8 @@ void Runtime::renderNodeList()
         formatElapsedShort(now_s, node.last_seen, age_buf, sizeof(age_buf));
 
         char dist_buf[12] = {};
-        const auto gps = host_.gps_data_fn ? host_.gps_data_fn() : platform::ui::gps::GpsState{};
-        if (gps.valid && node.position.valid)
+        const bool located = has_origin && ::chat::contacts::observations::validReport(node.position);
+        if (located)
         {
             const double node_lat = static_cast<double>(node.position.latitude_i) / 1e7;
             const double node_lon = static_cast<double>(node.position.longitude_i) / 1e7;
@@ -3749,7 +3787,7 @@ void Runtime::renderNodeList()
 
         bool has_bearing = false;
         double bearing_deg = 0.0;
-        if (gps.valid && node.position.valid)
+        if (located)
         {
             const double node_lat = static_cast<double>(node.position.latitude_i) / 1e7;
             const double node_lon = static_cast<double>(node.position.longitude_i) / 1e7;
@@ -3858,7 +3896,7 @@ void Runtime::renderNodeCompass()
     drawTextClipped(0, 10, display_.width(), title_name);
 
     const auto gps = host_.gps_data_fn ? host_.gps_data_fn() : platform::ui::gps::GpsState{};
-    if (!gps.valid)
+    if (!::communication::position::currentDevice(gps))
     {
         if (display_.width() >= 160 && display_.height() >= 120)
         {
@@ -3872,7 +3910,7 @@ void Runtime::renderNodeCompass()
         }
         return;
     }
-    if (!node->position.valid)
+    if (!::chat::contacts::observations::validReport(node->position))
     {
         if (display_.width() >= 160 && display_.height() >= 120)
         {
@@ -4102,11 +4140,15 @@ void Runtime::renderNodeActionMenu()
     drawMenuList(title[0] != '\0' ? title : "NODE", items.data(), items.size(), node_action_index_);
 }
 
-void Runtime::renderConversation()
+const chat::ChatMessage* Runtime::renderConversation()
 {
     rebuildMessages();
     char title[20] = {};
-    if (active_conversation_.peer == 0)
+    if (chat::hasReticulumDestinationIdentity(active_conversation_.reticulum_identity))
+    {
+        formatComposeTarget(title, sizeof(title));
+    }
+    else if (active_conversation_.peer == 0)
     {
         copyText(title, "BROADCAST");
     }
@@ -4119,7 +4161,7 @@ void Runtime::renderConversation()
     if (message_count_ == 0)
     {
         text_renderer_.drawText(display_, 0, 18, "NO MESSAGES");
-        return;
+        return nullptr;
     }
 
     const int line_h = text_renderer_.lineHeight();
@@ -4180,6 +4222,14 @@ void Runtime::renderConversation()
         const int x = is_self ? (display_.width() - bubble_w - 1) : 1;
         drawConversationBubble(x, y, bubble_w, sender, time_text, msg.text.c_str(), selected, is_self);
     }
+    // This display draws newest first. Never acknowledge a hidden incoming
+    // row or an older viewport simply because the conversation is active.
+    if (!start)
+    {
+        for (size_t i = 0; i < visible; ++i)
+            if (messages_[i].status == chat::MessageStatus::Incoming) return &messages_[i];
+    }
+    return nullptr;
 }
 
 void Runtime::renderMessageMenu()
@@ -5342,7 +5392,8 @@ void Runtime::enterPage(Page page)
     }
     else if (page == Page::NewChatPage)
     {
-        new_chat_index_ = std::min(new_chat_index_, arrayCount(kNewChatItems) - 1U);
+        new_chat_protocol_ = app() ? app()->readConfig().mesh_protocol : chat::MeshProtocol{};
+        new_chat_index_ = std::min(new_chat_index_, chat::channels::channelCount(new_chat_protocol_));
     }
     else if (page == Page::NodeList)
     {
@@ -5360,10 +5411,6 @@ void Runtime::enterPage(Page page)
     }
     else if (page == Page::Conversation)
     {
-        if (app())
-        {
-            (void)app()->getChatService().markConversationRead(active_conversation_);
-        }
         rebuildMessages();
         message_focus_started_ms_ = nowMs();
         message_menu_index_ = 0;
@@ -5625,7 +5672,8 @@ void Runtime::buildNodeInfo()
     }
 
     push_section("POS");
-    if (node.position.valid)
+    const bool located = ::chat::contacts::observations::validReport(node.position);
+    if (located)
     {
         std::snprintf(value, sizeof(value), "%.5f", static_cast<double>(node.position.latitude_i) / 1e7);
         push_kv("LAT", value);
@@ -5645,7 +5693,7 @@ void Runtime::buildNodeInfo()
     }
 
     const auto gps = host_.gps_data_fn ? host_.gps_data_fn() : platform::ui::gps::GpsState{};
-    if (gps.valid && node.position.valid)
+    if (located && ::communication::position::currentDevice(gps))
     {
         const double node_lat = static_cast<double>(node.position.latitude_i) / 1e7;
         const double node_lon = static_cast<double>(node.position.longitude_i) / 1e7;
@@ -5683,7 +5731,7 @@ void Runtime::rebuildMessages()
         return;
     }
 
-    const auto list = app()->getChatService().getRecentMessages(active_conversation_, kMaxMessageItems);
+    const auto list = chat::native::history(app()->getChatService(), active_conversation_, kMaxMessageItems);
     message_count_ = std::min(list.size(), static_cast<size_t>(kMaxMessageItems));
     for (size_t i = 0; i < message_count_; ++i)
     {
@@ -5851,11 +5899,14 @@ void Runtime::buildMessageInfo()
                       tm->tm_min);
     };
 
-    std::snprintf(value, sizeof(value), "%s", msg->protocol == chat::MeshProtocol::MeshCore ? "MC" : "MT");
+    std::snprintf(value, sizeof(value), "%s", chat::infra::meshProtocolShortName(msg->protocol));
     push_section("MSG");
     push_kv("P", value);
 
-    std::snprintf(value, sizeof(value), "%s", msg->channel == chat::ChannelId::SECONDARY ? "SECONDARY" : "PRIMARY");
+    if (msg->channel == chat::ChannelId::PRIMARY || msg->channel == chat::ChannelId::SECONDARY)
+        std::snprintf(value, sizeof(value), "%s", msg->channel == chat::ChannelId::SECONDARY ? "SECONDARY" : "PRIMARY");
+    else
+        std::snprintf(value, sizeof(value), "%u", static_cast<unsigned>(msg->channel));
     push_kv("CH", value);
 
     if (msg->from == 0)
@@ -5962,6 +6013,14 @@ void Runtime::buildMessageInfo()
     }
 }
 
+bool Runtime::canSendActiveConversation() const
+{
+    return app() && chat::native::supportsTextTarget(app()->getMeshAdapter(), active_conversation_) &&
+           chat::native::canSend(app()->getChatService(), app()->getContactService(),
+                                 app()->readConfig(), active_conversation_,
+                                 chat::native::recipientFor(active_conversation_, active_peer_));
+}
+
 void Runtime::sendComposeMessage()
 {
     if (usesSmartCompose())
@@ -5975,16 +6034,16 @@ void Runtime::sendComposeMessage()
         return;
     }
 
-    if (!app()->getChatService().canSendToConversation(active_conversation_))
+    if (!canSendActiveConversation())
     {
         showTransientPopup("MESSAGE", "VIEW ONLY", 2000U);
         return;
     }
 
-    const chat::MessageId msg_id =
-        app()->getChatService().sendTextToConversation(active_conversation_,
-                                                       compose_buffer_);
-    if (msg_id == 0)
+    const auto result = chat::native::sendText(app()->getChatService(), app()->getContactService(),
+                                               app()->readConfig(), active_conversation_,
+                                               chat::native::recipientFor(active_conversation_, active_peer_), compose_buffer_);
+    if (!result.ok || !result.msg_id)
     {
         showTransientPopup("MESSAGE", "SEND FAILED", 2000U);
     }
@@ -6005,14 +6064,14 @@ void Runtime::retrySelectedMessage()
         showTransientPopup("MESSAGE", "NOT RETRYABLE", 1800U);
         return;
     }
-    if (!app()->getChatService().canSendToConversation(
-            chat::ConversationId(msg->channel, msg->peer, msg->protocol)))
+    if (!canSendActiveConversation())
     {
         showTransientPopup("MESSAGE", "VIEW ONLY", 2000U);
         return;
     }
 
-    if (!app()->getChatService().resendFailed(msg->msg_id))
+    if (!chat::native::retry(app()->getChatService(), app()->getContactService(), app()->readConfig(),
+                             active_conversation_, chat::native::recipientFor(active_conversation_, active_peer_), *msg))
     {
         showTransientPopup("MESSAGE", "RETRY FAILED", 2000U);
         return;
@@ -6025,7 +6084,7 @@ void Runtime::retrySelectedMessage()
 
 void Runtime::executeNewChatPageItem(size_t index)
 {
-    if (index >= arrayCount(kNewChatItems) - 1U)
+    if (index >= chat::channels::channelCount(new_chat_protocol_))
     {
         enterPage(Page::ChatList);
         return;
@@ -6035,15 +6094,21 @@ void Runtime::executeNewChatPageItem(size_t index)
         showTransientPopup("NEW CHAT", "APP NOT READY");
         return;
     }
-    active_conversation_ = chat::ConversationId(
-        index == 1U ? chat::ChannelId::SECONDARY : chat::ChannelId::PRIMARY,
-        0,
-        app()->readConfig().mesh_protocol);
-    if (!app()->getChatService().canSendToConversation(active_conversation_))
+    const chat::ConversationId target(static_cast<chat::ChannelId>(index), 0, new_chat_protocol_);
+    const auto status = chat::channels::checkTextTarget(target, app()->readConfig());
+    auto& contacts = app()->getContactService();
+    if (!chat::native::supportsTextTarget(app()->getMeshAdapter(), target) ||
+        !chat::native::canSend(app()->getChatService(), contacts, app()->readConfig(), target, {}) ||
+        !chat::native::open({target}, app()->readConfig().mesh_protocol, contacts, active_conversation_, active_peer_))
     {
-        showTransientPopup("NEW CHAT", "VIEW ONLY");
+        const char* reason = status == chat::channels::Status::MissingKey ? "KEY MISSING"
+                             : status == chat::channels::Status::Disabled ? "DISABLED"
+                                                                          : "VIEW ONLY";
+        showTransientPopup("NEW CHAT", reason);
         return;
     }
+    last_read_sequence_ = 0;
+    message_index_ = 0;
     openCompose(EditTarget::Message);
 }
 
@@ -6059,38 +6124,34 @@ void Runtime::executeDiscoverPageItem(size_t index)
         showTransientPopup("DISCOVER", "APP NOT READY");
         return;
     }
-    if (app()->readConfig().mesh_protocol != chat::MeshProtocol::MeshCore)
-    {
-        showTransientPopup("DISCOVER", "MESHCORE ONLY");
-        return;
-    }
-
-    chat::MeshDiscoveryAction action = chat::MeshDiscoveryAction::ScanLocal;
-    const char* success = "SENT";
-    const char* boot_log = "discover sent";
+    using Intent = chat::peer_discovery::DiscoveryIntent;
+    Intent action;
+    const char* success;
+    const char* boot_log;
     switch (index)
     {
     case 0:
-        action = chat::MeshDiscoveryAction::ScanLocal;
-        success = "SCANNING 5S";
+        action = Intent::ScanNeighbors;
+        success = "SCAN REQUESTED";
         boot_log = "discover scan";
         break;
     case 1:
-        action = chat::MeshDiscoveryAction::SendIdLocal;
-        success = "ID SENT LOCAL";
+        action = Intent::AdvertiseLocal;
+        success = "LOCAL ID QUEUED";
         boot_log = "discover id local";
         break;
     case 2:
-        action = chat::MeshDiscoveryAction::SendIdBroadcast;
-        success = "ID SENT BROADCAST";
+        action = Intent::AdvertiseFlood;
+        success = "ID BCAST QUEUED";
         boot_log = "discover id bcast";
         break;
     default:
-        break;
+        return;
     }
 
-    const chat::MeshActionResult result =
-        app()->getChatService().triggerDiscoveryActionDetailed(action);
+    // The menu was opened for MeshCore. Reject a stale selection after a
+    // protocol switch rather than soliciting a different network.
+    const auto result = chat::peer_discovery::submit(chat::MeshProtocol::MeshCore, app()->readConfig(), app()->getMeshAdapter(), action);
     if (result.ok)
     {
         appendBootLog(boot_log);
@@ -7570,6 +7631,12 @@ void Runtime::formatComposeTarget(char* out, size_t out_len) const
     }
     out[0] = '\0';
 
+    if (chat::hasReticulumDestinationIdentity(active_conversation_.reticulum_identity))
+    {
+        const auto* hash = active_conversation_.reticulum_identity.destination_hash;
+        std::snprintf(out, out_len, "RT %02X%02X", hash[0], hash[1]);
+        return;
+    }
     if (active_conversation_.peer == 0)
     {
         std::snprintf(out, out_len, "BCST");
@@ -8087,7 +8154,9 @@ const chat::contacts::PeerDirectoryItem* Runtime::selectedNode() const
 
 size_t Runtime::nodeActionCount() const
 {
-    const bool meshtastic_mode = app() && app()->readConfig().mesh_protocol != chat::MeshProtocol::MeshCore;
+    const auto* node = selectedNode();
+    const bool meshtastic_mode = app() && app()->readConfig().mesh_protocol == chat::MeshProtocol::Meshtastic &&
+                                 node && node->protocol == chat::contacts::NodeProtocolType::Meshtastic;
     return meshtastic_mode ? kNodeActionItemCount : (kNodeActionItemCount - 2U);
 }
 
@@ -8212,18 +8281,19 @@ void Runtime::handleMeshtasticActionResult(
 const char* Runtime::nodeActionLabel(size_t index) const
 {
     const chat::contacts::PeerDirectoryItem* node = selectedNode();
-    const bool meshtastic_mode = app() && app()->readConfig().mesh_protocol != chat::MeshProtocol::MeshCore;
-    const bool can_reply = node && app() &&
-                           chat::infra::meshProtocolFromRaw(
-                               static_cast<uint8_t>(node->protocol),
-                               app()->readConfig().mesh_protocol) ==
-                               app()->readConfig().mesh_protocol;
+    const bool meshtastic_mode = nodeActionCount() == kNodeActionItemCount;
     switch (index)
     {
     case 0:
         return "DETAIL";
     case 1:
-        return can_reply ? "SEND" : "VIEW ONLY";
+    {
+        if (!node || !app()) return "VIEW ONLY";
+        const auto entry = chat::contacts::browseEntry(*node);
+        const auto& contacts = app()->getContactService();
+        const auto peer = chat::contacts::describePeer(*node, contacts.hasUniqueAddress(entry));
+        return peer.canMessage(::communication::business::PeerAddressing::Direct) ? "SEND" : "VIEW ONLY";
+    }
     case 2:
         return "ADD CONTACT";
     case 3:
@@ -8244,7 +8314,7 @@ void Runtime::executeNodeAction()
     auto* mesh = app() ? app()->getMeshAdapter() : nullptr;
     auto* contacts = app() ? &app()->getContactService() : nullptr;
     const chat::contacts::PeerDirectoryItem* node = selectedNode();
-    const bool meshtastic_mode = app() && app()->readConfig().mesh_protocol != chat::MeshProtocol::MeshCore;
+    const bool meshtastic_mode = nodeActionCount() == kNodeActionItemCount;
     if (!node)
     {
         appendBootLog("node action na");
@@ -8265,17 +8335,18 @@ void Runtime::executeNodeAction()
             showTransientPopup("NODE", "APP NOT READY");
             return;
         }
-        const chat::MeshProtocol node_protocol =
-            chat::infra::meshProtocolFromRaw(static_cast<uint8_t>(node->protocol),
-                                             app()->readConfig().mesh_protocol);
-        if (node_protocol != app()->readConfig().mesh_protocol)
+        chat::ConversationId target;
+        const auto selected = chat::contacts::browseEntry(*node);
+        if (!chat::contacts::resolvePeerChat(*contacts, selected, app()->readConfig().mesh_protocol, target) ||
+            !chat::native::supportsTextTarget(app()->getMeshAdapter(), target) ||
+            !chat::native::open({target, selected}, app()->readConfig().mesh_protocol, *contacts,
+                                active_conversation_, active_peer_))
         {
             showTransientPopup("NODE", "VIEW ONLY");
             return;
         }
-        active_conversation_ = chat::ConversationId(chat::ChannelId::PRIMARY,
-                                                    node->node_id,
-                                                    node_protocol);
+        last_read_sequence_ = 0;
+        message_index_ = 0;
         openCompose(EditTarget::Message);
         return;
     }
@@ -8308,10 +8379,11 @@ void Runtime::executeNodeAction()
         std::snprintf(fallback_nickname, sizeof(fallback_nickname), "%04lX",
                       static_cast<unsigned long>(node->node_id & 0xFFFFUL));
 
-        bool added = contacts->addContact(node->node_id, nickname);
+        const auto entry = chat::contacts::browseEntry(*node);
+        bool added = contacts->editContact(entry, nickname);
         if (!added && std::strcmp(nickname, fallback_nickname) != 0)
         {
-            added = contacts->addContact(node->node_id, fallback_nickname);
+            added = contacts->editContact(entry, fallback_nickname);
         }
 
         if (added)
@@ -8337,7 +8409,7 @@ void Runtime::executeNodeAction()
             return;
         }
         const bool ignored = !node->is_ignored;
-        const bool ok = contacts->setNodeIgnored(node->node_id, ignored);
+        const bool ok = contacts->setNodeIgnored(chat::contacts::browseEntry(*node), ignored);
         appendBootLog(ok ? (ignored ? "node ignored" : "node unignored") : "ignore failed");
         showTransientPopup(ignored ? "IGNORE NODE" : "UNIGNORE NODE", ok ? "SUCCESS" : "FAILED");
         if (ok)
@@ -8435,28 +8507,9 @@ void Runtime::requestNodePositionExchange()
         return;
     }
 
-    const chat::runtime::RuntimeContext context = buildMeshtasticProtocolContext();
-    chat::runtime::FixedProtocolRuntimeContextProvider context_provider(context);
-    chat::runtime::MeshAdapterProtocolEffectExecutor executor(*mesh);
-    chat::runtime::ProtocolRuntimeSelection runtime_selection{};
-    runtime_selection.meshtastic = &meshtastic_protocol_runtime_;
-    const auto bundle = chat::runtime::protocolRuntimeFor(chat::MeshProtocol::Meshtastic,
-                                                          runtime_selection,
-                                                          executor,
-                                                          context_provider);
-    if (!bundle.valid())
-    {
-        appendBootLog("pos runtime na");
-        showTransientPopup("EXCHANGE POSITION", "UNAVAILABLE");
-        return;
-    }
-    auto facade = bundle.createFacade(meshtastic_protocol_effect_workspace_);
-    chat::runtime::ExchangePositionIntent intent{};
-    intent.channel = chat::ChannelId::PRIMARY;
-    intent.peer = node->node_id;
-    intent.request_id = nextMeshtasticActionRequestId(node->node_id);
-
-    const auto result = facade.executeIntent(intent);
+    const chat::ConversationId target(chat::ChannelId::PRIMARY, node->node_id, static_cast<chat::MeshProtocol>(node->protocol));
+    const auto result = chat::position_actions::request(target, app()->readConfig(), *mesh, meshtastic_protocol_runtime_,
+                                                        meshtastic_protocol_effect_workspace_, nowMs(), nextMeshtasticActionRequestId(target.peer));
     if (result.hasActionResult())
     {
         handleMeshtasticFacadeResult(result);

@@ -43,6 +43,8 @@ add_executable(${PREVIEW_TARGET}
   native_pages.cpp
   native_menu.cpp
   native_chat.cpp
+  "${REPO_ROOT}/modules/chat_presentation_adapters/src/chat_conversation_mapper.cpp"
+  "${REPO_ROOT}/modules/ui_presentation/src/chat/chat_workspace_model.cpp"
   preview_platform.cpp
   preview_sensors.cpp
   preview_agenda.cpp

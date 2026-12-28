@@ -18,7 +18,8 @@ bool is_team_chat_visible()
     auto* chat_ui = app::runtimeFacade().getChatUiRuntime();
     if (!chat_ui) return false;
     const auto state = chat_ui->getState();
-    return (state == chat::ui::ChatUiState::Conversation || state == chat::ui::ChatUiState::Compose) &&
+    // A draft has a recipient but does not display the conversation timeline.
+    return state == chat::ui::ChatUiState::Conversation &&
            chat_ui->isTeamConversationActive();
 }
 

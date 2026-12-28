@@ -44,6 +44,7 @@ int main()
     ::platform::ui::settings_store::clear_namespace("uconsole_map");
 
     trailmate::linux_app::LinuxAppServices services;
+    assert(services.switchMeshProtocol(::chat::MeshProtocol::Meshtastic, false));
     trailmate::uconsole::UConsoleMapWorkspaceModel model(services);
     const auto snapshot = model.snapshot();
 
@@ -147,6 +148,8 @@ int main()
     model.setZoom(12);
 
     ::chat::contacts::NodeUpdate mqtt_node{};
+    mqtt_node.has_protocol = true;
+    mqtt_node.protocol = static_cast<uint8_t>(::chat::MeshProtocol::Meshtastic);
     mqtt_node.short_name = "MQ01";
     mqtt_node.long_name = "MQTT Node";
     mqtt_node.has_last_seen = true;
@@ -191,6 +194,8 @@ int main()
     model.setZoom(12);
 
     ::chat::contacts::NodeUpdate lora_node{};
+    lora_node.has_protocol = true;
+    lora_node.protocol = static_cast<uint8_t>(::chat::MeshProtocol::Meshtastic);
     lora_node.short_name = "LORA";
     lora_node.long_name = "LoRa Node";
     lora_node.has_last_seen = true;

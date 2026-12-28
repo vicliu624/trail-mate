@@ -5,8 +5,6 @@
 
 #include "ui/screens/contacts/contacts_page_layout.h"
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
 #include "chat/domain/chat_types.h"
 
 #include "ui/assets/fonts/font_utils.h"
@@ -27,9 +25,8 @@ namespace layout
 
 // Layout constants
 static constexpr int kButtonSpacing = 3;
-static constexpr int kPanelGap = 3; // Gap between filter and list columns
 
-static lv_obj_t* create_filter_button(lv_obj_t* parent, const char* label)
+static lv_obj_t* create_filter_button(lv_obj_t* parent, const Filter& filter)
 {
     const auto& profile = ::ui::page_profile::current();
     lv_obj_t* btn = lv_btn_create(parent);
@@ -38,8 +35,9 @@ static lv_obj_t* create_filter_button(lv_obj_t* parent, const char* label)
     style::apply_btn_filter(btn);
 
     lv_obj_t* text = lv_label_create(btn);
-    ::ui::i18n::set_label_text(text, label);
+    if (filter.mode == ContactsMode::Nearby) g_contacts_state.nearby_label = text;
     style::apply_label_primary(text);
+    ::ui::i18n::set_label_text(text, filter.title);
     lv_obj_center(text);
     return btn;
 }
@@ -47,11 +45,6 @@ static lv_obj_t* create_filter_button(lv_obj_t* parent, const char* label)
 bool is_dense_profile()
 {
     return ::ui::page_profile::current().filter_button_height <= 24;
-}
-
-lv_coord_t dense_status_width()
-{
-    return 52;
 }
 
 static bool same_text(const std::string& lhs, const char* rhs)
@@ -153,7 +146,6 @@ lv_obj_t* create_content(lv_obj_t* root)
 void create_filter_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
-    const bool reticulum_profile = uses_reticulum_filter_profile();
     ::ui::components::page_layout::MenuPanelSpec panel_spec;
     panel_spec.width = profile.filter_panel_width;
     panel_spec.pad_row = profile.filter_panel_pad_row > 0 ? profile.filter_panel_pad_row : kButtonSpacing;
@@ -161,33 +153,11 @@ void create_filter_panel(lv_obj_t* parent)
 
     style::apply_menu_panel(g_contacts_state.filter_panel);
 
-    g_contacts_state.contacts_btn = create_filter_button(g_contacts_state.filter_panel, "Contacts");
-    g_contacts_state.nearby_btn = create_filter_button(
-        g_contacts_state.filter_panel,
-        reticulum_profile ? "Announced" : "Nearby");
-
-    if (reticulum_profile)
+    for (const auto& filter : kFilters)
     {
-        g_contacts_state.groups_btn = create_filter_button(g_contacts_state.filter_panel, "Groups");
-        g_contacts_state.ignored_btn = create_filter_button(g_contacts_state.filter_panel, "Ignored");
-        g_contacts_state.broadcast_btn = nullptr;
-        g_contacts_state.discover_btn = nullptr;
-
-        g_contacts_state.team_btn = create_filter_button(g_contacts_state.filter_panel, "Team");
-        lv_obj_add_flag(g_contacts_state.team_btn, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-
-    g_contacts_state.groups_btn = nullptr;
-    g_contacts_state.ignored_btn = create_filter_button(g_contacts_state.filter_panel, "Ignored");
-    g_contacts_state.broadcast_btn = create_filter_button(g_contacts_state.filter_panel, "Broadcast");
-    g_contacts_state.team_btn = create_filter_button(g_contacts_state.filter_panel, "Team");
-    lv_obj_add_flag(g_contacts_state.team_btn, LV_OBJ_FLAG_HIDDEN);
-
-    g_contacts_state.discover_btn = create_filter_button(g_contacts_state.filter_panel, "Discover");
-    if (!uses_meshcore_filter_profile())
-    {
-        lv_obj_add_flag(g_contacts_state.discover_btn, LV_OBJ_FLAG_HIDDEN);
+        auto* button = create_filter_button(g_contacts_state.filter_panel, filter);
+        g_contacts_state.*filter.handle = button;
+        if (!g_contacts_state.sections.allows(filter.mode)) lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -227,8 +197,7 @@ void ensure_list_subcontainers()
 }
 
 lv_obj_t* create_list_item(lv_obj_t* parent,
-                           const chat::contacts::PeerDirectoryItem& node,
-                           ContactsMode,
+                           const char* display_name,
                            const char* status_text)
 {
     const auto& profile = ::ui::page_profile::current();
@@ -246,18 +215,16 @@ lv_obj_t* create_list_item(lv_obj_t* parent,
 
     style::apply_list_item(item);
 
-    std::string display_name = preferred_node_display_name(node);
-
     if (::ui::components::info_card::use_tdeck_layout())
     {
         const auto slots = ::ui::components::info_card::create_content(item);
-        ::ui::i18n::set_content_label_text_raw(slots.header_main_label, display_name.c_str());
         style::apply_label_primary(slots.header_main_label);
+        ::ui::i18n::set_content_label_text_raw(slots.header_main_label, display_name);
 
-        ::ui::i18n::set_label_text(slots.body_main_label, status_text);
         style::apply_label_muted(slots.body_main_label);
         lv_obj_set_style_text_align(slots.body_main_label, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_style_text_font(slots.body_main_label, ::ui::page_profile::resolve_caption_font(), 0);
+        ::ui::i18n::set_label_text(slots.body_main_label, status_text);
     }
     else
     {
@@ -269,22 +236,25 @@ lv_obj_t* create_list_item(lv_obj_t* parent,
                                   LV_FLEX_ALIGN_CENTER,
                                   LV_FLEX_ALIGN_CENTER);
             lv_obj_set_style_pad_left(item, 4, LV_PART_MAIN);
-            lv_obj_set_style_pad_right(item, 4, LV_PART_MAIN);
+            // Keep the last glyph clear of the overlay scrollbar.
+            lv_obj_set_style_pad_right(item, 10, LV_PART_MAIN);
             lv_obj_set_style_pad_column(item, 3, LV_PART_MAIN);
 
             lv_obj_t* name_label = lv_label_create(item);
-            ::ui::i18n::set_content_label_text_raw(name_label, display_name.c_str());
             lv_obj_set_width(name_label, 0);
             lv_obj_set_flex_grow(name_label, 1);
             style::apply_label_primary(name_label);
             apply_single_line(name_label);
+            ::ui::i18n::set_content_label_text_raw(name_label, display_name);
 
             lv_obj_t* status_label = lv_label_create(item);
-            ::ui::i18n::set_label_text(status_label, status_text);
-            lv_obj_set_width(status_label, dense_status_width());
+            lv_obj_set_width(status_label, LV_SIZE_CONTENT);
+            lv_obj_set_style_max_width(status_label, LV_PCT(45), LV_PART_MAIN);
+            lv_label_set_long_mode(status_label, LV_LABEL_LONG_DOT);
             lv_obj_set_style_text_align(status_label, LV_TEXT_ALIGN_RIGHT, 0);
             style::apply_label_muted(status_label);
             lv_obj_set_style_text_font(status_label, ::ui::page_profile::resolve_caption_font(), 0);
+            ::ui::i18n::set_label_text(status_label, status_text);
         }
         else
         {
@@ -298,18 +268,18 @@ lv_obj_t* create_list_item(lv_obj_t* parent,
             lv_obj_set_style_pad_bottom(item, 4, 0);
             lv_obj_set_style_pad_row(item, 2, 0);
             lv_obj_t* name_label = lv_label_create(item);
-            ::ui::i18n::set_content_label_text_raw(name_label, display_name.c_str());
             style::apply_label_primary(name_label);
             lv_obj_set_width(name_label, LV_PCT(100));
             apply_single_line(name_label);
+            ::ui::i18n::set_content_label_text_raw(name_label, display_name);
 
             lv_obj_t* status_label = lv_label_create(item);
-            ::ui::i18n::set_label_text(status_label, status_text);
             style::apply_label_muted(status_label);
             lv_obj_set_width(status_label, LV_PCT(100));
             lv_obj_set_style_text_align(status_label, LV_TEXT_ALIGN_RIGHT, 0);
             apply_single_line(status_label);
             lv_obj_set_style_text_font(status_label, ::ui::page_profile::resolve_caption_font(), 0);
+            ::ui::i18n::set_label_text(status_label, status_text);
         }
     }
 

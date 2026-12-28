@@ -22,12 +22,7 @@
       "-I../../modules/ui_mono/include",
       "-I../../modules/ui_shared/include",
       "-I../../platform/nrf52/arduino_common/include",
-      "-I../../variants/gat562_mesh_evb_pro",
-      "-I../../.pio/libdeps/gat562_mesh_evb_pro/RadioLib/src",
-      "-I../../.pio/libdeps/gat562_mesh_evb_pro/TinyGPSPlus/src",
-      "-I../../.pio/libdeps/gat562_mesh_evb_pro/Adafruit\\ GFX\\ Library",
-      "-I../../.pio/libdeps/gat562_mesh_evb_pro/Adafruit\\ SSD1306",
-      "-I../../.pio/libdeps/gat562_mesh_evb_pro/Adafruit\\ BusIO"
+      "-I../../variants/gat562_mesh_evb_pro"
     ]
   }
 }

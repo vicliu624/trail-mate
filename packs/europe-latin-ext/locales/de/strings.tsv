@@ -1382,5 +1382,224 @@ Active theme: %s	Aktives Design: %s
 Next boot: %s  |  Menu: layout	Neustart: %s  |  Menü: Layout
 %s\nNext: %s	%s\nNeustart: %s
 Verified	Geprüft
+Unverified	Ungeprüft
+Local trust	Lokal vertraut
+Key known	Schlüssel bekannt
+MC Key	MC-Schlüssel
+RT Dest	RT-Ziel
+Ping	Ping
+Call	Anrufen
+Saving contact...	Kontakt wird gespeichert...
+Saving local contact	Kontakt lokal speichern
+Updating SD address book	SD-Adressbuch aktualisieren
 %s | %ux%u | %u routes	%s | %ux%u | %u Ansichten
 Theme unavailable	Design nicht verfügbar
+
+# APRS fixed station and beacon status
+Station status	Stationsstatus
+Fixed station setup	Feststation einrichten
+1/4 Identity	1/4 Kennung
+2/4 Fixed position	2/4 Fester Standort
+3/4 Beacon & radio	3/4 Bake und Funk
+4/4 Review	4/4 Übersicht
+Review	Übersicht
+Apply settings	Übernehmen
+Timed interval	Sendeintervall
+Minimum gap	Mindestabstand
+Slow interval	Intervall langsam
+Fast interval	Intervall schnell
+Min turn gap	Min. Wendepause
+Max fix age	Max. Positionsalter
+Seconds	Sekunden
+Minutes	Minuten
+Hours	Stunden
+%s s	%s Sek.
+%s min	%s Min.
+%s h	%s Std.
+Next beacon	Nächste Bake
+Last beacon	Letzte Bake
+Packets received	Pakete empfangen
+Beacons accepted	Baken angenommen
+Automatic beacon off	Autom. Bake aus
+RF transmit off	Funksendung aus
+APRS off	APRS aus
+Waiting for radio	Warte auf Funkgerät
+Waiting for position	Warte auf Position
+Waiting for motion	Warte auf Bewegung
+Due now	Jetzt fällig
+On air confirmed	Funksendung bestätigt
+No beacons yet	Noch keine Baken
+Beacon failed	Bake fehlgeschlagen
+Precise	Genau
+~185 m	ca. 185 m
+~1.85 km	ca. 1,85 km
+~18.5 km	ca. 18,5 km
+~111 km	ca. 111 km
+Area height, not a privacy guarantee.	Nord-Süd-Ausdehnung. Kein garantierter Schutz.
+Anyone in range can receive this position.	Jeder in Reichweite kann die Position empfangen.
+Enter both coordinates.	Beide Koordinaten eingeben.
+Interval: 30 s to 1 h	Intervall: 30 s bis 1 h
+Timed beacons use the manual position.	Zeitgesteuerte Baken nutzen den manuellen Standort.
+Radio saved; APRS not saved.	Funk gespeichert, APRS nicht gespeichert.
+Radio unavailable	Funkgerät nicht verfügbar
+Check callsign and SSID	Rufzeichen und SSID prüfen
+Edit symbol	Symbol ändern
+Save & continue	Speichern und weiter
+Automatic beacon ready	Autom. Bake bereit
+Beacon requested	Bake angefordert
+Radio and APRS settings saved	Funk und APRS gespeichert
+Channel key missing	Kanalschlüssel fehlt
+Peer key missing	Schlüssel der Gegenstelle fehlt
+Peer unresolved; retry Send	Gegenstelle unbekannt, erneut senden
+TX disabled	Senden deaktiviert
+Radio offline	Funkgerät offline
+TX rate limited	Senderate begrenzt
+Radio TX failed	Funkübertragung fehlgeschlagen
+Identity missing	Identität fehlt
+Radio busy	Funkgerät belegt
+Conversation unsupported	Chat nicht unterstützt
+Message unavailable	Nachricht nicht verfügbar
+Radio not ready	Funkgerät nicht bereit
+Retry unavailable	Wiederholen nicht verfügbar
+Message not retryable	Nachricht nicht erneut sendbar
+Retry failed	Erneuter Versuch fehlgeschlagen
+Retry queued	Erneuter Versuch vorgemerkt
+Chat destination unavailable	Chat-Ziel nicht verfügbar
+Chat deleted	Chat gelöscht
+No more messages	Keine weiteren Nachrichten
+Team chat unsupported	Teamchat nicht unterstützt
+Team location not ready	Teamstandort noch nicht bereit
+Team location unsupported	Teamstandort nicht unterstützt
+Team location send failed	Teamstandort nicht gesendet
+Key verification unavailable	Schlüsselprüfung nicht verfügbar
+Key verification unsupported	Schlüsselprüfung nicht unterstützt
+Key verification failed	Schlüsselprüfung fehlgeschlagen
+Anonymous Peer	Anonyme Gegenstelle
+Path requested	Pfad angefordert
+Path pending	Warte auf Pfad
+Ping unavailable	Ping nicht verfügbar
+Ping unsupported	Ping nicht unterstützt
+Peer identity missing	Identität der Gegenstelle fehlt
+Ping setup failed	Ping-Vorbereitung fehlgeschlagen
+Ping send failed	Ping nicht gesendet
+Ping failed	Ping fehlgeschlagen
+Display Name	Anzeigename
+LXMF Address	LXMF-Adresse
+Identity Hash	Identitätshash
+Node ID	Knoten-ID
+Hops	Sprünge
+Peer	Gegenstelle
+RX %d%% C:cancel	Empfang %d%% C:Abbruch
+Incoming message cancelled	Nachrichtenempfang abgebrochen
+Unable to cancel incoming message	Empfang nicht abgebrochen
+Received	Empfangen
+Volatile: lost on restart	Flüchtig, nach Neustart verloren
+Loading messages...	Nachrichten werden geladen...
+Search chats	Chats suchen
+Cannot send here	Senden hier nicht möglich
+Previous page	Vorherige Seite
+Next page	Nächste Seite
+Switch symbol table	Symboltabelle wechseln
+Show all symbols	Alle Symbole anzeigen
+Assigned symbols only	Nur zugewiesene Symbole
+Remove from Contacts	Aus Kontakten entfernen
+Add to Contacts	Zu Kontakten hinzufügen
+Unsupported	Nicht unterstützt
+Text	Textnachricht
+Chat runtime unavailable	Chatdienst nicht verfügbar
+Group address already in use	Gruppenadresse bereits belegt
+Announced	Angekündigt
+Pinging	Ping läuft
+Timeout after 30 s	Zeitlimit nach 30 s
+Waiting for response	Warte auf Antwort
+Unable to send	Senden nicht möglich
+Latency: %lu ms | Hops: %u	Latenz %lu ms, %u Sprünge
+Reachable	Erreichbar
+Timeout after %lu s	Zeitlimit nach %lu s
+Call unavailable	Anruf nicht verfügbar
+Invalid peer	Ungültige Gegenstelle
+Call unsupported	Anruf nicht unterstützt
+Wi-Fi gateway unavailable	WLAN-Gateway nicht verfügbar
+Call setup failed	Anrufaufbau fehlgeschlagen
+Gateway send failed	Senden über Gateway fehlgeschlagen
+Call already active	Anruf bereits aktiv
+Call failed	Anruf fehlgeschlagen
+Calling	Rufe an
+Answer	Annehmen
+Hang up	Auflegen
+Decline	Ablehnen
+Mic	Mikro
+Speaker	Ton
+Reticulum call	Reticulum-Anruf
+Preparing call screen	Anrufseite wird vorbereitet
+Identifying caller	Anrufer wird erkannt
+Incoming call	Eingehender Anruf
+Closing call	Anruf wird beendet
+Network gateway unavailable	Netzwerk-Gateway nicht verfügbar
+Audio hardware unavailable	Audiogerät nicht verfügbar
+Connecting to peer	Verbinde mit Gegenstelle
+Hanging up	Lege auf
+Establishing audio	Audio wird verbunden
+Secure call over Reticulum	Sicherer Reticulum-Anruf
+Mic off	Mikro -
+Mic on	Mikro +
+Spk off	Ton aus
+Spk on	Ton an
+TX on	Senden
+Call could not start	Anrufstart fehlgeschlagen
++/- Volume %u%%	+/- Lautstärke %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB Verl. %lu/%lu
+Dest	Ziel
+Configure	Einrichten
+Local	Lokal
+Group %u	Gruppe %u
+Address pending	Adresse vorgemerkt
+Address save unsupported	Adressspeicherung nicht unterstützt
+Address save failed	Adresse nicht gespeichert
+Search current contacts list	Aktuelle Kontaktliste durchsuchen
+Search contacts	Kontakte suchen
+Invalid LXMF address	Ungültige LXMF-Adresse
+Contact saved	Kontakt gespeichert
+Contact added; SD pending	Kontakt hinzugefügt, SD-Speicherung ausstehend
+Contact added; wait announce	Kontakt hinzugefügt, warte auf Ankündigung
+LXMF address is Reticulum only	LXMF-Adressen nur für Reticulum
+Add LXMF Address	LXMF-Adresse hinzufügen
+Search names	Namen suchen
+Add LXMF address	LXMF-Adresse hinzufügen
+Show or hide filters	Filter ein- oder ausblenden
+Open selected item	Auswahl öffnen
+Return or close	Zurück oder schließen
+Close help	Hilfe schließen
+Add opens group config	Hinzufügen öffnet Gruppeneinstellungen
+Contacts Help	Kontakthilfe
+Contact	Kontakt
+%u hops	%u Sprünge
+Mesh not ready	Mesh nicht bereit
+Packet build failed	Paketaufbau fehlgeschlagen
+Signature failed	Signatur fehlgeschlagen
+Invalid action	Ungültige Aktion
+ID local sent	ID lokal gesendet
+ID bcast sent	ID an alle gesendet
+ID local fail	Lokale ID nicht gesendet
+ID bcast fail	ID-Rundruf fehlgeschlagen
+SD card required	SD-Karte erforderlich
+Destination required	Zieladresse erforderlich
+Destination must be 32 hex chars	Zieladresse muss 32 Hex-Ziffern enthalten
+Destination contains non-hex chars	Zieladresse enthält ungültige Hex-Zeichen
+5s	5 s
+Add Group	Gruppe hinzufügen
+Group not found	Gruppe nicht gefunden
+Blank keeps an existing key	Leer lassen, um den Schlüssel zu behalten
+Invalid destination	Ungültige Zieladresse
+Reticulum required	Reticulum erforderlich
+Configuration busy	Konfiguration wird aktualisiert
+Group recovery pending; check storage	Gruppe wartet auf Wiederherstellung, Speicher prüfen
+Group list full	Gruppenliste voll
+Name needs valid UTF-8, max 31 bytes	Name in gültigem UTF-8, max. 31 Byte
+Key needs 64 or 128 hex digits	Schlüssel mit 64 oder 128 Hex-Ziffern
+Shared key required	Gemeinsamer Schlüssel erforderlich
+Cannot save Reticulum group	Reticulum-Gruppe nicht gespeichert
+Cannot remove Reticulum group	Reticulum-Gruppe nicht gelöscht
+Reticulum group saved	Reticulum-Gruppe gespeichert
+Stored in working configuration	In aktueller Konfiguration gespeichert
+Team message	Teamnachricht

@@ -65,6 +65,16 @@ enum class MeshPeerDirectoryView : uint8_t
     Ignored = 3,
 };
 
+inline bool meshPeerMatchesView(const MeshPeerRecord& record, MeshPeerDirectoryView view)
+{
+    if (view == MeshPeerDirectoryView::All) return true;
+    if (record.flags.ignored) return view == MeshPeerDirectoryView::Ignored;
+    const bool saved = meshPeerIsContact(record) ||
+                       (meshPeerIsReticulumProtocol(record.identity.protocol) &&
+                        (record.source == MeshPeerSource::Manual || record.source == MeshPeerSource::Import));
+    return view == (saved ? MeshPeerDirectoryView::Contacts : MeshPeerDirectoryView::Nearby);
+}
+
 class IMeshPeerDirectoryVisitor
 {
   public:
@@ -106,6 +116,34 @@ class IMeshPeerDirectory
     virtual MeshPeerDirectoryStatus setKeyManuallyVerified(
         const MeshPeerIdentity& identity,
         bool verified) = 0;
+    // A verification prompt may outlive the key it displayed. Implementations
+    // must compare and update under the same ownership boundary.
+    virtual MeshPeerDirectoryStatus verifyKeyIfCurrent(const MeshPeerIdentity&, bool, const uint8_t*)
+    {
+        return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::Unsupported);
+    }
+    // Radio hot caches must obey the same local pin as the contact directory.
+    // Borrow each directory row so no large peer record lives on the task stack.
+    bool acceptsMeshtasticKey(NodeId node, const uint8_t* candidate)
+    {
+        if (!node || node == UINT32_MAX || !meshPeerHasNonZeroBytes(candidate, kMeshPeerMeshtasticPublicKeyLen)) return false;
+        struct PinCheck final : IMeshPeerDirectoryVisitor
+        {
+            NodeId node;
+            const uint8_t* candidate;
+            bool allowed = true;
+            PinCheck(NodeId id, const uint8_t* bytes) : node(id), candidate(bytes) {}
+            bool visit(const MeshPeerRecord& record) override
+            {
+                if (record.identity.kind != MeshPeerIdentityKind::NodeId || record.identity.node_id != node ||
+                    !record.meshtastic.key_manually_verified) return true;
+                const auto* pinned = meshPeerVerificationKey(record);
+                allowed = pinned && std::memcmp(pinned, candidate, kMeshPeerMeshtasticPublicKeyLen) == 0;
+                return false;
+            }
+        } check(node, candidate);
+        return visit(MeshProtocol::Meshtastic, MeshPeerDirectoryView::All, check).succeeded() && check.allowed;
+    }
     virtual MeshPeerDirectoryStatus remove(const MeshPeerIdentity& identity) = 0;
     virtual MeshPeerDirectoryStatus clearProtocol(MeshProtocol protocol) = 0;
     virtual MeshPeerDirectoryCapacity capacityFor(MeshProtocol protocol) const = 0;

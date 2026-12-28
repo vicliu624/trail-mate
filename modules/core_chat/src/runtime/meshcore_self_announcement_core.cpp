@@ -1,5 +1,6 @@
 #include "chat/runtime/meshcore_self_announcement_core.h"
 
+#include "../../../core_communication/include/communication/position.h"
 #include "chat/infra/meshcore/meshcore_identity_crypto.h"
 #include "chat/infra/meshcore/meshcore_payload_helpers.h"
 #include "chat/infra/meshcore/meshcore_protocol_helpers.h"
@@ -33,6 +34,7 @@ bool MeshCoreSelfAnnouncementCore::buildAdvertPacket(const MeshCoreAnnouncementR
                                                      MeshCoreAnnouncementPacket* out_packet)
 {
     if (!out_packet || !request.public_key || !request.private_key ||
+        (request.include_location && !::communication::position::validE6(request.latitude_i6, request.longitude_i6)) ||
         request.public_key_len != chat::meshcore::kMeshCorePubKeySize ||
         request.private_key_len != chat::meshcore::kMeshCorePrivKeySize)
     {

@@ -4,7 +4,8 @@
 #include <string>
 #include <vector>
 
-#include "chat/domain/chat_types.h"
+#include "chat/usecase/native_conversation.h"
+#include "chat/usecase/visible_history.h"
 
 namespace trailmate::linux_app
 {
@@ -22,9 +23,10 @@ enum class ChatThreadSortMode
     LastSeen,
 };
 
-struct ChatConversationItem
+using ChatThreadSelection = ::chat::native::Selection;
+
+struct ChatConversationItem : ChatThreadSelection
 {
-    ::chat::ConversationId id{};
     std::string group{};
     std::string title{};
     std::string preview{};
@@ -55,6 +57,8 @@ struct ChatMessageItem
 struct ChatNodeInfoItem
 {
     ::chat::NodeId node_id = 0;
+    ::chat::contacts::PeerBrowseEntry peer{};
+    bool can_message = false;
     std::string title{};
     std::string subtitle{};
     std::string signal{};
@@ -104,14 +108,15 @@ struct ChatWorkspaceSnapshot
     std::vector<ChatMessageItem> messages{};
     std::vector<ChatNodeInfoItem> nodes{};
     ::chat::ConversationId active_conversation{};
+    ::chat::contacts::PeerBrowseEntry active_peer{};
+    ::chat::read::VisibleIncoming incoming{};
+    std::size_t incoming_row = 0;
     std::string active_title{};
     std::string active_meta{};
     std::string action_status{};
     std::size_t total_conversations = 0;
     int total_unread = 0;
     bool can_send = true;
-    bool can_contact_active_peer = false;
-    bool can_request_nodeinfo = false;
     bool can_send_position = false;
     bool can_send_poi = false;
 };
@@ -131,18 +136,15 @@ class UConsoleChatWorkspaceModel final
                               ChatThreadSortMode sort_mode =
                                   ChatThreadSortMode::Recent);
     bool selectConversation(const ::chat::ConversationId& conversation);
+    [[nodiscard]] ChatThreadSelection bindConversation(const ::chat::ConversationId& conversation) const;
+    bool selectDisplayedConversation(const ChatThreadSelection& selection);
+    bool acknowledgeVisible(const ChatWorkspaceSnapshot& page);
     bool selectPrimaryConversation();
     bool sendText(const std::string& text);
     bool sendCurrentPosition();
     bool sendCurrentPoi();
-    bool requestActiveNodeInfo();
-    bool addActivePeerAsContact();
     bool selectNodeConversation(::chat::NodeId node_id);
-    bool addNodeAsContact(::chat::NodeId node_id);
-    bool requestNodeInfo(::chat::NodeId node_id);
-    bool exchangeUserInfo(::chat::NodeId node_id);
-    bool toggleNodeIgnored(::chat::NodeId node_id);
-    bool verifyNodeKey(::chat::NodeId node_id);
+    bool selectNodeConversation(const ::chat::contacts::PeerBrowseEntry& peer);
     [[nodiscard]] ChatNodeDetailSnapshot nodeDetails(::chat::NodeId node_id) const;
 
     [[nodiscard]] const ::chat::ConversationId& activeConversation() const
@@ -154,14 +156,18 @@ class UConsoleChatWorkspaceModel final
     void ensureActiveConversation();
     [[nodiscard]] ::chat::ConversationId primaryConversation() const;
     [[nodiscard]] bool canSendActiveConversation() const;
+    [[nodiscard]] bool currentRecipient() const;
     [[nodiscard]] std::vector<::chat::ConversationMeta> loadConversationPage(
         std::size_t limit,
         std::size_t* total,
-        ChatThreadSortMode sort_mode) const;
+        ChatThreadSortMode sort_mode,
+        std::vector<ChatNodeInfoItem>* nodes = nullptr) const;
 
     linux_app::LinuxAppServices& services_;
     ::chat::ConversationId active_conversation_{};
-    std::vector<::chat::ConversationId> displayed_conversations_{};
+    ::chat::contacts::PeerBrowseEntry active_peer_{};
+    std::uint64_t last_read_sequence_ = 0;
+    std::vector<ChatThreadSelection> displayed_conversations_{};
     std::string action_status_{};
     bool active_initialized_ = false;
 };

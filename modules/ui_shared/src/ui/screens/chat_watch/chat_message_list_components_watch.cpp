@@ -5,6 +5,7 @@
 #include "ui/theme/layout.h"
 
 #include "chat/infra/mesh_protocol_utils.h"
+#include "chat_presentation_adapters/chat_conversation_mapper.h"
 #include "ui/localization.h"
 #include "ui/screens/chat/chat_protocol_support.h"
 #include "ui/ui_common.h"
@@ -73,9 +74,25 @@ ChatMessageListScreen::~ChatMessageListScreen()
     ::ui::support::detach_chat_guard(guard_);
 }
 
-void ChatMessageListScreen::setConversations(const std::vector<chat::ConversationMeta>& convs)
+void ChatMessageListScreen::setConversations(const std::vector<chat::ConversationMeta>& convs,
+                                             const std::vector<::ui::chat::ConversationRow>& extra)
 {
-    convs_ = convs;
+    // Keep only fields displayed on the watch. The queued click owns the
+    // entire address even if this vector is refreshed before dispatch.
+    const auto previous = getSelectedConversation();
+    convs_.clear();
+    convs_.reserve(convs.size() + extra.size());
+    for (const auto& row : extra)
+    {
+        if (row.id.isValid())
+            convs_.push_back({row.id, row.title.c_str(), static_cast<int>(row.unread_count)});
+    }
+    for (const auto& row : convs)
+    {
+        const auto id = chat_presentation_adapters::toUiConversationId(row.id);
+        if (id.isValid() && row.id.channel != chat::ChannelId::TEAM)
+            convs_.push_back({id, row.name, row.unread});
+    }
     refreshTargets();
     if (view_mode_ == ViewMode::Menu)
     {
@@ -84,6 +101,7 @@ void ChatMessageListScreen::setConversations(const std::vector<chat::Conversatio
     else
     {
         rebuildList();
+        setSelectedConversation(previous);
     }
 }
 
@@ -97,11 +115,11 @@ void ChatMessageListScreen::setSelected(int index)
     selected_index_ = index;
 }
 
-void ChatMessageListScreen::setSelectedConversation(const chat::ConversationId& conv)
+void ChatMessageListScreen::setSelectedConversation(const ListId& conv)
 {
-    for (size_t i = 0; i < convs_.size(); ++i)
+    for (size_t i = 0; i < list_items_.size(); ++i)
     {
-        if (convs_[i].id == conv)
+        if (!list_items_[i].is_back && list_items_[i].conv == conv)
         {
             selected_index_ = static_cast<int>(i);
             return;
@@ -110,34 +128,35 @@ void ChatMessageListScreen::setSelectedConversation(const chat::ConversationId& 
     selected_index_ = 0;
 }
 
-bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* conv) const
+bool ChatMessageListScreen::tryGetSelectedConversation(ListId* conv) const
 {
     if (!conv || view_mode_ == ViewMode::Menu)
     {
         return false;
     }
 
-    if (selected_index_ < 0 || selected_index_ >= static_cast<int>(convs_.size()))
+    if (selected_index_ < 0 || selected_index_ >= static_cast<int>(list_items_.size()) ||
+        list_items_[selected_index_].is_back)
     {
         return false;
     }
 
-    *conv = convs_[selected_index_].id;
+    *conv = list_items_[selected_index_].conv;
     return true;
 }
 
-chat::ConversationId ChatMessageListScreen::getSelectedConversation() const
+ChatMessageListScreen::ListId ChatMessageListScreen::getSelectedConversation() const
 {
-    chat::ConversationId conv{};
+    ListId conv{};
     if (!tryGetSelectedConversation(&conv))
     {
-        return chat::ConversationId();
+        return {};
     }
     return conv;
 }
 
 void ChatMessageListScreen::setActionCallback(void (*cb)(ActionIntent intent,
-                                                         const chat::ConversationId& conv,
+                                                         const ListId& conv,
                                                          void*),
                                               void* user_data)
 {
@@ -201,6 +220,7 @@ void ChatMessageListScreen::showMenu()
 void ChatMessageListScreen::showList(ViewMode mode)
 {
     view_mode_ = mode;
+    selected_index_ = 0;
     if (!menu_panel_)
     {
         return;
@@ -217,12 +237,12 @@ void ChatMessageListScreen::refreshTargets()
     has_broadcast_ = false;
     direct_unread_ = 0;
     broadcast_unread_ = 0;
-    broadcast_conv_ = chat::ConversationId(chat::ChannelId::PRIMARY, 0,
-                                           support::active_mesh_protocol());
+    broadcast_conv_ = chat_presentation_adapters::toUiConversationId(
+        chat::ConversationId(chat::ChannelId::PRIMARY, 0, support::active_mesh_protocol()));
 
     for (const auto& conv : convs_)
     {
-        if (conv.id.peer == 0)
+        if (conv.id.kind != ::ui::chat::ConversationKind::DirectPeer)
         {
             if (!has_broadcast_)
             {
@@ -233,11 +253,7 @@ void ChatMessageListScreen::refreshTargets()
             continue;
         }
 
-        if (!has_direct_)
-        {
-            direct_conv_ = conv.id;
-            has_direct_ = true;
-        }
+        has_direct_ = true;
         direct_unread_ += conv.unread;
     }
 }
@@ -249,7 +265,6 @@ void ChatMessageListScreen::rebuildMenu()
         return;
     }
 
-    char buf[32];
     if (direct_unread_ > 0)
     {
         const std::string text = ::ui::i18n::format("Direct (%d)", direct_unread_);
@@ -307,14 +322,7 @@ void ChatMessageListScreen::rebuildList()
 
     for (const auto& conv : convs_)
     {
-        if (show_direct && conv.id.peer == 0)
-        {
-            continue;
-        }
-        if (show_broadcast && conv.id.peer != 0)
-        {
-            continue;
-        }
+        if (show_direct != (conv.id.kind == ::ui::chat::ConversationKind::DirectPeer)) continue;
 
         ListItem item{};
         item.conv = conv.id;
@@ -336,8 +344,12 @@ void ChatMessageListScreen::rebuildList()
 
         lv_obj_t* label = lv_label_create(btn);
         item.label = label;
-        std::string name = conv.name.empty() ? std::string("Chat") : conv.name;
-        name = "[" + std::string(protocol_short_label(conv.id.protocol)) + "] " + name;
+        std::string name = conv.name.empty() ? ::ui::i18n::tr("Chat") : conv.name;
+        chat::MeshProtocol owner{};
+        if (chat_presentation_adapters::tryMapProtocol(conv.id.protocol, owner))
+            name = "[" + std::string(protocol_short_label(owner)) + "] " + name;
+        else if (conv.id.kind == ::ui::chat::ConversationKind::Team)
+            name = "[" + std::string(::ui::i18n::tr("Team")) + "] " + name;
         if (conv.unread > 0)
         {
             char unread_buf[16];
@@ -379,7 +391,6 @@ void ChatMessageListScreen::rebuildList()
 
     ListItem back_item{};
     back_item.is_back = true;
-    back_item.conv = chat::ConversationId();
     back_item.btn = lv_btn_create(menu_panel_);
     lv_obj_set_width(back_item.btn, LV_PCT(100));
     lv_obj_set_height(back_item.btn, kMenuButtonHeight);
@@ -402,7 +413,7 @@ void ChatMessageListScreen::rebuildList()
     if (!plan.native() && !plan.reverse()) lv_obj_move_to_index(back_item.btn, 0);
 }
 
-void ChatMessageListScreen::schedule_action_async(ActionIntent intent, const chat::ConversationId& conv)
+void ChatMessageListScreen::schedule_action_async(ActionIntent intent, const ListId& conv)
 {
     if (!guard_ || !guard_->alive || !action_cb_)
     {
@@ -452,7 +463,7 @@ void ChatMessageListScreen::menu_event_cb(lv_event_t* e)
         }
         if (target == screen->back_btn_)
         {
-            screen->schedule_action_async(ActionIntent::Back, chat::ConversationId());
+            screen->schedule_action_async(ActionIntent::Back, {});
         }
         return;
     }
@@ -501,7 +512,7 @@ void ChatMessageListScreen::handle_back(void* user_data)
     {
         return;
     }
-    screen->schedule_action_async(ActionIntent::Back, chat::ConversationId());
+    screen->schedule_action_async(ActionIntent::Back, {});
 }
 
 } // namespace chat::ui

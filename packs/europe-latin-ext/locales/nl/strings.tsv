@@ -1382,5 +1382,224 @@ Active theme: %s	Actief thema: %s
 Next boot: %s  |  Menu: layout	Na herstart: %s  |  Menu: indeling
 %s\nNext: %s	%s\nNa herstart: %s
 Verified	Gecontroleerd
+Unverified	Niet geverifieerd
+Local trust	Lokaal vertrouwd
+Key known	Sleutel bekend
+MC Key	MC-sleutel
+RT Dest	RT-bestemming
+Ping	Ping
+Call	Bellen
+Saving contact...	Contact opslaan...
+Saving local contact	Contact lokaal opslaan
+Updating SD address book	Adresboek op SD bijwerken
 %s | %ux%u | %u routes	%s | %ux%u | %u schermen
 Theme unavailable	Thema niet beschikbaar
+
+# APRS fixed station and beacon status
+Station status	Stationsstatus
+Fixed station setup	Vast station instellen
+1/4 Identity	1/4 Identiteit
+2/4 Fixed position	2/4 Vaste positie
+3/4 Beacon & radio	3/4 Baken en radio
+4/4 Review	4/4 Controle
+Review	Controleren
+Apply settings	Instellingen toepassen
+Timed interval	Zendinterval
+Minimum gap	Minimale pauze
+Slow interval	Interval bij lage snelheid
+Fast interval	Interval bij hoge snelheid
+Min turn gap	Min. tijd tussen bochten
+Max fix age	Max. positieouderdom
+Seconds	Seconden
+Minutes	Minuten
+Hours	Uren
+%s s	%s sec.
+%s min	%s min
+%s h	%s uur
+Next beacon	Volgend baken
+Last beacon	Laatste baken
+Packets received	Pakketten ontvangen
+Beacons accepted	Bakens geaccepteerd
+Automatic beacon off	Automatisch baken uit
+RF transmit off	RF-uitzending uit
+APRS off	APRS uit
+Waiting for radio	Wacht op radio
+Waiting for position	Wacht op positie
+Waiting for motion	Wacht op beweging
+Due now	Nu aan de beurt
+On air confirmed	Uitzending bevestigd
+No beacons yet	Nog geen bakens
+Beacon failed	Baken mislukt
+Precise	Exact
+~185 m	ca. 185 m
+~1.85 km	ca. 1,85 km
+~18.5 km	ca. 18,5 km
+~111 km	ca. 111 km
+Area height, not a privacy guarantee.	Hoogte van het gebied. Geen privacygarantie.
+Anyone in range can receive this position.	Iedereen binnen bereik kan deze positie ontvangen.
+Enter both coordinates.	Vul beide coördinaten in.
+Interval: 30 s to 1 h	Interval: 30 s tot 1 uur
+Timed beacons use the manual position.	Periodieke bakens gebruiken de handmatige positie.
+Radio saved; APRS not saved.	Radio opgeslagen, APRS niet opgeslagen.
+Radio unavailable	Radio niet beschikbaar
+Check callsign and SSID	Controleer roepnaam en SSID
+Edit symbol	Symbool wijzigen
+Save & continue	Opslaan en verder
+Automatic beacon ready	Automatisch baken gereed
+Beacon requested	Baken aangevraagd
+Radio and APRS settings saved	Radio- en APRS-instellingen opgeslagen
+Channel key missing	Kanaalsleutel ontbreekt
+Peer key missing	Sleutel van tegenpartij ontbreekt
+Peer unresolved; retry Send	Tegenpartij onbekend, stuur opnieuw
+TX disabled	Zenden uitgeschakeld
+Radio offline	Radio niet verbonden
+TX rate limited	Zendsnelheid beperkt
+Radio TX failed	Radioverzending mislukt
+Identity missing	Identiteit ontbreekt
+Radio busy	Radio bezet
+Conversation unsupported	Gesprek niet ondersteund
+Message unavailable	Bericht niet beschikbaar
+Radio not ready	Radio niet gereed
+Retry unavailable	Opnieuw proberen niet beschikbaar
+Message not retryable	Bericht kan niet opnieuw worden verzonden
+Retry failed	Nieuwe poging mislukt
+Retry queued	Nieuwe poging in wachtrij
+Chat destination unavailable	Gesprekspartner niet bereikbaar
+Chat deleted	Gesprek verwijderd
+No more messages	Geen verdere berichten
+Team chat unsupported	Teamchat niet ondersteund
+Team location not ready	Teamlocatie nog niet gereed
+Team location unsupported	Teamlocatie niet ondersteund
+Team location send failed	Teamlocatie verzenden mislukt
+Key verification unavailable	Sleutelcontrole niet beschikbaar
+Key verification unsupported	Sleutelcontrole niet ondersteund
+Key verification failed	Sleutelcontrole mislukt
+Anonymous Peer	Anonieme tegenpartij
+Path requested	Route aangevraagd
+Path pending	Wachten op route
+Ping unavailable	Ping niet beschikbaar
+Ping unsupported	Ping niet ondersteund
+Peer identity missing	Identiteit van tegenpartij ontbreekt
+Ping setup failed	Ping instellen mislukt
+Ping send failed	Ping verzenden mislukt
+Ping failed	Ping mislukt
+Display Name	Weergavenaam
+LXMF Address	LXMF-adres
+Identity Hash	Identiteitshash
+Node ID	Knooppunt-ID
+Hops	Tussenstappen
+Peer	Tegenpartij
+RX %d%% C:cancel	Ontvangst %d%% C:stop
+Incoming message cancelled	Ontvangst bericht geannuleerd
+Unable to cancel incoming message	Ontvangst annuleren mislukt
+Received	Ontvangen
+Volatile: lost on restart	Tijdelijk, verdwijnt bij herstart
+Loading messages...	Berichten laden...
+Search chats	Gesprekken zoeken
+Cannot send here	Hier niet mogelijk om te verzenden
+Previous page	Vorige pagina
+Next page	Volgende pagina
+Switch symbol table	Symbooltabel wisselen
+Show all symbols	Alle symbolen tonen
+Assigned symbols only	Alleen toegewezen symbolen
+Remove from Contacts	Uit contacten verwijderen
+Add to Contacts	Toevoegen aan contacten
+Unsupported	Niet ondersteund
+Text	Tekst
+Chat runtime unavailable	Chatdienst niet beschikbaar
+Group address already in use	Groepsadres al in gebruik
+Announced	Aangekondigd
+Pinging	Ping verzenden
+Timeout after 30 s	Geen reactie na 30 s
+Waiting for response	Wachten op reactie
+Unable to send	Verzenden niet mogelijk
+Latency: %lu ms | Hops: %u	Vertraging %lu ms, hops %u
+Reachable	Bereikbaar
+Timeout after %lu s	Geen reactie na %lu s
+Call unavailable	Oproep niet beschikbaar
+Invalid peer	Ongeldige tegenpartij
+Call unsupported	Oproep niet ondersteund
+Wi-Fi gateway unavailable	Wifi-gateway niet beschikbaar
+Call setup failed	Oproep instellen mislukt
+Gateway send failed	Verzenden via gateway mislukt
+Call already active	Oproep al actief
+Call failed	Oproep mislukt
+Calling	Bellen
+Answer	Opnemen
+Hang up	Stoppen
+Decline	Weiger
+Mic	Micro
+Speaker	Geluid
+Reticulum call	Reticulum-oproep
+Preparing call screen	Oproepscherm voorbereiden
+Identifying caller	Beller identificeren
+Incoming call	Inkomende oproep
+Closing call	Oproep beëindigen
+Network gateway unavailable	Netwerkgateway niet beschikbaar
+Audio hardware unavailable	Audioapparaat niet beschikbaar
+Connecting to peer	Verbinden met tegenpartij
+Hanging up	Ophangen
+Establishing audio	Audio verbinden
+Secure call over Reticulum	Beveiligde Reticulum-oproep
+Mic off	Mic uit
+Mic on	Mic aan
+Spk off	Stil
+Spk on	Geluid
+TX on	Zenden
+Call could not start	Oproep starten mislukt
++/- Volume %u%%	+/- Geluid %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB weg %lu/%lu
+Dest	Doel
+Configure	Instellen
+Local	Lokaal
+Group %u	Groep %u
+Address pending	Adres in wachtrij
+Address save unsupported	Adres opslaan niet ondersteund
+Address save failed	Adres opslaan mislukt
+Search current contacts list	Zoek in huidige contactenlijst
+Search contacts	Contacten zoeken
+Invalid LXMF address	Ongeldig LXMF-adres
+Contact saved	Contact opgeslagen
+Contact added; SD pending	Contact toegevoegd, SD-opslag in wachtrij
+Contact added; wait announce	Contact toegevoegd, wachten op aankondiging
+LXMF address is Reticulum only	LXMF-adres alleen voor Reticulum
+Add LXMF Address	LXMF-adres toevoegen
+Search names	Namen zoeken
+Add LXMF address	LXMF-adres toevoegen
+Show or hide filters	Filters tonen of verbergen
+Open selected item	Selectie openen
+Return or close	Terug of sluiten
+Close help	Hulp sluiten
+Add opens group config	Toevoegen opent groepsinstellingen
+Contacts Help	Hulp bij contacten
+Contact	Contactpersoon
+%u hops	%u stappen
+Mesh not ready	Mesh niet gereed
+Packet build failed	Pakket maken mislukt
+Signature failed	Ondertekening mislukt
+Invalid action	Ongeldige actie
+ID local sent	ID lokaal verzonden
+ID bcast sent	ID uitgezonden
+ID local fail	Lokaal ID verzenden mislukt
+ID bcast fail	ID uitzenden mislukt
+SD card required	SD-kaart vereist
+Destination required	Doeladres vereist
+Destination must be 32 hex chars	Doeladres moet 32 hexadecimale tekens bevatten
+Destination contains non-hex chars	Doeladres bevat niet-hexadecimale tekens
+5s	5 s
+Add Group	Groep toevoegen
+Group not found	Groep niet gevonden
+Blank keeps an existing key	Laat leeg om de sleutel te behouden
+Invalid destination	Ongeldig doeladres
+Reticulum required	Reticulum vereist
+Configuration busy	Configuratie wordt bijgewerkt
+Group recovery pending; check storage	Groepsherstel in afwachting, controleer de opslag
+Group list full	Groepslijst vol
+Name needs valid UTF-8, max 31 bytes	Naam in geldige UTF-8, maximaal 31 bytes
+Key needs 64 or 128 hex digits	Sleutel van 64 of 128 hexadecimale cijfers
+Shared key required	Gedeelde sleutel vereist
+Cannot save Reticulum group	Reticulum-groep niet opgeslagen
+Cannot remove Reticulum group	Reticulum-groep niet verwijderd
+Reticulum group saved	Reticulum-groep opgeslagen
+Stored in working configuration	Opgeslagen in de huidige configuratie
+Team message	Teambericht

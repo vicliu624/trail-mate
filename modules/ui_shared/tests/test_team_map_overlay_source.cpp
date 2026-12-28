@@ -64,21 +64,16 @@ int main()
                                             101));
 
     const std::size_t count = source.latestTeamPoints(points, 4);
-    assert(count == 2);
+    assert(count == 1);
     assert(points[0].node_id == 0xCAFE);
     assert(std::strcmp(points[0].label, "CAFE") == 0);
     assert(points[0].valid);
-    assert(points[1].node_id == 0xBEEF);
-    assert(points[1].label == nullptr);
-    assert(!points[1].valid);
 
     ui::presentation_sources::TeamMapLocation locations[4]{};
     const std::size_t location_count = source.latestTeamLocations(locations, 4);
-    assert(location_count == 2);
+    assert(location_count == 1);
     assert(locations[0].member_id == 0xCAFE);
     assert(locations[0].valid);
-    assert(locations[1].member_id == 0xBEEF);
-    assert(!locations[1].valid);
 
     ui::presentation_sources::TeamMapLocation location;
     assert(source.loadMemberLocation(0xCAFE, location));
@@ -88,9 +83,35 @@ int main()
     assert(location.alt_m == 42);
     assert(location.ts == 100);
     assert(location.color == team::ui::team_color_from_index(2));
+    unsigned visits = 0;
+    const auto check = [&](const std::string& name, double lat, double lon)
+    {
+        ++visits;
+        assert(name == "Ada" && lat == 312345678 / 1e7 && lon == 1219876543 / 1e7);
+    };
+    source.visitMemberPositions(0xCAFE, check);
+    assert(!visits);
+    source.visitMemberPositions(0, check);
+    assert(visits == 1);
+    auto denied = snapshot;
+    denied.kicked_out = true;
+    team::ui::team_ui_snapshot_store().save(denied);
+    source.visitMemberPositions(0, check);
+    assert(visits == 1 && !source.loadMemberLocation(0xCAFE, location));
+    team::ui::team_ui_snapshot_store().save(snapshot);
 
     assert(!source.loadMemberLocation(0xBEEF, location));
     assert(!source.loadMemberLocation(0x1234, location));
+
+    // A same-team roster change must not reuse stale permissions from the
+    // previous projection. Explicitly typed reports can be at (0, 0).
+    auto changed = snapshot;
+    changed.members[0].node_id = 0xBEEF;
+    team::ui::team_ui_snapshot_store().save(changed);
+    assert(!source.loadMemberLocation(0xCAFE, location));
+    assert(source.loadMemberLocation(0xBEEF, location));
+    assert(location.valid && location.lat_e7 == 0 && location.lon_e7 == 0);
+    assert(source.latestTeamPoints(points, 4) == 1 && points[0].node_id == 0xBEEF);
 
     resetStores();
     return 0;

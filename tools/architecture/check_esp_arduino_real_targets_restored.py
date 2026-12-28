@@ -170,8 +170,12 @@ def main() -> int:
         "platformio.ini",
         [
             "trailmate-nrf52-node-app-shell",
-            "ui_mono",
         ],
+        failures,
+    )
+    require_tokens(
+        "builds/pio_nrf52/platformio.ini",
+        ["symlink://../../modules/ui_mono", "-I../../modules/ui_mono/include"],
         failures,
     )
     forbid_tokens(

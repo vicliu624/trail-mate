@@ -17,6 +17,7 @@ struct GpsState
     bool has_alt = false;
     bool has_speed = false;
     bool has_course = false;
+    bool simulated = false; // Preview data can be displayed but is never a measurement.
     uint32_t age = 0;
 };
 

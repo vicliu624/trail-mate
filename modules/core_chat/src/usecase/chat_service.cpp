@@ -223,7 +223,7 @@ ChatService::ChatService(ChatModel& model,
       message_ledger_(model, store),
       read_state_ledger_(model, store),
       current_channel_(ChannelId::PRIMARY),
-      active_protocol_(active_protocol)
+      active_protocol_(infra::canonicalMeshProtocol(active_protocol))
 {
 }
 
@@ -243,6 +243,16 @@ bool ChatService::RecentIncomingWindow::contains(const IncomingIdentity& identit
         }
     }
     return false;
+}
+
+void ChatService::RecentIncomingWindow::eraseConversation(const ConversationId& conversation)
+{
+    // Preserve eviction order when compacting an already wrapped window.
+    if (count == entries.size()) std::rotate(entries.begin(), entries.begin() + next, entries.end());
+    const auto end = std::remove_if(entries.begin(), entries.begin() + count, [&](const IncomingIdentity& identity)
+                                    { return identity.belongsTo(conversation); });
+    count = static_cast<std::size_t>(end - entries.begin());
+    next = count % entries.size();
 }
 
 void ChatService::RecentIncomingWindow::remember(const IncomingIdentity& identity)
@@ -265,14 +275,30 @@ void ChatService::DeferredIncomingQueue::clear()
     count = 0;
 }
 
+void ChatService::DeferredIncomingQueue::eraseConversation(const ConversationId& conversation)
+{
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto& slot = slots[(head + i) % slots.size()];
+        if (slot.identity.belongsTo(conversation)) continue;
+        if (kept != i) slots[(head + kept) % slots.size()] = slot;
+        ++kept;
+    }
+    count = kept;
+}
+
 bool ChatService::DeferredIncomingQueue::contains(
-    const IncomingIdentity& identity) const
+    const IncomingIdentity& identity, const std::string& text, bool& conflict) const
 {
     for (std::size_t offset = 0; offset < count; ++offset)
     {
         const std::size_t index = (head + offset) % slots.size();
-        if (slots[index].identity == identity)
+        const auto& slot = slots[index];
+        if (slot.identity == identity)
         {
+            conflict = slot.text_len != text.size() ||
+                       std::memcmp(slot.text.data(), text.data(), slot.text_len) != 0;
             return true;
         }
     }
@@ -379,7 +405,9 @@ MeshSendResult ChatService::sendTextDetailed(ChannelId channel, const std::strin
 
 bool ChatService::canSendToConversation(const ConversationId& conversation) const
 {
-    return conversation.protocol == active_protocol_;
+    return infra::canonicalMeshProtocol(conversation.protocol) == active_protocol_ &&
+           infra::validMeshChannel(conversation.protocol, conversation.channel) &&
+           (active_protocol_ != MeshProtocol::Reticulum || hasReticulumDestinationIdentity(conversation.reticulum_identity));
 }
 
 MessageId ChatService::sendTextToConversation(const ConversationId& conversation,
@@ -401,7 +429,7 @@ MeshSendResult ChatService::sendTextToConversationDetailed(
 
     const ReticulumPeerIdentity* reticulum_destination = nullptr;
     NodeId routed_peer = conversation.peer;
-    if (conversation.protocol == MeshProtocol::Reticulum &&
+    if (active_protocol_ == MeshProtocol::Reticulum &&
         hasReticulumDestinationIdentity(conversation.reticulum_identity))
     {
         reticulum_destination = &conversation.reticulum_identity;
@@ -428,6 +456,7 @@ MeshSendResult ChatService::sendTextResolvedDetailed(
     NodeId peer,
     const ReticulumPeerIdentity* reticulum_destination)
 {
+    if (!infra::validMeshChannel(active_protocol_, channel)) return MeshSendResult::fail(MeshOperationFailure::Unsupported);
     if (text.empty())
     {
         return MeshSendResult::fail(MeshOperationFailure::InvalidInput);
@@ -570,75 +599,18 @@ void ChatService::switchChannel(ChannelId channel)
 
 bool ChatService::resendFailed(MessageId msg_id)
 {
-    ChatMessage msg;
-    if (const ChatMessage* model_msg = model_.getMessage(msg_id))
-    {
-        msg = *model_msg;
-    }
-    else if (!store_.getMessage(msg_id, &msg))
-    {
-        return false;
-    }
-
-    if (msg.status != MessageStatus::Failed)
-    {
-        return false;
-    }
-    if (msg.protocol != active_protocol_)
-    {
-        return false;
-    }
-
-    const bool resend_reticulum_destination =
-        msg.protocol == MeshProtocol::Reticulum &&
-        hasReticulumDestinationIdentity(msg.reticulum_identity);
-    const ReticulumPeerIdentity* resend_destination =
-        resend_reticulum_destination ? &msg.reticulum_identity : nullptr;
-    char dest_hash[12] = {};
-    format_reticulum_hash_prefix(resend_destination, dest_hash, sizeof(dest_hash));
-    CHAT_SERVICE_DIAG_LOG("[ChatService][TX] resend begin msg=%lu mode=%s peer=%08lX dest=%s len=%u\n",
-                          static_cast<unsigned long>(msg.msg_id),
-                          resend_reticulum_destination ? "reticulum_destination" : "peer",
-                          static_cast<unsigned long>(msg.peer),
-                          dest_hash,
-                          static_cast<unsigned>(msg.text.size()));
-    const MeshSendResult result =
-        resend_reticulum_destination
-            ? adapter_.sendTextToReticulumDestination(msg.channel,
-                                                      msg.text,
-                                                      msg.msg_id,
-                                                      msg.reticulum_identity)
-            : adapter_.sendTextDetailed(msg.channel, msg.text, msg.msg_id, msg.peer);
-    CHAT_SERVICE_DIAG_LOG("[ChatService][TX] resend result ok=%u msg=%lu failure=%s dest=%s\n",
-                          result.ok ? 1U : 0U,
-                          static_cast<unsigned long>(result.msg_id),
-                          failure_name(result.failure),
-                          dest_hash);
-    if (!result.ok || result.msg_id != msg.msg_id)
-    {
-        return false;
-    }
-
-    return message_ledger_.markRetryQueuedForProtocol(msg.msg_id,
-                                                      msg.protocol,
-                                                      model_enabled_);
+    return resendFailedForProtocol(msg_id, active_protocol_);
 }
 
 bool ChatService::resendFailedForProtocol(MessageId msg_id,
                                           MeshProtocol protocol)
 {
+    protocol = infra::canonicalMeshProtocol(protocol);
+    if (!infra::protocolTraits(protocol) || protocol != active_protocol_) return false;
     ChatMessage msg;
-    if (const ChatMessage* model_msg =
-            model_.getMessageForProtocol(msg_id, protocol))
-    {
-        msg = *model_msg;
-    }
-    else if (!store_.getMessageForProtocol(msg_id, protocol, &msg))
-    {
-        return false;
-    }
-
-    if (msg.status != MessageStatus::Failed || msg.protocol != active_protocol_)
+    if (!message_ledger_.findMessageForProtocol(msg_id, protocol, msg) ||
+        msg.protocol != protocol || msg.msg_id != msg_id || msg.from != 0 ||
+        msg.status != MessageStatus::Failed || !canSendToConversation(conversationIdForMessage(msg)))
     {
         return false;
     }
@@ -719,16 +691,28 @@ void ChatService::clearAllMessages()
 
 void ChatService::clearConversation(const ConversationId& conv)
 {
-    message_ledger_.clearConversation(conv);
-    deferred_incoming_.clear();
-    model_.clearConversation(conv);
-    store_.clearConversation(conv);
-    recent_incoming_.clear();
+    (void)tryClearConversation(conv);
 }
 
-bool ChatService::markConversationRead(const ConversationId& conv)
+bool ChatService::tryClearConversation(const ConversationId& conv)
 {
-    return read_state_ledger_.markRead(conv, model_enabled_);
+    if (!infra::validMeshChannel(conv.protocol, conv.channel)) return false;
+    auto key = conv;
+    key.protocol = infra::canonicalMeshProtocol(conv.protocol);
+    if (!store_.tryClearConversation(key)) return false;
+    message_ledger_.clearConversation(key);
+    deferred_incoming_.eraseConversation(key);
+    model_.clearConversation(key);
+    recent_incoming_.eraseConversation(key);
+    return true;
+}
+
+bool ChatService::markConversationReadThrough(const ConversationId& conv, uint64_t store_sequence)
+{
+    auto key = conv;
+    key.protocol = infra::canonicalMeshProtocol(conv.protocol);
+    if (key.protocol != active_protocol_ || !infra::validMeshChannel(key.protocol, key.channel)) return false;
+    return read_state_ledger_.markReadThrough(key, store_sequence, model_enabled_);
 }
 
 void ChatService::processIncoming()
@@ -744,6 +728,11 @@ void ChatService::processIncoming()
     {
         ++drained;
         const MeshProtocol incoming_protocol = active_protocol_;
+        if (!infra::validMeshChannel(incoming_protocol, incoming_text.channel))
+        {
+            reportIncomingAcceptance(incoming_text, incoming_protocol, false);
+            continue;
+        }
         ChatMessage msg = incomingChatMessage(incoming_text,
                                               incoming_protocol);
 
@@ -775,28 +764,16 @@ void ChatService::processIncoming()
                          static_cast<unsigned long>(msg.timestamp),
                          static_cast<unsigned>(msg.text.size()));
 
-        if (isDuplicateIncoming(msg))
+        bool conflict = false;
+        if (isDeferredIncoming(msg, conflict))
         {
-            CHAT_SERVICE_DIAG_LOG("[ChatService][RX] duplicate incoming text ignored ch=%u from=%08lX peer=%08lX id=%08lX lxmf_hash=%u\n",
-                                  static_cast<unsigned>(msg.channel),
-                                  static_cast<unsigned long>(msg.from),
-                                  static_cast<unsigned long>(msg.peer),
-                                  static_cast<unsigned long>(msg.msg_id),
-                                  chat::hasReticulumLxmfMessageHash(msg) ? 1U : 0U);
-            reportIncomingAcceptance(incoming_text, incoming_protocol, true);
+            // Keep the original pending delivery until its durable result.
+            if (conflict) reportIncomingAcceptance(incoming_text, incoming_protocol, false);
             continue;
         }
 
-        if (isDeferredIncoming(msg))
-        {
-            CHAT_SERVICE_DIAG_LOG("[ChatService][RX] pending duplicate held protocol=%s msg=%lu\n",
-                                  protocol_name(incoming_protocol),
-                                  static_cast<unsigned long>(msg.msg_id));
-            continue;
-        }
-
-        if (message_ledger_.recordIncoming(msg) !=
-            delivery::LedgerPersistence::Durable)
+        const auto result = message_ledger_.recordIncoming(msg, isDuplicateIncoming(msg));
+        if (result == IncomingWriteResult::Deferred)
         {
             const IncomingIdentity identity = incomingIdentityForMessage(msg);
             if (deferred_incoming_.push(incoming_text,
@@ -819,7 +796,7 @@ void ChatService::processIncoming()
             }
             continue;
         }
-        commitIncoming(incoming_text, msg);
+        commitIncoming(incoming_text, msg, result);
     }
 
     if (incoming_data_observers_.empty())
@@ -869,13 +846,13 @@ bool ChatService::isDuplicateIncoming(const ChatMessage& msg) const
     return recent_incoming_.contains(incomingIdentityForMessage(msg));
 }
 
-bool ChatService::isDeferredIncoming(const ChatMessage& msg) const
+bool ChatService::isDeferredIncoming(const ChatMessage& msg, bool& conflict) const
 {
     if (msg.msg_id == 0 && !chat::hasReticulumLxmfMessageHash(msg))
     {
         return false;
     }
-    return deferred_incoming_.contains(incomingIdentityForMessage(msg));
+    return deferred_incoming_.contains(incomingIdentityForMessage(msg), msg.text, conflict);
 }
 
 ChatService::IncomingIdentity ChatService::incomingIdentityForMessage(
@@ -941,8 +918,14 @@ ChatMessage ChatService::incomingChatMessage(
 }
 
 void ChatService::commitIncoming(const MeshIncomingText& incoming,
-                                 const ChatMessage& message)
+                                 const ChatMessage& message,
+                                 IncomingWriteResult result)
 {
+    if (result != IncomingWriteResult::Inserted)
+    {
+        reportIncomingAcceptance(incoming, message.protocol, result == IncomingWriteResult::AlreadyStored);
+        return;
+    }
     rememberIncoming(message);
     if (model_enabled_)
     {
@@ -953,14 +936,7 @@ void ChatService::commitIncoming(const MeshIncomingText& incoming,
     {
         if (observer)
         {
-            observer->onIncomingMessage(message, &incoming.rx_meta);
-        }
-    }
-    for (auto* observer : incoming_text_observers_)
-    {
-        if (observer)
-        {
-            observer->onIncomingText(incoming);
+            observer->onCommittedMessage(message, incoming);
         }
     }
 }
@@ -994,8 +970,8 @@ void ChatService::retryDeferredIncoming()
     }
 
     const ChatMessage message = incomingChatMessage(incoming, protocol);
-    if (message_ledger_.recordIncoming(message) !=
-        delivery::LedgerPersistence::Durable)
+    const auto result = message_ledger_.recordIncoming(message, false);
+    if (result == IncomingWriteResult::Deferred)
     {
         return;
     }
@@ -1004,7 +980,7 @@ void ChatService::retryDeferredIncoming()
                            protocol_name(protocol),
                            static_cast<unsigned long>(message.msg_id),
                            static_cast<unsigned>(deferred_incoming_.count));
-    commitIncoming(incoming, message);
+    commitIncoming(incoming, message, result);
 }
 
 void ChatService::flushStore()
@@ -1119,8 +1095,7 @@ void ChatService::handleSendResult(MessageId msg_id,
                                    uint32_t timestamp_ms,
                                    delivery::SendFailureKind failure)
 {
-    (void)message_ledger_.applyOutboundStatus(
-        msg_id, status, model_enabled_, timestamp_ms, failure);
+    handleSendResultForProtocol(msg_id, active_protocol_, status, timestamp_ms, failure);
 }
 
 void ChatService::handleSendResultForProtocol(MessageId msg_id,
@@ -1129,8 +1104,9 @@ void ChatService::handleSendResultForProtocol(MessageId msg_id,
                                               uint32_t timestamp_ms,
                                               delivery::SendFailureKind failure)
 {
+    if (!infra::protocolTraits(protocol)) return;
     (void)message_ledger_.applyOutboundStatusForProtocol(
-        msg_id, protocol, status, model_enabled_, timestamp_ms, failure);
+        msg_id, infra::canonicalMeshProtocol(protocol), status, model_enabled_, timestamp_ms, failure);
 }
 
 void ChatService::setDeliveryEventPort(
@@ -1141,19 +1117,16 @@ void ChatService::setDeliveryEventPort(
 
 const ChatMessage* ChatService::getMessage(MessageId msg_id) const
 {
-    if (message_ledger_.findMessage(msg_id, store_lookup_cache_))
-    {
-        return &store_lookup_cache_;
-    }
-    return nullptr;
+    return getMessageForProtocol(msg_id, active_protocol_);
 }
 
 const ChatMessage* ChatService::getMessageForProtocol(
     MessageId msg_id,
     MeshProtocol protocol) const
 {
+    if (!infra::protocolTraits(protocol)) return nullptr;
     if (message_ledger_.findMessageForProtocol(msg_id,
-                                               protocol,
+                                               infra::canonicalMeshProtocol(protocol),
                                                store_lookup_cache_))
     {
         return &store_lookup_cache_;
@@ -1171,38 +1144,6 @@ void ChatService::setModelEnabled(bool enabled)
     if (!model_enabled_)
     {
         model_.clearAll();
-    }
-}
-
-void ChatService::addIncomingTextObserver(IncomingTextObserver* observer)
-{
-    if (!observer)
-    {
-        return;
-    }
-    for (auto* existing : incoming_text_observers_)
-    {
-        if (existing == observer)
-        {
-            return;
-        }
-    }
-    incoming_text_observers_.push_back(observer);
-}
-
-void ChatService::removeIncomingTextObserver(IncomingTextObserver* observer)
-{
-    if (!observer)
-    {
-        return;
-    }
-    for (auto it = incoming_text_observers_.begin(); it != incoming_text_observers_.end(); ++it)
-    {
-        if (*it == observer)
-        {
-            incoming_text_observers_.erase(it);
-            return;
-        }
     }
 }
 

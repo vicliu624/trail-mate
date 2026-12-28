@@ -17,6 +17,8 @@
 #include "chat/runtime/self_identity_policy.h"
 #include "chat/runtime/user_identity_policy.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/peer_discovery.h"
+#include "chat/usecase/voice_attachments.h"
 #include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/esp/arduino_common/app_tasks.h"
 #include "platform/esp/arduino_common/chat/infra/mesh_adapter_router.h"
@@ -49,6 +51,8 @@ constexpr TickType_t kConfigSaveMutexWait = pdMS_TO_TICKS(20);
 
 class PagerVoiceMessageRuntime final : public ::ui::chat_voice::IVoiceMessageRuntime
 {
+    static_assert(chat::voice::vmp::kVoiceInboxCapacity <= ::ui::chat_voice::kMaxMessages);
+
   public:
     bool initialize()
     {
@@ -72,6 +76,13 @@ class PagerVoiceMessageRuntime final : public ::ui::chat_voice::IVoiceMessageRun
     bool canRecordAndSend() const override
     {
         return ::platform::esp::arduino_common::voice::vmp_session::canRecordAndSend();
+    }
+
+    bool supportsRecording(const ::ui::chat_voice::SendRequest& request) const override
+    {
+        return metadata_scratch_ &&
+               ::platform::esp::arduino_common::voice::vmp_session::supportsRecording(
+                   request.target_id, request.presentation_protocol, request.presentation_channel);
     }
 
     ::ui::chat_voice::StartResult requestRecordAndSend(
@@ -116,56 +127,34 @@ class PagerVoiceMessageRuntime final : public ::ui::chat_voice::IVoiceMessageRun
         {
             return 0U;
         }
-        const std::size_t limit =
-            capacity < chat::voice::vmp::kVoiceInboxCapacity
-                ? capacity
-                : chat::voice::vmp::kVoiceInboxCapacity;
         const std::size_t count =
             ::platform::esp::arduino_common::voice::vmp_session::listInboxMetadata(
-                metadata_scratch_, limit);
-        for (std::size_t index = 0U; index < count; ++index)
-        {
-            const auto& metadata = metadata_scratch_[index];
-            out_messages[index].local_id = metadata.local_id;
-            out_messages[index].sender_id = metadata.sender_id;
-            out_messages[index].target_id = metadata.target_id;
-            out_messages[index].received_at_seconds = metadata.received_at_seconds;
-            // Codec2-1300 frames are fixed at 40 ms and seven encoded bytes.
-            // The UI receives duration only, never a pointer to media bytes.
-            out_messages[index].duration_ms = static_cast<uint16_t>(
-                (metadata.encoded_media_len / 7U) * 40U);
-            out_messages[index].private_message =
-                metadata.mode == chat::voice::vmp::DeliveryMode::Private;
-            out_messages[index].source_unverified =
-                chat::voice::vmp::voiceMessageSourceUnverified(metadata);
-            out_messages[index].outgoing =
-                chat::voice::vmp::voiceMessageOutgoing(metadata);
-            out_messages[index].delivery =
-                static_cast<::ui::chat_voice::DeliveryState>(metadata.delivery);
-            out_messages[index].presentation_protocol =
-                static_cast<uint8_t>(metadata.presentation_protocol);
-            out_messages[index].presentation_channel = metadata.presentation_channel;
-            out_messages[index].read = chat::voice::vmp::voiceMessageRead(metadata);
-        }
-        return count;
+                metadata_scratch_, chat::voice::vmp::kVoiceInboxCapacity);
+        if (count > chat::voice::vmp::kVoiceInboxCapacity) return 0;
+        size_t written = 0;
+        const auto& directory = AppContext::getInstance().getContactService();
+        for (size_t index = 0; index < count && written < capacity; ++index)
+            if (chat::voice::projectAttachment(metadata_scratch_[index], &directory, out_messages[written])) ++written;
+        return written;
     }
 
     bool markConversationRead(uint8_t presentation_protocol,
                               uint8_t presentation_channel,
                               uint32_t peer_id,
-                              bool broadcast) override
+                              bool broadcast, const ::ui::chat_voice::VisibleClips* visible) override
     {
         return ::platform::esp::arduino_common::voice::vmp_session::
             markConversationRead(presentation_protocol,
                                  presentation_channel,
                                  peer_id,
-                                 broadcast);
+                                 broadcast, visible);
     }
 
-    bool requestPlayback(uint64_t local_id) override
+    bool requestPlayback(uint64_t local_id, const ::ui::chat_voice::SendRequest* expected) override
     {
+        if (expected && !chat::voice::canPresent(*expected, &AppContext::getInstance().getContactService())) return false;
         return ::platform::esp::arduino_common::voice::vmp_session::requestPlayback(
-            local_id);
+            local_id, expected);
     }
 
   private:
@@ -715,6 +704,8 @@ void AppContext::flushConfigPersistence(uint32_t now_ms)
 
 void AppContext::applyMeshConfig()
 {
+    if (!config_.meshConfigFor(config_.mesh_protocol)) return;
+    config_.mesh_protocol = chat::infra::normalizeMeshProtocol(config_.mesh_protocol);
     sync_reticulum_group_config(config_);
     if (!chat::infra::isReticulumMeshProtocol(
             chat::infra::normalizeMeshProtocol(config_.mesh_protocol)))
@@ -725,7 +716,7 @@ void AppContext::applyMeshConfig()
     {
         if (mesh_router_->backendProtocol() != config_.mesh_protocol)
         {
-            (void)switchMeshProtocol(config_.mesh_protocol, false);
+            if (!switchMeshProtocol(config_.mesh_protocol, false)) return;
         }
         else
         {
@@ -763,10 +754,8 @@ void AppContext::applyUserInfo()
 
 void AppContext::broadcastNodeInfo()
 {
-    if (mesh_router_)
-    {
-        mesh_router_->broadcastSelfIdentity();
-    }
+    (void)chat::peer_discovery::submit(config_.mesh_protocol, config_, getMeshAdapter(),
+                                       chat::peer_discovery::DiscoveryIntent::BroadcastIdentity);
 }
 
 void AppContext::applyNetworkLimits()
@@ -903,7 +892,7 @@ bool AppContext::switchMeshProtocol(chat::MeshProtocol protocol, bool persist)
     }
 
     const chat::MeshProtocol normalized = chat::infra::normalizeMeshProtocol(protocol);
-    if (!chat::infra::isValidMeshProtocol(normalized))
+    if (!chat::infra::isValidMeshProtocol(normalized) || !config_.meshConfigFor(normalized))
     {
         return false;
     }

@@ -21,6 +21,32 @@ bool pendingTransmissionCheck(LinuxAprsRuntime& runtime)
         const std::string log((std::istreambuf_iterator<char>(input)), {});
         return log.find("54582048454c44") != std::string::npos; },
               8)) return false;
+    // Toggle only the retry policy with a held TX, then check that applying
+    // either preference kept the original connection and outstanding write.
+    Snapshot before;
+    runtime.snapshotRadio(before);
+    // Discovery can still label the radio snapshot Scanning while the
+    // connected adapter is already delivering frames. Check the data path.
+    ::aprs::Snapshot service;
+    runtime.snapshot(service);
+    if (!before.session || before.rx_frames < 2 || !service.radio_ready) return false;
+    for (bool reconnect : {false, true})
+    {
+        RadioLinkSettings settings;
+        runtime.radioSettings(settings, revision);
+        if (!settings.enabled || !settings.peer.selected || settings.reconnect_selected_peer == reconnect) return false;
+        settings.reconnect_selected_peer = reconnect;
+        const RequestId id = reconnect ? 606 : 605;
+        if (runtime.replaceRadioSettings(id, revision, settings).admission == Admission::Rejected || !committed(runtime, id)) return false;
+        const auto previous_revision = revision;
+        runtime.radioSettings(settings, revision);
+        if (revision <= previous_revision || settings.reconnect_selected_peer != reconnect) return false;
+        Snapshot current;
+        runtime.snapshotRadio(current);
+        runtime.snapshot(service);
+        if (current.session != before.session || current.rx_frames < before.rx_frames || !service.radio_ready) return false;
+    }
+    std::cout << "PENDING_TX reconnect_off_on_same_session=1" << std::endl;
     runtime.setSuspended(AprsSuspendSource::Maintenance, true);
     bool unknown = false;
     if (!wait([&]

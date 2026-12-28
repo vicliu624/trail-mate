@@ -16,6 +16,7 @@ enum class NoticeCategory : uint8_t
     Storage,
     Tracker,
     Protocol,
+    IncomingMessage,
 };
 
 enum class NoticeSeverity : uint8_t
@@ -41,6 +42,9 @@ struct NoticeIntent
     uint32_t notice_id = 0;
     NoticeCategory category = NoticeCategory::General;
     NoticeSeverity severity = NoticeSeverity::Info;
+    // Distinguish an owner-provided activation ticket from an automatically
+    // numbered legacy notice. Fits the existing alignment padding.
+    bool has_activation = false;
     char message[kMaxMessageBytes]{};
     uint32_t duration_ms = 0;
     uint32_t dedupe_key = 0;
@@ -50,7 +54,16 @@ struct NoticeIntent
 inline void setNoticeMessage(NoticeIntent& intent, const char* message)
 {
     std::strncpy(intent.message, message ? message : "", NoticeIntent::kMaxMessageBytes - 1);
-    intent.message[NoticeIntent::kMaxMessageBytes - 1] = '\0';
+    auto end = NoticeIntent::kMaxMessageBytes - 1;
+    if (intent.category == NoticeCategory::IncomingMessage && intent.message[end - 1] != '\0' && message[end] != '\0')
+    {
+        // Truncation by the transport must not leave part of a UTF-8 unit.
+        end -= 3;
+        while (end && (static_cast<unsigned char>(message[end]) & 0xC0) == 0x80) --end;
+        std::memcpy(intent.message + end, "...", 3);
+        end += 3;
+    }
+    intent.message[end] = '\0';
 }
 
 struct FeedbackEvent
@@ -91,7 +104,7 @@ class DefaultFeedbackPolicy : public FeedbackPolicy
 
     uint32_t duration(const NoticeIntent& intent) const override
     {
-        if (intent.duration_ms != 0)
+        if (intent.duration_ms != 0 || intent.category == NoticeCategory::IncomingMessage)
         {
             return intent.duration_ms;
         }

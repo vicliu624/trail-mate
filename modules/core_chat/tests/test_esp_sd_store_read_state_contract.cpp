@@ -149,7 +149,11 @@ int main(int argc, char** argv)
                            append_projection_write));
 
     const std::string unread_body =
-        bodyBetween(source, "bool SdStore::setUnread", "int SdStore::getUnread");
+        bodyBetween(source, "bool SdStore::markReadThrough", "int SdStore::getUnread");
+    assert(positionOf(unread_body, "readMessageByOrdinal(") <
+           positionOf(unread_body, "appendReadProjection(projection)"));
+    assert(contains(unread_body, "MessageStatus::Incoming"));
+    assert(contains(unread_body, "std::max(cutoff, last_read)"));
     assert(positionOf(unread_body, "appendReadProjection(projection)") <
            positionOf(unread_body,
                       "appendCatalogProjection(catalog_snapshot)"));
@@ -167,7 +171,17 @@ int main(int argc, char** argv)
         "SdStore::loadPageFromLatest",
         "SdStore::loadConversationPage");
     assert(contains(message_page_body, "ScopedPersistenceLease"));
-    assert(!contains(message_page_body, "ScopedRecursiveStateLock"));
+    // The state lock protects the catalog tag only. Disk access and page
+    // allocation must remain outside the short metadata critical section.
+    const auto state_begin = positionOf(message_page_body, "ScopedRecursiveStateLock");
+    const auto state_end = positionOfAfter(message_page_body, "}", positionOf(message_page_body, "catalog_epoch_"));
+    assert(positionOf(message_page_body, "messageCountOnDisk(") < state_begin);
+    assert(state_begin < positionOf(message_page_body, "findCatalog("));
+    assert(positionOf(message_page_body, "findCatalog(") < positionOf(message_page_body, "catalog_epoch_"));
+    assert(state_end < positionOf(message_page_body, "result.reserve("));
+    assert(state_end < positionOf(message_page_body, "readMessageByOrdinal("));
+    assert(message_page_body.find("ScopedRecursiveStateLock", state_begin + 1) == std::string::npos);
+    assert(contains(message_page_body, "store_sequence"));
 
     const std::string clear_conversation_body = bodyBetween(
         source,
@@ -215,7 +229,7 @@ int main(int argc, char** argv)
     const std::string conversation_query = bodyBetween(
         source,
         "SdStore::loadConversationPageForProtocol",
-        "bool SdStore::setUnread");
+        "bool SdStore::markReadThrough");
     assert(contains(conversation_query, "sameProtocol"));
 
     const std::string clear_all = bodyBetween(

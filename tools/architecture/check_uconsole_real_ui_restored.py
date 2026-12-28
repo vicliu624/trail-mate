@@ -6,16 +6,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-REQUIRED_GTK_SOURCES = [
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_app.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_pages.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_chat_layout.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_chat_logic.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_map_layout.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_map_logic.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_overview_layout.cpp",
-    "apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_settings_layout.cpp",
-]
+APP = "apps/linux_uconsole_gtk"
+PRESENTERS = (
+    "src/platform/gtk/gtk_canvas_presenter.cpp",
+    "src/platform/desktop/sdl_window_presenter.cpp",
+    "src/targets/uconsole_main.cpp",
+    "src/targets/uconsole_sdl_main.cpp",
+)
+SHARED_SOURCES = (
+    "platform/linux/uconsole/src/uconsole_desktop_shell.cpp",
+    "platform/linux/uconsole/src/uconsole_chat_workspace_model.cpp",
+    "platform/linux/uconsole/src/uconsole_map_workspace_model.cpp",
+)
 
 
 def read(rel: str) -> str:
@@ -25,16 +27,18 @@ def read(rel: str) -> str:
 def main() -> int:
     failures: list[str] = []
 
-    for rel in REQUIRED_GTK_SOURCES:
-        if not (ROOT / rel).is_file():
-            failures.append(f"missing restored uConsole GTK source: {rel}")
-
-    cmake_rel = "apps/linux_uconsole_gtk/CMakeLists.txt"
+    cmake_rel = f"{APP}/CMakeLists.txt"
     cmake = read(cmake_rel) if (ROOT / cmake_rel).is_file() else ""
-    for rel in REQUIRED_GTK_SOURCES:
-        token = rel.removeprefix("apps/linux_uconsole_gtk/")
-        if token not in cmake:
-            failures.append(f"{cmake_rel} does not list {token}")
+    for token in PRESENTERS:
+        if not (ROOT / APP / token).is_file() or token not in cmake:
+            failures.append(f"missing uConsole target source: {token}")
+
+    for rel in SHARED_SOURCES:
+        if not (ROOT / rel).is_file() or cmake.count(rel) < 2:
+            failures.append(f"GTK and SDL must both compile {rel}")
+
+    if "src/platform/gtk/gtk_uconsole_" in cmake or any((ROOT / APP / "src/platform/gtk").glob("gtk_uconsole_*")):
+        failures.append("uConsole pages and business state belong in the shared desktop shell")
 
     for rel in [
         "apps/linux_uconsole_gtk/packaging/trailmate-uconsole.desktop",

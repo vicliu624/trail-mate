@@ -5,7 +5,9 @@
 
 #pragma once
 
+#include "../../../../core_communication/include/communication/position.h"
 #include "chat/domain/reticulum_identity.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -30,6 +32,44 @@ enum class NodeProtocolType : uint8_t
     RNode = 3,
     LXMF = 4,
     Reticulum = LXMF
+};
+
+// An asynchronous position event owns its source independently of which
+// radio protocol will be active when the UI consumes the event.
+struct NodePositionOrigin
+{
+    using Address = std::array<uint8_t, 32>;
+    NodeProtocolType protocol = NodeProtocolType::Unknown;
+    Address address{};
+
+    static NodePositionOrigin meshtastic()
+    {
+        return {NodeProtocolType::Meshtastic, {}};
+    }
+
+    static NodePositionOrigin meshcore(const uint8_t* key)
+    {
+        NodePositionOrigin origin;
+        if (key)
+        {
+            origin.protocol = NodeProtocolType::MeshCore;
+            std::memcpy(origin.address.data(), key, origin.address.size());
+        }
+        return origin;
+    }
+
+    static NodePositionOrigin reticulum(const ReticulumPeerIdentity& peer)
+    {
+        static_assert(2 * kReticulumPeerHashSize == 32);
+        NodePositionOrigin origin;
+        if (peer.valid)
+        {
+            origin.protocol = NodeProtocolType::Reticulum;
+            std::memcpy(origin.address.data(), peer.destination_hash, kReticulumPeerHashSize);
+            std::memcpy(origin.address.data() + kReticulumPeerHashSize, peer.identity_hash, kReticulumPeerHashSize);
+        }
+        return origin;
+    }
 };
 
 /**
@@ -139,6 +179,8 @@ struct NodeUpdate
 
     bool has_position = false;
     NodePosition position{};
+    // Borrowed only during applyNodeUpdate. The directory stores a copy.
+    const NodePositionOrigin::Address* meshcore_public_key = nullptr;
 };
 
 /**
@@ -169,6 +211,9 @@ struct PeerDirectoryItem
     bool has_public_key = false;
     bool key_manually_verified = false;
     ReticulumPeerIdentity reticulum_identity{};
+    // Kept only in hydrated projections. A MeshCore short ID is a routing
+    // hint and cannot identify the selected public key across a refresh.
+    std::array<uint8_t, 32> meshcore_public_key{};
     bool has_device_metrics = false;
     NodeDeviceMetrics device_metrics;
     NodePosition position;

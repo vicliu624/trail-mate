@@ -9,6 +9,7 @@
 #include "radio_uvk10pro/k10_adapter.h"
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -103,8 +104,78 @@ struct LinuxAprsRuntime::Impl
     bool manually_disconnected = false;
     detail::ReconnectPolicy reconnect;
     Error scan_error = Error::None;
-    std::array<std::function<void()>, 32> commands{};
+    enum class Completion : std::uint8_t
+    {
+        Event,
+        Message,
+        Read
+    };
+    struct Command
+    {
+        std::function<void()> apply;
+        Completion completion = Completion::Event;
+        RequestId ticket = 0;
+    };
+    std::array<Command, 32> commands{};
     std::size_t command_head = 0, command_count = 0;
+    struct ReadResult
+    {
+        RequestId request = 0;
+        Error error = Error::None;
+    };
+    // An abandoned page must not pin the worker. Retain the last queue-depth
+    // completions of each kind. Generic events and RF progress never evict them.
+    template <typename Result>
+    struct Completions
+    {
+        std::array<Result, 32> slots{};
+        std::size_t next = 0;
+        void put(const Result& result)
+        {
+            // Reuse consumed slots before expiring an abandoned page. A
+            // single outstanding ticket survives any number of other reads.
+            for (std::size_t i = 0; i < slots.size(); ++i)
+            {
+                const auto index = (next + i) % slots.size();
+                if (slots[index].request) continue;
+                slots[index] = result;
+                next = (index + 1) % slots.size();
+                return;
+            }
+            slots[next] = result;
+            next = (next + 1) % slots.size();
+        }
+        bool take(RequestId ticket, Result& result)
+        {
+            if (!ticket) return false;
+            for (auto& slot : slots)
+                if (slot.request == ticket)
+                {
+                    result = slot;
+                    slot = {};
+                    return true;
+                }
+            return false;
+        }
+    };
+    Completions<aprs::MessageStateChanged> message_results;
+    Completions<ReadResult> read_results;
+    // Only the worker writes these two until the corresponding model publish.
+    aprs::MessageStateChanged message_result;
+    ReadResult read_result;
+    void completeLocked()
+    {
+        if (message_result.request)
+        {
+            message_results.put(message_result);
+            message_result = {};
+        }
+        if (read_result.request)
+        {
+            read_results.put(read_result);
+            read_result = {};
+        }
+    }
     aprs::Snapshot status;
     radio_link::Snapshot radio;
     aprs::Settings settings;
@@ -116,7 +187,11 @@ struct LinuxAprsRuntime::Impl
     std::vector<communication::ContactView> contacts;
     std::vector<communication::PositionView> positions;
     std::vector<PeerObservation> peers;
-    std::array<aprs::Event, 64> events{};
+    static constexpr std::size_t kEventCapacity = 64;
+    std::array<aprs::Event, kEventCapacity> events{};
+    // Public progress is lossy. The journal and ticket slots own the results.
+    // Keep a separate reservation for settings, contact and beacon responses.
+    std::bitset<kEventCapacity> progress_slots{};
     std::size_t event_head = 0, event_count = 0;
     detail::ModelProjection model_workspace;
     aprs::Settings config_workspace;
@@ -128,22 +203,32 @@ struct LinuxAprsRuntime::Impl
     {
         radio.phase = Phase::Disabled;
         radio.error = Error::None;
+        service.setIncomingObserver([](void* context, const aprs::MessageView& message, const aprs::Settings& config,
+                                       const communication::ContactView* people, std::size_t count)
+                                    {
+                                        auto& owner = *static_cast<Impl*>(context);
+                                        std::lock_guard<std::mutex> lock(owner.mutex);
+                                        owner.notifications.observe(message, config, people, count); },
+                                    this);
     }
-    SubmitResult enqueue(std::function<void()> command, bool needs_radio = false)
+    SubmitResult enqueue(std::function<void()> command, bool needs_radio = false,
+                         Completion completion = Completion::Event, RequestId ticket = 0)
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (!thread.joinable() || quitting) return {Admission::Rejected, Error::BackendUnavailable};
         if (needs_radio && suspension_mask) return {Admission::Rejected, Error::Busy};
         // Reserve half the event ring for asynchronous radio/job progress while
         // the UI is suspended. Accepted commands must retain their completions.
-        if (command_count == commands.size() || event_count + command_count >= events.size() / 2)
+        if (completion != Completion::Event && !ticket) return {Admission::Rejected, Error::InvalidInput};
+        if (command_count == commands.size() ||
+            (completion == Completion::Event && event_count - progress_slots.count() + command_count >= events.size() / 2))
             return {Admission::Rejected, Error::NoCapacity};
-        commands[(command_head + command_count) % commands.size()] = std::move(command);
+        commands[(command_head + command_count) % commands.size()] = {std::move(command), completion, ticket};
         ++command_count;
         wake.notify_one();
         return {Admission::Accepted, Error::None};
     }
-    void event(const aprs::Event& e)
+    void event(const aprs::Event& e, bool beacon_response = false)
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (const auto* report = std::get_if<aprs::ReportReceived>(&e.value))
@@ -174,12 +259,33 @@ struct LinuxAprsRuntime::Impl
                 return;
             }
         }
-        if (event_count == events.size())
+        const bool progress = !beacon_response && (std::holds_alternative<aprs::MessageStateChanged>(e.value) ||
+                                                   std::holds_alternative<aprs::ReadModelChanged>(e.value));
+        if ((progress && progress_slots.count() >= events.size() / 2) || event_count == events.size())
         {
-            status.error = Error::NoCapacity;
-            return;
+            // Discard the oldest advisory update only. Keep FIFO ordering of
+            // accepted command results, even when no page polls progress.
+            std::size_t offset = 0;
+            while (offset < event_count && !progress_slots[(event_head + offset) % events.size()]) ++offset;
+            if (offset == event_count)
+            {
+                status.error = Error::NoCapacity;
+                return;
+            }
+            for (; offset; --offset)
+            {
+                const auto dest = (event_head + offset) % events.size();
+                const auto source = (event_head + offset - 1) % events.size();
+                events[dest] = events[source];
+                progress_slots[dest] = progress_slots[source];
+            }
+            progress_slots.reset(event_head);
+            event_head = (event_head + 1) % events.size();
+            --event_count;
         }
-        events[(event_head + event_count) % events.size()] = e;
+        const auto tail = (event_head + event_count) % events.size();
+        events[tail] = e;
+        progress_slots[tail] = progress;
         ++event_count;
     }
     bool backend()
@@ -286,6 +392,8 @@ struct LinuxAprsRuntime::Impl
             radio.error = Error::None;
             radio.tx_permitted = false;
             status.radio_ready = status.tx_permitted = false;
+            status.beacon.state = aprs::BeaconState::Suspended;
+            status.beacon.remaining_ms = 0;
         }
         if (config_changed)
         {
@@ -299,8 +407,9 @@ struct LinuxAprsRuntime::Impl
             model_revision = model_workspace.revision;
             model_published = true;
         }
-        if (model_published && (config_changed || model_changed) && model_error == Error::None)
-            notifications.observe(messages.data(), messages.size(), config, contacts.data(), contacts.size());
+        // A local commit result and its new projection become visible under
+        // the same lock. A failed projection remains eligible for a later read.
+        completeLocked();
 #if defined(TRAIL_MATE_APRS_RUNTIME_TESTING)
         ++projection_stats.ticks;
         if (config_changed) ++projection_stats.settings;
@@ -357,7 +466,7 @@ struct LinuxAprsRuntime::Impl
                 if (quitting) break;
                 if (command_count)
                 {
-                    command = std::move(commands[command_head]);
+                    command = std::move(commands[command_head].apply);
                     command_head = (command_head + 1) % commands.size();
                     --command_count;
                 }
@@ -368,6 +477,10 @@ struct LinuxAprsRuntime::Impl
             if (command) command();
             if (!initialized)
             {
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    completeLocked();
+                }
                 sleep.complete(true);
                 continue;
             }
@@ -451,6 +564,7 @@ void LinuxAprsRuntime::start()
     auto& p = *impl_;
     std::lock_guard<std::mutex> lock(p.mutex);
     if (p.thread.joinable()) return;
+    p.initialized = false;
     p.quitting = false;
     p.thread = std::thread([&p]
                            { p.run(); });
@@ -464,6 +578,19 @@ void LinuxAprsRuntime::stop()
         p.wake.notify_one();
     }
     if (p.thread.joinable()) p.thread.join();
+    // Do not execute a previously queued send on a subsequent start.
+    std::lock_guard<std::mutex> lock(p.mutex);
+    while (p.command_count)
+    {
+        auto& command = p.commands[p.command_head];
+        if (command.completion == Impl::Completion::Message)
+            p.message_results.put({command.ticket, 0, aprs::MessageState::Failed, Error::BackendUnavailable});
+        else if (command.completion == Impl::Completion::Read)
+            p.read_results.put({command.ticket, Error::BackendUnavailable});
+        command = {};
+        p.command_head = (p.command_head + 1) % p.commands.size();
+        --p.command_count;
+    }
 }
 Error LinuxAprsRuntime::setSuspended(AprsSuspendSource source, bool suspended)
 {
@@ -510,9 +637,21 @@ SubmitResult LinuxAprsRuntime::replaceRadioSettings(RequestId request, std::uint
                               const auto error = p.store.compareExchange(expected, candidate, revision);
                               if (error == Error::None)
                               {
-                                  radio_link::Snapshot current;
-                                  p.adapter.snapshot(current);
-                                  if (current.session) p.adapter.stop(current.session, StopReason::Disabled);
+                                  // Retry policy changes apply to future connections. Interrupting
+                                  // this session would also lose the result of an in-flight write.
+                                  const auto& old = p.radio_settings.peer;
+                                  const auto& next = candidate.peer;
+                                  const bool keep_link = p.radio_settings.enabled && candidate.enabled &&
+                                      old.selected && next.selected && old.address == next.address &&
+                                      old.address_type == next.address_type && old.adapter_id.size == next.adapter_id.size &&
+                                      std::equal(next.adapter_id.bytes.begin(), next.adapter_id.bytes.begin() + next.adapter_id.size,
+                                                 old.adapter_id.bytes.begin());
+                                  if (!keep_link)
+                                  {
+                                      radio_link::Snapshot current;
+                                      p.adapter.snapshot(current);
+                                      if (current.session) p.adapter.stop(current.session, StopReason::Disabled);
+                                  }
                                   p.reconnect.configure(candidate.enabled && candidate.peer.selected && candidate.reconnect_selected_peer);
                                   p.manually_disconnected = false;
                                   std::lock_guard<std::mutex> lock(p.mutex);
@@ -616,18 +755,43 @@ SubmitResult LinuxAprsRuntime::requestSettingsReplace(RequestId request, std::ui
 SubmitResult LinuxAprsRuntime::requestMessage(const aprs::MessageRequest& request)
 {
     return impl_->enqueue([this, request]
-                          {if(impl_->suspensionRequested()){impl_->event({aprs::MessageStateChanged{request.request,0,aprs::MessageState::Failed,Error::Busy}});return;}const auto result=impl_->service.requestMessage(request);if(result.admission==Admission::Rejected)impl_->event({aprs::MessageStateChanged{request.request,0,aprs::MessageState::Failed,result.error}}); },
-                          true);
+                          {
+                              auto& p = *impl_;
+                              aprs::LocalMessageId local = 0;
+                              const auto result = !p.initialized ? SubmitResult{Admission::Rejected, Error::StorageUnavailable}
+                                                : p.suspensionRequested() ? SubmitResult{Admission::Rejected, Error::Busy}
+                                                                          : p.service.submitMessage(request, local);
+                              p.message_result = {request.request, local, local ? aprs::MessageState::Queued : aprs::MessageState::Failed, result.error};
+                              if (result.admission == Admission::Rejected) p.event({p.message_result}); },
+                          true, Impl::Completion::Message, request.request);
+}
+bool LinuxAprsRuntime::takeMessageResult(RequestId request, aprs::MessageStateChanged& result)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->message_results.take(request, result);
 }
 SubmitResult LinuxAprsRuntime::requestContactUpdate(RequestId request, const communication::ContactView& contact)
 {
     return impl_->enqueue([this, request, contact]
                           {const auto result=impl_->service.requestContactUpdate(request,contact);if(result.admission==Admission::Rejected)impl_->event({aprs::ContactCommitted{request,contact.address,result.error}}); });
 }
-SubmitResult LinuxAprsRuntime::requestMarkRead(RequestId request, const communication::ConversationKey& conversation)
+SubmitResult LinuxAprsRuntime::requestMarkRead(RequestId request, const communication::ConversationKey& conversation, aprs::LocalMessageId through)
 {
-    return impl_->enqueue([this, request, conversation]
-                          { impl_->service.requestMarkRead(request, conversation); });
+    return impl_->enqueue([this, request, conversation, through]
+                          {
+                              auto& p = *impl_;
+                              const auto error = p.initialized ? p.service.requestMarkRead(request, conversation, through).error
+                                                               : Error::StorageUnavailable;
+                              p.read_result = {request, error}; },
+                          false, Impl::Completion::Read, request);
+}
+bool LinuxAprsRuntime::takeReadResult(RequestId request, Error& error)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Impl::ReadResult result;
+    if (!impl_->read_results.take(request, result)) return false;
+    error = result.error;
+    return true;
 }
 SubmitResult LinuxAprsRuntime::cancelMessage(RequestId request, aprs::LocalMessageId local)
 {
@@ -637,7 +801,11 @@ SubmitResult LinuxAprsRuntime::cancelMessage(RequestId request, aprs::LocalMessa
 SubmitResult LinuxAprsRuntime::requestBeacon(RequestId request)
 {
     return impl_->enqueue([this, request]
-                          {if(impl_->suspensionRequested()){impl_->event({aprs::MessageStateChanged{request,0,aprs::MessageState::Failed,Error::Busy}});return;}const auto result=impl_->service.requestBeacon(request);if(result.admission==Admission::Rejected)impl_->event({aprs::MessageStateChanged{request,0,aprs::MessageState::Failed,result.error}}); },
+                          {
+                              const auto result = impl_->suspensionRequested() ? SubmitResult{Admission::Rejected, Error::Busy}
+                                                                               : impl_->service.requestBeacon(request);
+                              if (result.admission == Admission::Rejected)
+                                  impl_->event({aprs::MessageStateChanged{request, 0, aprs::MessageState::Failed, result.error}}, true); },
                           true);
 }
 Error LinuxAprsRuntime::messages(const communication::ConversationKey& conversation, aprs::PageRequest page, aprs::MessageView* out, std::size_t capacity, aprs::PageResult& result) const
@@ -661,6 +829,21 @@ Error LinuxAprsRuntime::contacts(aprs::PageRequest page, communication::ContactV
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return copyPage(impl_->contacts, page, out, capacity, result, impl_->model_revision);
 }
+Error LinuxAprsRuntime::findContact(const communication::AprsStationId& station, communication::ContactView& out) const
+{
+    out = {};
+    if (!station.callsign.size || station.callsign.size > station.callsign.bytes.size() || station.ssid > 15)
+        return Error::InvalidInput;
+    const communication::Address address{communication::Protocol::Aprs, station};
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    for (const auto& row : impl_->contacts)
+        if (sameAddress(address, row.address))
+        {
+            out = row;
+            break;
+        }
+    return Error::None;
+}
 Error LinuxAprsRuntime::conversations(aprs::PageRequest page, aprs::ConversationView* out, std::size_t capacity, aprs::PageResult& result) const
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
@@ -677,6 +860,7 @@ bool LinuxAprsRuntime::pollEvent(aprs::Event& out)
     std::lock_guard<std::mutex> lock(p.mutex);
     if (!p.event_count) return false;
     out = p.events[p.event_head];
+    p.progress_slots.reset(p.event_head);
     p.event_head = (p.event_head + 1) % p.events.size();
     --p.event_count;
     return true;

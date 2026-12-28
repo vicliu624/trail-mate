@@ -13,6 +13,9 @@ def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     paths = ['tests/user_identity_policy/test_packets.cpp',
              'modules/core_chat/src/runtime/self_identity_policy.cpp',
+             'modules/core_sys/src/sys/clock.cpp',
+             'platform/linux/common/src/platform/linux/runtime_paths.cpp',
+             'platform/linux/common/src/platform/ui/settings_store.cpp',
              'platform/linux/common/src/chat/linux_reticulum_announce.cpp',
              'platform/linux/common/src/mesh/linux_reticulum_identity.cpp',
              'platform/linux/common/src/platform/linux/identity_owner_lease.cpp',

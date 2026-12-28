@@ -100,6 +100,11 @@ int main()
     assert(reopened.loadMemberLocation(cm0.node_id, location));
     assert(reopened.loadMemberLocation(zero.node_id, location));
     assert(!reopened.loadMemberLocation(0x12345678, location));
+    auto removed = snapshot;
+    removed.members.pop_back();
+    roster.save(removed);
+    assert(!reopened.loadMemberLocation(zero.node_id, location));
+    assert(reopened.latestTeamPoints(points, 4) == 1);
     std::ifstream old_file(old_ring, std::ios::binary);
     const std::string retained((std::istreambuf_iterator<char>(old_file)), std::istreambuf_iterator<char>());
     assert(retained == old_data);
@@ -109,6 +114,9 @@ int main()
     another.team_id[0] ^= 0x80;
     roster.save(another);
     assert(reopened.latestTeamPoints(points, 4) == 0);
+    assert(team::ui::team_ui_posring_append(another.team_id, cm0.node_id, 0, 0, 0, 0, 1700000000));
+    clock_ms += 1001;
+    assert(reopened.loadMemberLocation(cm0.node_id, location) && !location.lat_e7 && !location.lon_e7);
     roster.clear();
     assert(!reopened.loadMemberLocation(cm0.node_id, location));
     std::puts("Production Arduino SD positions reach the shared map and member lookup; hardware RF acceptance remains separate.");

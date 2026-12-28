@@ -1,6 +1,22 @@
 #include "lvgl.h"
 #include "ui/widgets/foreground_operation_overlay.h"
 #include <cassert>
+#include <cstdio>
+#include <cstring>
+
+namespace ui::i18n
+{
+const char* tr(const char* text)
+{
+    if (!std::strcmp(text, "Pinging")) return "正在探测";
+    if (!std::strcmp(text, "Waiting for response")) return "等待响应";
+    if (!std::strcmp(text, "Reachable")) return "可达";
+    if (!std::strcmp(text, "Latency: %lu ms | Hops: %u")) return "延迟 %lu 毫秒，%u 跳";
+    if (!std::strcmp(text, "Timeout after %lu s")) return "%lu 秒未响应";
+    if (!std::strcmp(text, "Radio offline")) return "电台离线";
+    return text;
+}
+} // namespace ui::i18n
 
 static bool fail;
 static int allocations;
@@ -28,9 +44,11 @@ uint32_t millis_now() { return lv_tick_get(); }
 namespace ui::widgets::foreground_operation
 {
 Snapshot current;
-Snapshot make_snapshot(Slot slot, Policy, Priority, const char*, const char*, int progress, const char*, uint32_t generation)
+Snapshot make_snapshot(Slot slot, Policy, Priority, const char* title, const char* detail, int progress, const char*, uint32_t generation)
 {
     Snapshot result{};
+    std::snprintf(result.title, sizeof(result.title), "%s", title ? title : "");
+    std::snprintf(result.detail, sizeof(result.detail), "%s", detail ? detail : "");
     result.slot = slot;
     result.active = true;
     result.progress_percent = progress;
@@ -50,6 +68,19 @@ int main()
     using ui::widgets::foreground_operation::current;
     lv_init();
     uint8_t a[chat::kReticulumPeerHashSize] = {1}, b[chat::kReticulumPeerHashSize] = {2};
+    show_loading(a, nullptr);
+    assert(!std::strcmp(current.title, "正在探测") && !std::strcmp(current.detail, "等待响应"));
+    show_loading(a, "Pinging"); // A caller-supplied name is never translated.
+    assert(!std::strcmp(current.detail, "Pinging"));
+    show_delivered(a, UINT32_MAX, UINT8_MAX);
+    assert(!std::strcmp(current.title, "可达") && !std::strcmp(current.detail, "延迟 4294967295 毫秒，255 跳"));
+    show_loading(a, "peer");
+    show_timeout(a, UINT32_MAX);
+    assert(!std::strcmp(current.detail, "4294968 秒未响应"));
+    show_loading(a, "peer");
+    show_send_failure("Radio offline");
+    assert(!std::strcmp(current.detail, "电台离线"));
+    dismiss();
     auto advance = [](uint32_t ms)
     { lv_tick_inc(ms); lv_timer_handler(); };
     for (int i = 0; i < 100; ++i)

@@ -125,6 +125,10 @@ with tempfile.TemporaryDirectory(prefix='tm-aprs-bus-') as private:
             if args.restart_after_rx and [event['event'] for event in events if event['event'].startswith('owner_')] != ['owner_released', 'owner_restored']:
                 raise RuntimeError('Expected service ownership loss and restoration')
             expected_rx = 6 if args.suspend else 4 if args.restart_after_rx or args.pending_tx else 2
+            if args.pending_tx and ('PENDING_TX reconnect_off_on_same_session=1' not in result.stdout or
+                sum(event['event'] == 'Connect' for event in events) != 2 or
+                sum(event['event'] == 'Disconnect' for event in events) != 2):
+                raise RuntimeError('Changing auto reconnect interrupted the held write or restarted the existing link')
             if args.pending_tx and ('PENDING_TX outcome_unknown=1 retained_after_resume=1 rx=4' not in result.stdout or
                 sum(event['event'] == 'tx_write_held' for event in events) != 1):
                 raise RuntimeError('Pending write was not held or OutcomeUnknown did not survive resume')
@@ -167,6 +171,7 @@ with tempfile.TemporaryDirectory(prefix='tm-aprs-bus-') as private:
                 'failed_connect_recovery': args.fail_first_connect,
                 'already_disconnected_cleanup': args.disconnect_not_connected,
                 'simulated_tx_commands': int(args.pending_tx),
+                'reconnect_off_on_same_session': args.pending_tx,
                 'late_local_receipts_ignored': args.pending_tx,
                 'rf_tx_commands': 0, 'real_bluetooth_controller_used': False}
             (args.output / 'receipt.json').write_text(json.dumps(receipt, indent=2))

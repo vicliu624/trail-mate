@@ -30,7 +30,7 @@ class ChatMessageLedger final
         const ChatMessage& message,
         bool model_enabled,
         SendFailureKind failure = SendFailureKind::Unknown);
-    LedgerPersistence recordIncoming(const ChatMessage& message);
+    IncomingWriteResult recordIncoming(const ChatMessage& message, bool recently_seen);
     bool applyOutboundStatus(MessageId msg_id,
                              MessageStatus status,
                              bool model_enabled,

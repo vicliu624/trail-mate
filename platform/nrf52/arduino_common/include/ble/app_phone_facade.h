@@ -48,10 +48,9 @@ class AppPhoneFacade final : public phone::IPhoneAppFacade,
                               char* out_short,
                               std::size_t short_len) const override;
     chat::NodeId getSelfNodeId() const override;
-    bool sendPhoneText(chat::ChannelId channel,
+    bool sendPhoneText(const phone::PhoneTextTarget& target,
                        const std::string& text,
                        chat::MessageId forced_msg_id,
-                       chat::NodeId peer,
                        chat::MessageId& out_msg_id) override;
     bool sendPhoneAppData(chat::ChannelId channel,
                           uint32_t portnum,

@@ -7,6 +7,9 @@
 #include "ui/widgets/ime/ime_widget.h"
 #include "ui/widgets/text_candidate_picker.h"
 #include "ui/widgets/top_bar_power_presenter.h"
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+#include "zero_controls.h"
+#endif
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
@@ -64,6 +67,11 @@ struct UiController
 {
     lv_obj_t* parent_ = lv_screen_active();
     chat::ConversationId current_conv_{};
+    struct Selection
+    {
+        ui::chat::ConversationId selected;
+        ui::chat::ConversationId selectedConversation() const { return selected; }
+    } chat_model_;
     std::unique_ptr<ChatComposeScreen> compose_;
     std::unique_ptr<ui::widgets::ImeWidget> compose_ime_;
     unsigned actions = 0, backs = 0;
@@ -89,6 +97,9 @@ int main()
                             { lv_display_flush_ready(d); });
     auto* group = lv_group_create();
     lv_group_set_default(group);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    checkZeroControls<fixture::UiController>(display, group);
+#else
     const auto tick = []
     { lv_tick_inc(25); lv_timer_handler(); };
     using namespace ui::widgets::text_candidates;
@@ -286,6 +297,7 @@ int main()
         tick();
         assert(!lv_group_get_obj_count(group));
     }
+#endif
     ui::page_profile::set_active_profile(nullptr);
     lv_group_delete(group);
     lv_display_delete(display);

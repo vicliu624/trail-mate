@@ -1,5 +1,6 @@
 #include "chat/linux_sqlite_chat_store.h"
 #include "chat/domain/conversation_name.h"
+#include "chat/infra/mesh_protocol_traits.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -17,6 +18,18 @@ namespace trailmate::linux_app
 {
 namespace
 {
+// SQL must exclude foreign rows before grouping, paging or choosing a row
+// by message ID. Validate full-width values before narrowing to wire bytes.
+void recognizedChatScope(sqlite3_context* result, int, sqlite3_value** args)
+{
+    const auto protocol = sqlite3_value_int64(args[0]);
+    const auto channel = sqlite3_value_int64(args[1]);
+    sqlite3_result_int(result, sqlite3_value_type(args[0]) == SQLITE_INTEGER &&
+                                   sqlite3_value_type(args[1]) == SQLITE_INTEGER &&
+                                   protocol >= 0 && protocol <= UINT8_MAX && channel >= 0 && channel <= UINT8_MAX &&
+                                   ::chat::infra::validMeshChannel(static_cast<::chat::MeshProtocol>(protocol),
+                                                                   static_cast<::chat::ChannelId>(channel)));
+}
 
 sqlite3* openDatabase()
 {
@@ -43,6 +56,12 @@ sqlite3* openDatabase()
         return nullptr;
     }
 
+    if (sqlite3_create_function_v2(db, "tm_chat_scope", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC,
+                                   nullptr, recognizedChatScope, nullptr, nullptr, nullptr) != SQLITE_OK)
+    {
+        sqlite3_close(db);
+        return nullptr;
+    }
     sqlite3_busy_timeout(db, 5000);
     return db;
 }
@@ -177,12 +196,12 @@ bool ensureUnreadSchema(sqlite3* db)
                 "JOIN ("
                 "SELECT protocol, channel, peer, reticulum_destination_hash "
                 "FROM chat_messages "
-                "WHERE protocol=4 AND reticulum_identity_valid != 0 AND "
+                "WHERE protocol IN (3,4) AND reticulum_identity_valid != 0 AND "
                 "reticulum_destination_hash IS NOT NULL "
                 "GROUP BY protocol, channel, peer, reticulum_destination_hash"
                 ") m ON m.protocol=u.protocol AND m.channel=u.channel "
                 "AND m.peer=u.peer "
-                "WHERE u.protocol=4 AND u.unread != 0 "
+                "WHERE u.protocol IN (3,4) AND u.unread != 0 "
                 "GROUP BY u.protocol, u.channel, "
                 "lower(hex(m.reticulum_destination_hash));") &&
         execSql(db, "DROP TABLE chat_unread_legacy;");
@@ -194,12 +213,12 @@ bool dedupeReticulumIncomingMessages(sqlite3* db)
 {
     return execSql(db,
                    "DELETE FROM chat_messages "
-                   "WHERE status=0 AND msg_id != 0 AND "
+                   "WHERE protocol IN (3,4) AND tm_chat_scope(protocol,channel) AND status=0 AND msg_id != 0 AND "
                    "reticulum_identity_valid != 0 AND "
                    "reticulum_destination_hash IS NOT NULL AND "
                    "sequence NOT IN ("
                    "SELECT MIN(sequence) FROM chat_messages "
-                   "WHERE status=0 AND msg_id != 0 AND "
+                   "WHERE protocol IN (3,4) AND tm_chat_scope(protocol,channel) AND status=0 AND msg_id != 0 AND "
                    "reticulum_identity_valid != 0 AND "
                    "reticulum_destination_hash IS NOT NULL "
                    "GROUP BY protocol, channel, reticulum_destination_hash, "
@@ -247,14 +266,14 @@ bool ensureSchema(sqlite3* db)
                    "chat_messages_unique_incoming "
                    "ON chat_messages(protocol, channel, peer, from_node, "
                    "msg_id) "
-                   "WHERE status=0 AND msg_id != 0;") &&
+                   "WHERE protocol IN (1,2,3,4) AND status=0 AND msg_id != 0;") &&
            (tableHasColumn(db, "chat_messages", "reticulum_lxmf_hash") || dedupeReticulumIncomingMessages(db)) &&
            execSql(db,
                    "CREATE UNIQUE INDEX IF NOT EXISTS "
                    "chat_messages_unique_reticulum_incoming "
                    "ON chat_messages(protocol, channel, reticulum_destination_hash, "
                    "msg_id) "
-                   "WHERE status=0 AND msg_id != 0 AND "
+                   "WHERE protocol IN (3,4) AND status=0 AND msg_id != 0 AND "
                    "reticulum_identity_valid != 0 AND "
                    "reticulum_destination_hash IS NOT NULL;") &&
            execSql(db,
@@ -288,10 +307,10 @@ bool ensureDeliverySchema(sqlite3* db)
         execSql(db, "DROP INDEX IF EXISTS chat_messages_unique_reticulum_incoming;") &&
         execSql(db, "CREATE UNIQUE INDEX chat_messages_unique_incoming "
                     "ON chat_messages(protocol,channel,peer,from_node,msg_id) "
-                    "WHERE status=0 AND msg_id!=0 AND reticulum_lxmf_hash IS NULL;") &&
+                    "WHERE protocol IN (1,2,3,4) AND status=0 AND msg_id!=0 AND reticulum_lxmf_hash IS NULL;") &&
         execSql(db, "CREATE UNIQUE INDEX chat_messages_unique_reticulum_incoming "
                     "ON chat_messages(protocol,channel,reticulum_destination_hash,msg_id) "
-                    "WHERE status=0 AND msg_id!=0 AND reticulum_identity_valid!=0 "
+                    "WHERE protocol IN (3,4) AND status=0 AND msg_id!=0 AND reticulum_identity_valid!=0 "
                     "AND reticulum_destination_hash IS NOT NULL AND reticulum_lxmf_hash IS NULL;") &&
         execSql(db, "CREATE UNIQUE INDEX IF NOT EXISTS chat_messages_lxmf_incoming "
                     "ON chat_messages(reticulum_lxmf_hash) WHERE protocol=4 AND status=0 AND reticulum_lxmf_hash IS NOT NULL;") &&
@@ -344,7 +363,7 @@ struct DatabaseHandle
 
 int protocolValue(::chat::MeshProtocol protocol)
 {
-    return static_cast<int>(protocol);
+    return static_cast<int>(::chat::infra::canonicalMeshProtocol(protocol));
 }
 
 int channelValue(::chat::ChannelId channel)
@@ -359,29 +378,12 @@ int statusValue(::chat::MessageStatus status)
 
 ::chat::MeshProtocol protocolFromInt(int value)
 {
-    switch (value)
-    {
-    case static_cast<int>(::chat::MeshProtocol::MeshCore):
-        return ::chat::MeshProtocol::MeshCore;
-    case static_cast<int>(::chat::MeshProtocol::RNode):
-    case static_cast<int>(::chat::MeshProtocol::Reticulum):
-        return ::chat::MeshProtocol::Reticulum;
-    case static_cast<int>(::chat::MeshProtocol::Meshtastic):
-    default:
-        return ::chat::MeshProtocol::Meshtastic;
-    }
+    return ::chat::infra::canonicalMeshProtocol(static_cast<::chat::MeshProtocol>(value));
 }
 
 ::chat::ChannelId channelFromInt(int value)
 {
-    switch (value)
-    {
-    case static_cast<int>(::chat::ChannelId::SECONDARY):
-        return ::chat::ChannelId::SECONDARY;
-    case static_cast<int>(::chat::ChannelId::PRIMARY):
-    default:
-        return ::chat::ChannelId::PRIMARY;
-    }
+    return static_cast<::chat::ChannelId>(value);
 }
 
 ::chat::MessageStatus statusFromInt(int value)
@@ -419,7 +421,7 @@ bool bindConversation(sqlite3_stmt* stmt,
 
 bool hasReticulumConversationKey(const ::chat::ConversationId& conv)
 {
-    return conv.protocol == ::chat::MeshProtocol::Reticulum &&
+    return ::chat::infra::canonicalMeshProtocol(conv.protocol) == ::chat::MeshProtocol::Reticulum &&
            ::chat::hasReticulumDestinationIdentity(conv.reticulum_identity);
 }
 
@@ -663,17 +665,40 @@ bool LinuxSqliteChatStore::hasReticulumLxmfMessageHash(const uint8_t* hash) cons
 
 bool LinuxSqliteChatStore::appendDurably(const ::chat::ChatMessage& msg)
 {
+    const auto result = appendRecord(msg);
+    return result == ::chat::IncomingWriteResult::Inserted || result == ::chat::IncomingWriteResult::AlreadyStored;
+}
+
+::chat::IncomingWriteResult LinuxSqliteChatStore::recordIncoming(const ::chat::ChatMessage& msg, bool recently_seen)
+{
+    if (msg.status != ::chat::MessageStatus::Incoming) return ::chat::IncomingWriteResult::Conflict;
+    // A short mesh ID is only a hint. Confirm the complete row even for a
+    // memory-window hit. LXMF already has a durable full-hash replay check.
+    if (recently_seen && ::chat::hasReticulumLxmfMessageHash(msg)) return ::chat::IncomingWriteResult::AlreadyStored;
+    return appendRecord(msg);
+}
+
+::chat::IncomingWriteResult LinuxSqliteChatStore::appendRecord(const ::chat::ChatMessage& msg)
+{
+    using Result = ::chat::IncomingWriteResult;
+    if (msg.protocol == ::chat::MeshProtocol::RNode)
+    {
+        auto current = msg;
+        current.protocol = ::chat::MeshProtocol::Reticulum;
+        return appendRecord(current);
+    }
+    if (!::chat::infra::validMeshChannel(msg.protocol, msg.channel)) return Result::Conflict;
     const bool hashed = ::chat::hasReticulumLxmfMessageHash(msg);
-    if (msg.has_reticulum_lxmf_hash && (!hashed || !::chat::hasReticulumDestinationIdentity(msg.reticulum_identity))) return false;
+    if (msg.has_reticulum_lxmf_hash && (!hashed || !::chat::hasReticulumDestinationIdentity(msg.reticulum_identity))) return Result::Conflict;
     std::lock_guard<std::mutex> lock(mutex_);
     DatabaseHandle handle;
-    if (!handle || !execSql(handle.db, "BEGIN IMMEDIATE;")) return false;
+    if (!handle || !execSql(handle.db, "BEGIN IMMEDIATE;")) return Result::Deferred;
     const bool incoming = msg.status == ::chat::MessageStatus::Incoming;
     if (hashed && incoming && receivedHash(handle.db, msg.reticulum_lxmf_hash))
     {
         const bool durable = execSql(handle.db, "COMMIT;");
         if (!durable) (void)execSql(handle.db, "ROLLBACK;");
-        return durable;
+        return durable ? Result::AlreadyStored : Result::Deferred;
     }
     sqlite3_stmt* stmt = nullptr;
     constexpr const char* kSql =
@@ -704,22 +729,30 @@ bool LinuxSqliteChatStore::appendDurably(const ::chat::ChatMessage& msg)
              sqlite3_bind_int(stmt, 2, channelValue(msg.channel)) == SQLITE_OK &&
              sqlite3_bind_int64(stmt, 3, msg.from) == SQLITE_OK &&
              sqlite3_bind_int64(stmt, 4, msg.msg_id) == SQLITE_OK &&
-             sqlite3_bind_text(stmt, 5, msg.text.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+             sqlite3_bind_text(stmt, 5, msg.text.c_str(), static_cast<int>(msg.text.size()), SQLITE_TRANSIENT) == SQLITE_OK &&
              sqlite3_bind_int(stmt, 6, statusValue(msg.status)) == SQLITE_OK &&
              sqlite3_bind_int(stmt, 7, destination_key ? 1 : 0) == SQLITE_OK &&
              sqlite3_bind_blob(stmt, 8, msg.reticulum_identity.destination_hash, 16, SQLITE_TRANSIENT) == SQLITE_OK &&
              sqlite3_bind_int64(stmt, 9, msg.peer) == SQLITE_OK &&
-             (hashed ? sqlite3_bind_blob(stmt, 10, msg.reticulum_lxmf_hash, 32, SQLITE_TRANSIENT) : sqlite3_bind_null(stmt, 10)) == SQLITE_OK &&
-             sqlite3_step(stmt) == SQLITE_ROW;
+             (hashed ? sqlite3_bind_blob(stmt, 10, msg.reticulum_lxmf_hash, 32, SQLITE_TRANSIENT) : sqlite3_bind_null(stmt, 10)) == SQLITE_OK;
+        const int existing = ok ? sqlite3_step(stmt) : SQLITE_ERROR;
         sqlite3_finalize(stmt);
         stmt = nullptr;
+        if (existing == SQLITE_DONE)
+        {
+            (void)execSql(handle.db, "ROLLBACK;");
+            return Result::Conflict;
+        }
+        ok = existing == SQLITE_ROW;
     }
     if (ok && inserted && incoming)
     {
         const auto conv = ::chat::conversationIdForMessage(msg);
         constexpr const char* kUnread =
             "INSERT INTO chat_unread(protocol,channel,peer,reticulum_destination_key,unread) "
-            "VALUES(?1,?2,?3,?4,1) ON CONFLICT(protocol,channel,peer,reticulum_destination_key) "
+            "VALUES(?1,?2,?3,?4,1+COALESCE((SELECT unread FROM chat_unread WHERE ?1=4 AND protocol=3 "
+            "AND channel=?2 AND peer=?3 AND reticulum_destination_key=?4),0)) "
+            "ON CONFLICT(protocol,channel,peer,reticulum_destination_key) "
             "DO UPDATE SET unread=chat_unread.unread+1;";
         ok = sqlite3_prepare_v2(handle.db, kUnread, -1, &stmt, nullptr) == SQLITE_OK &&
              bindUnreadConversation(stmt, 1, conv) && sqlite3_step(stmt) == SQLITE_DONE;
@@ -734,9 +767,9 @@ bool LinuxSqliteChatStore::appendDurably(const ::chat::ChatMessage& msg)
              sqlite3_bind_int64(stmt, 2, msg.timestamp) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_DONE;
         sqlite3_finalize(stmt);
     }
-    if (ok && execSql(handle.db, "COMMIT;")) return true;
+    if (ok && execSql(handle.db, "COMMIT;")) return inserted ? Result::Inserted : Result::AlreadyStored;
     (void)execSql(handle.db, "ROLLBACK;");
-    return false;
+    return Result::Deferred;
 }
 
 std::vector<::chat::ChatMessage> LinuxSqliteChatStore::loadRecent(
@@ -756,7 +789,7 @@ std::vector<::chat::ChatMessage> LinuxSqliteChatStore::loadPageFromLatest(
     {
         *total = 0;
     }
-    if (limit == 0U)
+    if (limit == 0U || !::chat::infra::validMeshChannel(conv.protocol, conv.channel))
     {
         return {};
     }
@@ -771,26 +804,28 @@ std::vector<::chat::ChatMessage> LinuxSqliteChatStore::loadPageFromLatest(
     sqlite3_stmt* stmt = nullptr;
     constexpr const char* kLegacyCountSql =
         "SELECT COUNT(*) FROM chat_messages "
-        "WHERE protocol=?1 AND channel=?2 AND peer=?3;";
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND peer=?3 "
+        "AND (?1!=4 OR reticulum_identity_valid=0 OR reticulum_destination_hash IS NULL);";
     constexpr const char* kReticulumCountSql =
         "SELECT COUNT(*) FROM chat_messages "
-        "WHERE protocol=?1 AND channel=?2 AND "
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND "
         "reticulum_identity_valid != 0 AND reticulum_destination_hash=?3;";
     constexpr const char* kLegacySql =
         "SELECT protocol, channel, peer, from_node, msg_id, timestamp, text, "
         "team_location_icon, has_geo, geo_lat_e7, geo_lon_e7, status, "
         "reticulum_identity_valid, reticulum_destination_hash, "
-        "reticulum_identity_hash, reticulum_lxmf_hash, source_unverified, rx_origin "
+        "reticulum_identity_hash, reticulum_lxmf_hash, source_unverified, rx_origin, sequence "
         "FROM chat_messages "
-        "WHERE protocol=?1 AND channel=?2 AND peer=?3 "
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND peer=?3 "
+        "AND (?1!=4 OR reticulum_identity_valid=0 OR reticulum_destination_hash IS NULL) "
         "ORDER BY sequence DESC LIMIT ?4 OFFSET ?5;";
     constexpr const char* kReticulumSql =
         "SELECT protocol, channel, peer, from_node, msg_id, timestamp, text, "
         "team_location_icon, has_geo, geo_lat_e7, geo_lon_e7, status, "
         "reticulum_identity_valid, reticulum_destination_hash, "
-        "reticulum_identity_hash, reticulum_lxmf_hash, source_unverified, rx_origin "
+        "reticulum_identity_hash, reticulum_lxmf_hash, source_unverified, rx_origin, sequence "
         "FROM chat_messages "
-        "WHERE protocol=?1 AND channel=?2 AND "
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND "
         "reticulum_identity_valid != 0 AND reticulum_destination_hash=?3 "
         "ORDER BY sequence DESC LIMIT ?4 OFFSET ?5;";
     const bool use_reticulum_key = hasReticulumConversationKey(conv);
@@ -868,6 +903,7 @@ std::vector<::chat::ChatMessage> LinuxSqliteChatStore::loadPageFromLatest(
         while (sqlite3_step(stmt) == SQLITE_ROW)
         {
             result.push_back(readMessage(stmt, 0));
+            result.back().store_sequence = static_cast<uint64_t>(sqlite3_column_int64(stmt, 18));
         }
     }
     sqlite3_finalize(stmt);
@@ -896,11 +932,11 @@ std::vector<::chat::ConversationMeta> LinuxSqliteChatStore::loadConversationPage
         sqlite3_stmt* count_stmt = nullptr;
         constexpr const char* kCountSql =
             "SELECT COUNT(*) FROM ("
-            "SELECT 1 FROM chat_messages "
-            "GROUP BY protocol, channel, "
-            "CASE WHEN protocol=4 AND reticulum_identity_valid != 0 AND "
+            "SELECT 1 FROM chat_messages WHERE tm_chat_scope(protocol,channel) "
+            "GROUP BY CASE WHEN protocol=3 THEN 4 ELSE protocol END, channel, "
+            "CASE WHEN protocol IN (3,4) AND reticulum_identity_valid != 0 AND "
             "reticulum_destination_hash IS NOT NULL THEN 0 ELSE peer END, "
-            "CASE WHEN protocol=4 AND reticulum_identity_valid != 0 AND "
+            "CASE WHEN protocol IN (3,4) AND reticulum_identity_valid != 0 AND "
             "reticulum_destination_hash IS NOT NULL "
             "THEN hex(reticulum_destination_hash) ELSE '' END"
             ");";
@@ -920,15 +956,15 @@ std::vector<::chat::ConversationMeta> LinuxSqliteChatStore::loadConversationPage
 
     std::string sql =
         "WITH keyed AS ("
-        "SELECT sequence, protocol, channel, peer, "
-        "CASE WHEN protocol=4 AND reticulum_identity_valid != 0 AND "
+        "SELECT sequence, CASE WHEN protocol=3 THEN 4 ELSE protocol END AS protocol, channel, peer, "
+        "CASE WHEN protocol IN (3,4) AND reticulum_identity_valid != 0 AND "
         "reticulum_destination_hash IS NOT NULL THEN 0 ELSE peer END "
         "AS group_peer, "
-        "CASE WHEN protocol=4 AND reticulum_identity_valid != 0 AND "
+        "CASE WHEN protocol IN (3,4) AND reticulum_identity_valid != 0 AND "
         "reticulum_destination_hash IS NOT NULL "
         "THEN hex(reticulum_destination_hash) ELSE '' END "
         "AS reticulum_destination_key "
-        "FROM chat_messages"
+        "FROM chat_messages WHERE tm_chat_scope(protocol,channel)"
         "), "
         "latest AS ("
         "SELECT protocol, channel, group_peer, reticulum_destination_key, "
@@ -937,7 +973,7 @@ std::vector<::chat::ConversationMeta> LinuxSqliteChatStore::loadConversationPage
         "GROUP BY protocol, channel, group_peer, reticulum_destination_key"
         ") "
         "SELECT m.protocol, m.channel, m.peer, m.text, m.timestamp, "
-        "COALESCE(u.unread, 0), m.sequence, "
+        "COALESCE(u.unread, legacy.unread, 0), m.sequence, "
         "m.reticulum_identity_valid, m.reticulum_destination_hash, "
         "m.reticulum_identity_hash "
         "FROM latest l "
@@ -945,6 +981,9 @@ std::vector<::chat::ConversationMeta> LinuxSqliteChatStore::loadConversationPage
         "LEFT JOIN chat_unread u ON u.protocol=l.protocol "
         "AND u.channel=l.channel AND u.peer=l.group_peer "
         "AND u.reticulum_destination_key=lower(l.reticulum_destination_key) "
+        "LEFT JOIN chat_unread legacy ON l.protocol=4 AND legacy.protocol=3 "
+        "AND legacy.channel=l.channel AND legacy.peer=l.group_peer "
+        "AND legacy.reticulum_destination_key=lower(l.reticulum_destination_key) "
         "ORDER BY m.timestamp DESC, m.sequence DESC";
     if (limit != 0U)
     {
@@ -1010,38 +1049,67 @@ std::vector<::chat::ConversationMeta> LinuxSqliteChatStore::loadConversationPage
     return list;
 }
 
-bool LinuxSqliteChatStore::setUnread(const ::chat::ConversationId& conv,
-                                     int unread)
+bool LinuxSqliteChatStore::markReadThrough(const ::chat::ConversationId& conv,
+                                           uint64_t sequence, int& remaining)
 {
+    if (!sequence || sequence > INT64_MAX ||
+        !::chat::infra::validMeshChannel(conv.protocol, conv.channel)) return false;
+
     std::lock_guard<std::mutex> lock(mutex_);
     DatabaseHandle handle;
-    if (!handle)
-    {
-        return false;
-    }
+    if (!handle || !execSql(handle.db, "BEGIN IMMEDIATE;")) return false;
 
+    // The scope and row must both match. Count only incoming records after
+    // the displayed one. BEGIN IMMEDIATE also protects against other handles.
+    constexpr const char* kWindow =
+        "SELECT min(sequence), count(*)-1, COALESCE(("
+        "SELECT unread FROM chat_unread WHERE (protocol=?1 OR (?1=4 AND protocol=3)) "
+        "AND channel=?2 AND peer=?3 AND reticulum_destination_key=?4 ORDER BY protocol DESC LIMIT 1),0) "
+        "FROM chat_messages WHERE sequence>=?5 AND status=?6 AND channel=?2 "
+        "AND (protocol=?1 OR (?1=4 AND protocol=3)) AND ("
+        "(?4='' AND peer=?3 AND (?1!=4 OR reticulum_identity_valid=0 OR reticulum_destination_hash IS NULL)) "
+        "OR (?4!='' AND reticulum_identity_valid!=0 AND lower(hex(reticulum_destination_hash))=?4));";
+    const auto cutoff = static_cast<sqlite3_int64>(sequence);
     sqlite3_stmt* stmt = nullptr;
-    constexpr const char* kSql =
-        "INSERT INTO chat_unread("
-        "protocol, channel, peer, reticulum_destination_key, unread) "
-        "VALUES(?1, ?2, ?3, ?4, ?5) "
-        "ON CONFLICT(protocol, channel, peer, reticulum_destination_key) "
-        "DO UPDATE SET "
-        "unread=excluded.unread;";
-    bool ok = false;
-    if (sqlite3_prepare_v2(handle.db, kSql, -1, &stmt, nullptr) == SQLITE_OK)
+    bool ok = sqlite3_prepare_v2(handle.db, kWindow, -1, &stmt, nullptr) == SQLITE_OK &&
+              bindUnreadConversation(stmt, 1, conv) &&
+              sqlite3_bind_int64(stmt, 5, cutoff) == SQLITE_OK &&
+              sqlite3_bind_int(stmt, 6, statusValue(::chat::MessageStatus::Incoming)) == SQLITE_OK &&
+              sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int64(stmt, 0) == cutoff;
+    int count = 0;
+    int before = 0;
+    if (ok)
     {
-        ok = bindUnreadConversation(stmt, 1, conv) &&
-             sqlite3_bind_int(stmt, 5, std::max(0, unread)) == SQLITE_OK &&
-             sqlite3_step(stmt) == SQLITE_DONE;
+        before = sqlite3_column_int(stmt, 2);
+        count = std::min(before, sqlite3_column_int(stmt, 1));
+        ok = count >= 0;
     }
     sqlite3_finalize(stmt);
-    return ok;
+    if (ok && count != before)
+    {
+        constexpr const char* kCommit =
+            "INSERT INTO chat_unread(protocol,channel,peer,reticulum_destination_key,unread) "
+            "VALUES(?1,?2,?3,?4,?5) ON CONFLICT(protocol,channel,peer,reticulum_destination_key) "
+            "DO UPDATE SET unread=excluded.unread;";
+        stmt = nullptr;
+        ok = sqlite3_prepare_v2(handle.db, kCommit, -1, &stmt, nullptr) == SQLITE_OK &&
+             bindUnreadConversation(stmt, 1, conv) && sqlite3_bind_int(stmt, 5, count) == SQLITE_OK &&
+             sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(handle.db) == 1;
+        sqlite3_finalize(stmt);
+    }
+    if (!ok || !execSql(handle.db, "COMMIT;"))
+    {
+        (void)execSql(handle.db, "ROLLBACK;");
+        return false;
+    }
+    remaining = count;
+    return true;
 }
 
 int LinuxSqliteChatStore::getUnread(
     const ::chat::ConversationId& conv) const
 {
+    if (!::chat::infra::validMeshChannel(conv.protocol, conv.channel)) return 0;
     std::lock_guard<std::mutex> lock(mutex_);
     DatabaseHandle handle;
     if (!handle)
@@ -1052,8 +1120,8 @@ int LinuxSqliteChatStore::getUnread(
     sqlite3_stmt* stmt = nullptr;
     constexpr const char* kSql =
         "SELECT unread FROM chat_unread "
-        "WHERE protocol=?1 AND channel=?2 AND peer=?3 "
-        "AND reticulum_destination_key=?4;";
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND peer=?3 "
+        "AND reticulum_destination_key=?4 ORDER BY protocol DESC LIMIT 1;";
     int unread = 0;
     if (sqlite3_prepare_v2(handle.db, kSql, -1, &stmt, nullptr) == SQLITE_OK &&
         bindUnreadConversation(stmt, 1, conv) &&
@@ -1068,21 +1136,24 @@ int LinuxSqliteChatStore::getUnread(
 void LinuxSqliteChatStore::clearConversation(
     const ::chat::ConversationId& conv)
 {
+    (void)tryClearConversation(conv);
+}
+
+bool LinuxSqliteChatStore::tryClearConversation(const ::chat::ConversationId& conv)
+{
+    if (!::chat::infra::validMeshChannel(conv.protocol, conv.channel)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     DatabaseHandle handle;
-    if (!handle)
-    {
-        return;
-    }
-
-    (void)execSql(handle.db, "BEGIN IMMEDIATE;");
+    if (!handle || !execSql(handle.db, "BEGIN IMMEDIATE;")) return false;
+    bool ok = false;
     sqlite3_stmt* stmt = nullptr;
     constexpr const char* kDeleteLegacyMessages =
         "DELETE FROM chat_messages "
-        "WHERE protocol=?1 AND channel=?2 AND peer=?3;";
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND peer=?3 "
+        "AND (?1!=4 OR reticulum_identity_valid=0 OR reticulum_destination_hash IS NULL);";
     constexpr const char* kDeleteReticulumMessages =
         "DELETE FROM chat_messages "
-        "WHERE protocol=?1 AND channel=?2 AND "
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND "
         "reticulum_identity_valid != 0 AND reticulum_destination_hash=?3;";
     const bool use_reticulum_key = hasReticulumConversationKey(conv);
     const char* delete_messages =
@@ -1108,25 +1179,21 @@ void LinuxSqliteChatStore::clearConversation(
         {
             bound = bindConversation(stmt, 1, conv);
         }
-        (void)(bound && sqlite3_step(stmt) == SQLITE_DONE);
+        ok = bound && sqlite3_step(stmt) == SQLITE_DONE;
     }
     sqlite3_finalize(stmt);
 
     constexpr const char* kDeleteUnread =
         "DELETE FROM chat_unread "
-        "WHERE protocol=?1 AND channel=?2 AND peer=?3 "
+        "WHERE (protocol=?1 OR (?1=4 AND protocol=3)) AND channel=?2 AND peer=?3 "
         "AND reticulum_destination_key=?4;";
-    if (sqlite3_prepare_v2(handle.db,
-                           kDeleteUnread,
-                           -1,
-                           &stmt,
-                           nullptr) == SQLITE_OK)
-    {
-        (void)(bindUnreadConversation(stmt, 1, conv) &&
-               sqlite3_step(stmt) == SQLITE_DONE);
-    }
+    stmt = nullptr;
+    ok = ok && sqlite3_prepare_v2(handle.db, kDeleteUnread, -1, &stmt, nullptr) == SQLITE_OK &&
+         bindUnreadConversation(stmt, 1, conv) && sqlite3_step(stmt) == SQLITE_DONE;
     sqlite3_finalize(stmt);
-    (void)execSql(handle.db, "COMMIT;");
+    if (ok && execSql(handle.db, "COMMIT;")) return true;
+    (void)execSql(handle.db, "ROLLBACK;");
+    return false;
 }
 
 void LinuxSqliteChatStore::clearAll()
@@ -1138,12 +1205,12 @@ void LinuxSqliteChatStore::clearAll()
         return;
     }
 
-    (void)execSql(handle.db, "BEGIN IMMEDIATE;");
-    (void)execSql(handle.db, "DELETE FROM chat_messages;");
-    (void)execSql(handle.db, "DELETE FROM chat_unread;");
-    (void)execSql(handle.db,
-                  "DELETE FROM sqlite_sequence WHERE name='chat_messages';");
-    (void)execSql(handle.db, "COMMIT;");
+    if (!execSql(handle.db, "BEGIN IMMEDIATE;")) return;
+    if (!execSql(handle.db, "DELETE FROM chat_messages WHERE tm_chat_scope(protocol,channel);") ||
+        !execSql(handle.db, "DELETE FROM chat_unread WHERE tm_chat_scope(protocol,channel);") ||
+        !execSql(handle.db, "DELETE FROM sqlite_sequence WHERE name='chat_messages' AND NOT EXISTS(SELECT 1 FROM chat_messages);") ||
+        !execSql(handle.db, "COMMIT;"))
+        (void)execSql(handle.db, "ROLLBACK;");
 }
 
 bool LinuxSqliteChatStore::updateMessageStatus(
@@ -1167,7 +1234,9 @@ bool LinuxSqliteChatStore::updateMessageStatus(
         "UPDATE chat_messages SET status=?1 "
         "WHERE sequence=("
         "SELECT sequence FROM chat_messages "
-        "WHERE msg_id=?2 AND from_node=0 "
+        "WHERE msg_id=?2 AND from_node=0 AND tm_chat_scope(protocol,channel) "
+        "AND (SELECT COUNT(DISTINCT CASE WHEN protocol=3 THEN 4 ELSE protocol END) "
+        "FROM chat_messages WHERE msg_id=?2 AND from_node=0 AND tm_chat_scope(protocol,channel))=1 "
         "ORDER BY sequence DESC LIMIT 1"
         ");";
     bool ok = false;
@@ -1190,7 +1259,7 @@ bool LinuxSqliteChatStore::updateMessageStatusForProtocol(
     ::chat::MeshProtocol protocol,
     ::chat::MessageStatus status)
 {
-    if (msg_id == 0)
+    if (msg_id == 0 || !::chat::infra::protocolTraits(protocol))
     {
         return false;
     }
@@ -1207,7 +1276,7 @@ bool LinuxSqliteChatStore::updateMessageStatusForProtocol(
         "UPDATE chat_messages SET status=?1 "
         "WHERE sequence=("
         "SELECT sequence FROM chat_messages "
-        "WHERE msg_id=?2 AND protocol=?3 AND from_node=0 "
+        "WHERE msg_id=?2 AND (protocol=?3 OR (?3=4 AND protocol=3)) AND from_node=0 AND tm_chat_scope(protocol,channel) "
         "ORDER BY sequence DESC LIMIT 1"
         ");";
     bool ok = false;
@@ -1248,7 +1317,10 @@ bool LinuxSqliteChatStore::getMessage(::chat::MessageId msg_id,
         "reticulum_identity_valid, reticulum_destination_hash, "
         "reticulum_identity_hash, reticulum_lxmf_hash, source_unverified, rx_origin "
         "FROM chat_messages "
-        "WHERE msg_id=?1 ORDER BY sequence DESC LIMIT 1;";
+        "WHERE msg_id=?1 AND tm_chat_scope(protocol,channel) "
+        "AND (SELECT COUNT(DISTINCT CASE WHEN protocol=3 THEN 4 ELSE protocol END) "
+        "FROM chat_messages WHERE msg_id=?1 AND tm_chat_scope(protocol,channel))=1 "
+        "ORDER BY sequence DESC LIMIT 1;";
     bool found = false;
     if (sqlite3_prepare_v2(handle.db, kSql, -1, &stmt, nullptr) == SQLITE_OK &&
         sqlite3_bind_int64(stmt, 1, static_cast<sqlite3_int64>(msg_id)) ==
@@ -1270,7 +1342,7 @@ bool LinuxSqliteChatStore::getMessageForProtocol(
     ::chat::MeshProtocol protocol,
     ::chat::ChatMessage* out) const
 {
-    if (msg_id == 0)
+    if (msg_id == 0 || !::chat::infra::protocolTraits(protocol))
     {
         return false;
     }
@@ -1289,7 +1361,7 @@ bool LinuxSqliteChatStore::getMessageForProtocol(
         "reticulum_identity_valid, reticulum_destination_hash, "
         "reticulum_identity_hash, reticulum_lxmf_hash, source_unverified, rx_origin "
         "FROM chat_messages "
-        "WHERE msg_id=?1 AND protocol=?2 "
+        "WHERE msg_id=?1 AND (protocol=?2 OR (?2=4 AND protocol=3)) AND tm_chat_scope(protocol,channel) "
         "ORDER BY sequence DESC LIMIT 1;";
     bool found = false;
     if (sqlite3_prepare_v2(handle.db, kSql, -1, &stmt, nullptr) == SQLITE_OK &&

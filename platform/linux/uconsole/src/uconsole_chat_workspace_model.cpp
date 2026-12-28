@@ -12,13 +12,16 @@
 
 #include "app/linux_app_services.h"
 #include "chat/domain/contact_types.h"
+#include "chat/domain/conversation_name.h"
 #include "chat/infra/mesh_protocol_utils.h"
+#include "chat/infra/peer_chat_target.h"
 #include "chat/ports/i_mesh_adapter.h"
-#include "chat/runtime/mesh_adapter_protocol_effect_executor.h"
-#include "chat/runtime/meshtastic_runtime.h"
-#include "chat/runtime/protocol_runtime_factory.h"
+#include "chat/usecase/channel_policy.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/node_observations.h"
+#include "chat/usecase/peer_actions.h"
+#include "chat/usecase/position_actions.h"
 #include "platform/ui/gps_runtime.h"
 #include "sys/clock.h"
 
@@ -102,18 +105,23 @@ namespace
     return name.empty() ? formatNodeLabel(node_id) : name;
 }
 
-[[nodiscard]] std::string formatChannel(::chat::ChannelId channel)
+[[nodiscard]] std::string formatChannel(const ::chat::ConversationId& conversation)
 {
+    const auto channel = conversation.channel;
+    if (conversation.protocol == ::chat::MeshProtocol::MeshCore)
+        return "Slot " + std::to_string(static_cast<unsigned>(channel));
     switch (channel)
     {
     case ::chat::ChannelId::PRIMARY:
         return "Primary";
     case ::chat::ChannelId::SECONDARY:
         return "Secondary";
+    case ::chat::ChannelId::TEAM:
+        return "Team";
     case ::chat::ChannelId::MAX_CHANNELS:
         return "Channel";
     }
-    return "Channel";
+    return "Channel " + std::to_string(static_cast<unsigned>(channel));
 }
 
 [[nodiscard]] std::string formatAge(std::uint32_t timestamp)
@@ -207,20 +215,6 @@ namespace
     ::chat::contacts::NodeProtocolType protocol) noexcept
 {
     return ::chat::infra::nodeProtocolName(protocol);
-}
-
-[[nodiscard]] ::chat::MeshProtocol meshProtocolForNode(
-    ::chat::contacts::NodeProtocolType protocol,
-    ::chat::MeshProtocol fallback) noexcept
-{
-    return ::chat::infra::meshProtocolFromNodeProtocol(protocol, fallback);
-}
-
-[[nodiscard]] ::chat::ChannelId channelForNode(
-    const ::chat::contacts::PeerDirectoryItem& node) noexcept
-{
-    return node.channel == 1U ? ::chat::ChannelId::SECONDARY
-                              : ::chat::ChannelId::PRIMARY;
 }
 
 [[nodiscard]] std::string formatCoordinate(std::int32_t value_e7)
@@ -357,16 +351,18 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
 }
 
 [[nodiscard]] ChatNodeInfoItem makeNodeInfoItem(
-    const ::chat::contacts::PeerDirectoryItem& node)
+    const ::chat::contacts::PeerDirectoryItem& node, const ::chat::contacts::ContactService& contacts)
 {
     ChatNodeInfoItem item{};
     item.node_id = node.node_id;
+    item.peer = ::chat::contacts::browseEntry(node);
+    item.can_message = ::chat::contacts::describePeer(node, contacts.hasUniqueAddress(item.peer)).capabilities.message;
     item.title = node.display_name.empty() ? formatNodeLabel(node.node_id)
                                            : node.display_name;
     item.subtitle = node.long_name[0] != '\0' ? std::string(node.long_name)
                                               : formatNodeLabel(node.node_id);
     item.via_mqtt = node.via_mqtt;
-    item.has_position = node.position.valid;
+    item.has_position = ::chat::contacts::observations::validReport(node.position);
     item.is_contact = node.is_contact;
     item.is_ignored = node.is_ignored;
     item.has_public_key = node.has_public_key;
@@ -400,7 +396,7 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
                   channel.c_str());
     item.signal = signal;
 
-    if (node.position.valid)
+    if (item.has_position)
     {
         item.position = formatCoordinate(node.position.latitude_i) + ", " +
                         formatCoordinate(node.position.longitude_i);
@@ -431,32 +427,6 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
     return std::string(begin, end);
 }
 
-[[nodiscard]] bool containsInsensitive(const std::string& text,
-                                       const char* needle)
-{
-    if (needle == nullptr || needle[0] == '\0')
-    {
-        return false;
-    }
-    std::string lower_text = text;
-    std::string lower_needle = needle;
-    std::transform(lower_text.begin(),
-                   lower_text.end(),
-                   lower_text.begin(),
-                   [](unsigned char ch)
-                   {
-                       return static_cast<char>(std::tolower(ch));
-                   });
-    std::transform(lower_needle.begin(),
-                   lower_needle.end(),
-                   lower_needle.begin(),
-                   [](unsigned char ch)
-                   {
-                       return static_cast<char>(std::tolower(ch));
-                   });
-    return lower_text.find(lower_needle) != std::string::npos;
-}
-
 [[nodiscard]] bool sameConversation(const ::chat::ConversationId& left,
                                     const ::chat::ConversationId& right) noexcept
 {
@@ -469,9 +439,11 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
     const ::chat::contacts::ContactService& contacts)
 {
     if (!stored_name.empty() && stored_name != "Broadcast") return stored_name;
+    if (::chat::hasReticulumDestinationIdentity(id.reticulum_identity))
+        return ::chat::fallbackConversationName(id);
     if (id.peer == 0)
     {
-        return formatChannel(id.channel) + " broadcast";
+        return ::chat::channels::channelCount(id.protocol) ? formatChannel(id) + " broadcast" : "Destination required";
     }
     return displayNameOrId(contacts, id.peer);
 }
@@ -482,7 +454,7 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
 {
     std::string meta = protocolLabel(conversation.id.protocol);
     meta += " / ";
-    meta += formatChannel(conversation.id.channel);
+    meta += formatChannel(conversation.id);
     if (conversation.id.peer != 0)
     {
         meta += " / ";
@@ -512,21 +484,21 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
     {
         return nullptr;
     }
-    return contacts.getPeerByNodeId(id.peer);
+    const auto* node = contacts.getPeerByNodeId(id.peer);
+    return node && ::chat::infra::meshProtocolFromNodeProtocol(node->protocol) == id.protocol ? node : nullptr;
 }
 
 [[nodiscard]] std::string groupForConversation(
     const ::chat::ConversationMeta& conversation,
     const ::chat::contacts::PeerDirectoryItem* node)
 {
-    if (conversation.id.peer == 0)
-    {
-        return "Broadcast";
-    }
-    if (containsInsensitive(conversation.name, "team") ||
-        containsInsensitive(conversation.preview, "team"))
+    if (conversation.id.channel == ::chat::ChannelId::TEAM)
     {
         return "Team";
+    }
+    if (!::chat::infra::isDirectThread(conversation.id))
+    {
+        return "Broadcast";
     }
     if (node != nullptr && node->is_contact)
     {
@@ -542,7 +514,7 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
     double local_lat,
     double local_lon)
 {
-    if (conversation.id.peer == 0)
+    if (!::chat::infra::isDirectThread(conversation.id))
     {
         return "broadcast / channel-wide";
     }
@@ -557,7 +529,7 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
     facts += formatAge(node->last_seen);
     facts += " / ";
     facts += node->via_mqtt ? "MQTT" : "LoRa";
-    if (has_local_gps && node->position.valid)
+    if (has_local_gps && ::chat::contacts::observations::validReport(node->position))
     {
         const double lat =
             static_cast<double>(node->position.latitude_i) / 10000000.0;
@@ -587,7 +559,7 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
     {
         item.preview = conversation.preview;
     }
-    else if (conversation.id.peer == 0)
+    else if (!::chat::infra::isDirectThread(conversation.id))
     {
         item.preview = "No messages in this thread yet.";
     }
@@ -598,15 +570,15 @@ void appendDetailSection(ChatNodeDetailSnapshot& out,
                                       local_lat,
                                       local_lon);
     item.unread = conversation.unread;
-    item.broadcast = conversation.id.peer == 0;
-    item.direct = conversation.id.peer != 0;
+    item.direct = ::chat::infra::isDirectThread(conversation.id);
+    item.team = conversation.id.channel == ::chat::ChannelId::TEAM;
+    item.broadcast = !item.direct && !item.team;
     item.contact = node != nullptr && node->is_contact;
-    item.team = item.group == "Team";
     if (node != nullptr)
     {
         item.last_seen = node->last_seen;
         item.hops_away = node->hops_away;
-        if (has_local_gps && node->position.valid)
+        if (has_local_gps && ::chat::contacts::observations::validReport(node->position))
         {
             const double lat =
                 static_cast<double>(node->position.latitude_i) / 10000000.0;
@@ -630,7 +602,7 @@ void sortConversations(std::vector<::chat::ConversationMeta>& conversations,
     auto distance_for = [&](const ::chat::ConversationMeta& conversation)
     {
         const auto* node = nodeForConversation(conversation.id, contacts);
-        if (!has_local_gps || node == nullptr || !node->position.valid)
+        if (!has_local_gps || node == nullptr || !::chat::contacts::observations::validReport(node->position))
         {
             return std::numeric_limits<double>::infinity();
         }
@@ -697,7 +669,7 @@ void sortConversations(std::vector<::chat::ConversationMeta>& conversations,
         return {};
     }
 
-    auto messages = chat_service.getRecentMessages(conversation.id, 64);
+    auto messages = ::chat::native::history(chat_service, conversation.id, 64);
     std::vector<::chat::NodeId> senders{};
     senders.reserve(static_cast<std::size_t>(conversation.unread));
     int remaining = conversation.unread;
@@ -799,38 +771,22 @@ void sortConversations(std::vector<::chat::ConversationMeta>& conversations,
     return conversation;
 }
 
-[[nodiscard]] bool hasDirectConversationForNode(
-    const std::vector<::chat::ConversationMeta>& conversations,
-    ::chat::NodeId node_id)
-{
-    return std::any_of(conversations.begin(),
-                       conversations.end(),
-                       [node_id](const auto& conversation)
-                       {
-                           return conversation.id.peer == node_id;
-                       });
-}
-
 void appendNodeConversationIfMissing(
     std::vector<::chat::ConversationMeta>& conversations,
     const ::chat::contacts::PeerDirectoryItem& node,
-    ::chat::MeshProtocol fallback_protocol)
+    ::chat::MeshProtocol active)
 {
-    if (node.node_id == 0 ||
-        hasDirectConversationForNode(conversations, node.node_id))
+    ::chat::ConversationMeta conversation{};
+    if (!::chat::infra::peerChatTarget(node, active, conversation.id) ||
+        std::any_of(conversations.begin(), conversations.end(), [&](const auto& row)
+                    { return row.id == conversation.id; }))
     {
         return;
     }
 
-    ::chat::ConversationMeta conversation{};
-    conversation.id =
-        ::chat::ConversationId(channelForNode(node),
-                               node.node_id,
-                               meshProtocolForNode(node.protocol,
-                                                   fallback_protocol));
-    conversation.name = node.display_name.empty()
-                            ? formatNodeLabel(node.node_id)
-                            : node.display_name;
+    conversation.name = node.display_name;
+    if (conversation.name.empty())
+        conversation.name = conversation.id.peer ? formatNodeLabel(node.node_id) : ::chat::fallbackConversationName(conversation.id);
     conversation.preview.clear();
     conversation.last_timestamp = node.last_seen;
     conversation.unread = 0;
@@ -854,35 +810,28 @@ ChatWorkspaceSnapshot UConsoleChatWorkspaceModel::snapshot(
 
     ChatWorkspaceSnapshot out{};
     out.active_conversation = active_conversation_;
+    out.active_peer = ::chat::native::recipientFor(active_conversation_, active_peer_);
     out.action_status = action_status_;
     out.total_unread = services_.chat().getTotalUnread();
     out.can_send = canSendActiveConversation();
-    out.can_contact_active_peer = active_conversation_.peer != 0;
-    out.can_request_nodeinfo =
-        services_.meshAdapter() != nullptr && active_conversation_.peer != 0;
+    const bool target_current = out.can_send || currentRecipient();
     const auto* adapter = services_.meshAdapter();
-    const ::chat::MeshCapabilities capabilities =
-        adapter == nullptr ? ::chat::MeshCapabilities{}
-                           : adapter->getCapabilities();
-    const bool appdata_ready = adapter != nullptr && adapter->isReady() &&
-                               (active_conversation_.peer == 0
-                                    ? capabilities.supports_broadcast_appdata
-                                    : capabilities.supports_unicast_appdata);
     auto& contacts = services_.contacts();
     const auto gps = ::platform::ui::gps::get_data();
-    const bool has_local_gps = gps.valid;
+    const bool has_local_gps = ::communication::position::currentDevice(gps);
     const double local_lat = gps.lat;
     const double local_lon = gps.lng;
-    out.can_send_position = appdata_ready && has_local_gps &&
-                            active_conversation_.protocol ==
-                                ::chat::MeshProtocol::Meshtastic;
-    out.can_send_poi = appdata_ready && has_local_gps &&
-                       active_conversation_.protocol ==
-                           ::chat::MeshProtocol::Meshtastic;
+    namespace actions = ::chat::position_actions;
+    const auto available = [&](actions::MessageKind kind)
+    {
+        return target_current && actions::checkCurrent(kind, active_conversation_, services_.config(), adapter, gps) == actions::Status::Ready;
+    };
+    out.can_send_position = available(actions::MessageKind::PositionReport);
+    out.can_send_poi = available(actions::MessageKind::Waypoint);
 
     std::size_t total = 0;
     auto conversations =
-        loadConversationPage(conversation_limit, &total, sort_mode);
+        loadConversationPage(conversation_limit, &total, sort_mode, message_limit ? nullptr : &out.nodes);
     out.total_conversations = total;
 
     if (!conversations.empty())
@@ -916,8 +865,9 @@ ChatWorkspaceSnapshot UConsoleChatWorkspaceModel::snapshot(
                                                          local_lon);
         item.unread_source =
             unreadSenderSummary(services_.chat(), conversation, contacts);
+        item.peer = bindConversation(conversation.id).peer;
+        displayed_conversations_.push_back(item);
         out.conversations.push_back(std::move(item));
-        displayed_conversations_.push_back(conversation.id);
     }
 
     auto active_it =
@@ -940,12 +890,16 @@ ChatWorkspaceSnapshot UConsoleChatWorkspaceModel::snapshot(
         out.active_meta = protocolLabel(active_conversation_.protocol);
     }
 
-    auto messages =
-        services_.chat().getRecentMessages(active_conversation_, message_limit);
+    auto messages = ::chat::native::history(services_.chat(), active_conversation_, message_limit);
     out.messages.reserve(messages.size());
     const ::chat::NodeId self_node = services_.selfNodeId();
     for (const auto& message : messages)
     {
+        if (message.status == ::chat::MessageStatus::Incoming)
+        {
+            out.incoming.observe(message);
+            out.incoming_row = out.messages.size();
+        }
         out.messages.push_back(makeMessageItem(message, self_node, contacts));
         const ::chat::NodeId sender =
             message.from == 0 || message.from == self_node ? 0 : message.from;
@@ -964,23 +918,18 @@ ChatWorkspaceSnapshot UConsoleChatWorkspaceModel::snapshot(
         {
             if (const auto* node = contacts.getPeerByNodeId(sender))
             {
-                out.nodes.push_back(makeNodeInfoItem(*node));
+                out.nodes.push_back(makeNodeInfoItem(*node, contacts));
             }
         }
     }
 
-    if (active_conversation_.peer != 0 &&
-        std::none_of(out.nodes.begin(),
-                     out.nodes.end(),
-                     [this](const auto& node)
-                     {
-                         return node.node_id == active_conversation_.peer;
-                     }))
+    if (message_limit && out.active_peer.key().isValid() &&
+        std::none_of(out.nodes.begin(), out.nodes.end(), [&out](const auto& node)
+                     { return node.peer.samePeer(out.active_peer); }))
     {
-        if (const auto* node = contacts.getPeerByNodeId(active_conversation_.peer))
-        {
-            out.nodes.insert(out.nodes.begin(), makeNodeInfoItem(*node));
-        }
+        ::chat::contacts::PeerDirectoryItem row{};
+        if (contacts.readPeer(out.active_peer, row).succeeded())
+            out.nodes.insert(out.nodes.begin(), makeNodeInfoItem(row, contacts));
     }
 
     return out;
@@ -1012,33 +961,18 @@ ChatNodeDetailSnapshot UConsoleChatWorkspaceModel::nodeDetails(
     out.subtitle = std::string(contactProtocolLabel(node->protocol)) + " / " +
                    (node->via_mqtt ? "MQTT" : "LoRa") + " / " +
                    formatAge(node->last_seen);
-    if (node->position.valid)
+    if (::chat::contacts::observations::validReport(node->position))
     {
         out.has_position = true;
         out.lat = static_cast<double>(node->position.latitude_i) / 10000000.0;
         out.lon = static_cast<double>(node->position.longitude_i) / 10000000.0;
 
-        if (const auto* self_info =
-                services_.contacts().getPeerByNodeId(services_.selfNodeId());
-            self_info != nullptr && self_info->position.valid)
+        const auto gps = ::platform::ui::gps::get_data();
+        if (::communication::position::currentDevice(gps))
         {
             out.has_self_position = true;
-            out.self_lat =
-                static_cast<double>(self_info->position.latitude_i) /
-                10000000.0;
-            out.self_lon =
-                static_cast<double>(self_info->position.longitude_i) /
-                10000000.0;
-        }
-        else
-        {
-            const auto gps = ::platform::ui::gps::get_data();
-            if (gps.valid)
-            {
-                out.has_self_position = true;
-                out.self_lat = gps.lat;
-                out.self_lon = gps.lng;
-            }
+            out.self_lat = gps.lat;
+            out.self_lon = gps.lng;
         }
         if (out.has_self_position)
         {
@@ -1107,7 +1041,7 @@ ChatNodeDetailSnapshot UConsoleChatWorkspaceModel::nodeDetails(
     appendDetailSection(out, std::move(radio));
 
     ChatNodeDetailSection position{"Position", {}};
-    if (node->position.valid)
+    if (out.has_position)
     {
         appendDetailRow(position,
                         "Latitude",
@@ -1226,34 +1160,48 @@ bool UConsoleChatWorkspaceModel::selectConversationAt(
     {
         static_cast<void>(snapshot(conversation_limit, 0, sort_mode));
     }
-    if (index < displayed_conversations_.size())
-    {
-        return selectConversation(displayed_conversations_[index]);
-    }
-
-    std::size_t total = 0;
-    auto conversations = loadConversationPage(conversation_limit,
-                                              &total,
-                                              sort_mode);
-    if (conversations.empty() && index == 0)
-    {
-        return selectPrimaryConversation();
-    }
-    if (index >= conversations.size())
-    {
-        return false;
-    }
-    return selectConversation(conversations[index].id);
+    return index < displayed_conversations_.size() && selectDisplayedConversation(displayed_conversations_[index]);
 }
 
 bool UConsoleChatWorkspaceModel::selectConversation(
     const ::chat::ConversationId& conversation)
 {
-    active_conversation_ = conversation;
+    return selectDisplayedConversation(bindConversation(conversation));
+}
+
+ChatThreadSelection UConsoleChatWorkspaceModel::bindConversation(const ::chat::ConversationId& conversation) const
+{
+    if (conversation.protocol != services_.meshProtocol()) return {conversation};
+    return ::chat::native::historySelection(conversation, services_.contacts(), active_conversation_, active_peer_);
+}
+
+bool UConsoleChatWorkspaceModel::selectDisplayedConversation(const ChatThreadSelection& selection)
+{
+    if (!::chat::native::open(selection, services_.meshProtocol(), services_.contacts(),
+                              active_conversation_, active_peer_))
+    {
+        action_status_ = "Conversation or contact changed. Refresh the list.";
+        return false;
+    }
     active_initialized_ = true;
-    action_status_ = services_.chat().markConversationRead(active_conversation_)
-                         ? "Conversation selected."
-                         : "Conversation selected. Read state not saved.";
+    last_read_sequence_ = 0;
+    action_status_ = "Conversation selected.";
+    return true;
+}
+
+bool UConsoleChatWorkspaceModel::acknowledgeVisible(const ChatWorkspaceSnapshot& page)
+{
+    const auto& peer = ::chat::native::recipientFor(active_conversation_, active_peer_);
+    if (!active_initialized_ || !(page.active_conversation == active_conversation_) ||
+        active_conversation_.protocol != services_.meshProtocol() ||
+        page.active_peer.kind != peer.kind ||
+        (peer.kind != ::chat::MeshPeerIdentityKind::None && !page.active_peer.samePeer(peer)))
+        return false;
+    if (!page.incoming.sequence) return true;
+    if (page.incoming_row >= page.messages.size() || !(page.incoming.conversation == active_conversation_)) return false;
+    if (page.incoming.sequence == last_read_sequence_) return true;
+    if (!::chat::read::acknowledgeVisible(services_.chat(), active_conversation_, page.incoming, true)) return false;
+    last_read_sequence_ = page.incoming.sequence;
     return true;
 }
 
@@ -1273,15 +1221,19 @@ bool UConsoleChatWorkspaceModel::sendText(const std::string& text)
     }
     if (!canSendActiveConversation())
     {
-        action_status_ = services_.chat().canSendToConversation(active_conversation_)
-                             ? "No Linux mesh transport is connected."
-                             : "Conversation is read-only in the active protocol.";
+        const auto channel = ::chat::channels::checkTextTarget(active_conversation_, services_.config());
+        if (channel == ::chat::channels::Status::MissingKey) action_status_ = "Channel key missing.";
+        else if (channel == ::chat::channels::Status::Disabled) action_status_ = "Channel disabled.";
+        else if (channel != ::chat::channels::Status::Ready || !currentRecipient() ||
+                 !services_.chat().canSendToConversation(active_conversation_))
+            action_status_ = "Conversation is read-only in the active protocol.";
+        else action_status_ = "No Linux mesh transport is connected.";
         return false;
     }
 
-    const ::chat::MessageId message_id =
-        services_.chat().sendTextToConversation(active_conversation_, trimmed);
-    if (message_id == 0)
+    const auto result = ::chat::native::sendText(services_.chat(), services_.contacts(), services_.config(),
+                                                 active_conversation_, ::chat::native::recipientFor(active_conversation_, active_peer_), trimmed);
+    if (!result.ok || !result.msg_id)
     {
         action_status_ = "Message failed to queue.";
         return false;
@@ -1291,320 +1243,84 @@ bool UConsoleChatWorkspaceModel::sendText(const std::string& text)
     return true;
 }
 
+namespace
+{
+bool shareCurrent(linux_app::LinuxAppServices& services, const ::chat::ConversationId& target,
+                  ::chat::position_actions::MessageKind kind, std::string& status)
+{
+    namespace actions = ::chat::position_actions;
+    const bool poi = kind == actions::MessageKind::Waypoint;
+    const auto gps = ::platform::ui::gps::get_data();
+    actions::CurrentShare share{};
+    const auto result = share.send(kind, target, services.config(), services.meshAdapter(), gps,
+                                   sys::millis_now(), sys::epoch_seconds_now(),
+                                   "Trail Mate POI", "Shared from uConsole current GPS fix");
+    switch (result)
+    {
+    case actions::Status::Offline:
+        status = "No Linux mesh transport is connected.";
+        break;
+    case actions::Status::Unsupported:
+        status = poi ? "POI sharing is unavailable in this conversation." : "Position sharing is unavailable in this conversation.";
+        break;
+    case actions::Status::Restricted:
+        status = "GPS or channel settings prevent sharing this location.";
+        break;
+    case actions::Status::NoFix:
+        status = poi ? "No recent GPS fix to turn into a POI." : "No recent GPS fix to send.";
+        break;
+    case actions::Status::Queued:
+        status = poi ? "POI queued." : "Position queued.";
+        return true;
+    case actions::Status::SendFailed:
+        status = poi ? "POI failed to queue." : "Position failed to queue.";
+        break;
+    default:
+        status = poi ? "POI encoding failed." : "Position encoding failed.";
+        break;
+    }
+    return false;
+}
+} // namespace
+
 bool UConsoleChatWorkspaceModel::sendCurrentPosition()
 {
     ensureActiveConversation();
-    auto* adapter = services_.meshAdapter();
-    if (adapter == nullptr || !adapter->isReady())
+    if (!currentRecipient())
     {
-        action_status_ = "No Linux mesh transport is connected.";
+        action_status_ = "Contact is unavailable.";
         return false;
     }
-    if (active_conversation_.protocol != ::chat::MeshProtocol::Meshtastic)
-    {
-        action_status_ = "Position sharing is currently Meshtastic only.";
-        return false;
-    }
-    const auto gps = ::platform::ui::gps::get_data();
-    if (!gps.valid)
-    {
-        action_status_ = "No GPS fix to send.";
-        return false;
-    }
-
-    ::chat::runtime::SharePositionIntent intent{};
-    intent.channel = active_conversation_.channel;
-    intent.peer = active_conversation_.peer;
-    intent.valid = gps.valid;
-    intent.latitude_deg = gps.lat;
-    intent.longitude_deg = gps.lng;
-    intent.has_altitude = gps.has_alt;
-    intent.altitude_m = gps.alt_m;
-    intent.has_speed = gps.has_speed;
-    intent.speed_mps = gps.speed_mps;
-    intent.has_course = gps.has_course;
-    intent.course_deg = gps.course_deg;
-    intent.satellites = gps.satellites;
-    intent.timestamp_s = sys::epoch_seconds_now();
-
-    ::chat::runtime::MeshtasticRuntime runtime{};
-    ::chat::runtime::RuntimeContext context{};
-    context.protocol = ::chat::MeshProtocol::Meshtastic;
-    context.self_node = adapter->getNodeId();
-    context.now_ms = sys::epoch_seconds_now() * 1000UL;
-    ::chat::runtime::FixedProtocolRuntimeContextProvider context_provider(context);
-    ::chat::runtime::MeshAdapterProtocolEffectExecutor executor(*adapter);
-    ::chat::runtime::ProtocolRuntimeSelection runtime_selection{};
-    runtime_selection.meshtastic = &runtime;
-    const auto bundle = ::chat::runtime::protocolRuntimeFor(::chat::MeshProtocol::Meshtastic,
-                                                            runtime_selection,
-                                                            executor,
-                                                            context_provider);
-    if (!bundle.valid())
-    {
-        action_status_ = "Position encoding failed.";
-        return false;
-    }
-    ::chat::runtime::ProtocolEffectWorkspace workspace{};
-    auto facade = bundle.createFacade(workspace);
-
-    const auto result = facade.sharePosition(intent);
-    if (result.hasActionResult())
-    {
-        action_status_ = "Position encoding failed.";
-        return false;
-    }
-    if (result.executed_effect_count == 0)
-    {
-        action_status_ = "Position encoding failed.";
-        return false;
-    }
-    if (!result.ok())
-    {
-        action_status_ = "Position failed to queue.";
-        return false;
-    }
-    action_status_ = "Position queued.";
-    return true;
+    return shareCurrent(services_, active_conversation_, ::chat::position_actions::MessageKind::PositionReport, action_status_);
 }
 
 bool UConsoleChatWorkspaceModel::sendCurrentPoi()
 {
     ensureActiveConversation();
-    auto* adapter = services_.meshAdapter();
-    if (adapter == nullptr || !adapter->isReady())
+    if (!currentRecipient())
     {
-        action_status_ = "No Linux mesh transport is connected.";
+        action_status_ = "Contact is unavailable.";
         return false;
     }
-    if (active_conversation_.protocol != ::chat::MeshProtocol::Meshtastic)
-    {
-        action_status_ = "POI sharing is currently Meshtastic only.";
-        return false;
-    }
-    const auto gps = ::platform::ui::gps::get_data();
-    if (!gps.valid)
-    {
-        action_status_ = "No GPS fix to turn into a POI.";
-        return false;
-    }
-
-    const std::uint32_t now_s = sys::epoch_seconds_now();
-    ::chat::runtime::ShareWaypointIntent intent{};
-    intent.channel = active_conversation_.channel;
-    intent.peer = active_conversation_.peer;
-    intent.valid = gps.valid;
-    intent.latitude_deg = gps.lat;
-    intent.longitude_deg = gps.lng;
-    intent.id = now_s;
-    intent.expire = now_s + 86400U;
-    intent.name = "Trail Mate POI";
-    intent.description = "Shared from uConsole current GPS fix";
-
-    ::chat::runtime::MeshtasticRuntime runtime{};
-    ::chat::runtime::RuntimeContext context{};
-    context.protocol = ::chat::MeshProtocol::Meshtastic;
-    context.self_node = adapter->getNodeId();
-    context.now_ms = sys::epoch_seconds_now() * 1000UL;
-    ::chat::runtime::FixedProtocolRuntimeContextProvider context_provider(context);
-    ::chat::runtime::MeshAdapterProtocolEffectExecutor executor(*adapter);
-    ::chat::runtime::ProtocolRuntimeSelection runtime_selection{};
-    runtime_selection.meshtastic = &runtime;
-    const auto bundle = ::chat::runtime::protocolRuntimeFor(::chat::MeshProtocol::Meshtastic,
-                                                            runtime_selection,
-                                                            executor,
-                                                            context_provider);
-    if (!bundle.valid())
-    {
-        action_status_ = "POI encoding failed.";
-        return false;
-    }
-    ::chat::runtime::ProtocolEffectWorkspace workspace{};
-    auto facade = bundle.createFacade(workspace);
-
-    const auto result = facade.shareWaypoint(intent);
-    if (result.hasActionResult())
-    {
-        action_status_ = "POI encoding failed.";
-        return false;
-    }
-    if (result.executed_effect_count == 0)
-    {
-        action_status_ = "POI encoding failed.";
-        return false;
-    }
-    if (!result.ok())
-    {
-        action_status_ = "POI failed to queue.";
-        return false;
-    }
-    action_status_ = "POI queued.";
-    return true;
-}
-
-bool UConsoleChatWorkspaceModel::requestActiveNodeInfo()
-{
-    ensureActiveConversation();
-    auto* adapter = services_.meshAdapter();
-    if (adapter == nullptr || active_conversation_.peer == 0)
-    {
-        action_status_ = "Select a direct node first.";
-        return false;
-    }
-    if (!adapter->requestNodeInfo(active_conversation_.peer, true))
-    {
-        action_status_ = "NodeInfo request is not supported by this transport.";
-        return false;
-    }
-    action_status_ = "NodeInfo request queued.";
-    return true;
-}
-
-bool UConsoleChatWorkspaceModel::addActivePeerAsContact()
-{
-    ensureActiveConversation();
-    if (active_conversation_.peer == 0)
-    {
-        action_status_ = "Broadcast cannot be added as a contact.";
-        return false;
-    }
-    const std::string name =
-        displayNameOrId(services_.contacts(), active_conversation_.peer);
-    if (!services_.contacts().addContact(active_conversation_.peer,
-                                         name.c_str()))
-    {
-        action_status_ = "Contact could not be saved.";
-        return false;
-    }
-    action_status_ = "Contact saved.";
-    return true;
+    return shareCurrent(services_, active_conversation_, ::chat::position_actions::MessageKind::Waypoint, action_status_);
 }
 
 bool UConsoleChatWorkspaceModel::selectNodeConversation(::chat::NodeId node_id)
 {
-    ensureActiveConversation();
-    if (node_id == 0)
-    {
-        action_status_ = "Node is unavailable.";
-        return false;
-    }
-    const ::chat::ChannelId channel = active_conversation_.channel;
-    return selectConversation(::chat::ConversationId(channel,
-                                                     node_id,
-                                                     services_.meshProtocol()));
+    ::chat::contacts::PeerBrowseEntry peer;
+    return !::chat::infra::isReticulumMeshProtocol(services_.meshProtocol()) &&
+           services_.contacts().findEntry(node_id, peer) && selectNodeConversation(peer);
 }
 
-bool UConsoleChatWorkspaceModel::addNodeAsContact(::chat::NodeId node_id)
+bool UConsoleChatWorkspaceModel::selectNodeConversation(const ::chat::contacts::PeerBrowseEntry& peer)
 {
-    if (node_id == 0)
+    ::chat::ConversationId target;
+    if (!::chat::contacts::resolvePeerChat(services_.contacts(), peer, services_.meshProtocol(), target))
     {
-        action_status_ = "Node is unavailable.";
+        action_status_ = "Select a complete address in the active protocol.";
         return false;
     }
-    const std::string name = displayNameOrId(services_.contacts(), node_id);
-    if (!services_.contacts().addContact(node_id, name.c_str()))
-    {
-        action_status_ = "Contact could not be saved.";
-        return false;
-    }
-    action_status_ = "Contact saved.";
-    return true;
-}
-
-bool UConsoleChatWorkspaceModel::requestNodeInfo(::chat::NodeId node_id)
-{
-    if (node_id == 0)
-    {
-        action_status_ = "Node is unavailable.";
-        return false;
-    }
-    auto* adapter = services_.meshAdapter();
-    if (adapter == nullptr)
-    {
-        action_status_ = "No Linux mesh transport is connected.";
-        return false;
-    }
-    if (!adapter->requestNodeInfo(node_id, true))
-    {
-        action_status_ = "NodeInfo request is not supported by this transport.";
-        return false;
-    }
-    action_status_ = "NodeInfo request queued.";
-    return true;
-}
-
-bool UConsoleChatWorkspaceModel::exchangeUserInfo(::chat::NodeId node_id)
-{
-    if (node_id == 0)
-    {
-        action_status_ = "Node is unavailable.";
-        return false;
-    }
-    auto* adapter = services_.meshAdapter();
-    if (adapter == nullptr)
-    {
-        action_status_ = "No Linux mesh transport is connected.";
-        return false;
-    }
-    if (!adapter->requestNodeInfo(node_id, true))
-    {
-        action_status_ = "UserInfo exchange is not supported by this transport.";
-        return false;
-    }
-    action_status_ = "UserInfo exchange queued.";
-    return true;
-}
-
-bool UConsoleChatWorkspaceModel::toggleNodeIgnored(::chat::NodeId node_id)
-{
-    if (node_id == 0)
-    {
-        action_status_ = "Node is unavailable.";
-        return false;
-    }
-    const auto* node = services_.contacts().getPeerByNodeId(node_id);
-    if (node == nullptr)
-    {
-        action_status_ = "Node record is not stored yet.";
-        return false;
-    }
-    const bool next = !node->is_ignored;
-    if (!services_.contacts().setNodeIgnored(node_id, next))
-    {
-        action_status_ = "Ignore state could not be saved.";
-        return false;
-    }
-    action_status_ = next ? "Node ignored." : "Node unignored.";
-    return true;
-}
-
-bool UConsoleChatWorkspaceModel::verifyNodeKey(::chat::NodeId node_id)
-{
-    if (node_id == 0)
-    {
-        action_status_ = "Node is unavailable.";
-        return false;
-    }
-
-    auto* adapter = services_.meshAdapter();
-    const ::chat::MeshCapabilities capabilities =
-        adapter == nullptr ? ::chat::MeshCapabilities{}
-                           : adapter->getCapabilities();
-    if (adapter != nullptr && capabilities.supports_pki &&
-        adapter->startKeyVerification(node_id))
-    {
-        action_status_ = "Key verification started.";
-        return true;
-    }
-
-    if (adapter != nullptr && capabilities.supports_pki)
-    {
-        action_status_ = "Key verification could not start.";
-        return false;
-    }
-
-    action_status_ = "Key verification is unsupported by this mesh adapter.";
-    return false;
+    return selectDisplayedConversation({target, peer});
 }
 
 void UConsoleChatWorkspaceModel::ensureActiveConversation()
@@ -1620,33 +1336,29 @@ void UConsoleChatWorkspaceModel::ensureActiveConversation()
                                   services_.meshProtocol());
 }
 
+bool UConsoleChatWorkspaceModel::currentRecipient() const
+{
+    return active_conversation_.protocol == services_.meshProtocol() &&
+           ::chat::native::currentRecipient(active_conversation_, ::chat::native::recipientFor(active_conversation_, active_peer_),
+                                            services_.contacts());
+}
+
 bool UConsoleChatWorkspaceModel::canSendActiveConversation() const
 {
-    if (!services_.chat().canSendToConversation(active_conversation_))
+    if (!::chat::native::canSend(services_.chat(), services_.contacts(), services_.config(),
+                                 active_conversation_, ::chat::native::recipientFor(active_conversation_, active_peer_)))
     {
         return false;
     }
 
-    const auto* adapter = services_.meshAdapter();
-    if (adapter == nullptr || !adapter->isReady())
-    {
-        return false;
-    }
-
-    const ::chat::MeshCapabilities capabilities = adapter->getCapabilities();
-    if (active_conversation_.protocol == ::chat::MeshProtocol::Reticulum &&
-        active_conversation_.peer == 0 &&
-        ::chat::hasReticulumDestinationIdentity(active_conversation_.reticulum_identity))
-    {
-        return capabilities.supports_reticulum_destination_text;
-    }
-    return capabilities.supports_unicast_text;
+    return ::chat::native::supportsTextTarget(services_.meshAdapter(), active_conversation_);
 }
 
 std::vector<::chat::ConversationMeta>
 UConsoleChatWorkspaceModel::loadConversationPage(std::size_t limit,
                                                  std::size_t* total,
-                                                 ChatThreadSortMode sort_mode) const
+                                                 ChatThreadSortMode sort_mode,
+                                                 std::vector<ChatNodeInfoItem>* nodes) const
 {
     const std::size_t fetch_limit = std::max<std::size_t>(limit, 64U);
     std::size_t stored_total = 0;
@@ -1656,15 +1368,17 @@ UConsoleChatWorkspaceModel::loadConversationPage(std::size_t limit,
     auto& contacts = services_.contacts();
     const auto contact_nodes = contacts.getContacts();
     const auto nearby_nodes = contacts.getNearby();
-    const auto fallback_protocol = services_.meshProtocol();
+    const auto active = services_.meshProtocol();
     const std::size_t before_node_conversations = conversations.size();
     for (const auto& node : contact_nodes)
     {
-        appendNodeConversationIfMissing(conversations, node, fallback_protocol);
+        if (nodes && nodes->size() < limit) nodes->push_back(makeNodeInfoItem(node, contacts));
+        appendNodeConversationIfMissing(conversations, node, active);
     }
     for (const auto& node : nearby_nodes)
     {
-        appendNodeConversationIfMissing(conversations, node, fallback_protocol);
+        if (nodes && nodes->size() < limit) nodes->push_back(makeNodeInfoItem(node, contacts));
+        appendNodeConversationIfMissing(conversations, node, active);
     }
     if (total != nullptr)
     {

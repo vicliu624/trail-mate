@@ -15,6 +15,7 @@
 #endif
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/node_observations.h"
 #include "platform/esp/arduino_common/app_tasks.h"
 #include "platform/esp/arduino_common/chat/infra/mesh_mqtt_client_runtime.h"
 #include "platform/esp/arduino_common/device_identity.h"
@@ -475,44 +476,6 @@ bool dispatchEvent(app::IAppFacade& app_context, sys::Event* event)
     case sys::EventType::NodeInfoUpdate:
     {
         auto* node_event = static_cast<sys::NodeInfoUpdateEvent*>(event);
-        chat::contacts::NodeUpdate update{};
-        update.short_name = node_event->short_name;
-        update.long_name = node_event->long_name;
-        update.has_last_seen = true;
-        update.last_seen = node_event->timestamp;
-        update.has_snr = true;
-        update.snr = node_event->snr;
-        update.has_rssi = true;
-        update.rssi = node_event->rssi;
-        update.has_protocol = true;
-        update.protocol = node_event->protocol;
-        update.has_role = true;
-        update.role = node_event->role;
-        update.has_hops_away = true;
-        update.hops_away = node_event->hops_away;
-        update.has_hw_model = true;
-        update.hw_model = node_event->hw_model;
-        update.has_channel = true;
-        update.channel = node_event->channel;
-        update.has_macaddr = node_event->has_macaddr;
-        if (node_event->has_macaddr)
-        {
-            memcpy(update.macaddr, node_event->macaddr, sizeof(update.macaddr));
-        }
-        update.has_via_mqtt = true;
-        update.via_mqtt = node_event->via_mqtt;
-        update.has_is_ignored = true;
-        update.is_ignored = node_event->is_ignored;
-        update.has_public_key = node_event->has_public_key_state;
-        update.public_key_present = node_event->has_public_key;
-        update.has_key_manually_verified = node_event->has_key_manually_verified_state;
-        update.key_manually_verified = node_event->key_manually_verified;
-        update.reticulum_identity = node_event->reticulum_identity;
-        update.has_device_metrics = node_event->has_device_metrics;
-        if (node_event->has_device_metrics)
-        {
-            update.device_metrics = node_event->device_metrics;
-        }
         APP_EVENT_LOG("[APP][event] node_info node=%08lX proto=%u role=%u hops=%u short='%s' long='%s' snr=%.1f rssi=%.1f ts=%lu ignored=%u pubkey=%u\n",
                       static_cast<unsigned long>(node_event->node_id),
                       static_cast<unsigned>(node_event->protocol),
@@ -525,36 +488,21 @@ bool dispatchEvent(app::IAppFacade& app_context, sys::Event* event)
                       static_cast<unsigned long>(node_event->timestamp),
                       node_event->is_ignored ? 1U : 0U,
                       node_event->has_public_key ? 1U : 0U);
-        app_context.getContactService().applyNodeUpdate(node_event->node_id, update);
-        notifyNodeInfoUpdate(app_context, *node_event);
+        if (::chat::contacts::observations::identity(app_context.getContactService(), *node_event, node_event->timestamp))
+            notifyNodeInfoUpdate(app_context, *node_event);
         delete event;
         return true;
     }
     case sys::EventType::NodeProtocolUpdate:
     {
-        auto* node_event = static_cast<sys::NodeProtocolUpdateEvent*>(event);
-        app_context.getContactService().updateNodeProtocol(
-            node_event->node_id,
-            node_event->protocol,
-            node_event->timestamp);
+        auto* protocol_event = static_cast<sys::NodeProtocolUpdateEvent*>(event);
+        ::chat::contacts::observations::protocol(app_context.getContactService(), *protocol_event, protocol_event->timestamp);
         delete event;
         return true;
     }
     case sys::EventType::NodePositionUpdate:
     {
         auto* pos_event = static_cast<sys::NodePositionUpdateEvent*>(event);
-        chat::contacts::NodePosition pos{};
-        pos.valid = true;
-        pos.latitude_i = pos_event->latitude_i;
-        pos.longitude_i = pos_event->longitude_i;
-        pos.has_altitude = pos_event->has_altitude;
-        pos.altitude = pos_event->altitude;
-        pos.timestamp = pos_event->timestamp;
-        pos.precision_bits = pos_event->precision_bits;
-        pos.pdop = pos_event->pdop;
-        pos.hdop = pos_event->hdop;
-        pos.vdop = pos_event->vdop;
-        pos.gps_accuracy_mm = pos_event->gps_accuracy_mm;
         APP_EVENT_LOG("[APP][event] node_position node=%08lX lat_i=%ld lon_i=%ld alt=%ld has_alt=%u ts=%lu\n",
                       static_cast<unsigned long>(pos_event->node_id),
                       static_cast<long>(pos_event->latitude_i),
@@ -562,7 +510,7 @@ bool dispatchEvent(app::IAppFacade& app_context, sys::Event* event)
                       static_cast<long>(pos_event->altitude),
                       pos_event->has_altitude ? 1U : 0U,
                       static_cast<unsigned long>(pos_event->timestamp));
-        app_context.getContactService().updateNodePosition(pos_event->node_id, pos);
+        ::chat::contacts::observations::position(app_context.getContactService(), *pos_event, pos_event->timestamp);
         delete event;
         return true;
     }

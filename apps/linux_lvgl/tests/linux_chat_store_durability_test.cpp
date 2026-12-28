@@ -11,6 +11,18 @@
 
 namespace
 {
+struct IncomingObservers final : chat::ChatService::IncomingMessageObserver
+{
+    unsigned messages = 0;
+    chat::MeshProtocol owner = chat::MeshProtocol::Reticulum;
+    void onCommittedMessage(const chat::ChatMessage& message, const chat::MeshIncomingText& incoming) override
+    {
+        ++messages;
+        owner = message.protocol;
+        assert(message.text == incoming.text && message.from == incoming.from && message.msg_id == incoming.msg_id);
+    }
+};
+
 struct IncomingPort final : chat::IMeshAdapter, chat::IIncomingDeliveryCommitPort
 {
     chat::MeshIncomingText incoming{};
@@ -179,5 +191,175 @@ int main()
     incoming.pending = true;
     service.processIncoming();
     assert(incoming.accepted == 2 && port.getUnread(conversation) == before_duplicate);
+
+    // Acknowledging a durable replay must not trigger UI, tone, auto-reply or
+    // incoming text observers, even when a new service has no memory of it.
+    port.clearAll();
+    for (const auto protocol : {chat::MeshProtocol::Meshtastic, chat::MeshProtocol::MeshCore})
+    {
+        const chat::ConversationId direct(chat::ChannelId::PRIMARY, 17, protocol);
+        IncomingPort source;
+        source.incoming.channel = direct.channel;
+        source.incoming.from = direct.peer;
+        source.incoming.to = 1;
+        source.incoming.msg_id = 42;
+        source.incoming.text = "original";
+        {
+            chat::ChatModel first;
+            chat::ChatService receiver(first, source, port, protocol);
+            IncomingObservers observer;
+            receiver.addIncomingMessageObserver(&observer);
+            source.pending = true;
+            receiver.processIncoming();
+            assert(source.accepted == 1 && observer.messages == 1 && observer.owner == protocol);
+            assert(port.getUnread(direct) == 1);
+            source.incoming.text = "conflict";
+            source.pending = true;
+            receiver.processIncoming();
+            assert(source.rejected == 1 && source.accepted == 1 && observer.messages == 1);
+            const auto page = receiver.getMessagePageFromLatest(direct, 0, 1, nullptr);
+            assert(page.size() == 1 && page.front().text == "original");
+            assert(receiver.markConversationReadThrough(direct, page.front().store_sequence));
+        }
+        trailmate::linux_app::LinuxSqliteChatStore reopened;
+        chat::ChatModel restarted;
+        chat::ChatService receiver(restarted, source, reopened, protocol);
+        IncomingObservers observer;
+        receiver.addIncomingMessageObserver(&observer);
+        source.incoming.text = "original";
+        source.pending = true;
+        receiver.processIncoming();
+        assert(source.accepted == 2 && observer.messages == 0);
+        assert(reopened.getUnread(direct) == 0 && restarted.getUnread(direct) == 0);
+        assert(reopened.loadRecent(direct, 10).size() == 1);
+
+        // A transient write failure queues the delivery. If it was already
+        // present when the write is retried, only complete the receipt.
+        sql("CREATE TRIGGER defer_delivery BEFORE INSERT ON chat_messages BEGIN SELECT RAISE(ABORT,'busy'); END;");
+        source.pending = true;
+        receiver.processIncoming();
+        assert(source.accepted == 2 && source.rejected == 1);
+        sql("DROP TRIGGER defer_delivery;");
+        receiver.processIncoming();
+        assert(source.accepted == 3 && observer.messages == 0);
+        assert(reopened.getUnread(direct) == 0);
+
+        // The same sender and packet ID may also appear on other routes.
+        source.incoming.channel = chat::ChannelId::SECONDARY;
+        sql("CREATE TRIGGER defer_route BEFORE INSERT ON chat_messages BEGIN SELECT RAISE(ABORT,'full'); END;");
+        source.pending = true;
+        receiver.processIncoming();
+        assert(observer.messages == 0 && source.accepted == 3);
+        receiver.setActiveProtocol(chat::MeshProtocol::Reticulum);
+        sql("DROP TRIGGER defer_route;");
+        receiver.processIncoming();
+        assert(observer.messages == 1 && observer.owner == protocol && source.accepted == 4);
+        receiver.setActiveProtocol(protocol);
+        source.incoming.channel = direct.channel;
+        source.incoming.to = 0xFFFFFFFFu;
+        source.pending = true;
+        receiver.processIncoming();
+        assert(source.accepted == 5 && observer.messages == 2 && observer.owner == protocol);
+        assert(reopened.getUnread({chat::ChannelId::SECONDARY, 17, protocol}) == 1);
+        assert(reopened.getUnread({chat::ChannelId::PRIMARY, 0, protocol}) == 1);
+        assert(reopened.getUnread(direct) == 0);
+    }
+    assert(count("chat_messages") == 6);
+    port.clearAll();
+    // Unknown protocols and invalid slots from a newer writer are neither
+    // projected as existing channels nor removed by cleanup on this build.
+    sql("INSERT INTO chat_messages(protocol,channel,peer,from_node,msg_id,timestamp,text,status) VALUES "
+        "(5,0,17,0,701,1,'future protocol',0),(257,0,17,0,702,1,'wide protocol',0),"
+        "(2,8,17,0,703,1,'future slot',0),(1,256,17,0,704,1,'wide slot',0);");
+    legacy.protocol = chat::MeshProtocol::MeshCore;
+    legacy.channel = static_cast<chat::ChannelId>(7);
+    legacy.status = chat::MessageStatus::Incoming;
+    const auto slot7 = chat::conversationIdForMessage(legacy);
+    assert(port.appendIncomingDurably(legacy));
+    size_t total = 0;
+    const auto rows = port.loadConversationPage(0, 10, &total);
+    assert(total == 1 && rows.size() == 1 && rows[0].id == slot7);
+    const auto slot7_page = port.loadRecent(slot7, 2);
+    assert(slot7_page.size() == 1 && slot7_page.front().channel == slot7.channel);
+    assert(port.getUnread(slot7) == 1);
+    for (int id = 701; id <= 704; ++id)
+    {
+        assert(!port.getMessage(id, &preserved));
+        assert(!port.updateMessageStatus(id, chat::MessageStatus::Failed));
+    }
+    legacy.protocol = static_cast<chat::MeshProtocol>(5);
+    legacy.channel = chat::ChannelId::PRIMARY;
+    assert(!port.appendIncomingDurably(legacy));
+    assert(!port.tryClearConversation(chat::conversationIdForMessage(legacy)));
+    port.clearAll();
+    assert(count("chat_messages") == 4 && port.getUnread(slot7) == 0);
+
+    // Two destinations can share the same numerical peer and message ID.
+    message.reticulum_lxmf_hash[0] = 17;
+    assert(port.appendIncomingDurably(message));
+    auto sibling = message;
+    sibling.reticulum_identity.destination_hash[15] ^= 1;
+    sibling.reticulum_lxmf_hash[0] = 18;
+    assert(port.appendIncomingDurably(sibling));
+    const auto sibling_conv = chat::conversationIdForMessage(sibling);
+    {
+        const auto seen = port.loadRecent(conversation, 1).at(0).store_sequence;
+        int remaining = -1;
+        assert(!port.markReadThrough(sibling_conv, seen, remaining));
+        assert(port.getUnread(sibling_conv) == 1);
+        auto newer = message;
+        newer.reticulum_lxmf_hash[0] = 19;
+        assert(port.appendIncomingDurably(newer));
+        sql("CREATE TRIGGER fail_read BEFORE UPDATE ON chat_unread BEGIN SELECT RAISE(ABORT,'read failure'); END;");
+        assert(!port.markReadThrough(conversation, seen, remaining));
+        sql("DROP TRIGGER fail_read;");
+        trailmate::linux_app::LinuxSqliteChatStore retry;
+        assert(retry.getUnread(conversation) == 2 && retry.getUnread(sibling_conv) == 1);
+        assert(retry.markReadThrough(conversation, seen, remaining) && remaining == 1);
+        trailmate::linux_app::LinuxSqliteChatStore recovered;
+        assert(recovered.getUnread(conversation) == 1 && recovered.getUnread(sibling_conv) == 1);
+        assert(recovered.markReadThrough(conversation, seen, remaining) && remaining == 1);
+    }
+    sql("CREATE TRIGGER fail_clear BEFORE DELETE ON chat_unread BEGIN SELECT RAISE(ABORT,'busy'); END;");
+    assert(!service.tryClearConversation(conversation));
+    assert(port.getUnread(conversation) == 1 && port.loadRecent(conversation, 1).size() == 1);
+    sql("DROP TRIGGER fail_clear;");
+    assert(service.tryClearConversation({conversation.channel, conversation.peer, conversation.protocol}));
+    assert(port.loadRecent(conversation, 1).size() == 1);
+    assert(service.tryClearConversation(conversation));
+    assert(port.getUnread(conversation) == 0 && port.loadRecent(conversation, 1).empty());
+    assert(port.getUnread(sibling_conv) == 1 && port.loadRecent(sibling_conv, 1).size() == 1);
+
+    // Legacy RNode remains readable under the canonical Reticulum ID.
+    sql("INSERT INTO chat_messages(protocol,channel,peer,from_node,msg_id,timestamp,text,status) VALUES "
+        "(3,0,17,17,705,1,'legacy RNode',0);"
+        "INSERT INTO chat_unread(protocol,channel,peer,unread) VALUES(3,0,17,1);");
+    assert(port.getMessageForProtocol(705, chat::MeshProtocol::Reticulum, &preserved));
+    assert(preserved.protocol == chat::MeshProtocol::Reticulum);
+    preserved.msg_id = 706;
+    assert(port.appendIncomingDurably(preserved));
+    assert(port.getUnread(chat::conversationIdForMessage(preserved)) == 2);
+    assert(port.tryClearConversation(chat::conversationIdForMessage(preserved)));
+    assert(!port.getMessage(705, nullptr));
+
+    // The legacy ID-only port must not pick one RF owner arbitrarily.
+    chat::ChatMessage outbound;
+    outbound.status = chat::MessageStatus::Queued;
+    outbound.msg_id = 801;
+    outbound.protocol = chat::MeshProtocol::Meshtastic;
+    assert(port.appendDurably(outbound));
+    outbound.protocol = chat::MeshProtocol::MeshCore;
+    assert(port.appendDurably(outbound));
+    assert(!port.getMessage(801, &preserved));
+    assert(!port.updateMessageStatus(801, chat::MessageStatus::Failed));
+    assert(port.updateMessageStatusForProtocol(801, chat::MeshProtocol::MeshCore, chat::MessageStatus::Sent));
+    assert(port.getMessageForProtocol(801, chat::MeshProtocol::Meshtastic, &preserved));
+    assert(preserved.status == chat::MessageStatus::Queued);
+    assert(port.getMessageForProtocol(801, chat::MeshProtocol::MeshCore, &preserved));
+    assert(preserved.status == chat::MessageStatus::Sent);
+    sibling.protocol = chat::MeshProtocol::RNode;
+    sibling.reticulum_lxmf_hash[0] = 21;
+    assert(port.appendIncomingDurably(sibling));
+    assert(port.getUnread(sibling_conv) == 2 && port.loadRecent(sibling_conv, 4).size() == 2);
     std::filesystem::remove_all(root);
 }

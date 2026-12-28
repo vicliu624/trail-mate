@@ -4,6 +4,7 @@
 #include "src/misc/cache/instance/lv_image_header_cache.h"
 #include "ui_aprs_runtime/map_marker_slots.h"
 #include "ui_aprs_runtime/pages.h"
+#include "ui_aprs_runtime/position_query.h"
 #include "weave/symbol_art.hpp"
 #include <algorithm>
 #include <array>
@@ -34,11 +35,7 @@ struct MapLayer::Impl
     std::unique_ptr<Markers> marker_storage;
     struct Workspace
     {
-        // Read small pages; retain only ignored identities and visible entities.
-        // This is page-owned scratch, never an automatic task-stack object.
-        std::array<communication::PositionView, 16> positions{};
-        std::array<communication::ContactView, 16> contacts{};
-        std::array<communication::AprsStationId, 256> ignored{};
+        PositionQuery query;
         std::array<communication::PositionView, 32> visible{};
         std::array<communication::PositionView, 32> previous{};
         std::array<lv_point_t, 32> points{};
@@ -81,78 +78,26 @@ struct MapLayer::Impl
         auto& markers = *marker_storage;
         if (!workspace) workspace = std::make_unique<Workspace>();
         auto& w = *workspace;
-        std::size_t ignored_count = 0;
-        std::uint64_t model_revision = 0;
-        // Contacts and positions share a revision. Never publish a mixed paged
-        // projection: hide it and retry at the next tick if the model changes.
-        for (std::uint32_t offset = 0; offset < 256;)
-        {
-            ::aprs::PageResult people;
-            const auto limit = static_cast<std::uint16_t>(std::min<std::uint32_t>(16, 256 - offset));
-            if (service->contacts({offset, limit}, w.contacts.data(), limit, people) != radio_link::Error::None ||
-                people.written > limit || (people.has_more && !people.written) ||
-                (offset && people.revision != model_revision))
-            {
-                lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-                return;
-            }
-            model_revision = people.revision;
-            for (std::size_t j = 0; j < people.written; ++j)
-                if (w.contacts[j].ignored)
-                    if (const auto* id = std::get_if<communication::AprsStationId>(&w.contacts[j].address.value))
-                        w.ignored[ignored_count++] = *id;
-            if (!people.has_more) break;
-            offset += static_cast<std::uint32_t>(people.written);
-        }
         std::size_t shown = 0;
         bool truncated = false;
-        for (std::uint32_t offset = 0; offset < 256 && !truncated;)
+        const auto collect = [&](const communication::PositionView& position)
         {
-            ::aprs::PageResult result;
-            const auto limit = static_cast<std::uint16_t>(std::min<std::uint32_t>(16, 256 - offset));
-            if (service->stations({offset, limit}, w.positions.data(), limit, result) != radio_link::Error::None ||
-                result.written > limit || (result.has_more && !result.written) || result.revision != model_revision)
+            lv_point_t point{};
+            if (!project(context, position.latitude, position.longitude, point)) return true;
+            if (point.x < 0 || point.y < 0 || point.x >= lv_obj_get_width(root) || point.y >= lv_obj_get_height(root)) return true;
+            if (shown == markers.size())
             {
-                lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-                return;
+                truncated = true;
+                return false;
             }
-            for (std::size_t i = 0; i < result.written; ++i)
-            {
-                const auto& position = w.positions[i];
-                const auto* station = std::get_if<communication::AprsStationId>(&position.station.value);
-                if (!station || !position.valid || !std::isfinite(position.latitude) || !std::isfinite(position.longitude)) continue;
-                if (position.category > 6 || !(settings.presentation.station_category_mask & (1u << position.category))) continue;
-                if (settings.presentation.destination_filter.size)
-                {
-                    const auto& a = settings.presentation.destination_filter;
-                    const auto& b = position.destination;
-                    if (a.size != b.size || !std::equal(a.bytes.begin(), a.bytes.begin() + a.size, b.bytes.begin(), [](unsigned char x, unsigned char y)
-                                                        { return std::toupper(x) == std::toupper(y); })) continue;
-                }
-                bool ignored = false;
-                for (std::size_t j = 0; j < ignored_count; ++j)
-                {
-                    const auto& peer = w.ignored[j];
-                    if (peer.ssid == station->ssid && peer.callsign.size == station->callsign.size && std::equal(peer.callsign.bytes.begin(), peer.callsign.bytes.begin() + peer.callsign.size, station->callsign.bytes.begin()))
-                    {
-                        ignored = true;
-                        break;
-                    }
-                }
-                if (ignored) continue;
-                lv_point_t point{};
-                if (!project(context, position.latitude, position.longitude, point)) continue;
-                if (point.x < 0 || point.y < 0 || point.x >= lv_obj_get_width(root) || point.y >= lv_obj_get_height(root)) continue;
-                if (shown == markers.size())
-                {
-                    truncated = true;
-                    break;
-                }
-                w.visible[shown] = position;
-                w.points[shown++] = point;
-            }
-            if (!result.has_more) break;
-            offset += static_cast<std::uint32_t>(result.written);
+            w.visible[shown] = position;
+            w.points[shown++] = point;
+            return true;
+        };
+        if (w.query.visit(*service, position::Purpose::Map, collect, &settings.presentation) != position::Decision::Available)
+        {
+            lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
+            return;
         }
         lv_obj_remove_flag(root, LV_OBJ_FLAG_HIDDEN);
         for (std::size_t slot = 0; slot < markers.size(); ++slot)

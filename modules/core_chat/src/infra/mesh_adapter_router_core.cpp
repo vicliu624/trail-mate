@@ -7,84 +7,41 @@ namespace
 
 uint8_t serviceBit(MeshProtocol protocol)
 {
-    switch (protocol)
-    {
-    case MeshProtocol::Meshtastic:
-        return 1;
-    case MeshProtocol::MeshCore:
-        return 2;
-    case MeshProtocol::RNode:
-    case MeshProtocol::Reticulum:
-        return 4;
-    default:
-        return 0;
-    }
-}
-
-std::unique_ptr<IMeshAdapter>& backendSlot(MeshProtocol protocol,
-                                           std::unique_ptr<IMeshAdapter>& meshtastic_backend,
-                                           std::unique_ptr<IMeshAdapter>& meshcore_backend,
-                                           std::unique_ptr<IMeshAdapter>& reticulum_backend)
-{
-    switch (protocol)
-    {
-    case MeshProtocol::MeshCore:
-        return meshcore_backend;
-    case MeshProtocol::RNode:
-    case MeshProtocol::Reticulum:
-        return reticulum_backend;
-    case MeshProtocol::Meshtastic:
-    default:
-        return meshtastic_backend;
-    }
-}
-
-const std::unique_ptr<IMeshAdapter>& backendSlotConst(MeshProtocol protocol,
-                                                      const std::unique_ptr<IMeshAdapter>& meshtastic_backend,
-                                                      const std::unique_ptr<IMeshAdapter>& meshcore_backend,
-                                                      const std::unique_ptr<IMeshAdapter>& reticulum_backend)
-{
-    switch (protocol)
-    {
-    case MeshProtocol::MeshCore:
-        return meshcore_backend;
-    case MeshProtocol::RNode:
-    case MeshProtocol::Reticulum:
-        return reticulum_backend;
-    case MeshProtocol::Meshtastic:
-    default:
-        return meshtastic_backend;
-    }
+    const auto index = infra::protocolSlot(protocol);
+    return index < infra::kProtocolSlotCount ? static_cast<uint8_t>(1U << index) : 0;
 }
 
 } // namespace
 
 bool MeshAdapterRouterCore::installBackend(MeshProtocol protocol, std::unique_ptr<IMeshAdapter> backend)
 {
-    if (!backend)
+    const auto index = infra::protocolSlot(protocol);
+    if (!backend || index >= backends_.size())
     {
         return false;
     }
 
-    backendSlot(protocol, meshtastic_backend_, meshcore_backend_, reticulum_backend_) = std::move(backend);
+    backends_[index] = std::move(backend);
     service_backend_mask_ &= static_cast<uint8_t>(~serviceBit(protocol));
-    active_protocol_ = protocol;
+    active_protocol_ = infra::canonicalMeshProtocol(protocol);
     return true;
 }
 
-void MeshAdapterRouterCore::setActiveProtocol(MeshProtocol protocol)
+bool MeshAdapterRouterCore::setActiveProtocol(MeshProtocol protocol)
 {
-    active_protocol_ = protocol;
+    if (!backendForProtocol(protocol)) return false;
+    active_protocol_ = infra::canonicalMeshProtocol(protocol);
+    return true;
 }
 
 bool MeshAdapterRouterCore::installServiceBackend(MeshProtocol protocol, std::unique_ptr<IMeshAdapter> backend)
 {
-    if (!backend || (protocol != MeshProtocol::Meshtastic && protocol != MeshProtocol::MeshCore &&
-                     protocol != MeshProtocol::Reticulum && protocol != MeshProtocol::RNode))
+    const auto index = infra::protocolSlot(protocol);
+    if (!backend || index >= backends_.size())
     {
         return false;
     }
-    auto& slot = backendSlot(protocol, meshtastic_backend_, meshcore_backend_, reticulum_backend_);
+    auto& slot = backends_[index];
     if (slot)
     {
         return false;
@@ -110,7 +67,7 @@ std::unique_ptr<IMeshAdapter> MeshAdapterRouterCore::takeInactiveBackend(MeshPro
 {
     const auto bit = serviceBit(protocol);
     if (!bit || serviceBit(active_protocol_) == bit) return {};
-    auto& slot = backendSlot(protocol, meshtastic_backend_, meshcore_backend_, reticulum_backend_);
+    auto& slot = backends_[infra::protocolSlot(protocol)];
     if (expected && slot.get() != expected) return {};
     service_backend_mask_ &= static_cast<uint8_t>(~bit);
     return std::move(slot);
@@ -123,12 +80,14 @@ MeshProtocol MeshAdapterRouterCore::backendProtocol() const
 
 IMeshAdapter* MeshAdapterRouterCore::backendForProtocol(MeshProtocol protocol)
 {
-    return backendSlot(protocol, meshtastic_backend_, meshcore_backend_, reticulum_backend_).get();
+    const auto index = infra::protocolSlot(protocol);
+    return index < backends_.size() ? backends_[index].get() : nullptr;
 }
 
 const IMeshAdapter* MeshAdapterRouterCore::backendForProtocol(MeshProtocol protocol) const
 {
-    return backendSlotConst(protocol, meshtastic_backend_, meshcore_backend_, reticulum_backend_).get();
+    const auto index = infra::protocolSlot(protocol);
+    return index < backends_.size() ? backends_[index].get() : nullptr;
 }
 
 MeshCapabilities MeshAdapterRouterCore::getCapabilities() const
@@ -345,12 +304,7 @@ void MeshAdapterRouterCore::setPrivacyConfig(uint8_t encrypt_mode)
 bool MeshAdapterRouterCore::setWifiTransportEnabled(bool enabled)
 {
     bool ok = true;
-    IMeshAdapter* const backends[] = {
-        meshtastic_backend_.get(),
-        meshcore_backend_.get(),
-        reticulum_backend_.get(),
-    };
-    for (IMeshAdapter* backend : backends)
+    for (const auto& backend : backends_)
     {
         if (backend && !backend->setWifiTransportEnabled(enabled))
         {
@@ -407,11 +361,6 @@ IMeshAdapter* MeshAdapterRouterCore::activeBackend()
 bool MeshAdapterRouterCore::processServiceQueue(MeshProtocol protocol)
 {
     if ((service_backend_mask_ & serviceBit(protocol)) == 0)
-    {
-        return false;
-    }
-    if (protocol != MeshProtocol::Meshtastic && protocol != MeshProtocol::MeshCore &&
-        protocol != MeshProtocol::Reticulum && protocol != MeshProtocol::RNode)
     {
         return false;
     }

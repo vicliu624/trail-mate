@@ -11,7 +11,7 @@ class ChatReadStateLedger final
   public:
     ChatReadStateLedger(ChatModel& model, IChatStore& store);
 
-    bool markRead(const ConversationId& conversation, bool model_enabled);
+    bool markReadThrough(const ConversationId& conversation, uint64_t sequence, bool model_enabled);
     int unread(const ConversationId& conversation) const;
 
   private:

@@ -1,4 +1,6 @@
 #include "aprs_runtime/service.h"
+#include "../../core_communication/include/communication/message.h"
+#include "../../core_communication/include/communication/position.h"
 #include "aprs_runtime/conversation_projection.h"
 #include "retained_records.h"
 #include "weave/beacon.hpp"
@@ -23,6 +25,15 @@ using radio_link::SubmitResult;
 namespace wp = weave::protocol;
 namespace
 {
+bool localMeasurement(const communication::PositionView& fix)
+{
+    return fix.source.domain == communication::IngressDomain::Local &&
+           fix.source.protocol == communication::Protocol::Unknown &&
+           fix.entity_kind == communication::AprsEntityKind::Station &&
+           fix.station.protocol == communication::Protocol::Unknown &&
+           std::holds_alternative<std::monostate>(fix.station.value);
+}
+
 template <std::size_t N>
 std::string_view view(const communication::Text<N>& t)
 {
@@ -101,6 +112,8 @@ struct Service::Impl
     radio_link::IRadioClock& clock;
     IAprsSettingsStore& store;
     IJournal& journal;
+    IncomingObserver incoming_observer = nullptr;
+    void* incoming_context = nullptr;
     Settings config;
     Snapshot status;
     std::uint64_t revision = 0, model_revision = 0;
@@ -112,6 +125,7 @@ struct Service::Impl
     LocalFix local_fix;
     weave::services::BeaconSchedule schedule;
     std::uint64_t time_ms = 0, beacon_count = 0;
+    std::uint64_t last_beacon_result_ms = 0, beacon_retry_after_ms = 0;
     std::uint32_t previous_ms = 0, beacon_generation = 0;
     std::array<Event, 64> events{};
     std::size_t head = 0, count = 0;
@@ -121,6 +135,7 @@ struct Service::Impl
         radio_link::RequestId caller = 0, transport = 0;
         std::uint32_t attempt = 0, next = 0;
         bool active = false, in_flight = false;
+        MessageState pending_receipt = MessageState::Unknown;
     };
     std::array<Job, 16> jobs{};
     radio_link::RequestId next_transport = 0;
@@ -147,6 +162,47 @@ struct Service::Impl
         else status.error = Error::TimeUnavailable;
         return time_ms;
     }
+    weave::services::OwnPositionSnapshot beaconPosition(std::uint32_t now) const
+    {
+        weave::services::OwnPositionSnapshot position;
+        const auto& source = config.position;
+        const StoredLocation* stored = nullptr;
+        if (source.source == PositionSource::Manual)
+        {
+            position.source = weave::services::PositionSource::Manual;
+            stored = &source.manual;
+        }
+        else if (source.source == PositionSource::Saved && source.saved_slot < source.saved.size())
+        {
+            position.source = weave::services::PositionSource::Saved;
+            stored = &source.saved[source.saved_slot].location;
+        }
+        namespace policy = ::communication::position;
+        if (stored && policy::evaluate(policy::Basis::StationSite, policy::Purpose::FixedBeacon, stored->latitude,
+                                       stored->longitude, stored->configured) == policy::Decision::Available)
+        {
+            position.fix.valid = true;
+            position.state = weave::services::FixState::Valid;
+            position.fix.latitude = {stored->latitude, wp::ValueState::Valid};
+            position.fix.longitude = {stored->longitude, wp::ValueState::Valid};
+            if (stored->has_altitude) position.fix.altitude_meters = {stored->altitude_meters, wp::ValueState::Valid};
+        }
+        else if (source.source == PositionSource::LocalGnss &&
+                 policy::evaluate(policy::Basis::Measurement, policy::Purpose::FixedBeacon, own.latitude, own.longitude,
+                                  own.valid, own.stale || static_cast<std::uint32_t>(now - own.source.observed_at_ms) > source.maximum_fix_age_ms) ==
+                     policy::Decision::Available)
+        {
+            position.source = weave::services::PositionSource::External;
+            position.fix.valid = true;
+            position.state = weave::services::FixState::Valid;
+            position.fix.latitude = {own.latitude, wp::ValueState::Valid};
+            position.fix.longitude = {own.longitude, wp::ValueState::Valid};
+            if (local_fix.has_altitude) position.fix.altitude_meters = {local_fix.altitude_meters, wp::ValueState::Valid};
+            if (local_fix.has_speed) position.fix.speed_knots = {local_fix.speed_knots, wp::ValueState::Valid};
+            if (local_fix.has_course) position.fix.course_degrees = {local_fix.course_degrees, wp::ValueState::Valid};
+        }
+        return position;
+    }
     void emit(const Event& event)
     {
         if (count == events.size())
@@ -159,6 +215,10 @@ struct Service::Impl
     }
     void changed()
     {
+        // Use the same retained history as the conversation list, including previous local SSIDs.
+        status.unread_messages = static_cast<std::uint16_t>(std::count_if(inbox.begin(), inbox.end(),
+                                                                          [](const MessageView& m)
+                                                                          { return !m.outgoing && m.unread; }));
         ++model_revision;
         emit({ReadModelChanged{model_revision}});
     }
@@ -188,6 +248,19 @@ struct Service::Impl
         changed();
         return true;
     }
+    void rememberContact(const communication::ContactView& contact)
+    {
+        // An RF observation must never evict a user policy. This also
+        // applies when restoring the recent peers after loading contacts.
+        if (people.size() == detail::kRetainedRecords)
+        {
+            const auto transient = std::find_if(people.begin(), people.end(), [](const auto& known)
+                                                { return !known.ignored && !known.favorite; });
+            if (transient == people.end()) return;
+            people.erase(transient);
+        }
+        if (!detail::retainNewest(people, contact)) status.error = Error::NoCapacity;
+    }
     void heard(const StationId& s)
     {
         const auto a = address(s);
@@ -196,7 +269,7 @@ struct Service::Impl
         communication::ContactView p;
         p.address = a;
         assign(p.display_name, name(s));
-        if (!detail::retainNewest(people, p)) status.error = Error::NoCapacity;
+        rememberContact(p);
     }
     bool encode(const StationId& recipient, const Path& path, std::string_view information, std::size_t& size)
     {
@@ -230,6 +303,10 @@ struct Service::Impl
         frame[bytes.size] = crc & 255;
         frame[bytes.size + 1] = crc >> 8;
         if (wp::ax25_to_tnc2_staging({frame.data(), bytes.size + 2}, text, decoded, packet) != wp::Error::None) return;
+        // FT5DR appends CR to APRS messages, including ACK/REJ. Strip a
+        // single terminator from the parser view only, after AX.25 checks.
+        if (packet.information.starts_with(':') && packet.information.ends_with('\r'))
+            packet.information.remove_suffix(1);
         auto sender = identity(decoded.source);
         const auto parsed = wp::parse_report(packet, report);
         if (parsed == wp::ReportError::None || parsed == wp::ReportError::Unsupported)
@@ -262,7 +339,10 @@ struct Service::Impl
             position.source = metadata.source;
             position.latitude = report.position.latitude.value;
             position.longitude = report.position.longitude.value;
-            position.valid = report.position.alive;
+            namespace policy = ::communication::position;
+            const auto basis = report.position.entity == wp::EntityKind::Station ? policy::Basis::Report : policy::Basis::Designated;
+            position.valid = policy::evaluate(basis, policy::Purpose::Detail, position.latitude, position.longitude,
+                                              report.position.alive) == policy::Decision::Available;
             position.symbol_table = report.position.symbol.table_id;
             position.symbol_code = report.position.symbol.code;
             position.entity_kind = report.position.entity == wp::EntityKind::Object ? communication::AprsEntityKind::Object : report.position.entity == wp::EntityKind::Item ? communication::AprsEntityKind::Item
@@ -311,21 +391,35 @@ struct Service::Impl
             changed();
             return;
         }
-        if (direct && (m.kind == wp::MessageKind::Ack || m.kind == wp::MessageKind::Reject))
+        using communication::business::MessageKind;
+        const auto kind = m.kind == wp::MessageKind::Text ? MessageKind::Text
+                          : (m.kind == wp::MessageKind::Ack || m.kind == wp::MessageKind::Reject)
+                              ? MessageKind::Acknowledgement
+                              : MessageKind::Unsupported;
+        if (kind == MessageKind::Acknowledgement)
         {
+            if (!direct || m.id.empty()) return;
             for (auto& job : jobs)
             {
                 const auto* peer = std::get_if<StationId>(&job.message.conversation.peer.value);
-                if (job.active && peer && same(*peer, sender) && view(job.message.aprs_message_id) == m.id)
+                if ((job.active || job.pending_receipt != MessageState::Unknown) && peer && same(*peer, sender) &&
+                    equal(job.message.conversation.local, address(config.local_station)) &&
+                    view(job.message.aprs_message_id) == m.id)
                 {
                     // Eligibility follows an admitted attempt, even if saving
                     // a later local receipt failed. An identifier alone is not
                     // evidence that the queued message was submitted.
-                    if (!job.attempt) return;
-                    if (persist(job, m.kind == wp::MessageKind::Ack ? MessageState::AprsAcked : MessageState::Rejected))
+                    if (!job.attempt || !job.active) return;
+                    // The remote decision is terminal even if our disk is busy.
+                    // No later local radio progress may reactivate transmission.
+                    job.active = false;
+                    job.in_flight = false;
+                    job.transport = 0;
+                    const auto receipt = m.kind == wp::MessageKind::Ack ? MessageState::AprsAcked : MessageState::Rejected;
+                    if (!persist(job, receipt))
                     {
-                        job.active = false;
-                        job.in_flight = false;
+                        job.pending_receipt = receipt;
+                        job.next = clock.monotonicMs() + 1000;
                     }
                     return;
                 }
@@ -356,7 +450,7 @@ struct Service::Impl
             }
             return;
         }
-        if (m.kind != wp::MessageKind::Text) return;
+        if (!communication::business::isConversationContent(kind)) return;
         for (unsigned char c : m.text)
             if (c < 32 || c > 126 || c == '|' || c == '~') return;
         communication::Address conversation_peer = address(sender);
@@ -396,6 +490,8 @@ struct Service::Impl
             }
             remember(message);
             changed();
+            if (incoming_observer)
+                incoming_observer(incoming_context, message, config, people.data(), people.size());
         }
         if (direct && !m.id.empty() && config.radio_tx_permitted)
         {
@@ -411,9 +507,23 @@ struct Service::Impl
 
 Service::Service(radio_link::IRadioPacketPort& r, radio_link::IRadioClock& c, IAprsSettingsStore& s, IJournal& j) : impl_(std::make_unique<Impl>(r, c, s, j)) {}
 Service::~Service() = default;
+void Service::setIncomingObserver(IncomingObserver observer, void* context)
+{
+    impl_->incoming_observer = observer;
+    impl_->incoming_context = context;
+}
 Error Service::initialize()
 {
     auto& p = *impl_;
+    // A worker can stop and restart on the same Service object. Disk history
+    // survives, but the old owner must never resume a send or a receipt timer.
+    for (auto& job : p.jobs)
+    {
+        job.active = job.in_flight = false;
+        job.caller = job.transport = 0;
+        job.pending_receipt = MessageState::Unknown;
+    }
+    p.head = p.count = 0;
     std::uint64_t revision = 0;
     const auto loaded = p.store.load(p.config, revision);
     if (loaded != Error::None) return p.status.error = loaded;
@@ -467,7 +577,45 @@ Error Service::initialize()
     p.changed();
     return Error::None;
 }
-void Service::snapshot(Snapshot& out) const { out = impl_->status; }
+void Service::snapshot(Snapshot& out) const
+{
+    const auto& p = *impl_;
+    out = p.status;
+    auto& beacon = out.beacon;
+    const auto tick = p.clock.monotonicMs();
+    const std::uint32_t elapsed = tick - p.previous_ms;
+    const auto now = p.time_ms + (elapsed < 0x80000000u ? elapsed : 0u);
+    if (beacon.has_last_tx)
+        beacon.last_tx_age_ms = static_cast<std::uint32_t>(std::min<std::uint64_t>(UINT32_MAX, now - p.last_beacon_result_ms));
+    beacon.accepted_count = static_cast<std::uint32_t>(std::min<std::uint64_t>(UINT32_MAX, p.beacon_count));
+    const auto& schedule = p.schedule.snapshot();
+    if (!out.enabled) beacon.state = BeaconState::Disabled;
+    else if (!out.tx_permitted) beacon.state = BeaconState::TxDisabled;
+    else if (!out.radio_ready) beacon.state = BeaconState::RadioUnavailable;
+    else if (schedule.paused) beacon.state = BeaconState::Suspended;
+    else if (schedule.in_flight) beacon.state = BeaconState::InFlight;
+    else if (!schedule.pending && schedule.mode == weave::services::BeaconMode::Manual) beacon.state = BeaconState::Manual;
+    else
+    {
+        const auto position = p.beaconPosition(tick);
+        if (!position.fix.valid) beacon.state = BeaconState::WaitingPosition;
+        else if (!schedule.pending && schedule.mode == weave::services::BeaconMode::Smart &&
+                 (!position.fix.speed_knots.valid() || !position.fix.course_degrees.valid() ||
+                  !std::isfinite(position.fix.speed_knots.value) || !std::isfinite(position.fix.course_degrees.value) ||
+                  position.fix.speed_knots.value < 0 || position.fix.course_degrees.value < 0 || position.fix.course_degrees.value > 360))
+            beacon.state = BeaconState::WaitingMotion;
+        else
+        {
+            beacon.state = schedule.pending ? BeaconState::Pending : BeaconState::Scheduled;
+            // Manual requests bypass the periodic deadline, never a retry or
+            // the minimum gap from the last transport attempt.
+            auto eligible = p.beacon_retry_after_ms;
+            if (!schedule.pending) eligible = std::max(eligible, schedule.due);
+            if (beacon.has_last_tx) eligible = std::max(eligible, p.last_beacon_result_ms + p.config.beacon.minimum_gap_ms);
+            if (eligible > now) beacon.remaining_ms = static_cast<std::uint32_t>(eligible - now);
+        }
+    }
+}
 Error Service::settings(Settings& out, std::uint64_t& revision) const
 {
     out = impl_->config;
@@ -476,7 +624,7 @@ Error Service::settings(Settings& out, std::uint64_t& revision) const
 }
 void Service::observeLocalFix(const communication::PositionView& fix)
 {
-    if (fix.source.domain == communication::IngressDomain::Local && fix.source.protocol == communication::Protocol::Unknown)
+    if (localMeasurement(fix))
     {
         impl_->own = fix;
         // A coordinate-only sample does not carry the previous sample's motion
@@ -486,7 +634,7 @@ void Service::observeLocalFix(const communication::PositionView& fix)
 }
 void Service::observeLocalFix(const LocalFix& fix)
 {
-    if (fix.position.source.domain != communication::IngressDomain::Local || fix.position.source.protocol != communication::Protocol::Unknown) return;
+    if (!localMeasurement(fix.position)) return;
     impl_->own = fix.position;
     impl_->local_fix = fix;
 }
@@ -512,7 +660,12 @@ Error Service::validateSettings(const Settings& c, SettingsIssue& issue) const
     }
     if (c.position.saved_slot >= 10 || static_cast<unsigned>(c.position.source) > 3 || !c.position.maximum_fix_age_ms || c.position.maximum_fix_age_ms >= 0x80000000) return fail("position");
     auto location = [](const StoredLocation& l)
-    { return !l.configured || (std::isfinite(l.latitude) && std::isfinite(l.longitude) && std::abs(l.latitude) <= 90 && std::abs(l.longitude) <= 180 && (!l.has_altitude || std::isfinite(l.altitude_meters))); };
+    {
+        namespace policy = ::communication::position;
+        return !l.configured || (policy::evaluate(policy::Basis::StationSite, policy::Purpose::FixedBeacon,
+                                                  l.latitude, l.longitude, l.configured) == policy::Decision::Available &&
+                                 (!l.has_altitude || std::isfinite(l.altitude_meters)));
+    };
     if (!location(c.position.manual)) return fail("position.manual");
     for (const auto& saved : c.position.saved)
         if (saved.name.size > 16 || !location(saved.location)) return fail("position.saved");
@@ -557,9 +710,20 @@ SubmitResult Service::requestSettingsReplace(radio_link::RequestId request, std:
 }
 SubmitResult Service::requestMessage(const MessageRequest& request)
 {
+    LocalMessageId committed = 0;
+    return submitMessage(request, committed);
+}
+SubmitResult Service::submitMessage(const MessageRequest& request, LocalMessageId& committed)
+{
+    committed = 0;
     auto& p = *impl_;
     if (!p.config.enabled || !p.config.radio_tx_permitted) return no(Error::Unsupported);
+    if (request.expected_sender.callsign.size &&
+        (!station(request.expected_sender) || !same(request.expected_sender, p.config.local_station))) return no(Error::InvalidInput);
     if (!request.request || !station(request.recipient) || request.route != Route::Radio || request.text.size > 67) return no(Error::InvalidInput);
+    // A contact edit may have committed after the editor checked the target.
+    for (const auto& contact : p.people)
+        if (contact.ignored && equal(contact.address, address(request.recipient))) return no(Error::Unsupported);
     std::array<char, 96> encoded{};
     std::size_t size = 0;
     if (wp::encode_message(name(request.recipient), view(request.text), request.request_ack ? "00000" : "", encoded, size) != wp::Error::None) return no(Error::InvalidInput);
@@ -571,9 +735,17 @@ SubmitResult Service::requestMessage(const MessageRequest& request)
     p.radio.snapshot(limits);
     if (limits.capabilities.max_tx_ax25_bytes && wire_size - 2 > limits.capabilities.max_tx_ax25_bytes) return no(Error::InvalidInput);
     for (const auto& job : p.jobs)
-        if (job.caller == request.request) return same(std::get<StationId>(job.message.conversation.peer.value), request.recipient) && view(job.message.text) == view(request.text) ? SubmitResult{Admission::AlreadyAccepted, Error::None} : no(Error::InvalidInput);
+        if (job.caller == request.request)
+        {
+            if (!equal(job.message.conversation.local, address(p.config.local_station)) ||
+                !same(std::get<StationId>(job.message.conversation.peer.value), request.recipient) ||
+                view(job.message.text) != view(request.text) ||
+                static_cast<bool>(job.message.aprs_message_id.size) != request.request_ack) return no(Error::InvalidInput);
+            committed = job.message.local_id;
+            return {Admission::AlreadyAccepted, Error::None};
+        }
     auto it = std::find_if(p.jobs.begin(), p.jobs.end(), [](const auto& job)
-                           { return !job.active; });
+                           { return !job.active && job.pending_receipt == MessageState::Unknown; });
     if (it == p.jobs.end()) return no(Error::NoCapacity);
     MessageView message;
     message.outgoing = true;
@@ -587,22 +759,9 @@ SubmitResult Service::requestMessage(const MessageRequest& request)
     const auto time = p.clock.acceptedUtc();
     message.source.has_epoch = time.available;
     message.source.epoch_seconds = time.epoch_seconds;
-    auto error = p.journal.append(message);
+    const auto error = p.journal.append(message, request.request_ack);
     if (error != Error::None) return no(error);
-    if (request.request_ack)
-    {
-        if (message.local_id >= 60466176) return no(Error::NoCapacity);
-        std::array<char, 5> id{};
-        auto value = message.local_id;
-        for (int i = 4; i >= 0; --i)
-        {
-            id[i] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[value % 36];
-            value /= 36;
-        }
-        assign(message.aprs_message_id, {id.data(), id.size()});
-        error = p.journal.replace(message);
-        if (error != Error::None) return no(error);
-    }
+    committed = message.local_id;
     *it = {};
     it->message = message;
     it->caller = request.request;
@@ -610,6 +769,9 @@ SubmitResult Service::requestMessage(const MessageRequest& request)
     it->next = p.clock.monotonicMs();
     p.remember(message);
     p.heard(request.recipient);
+    // Admit the editor's durable result before any attempt, including
+    // while the external radio is offline. Delivery remains independent.
+    p.emit({MessageStateChanged{request.request, message.local_id, MessageState::Queued, Error::None}});
     p.changed();
     return yes;
 }
@@ -631,10 +793,7 @@ SubmitResult Service::requestContactUpdate(radio_link::RequestId request, const 
     p.emit({ContactCommitted{request, contact.address, error}});
     if (error != Error::None) return yes;
     if (it != p.people.end()) *it = updated;
-    else
-    {
-        if (!detail::retainNewest(p.people, updated)) p.status.error = Error::NoCapacity;
-    }
+    else p.rememberContact(updated);
     p.changed();
     return yes;
 }
@@ -657,18 +816,22 @@ SubmitResult Service::cancelMessage(radio_link::RequestId request, LocalMessageI
         }
     return no(Error::InvalidInput);
 }
-SubmitResult Service::requestMarkRead(radio_link::RequestId request, const communication::ConversationKey& key)
+SubmitResult Service::requestMarkRead(radio_link::RequestId request, const communication::ConversationKey& key, LocalMessageId through)
 {
     if (!request) return no(Error::InvalidInput);
     auto& p = *impl_;
     bool changed = false;
     for (auto& message : p.inbox)
-        if (message.unread && equal(message.conversation, key))
+        if (message.unread && message.local_id && message.local_id <= through && equal(message.conversation, key))
         {
             auto candidate = message;
             candidate.unread = false;
             const auto error = p.journal.replace(candidate);
-            if (error != Error::None) return no(error);
+            if (error != Error::None)
+            {
+                if (changed) p.changed();
+                return no(error);
+            }
             message = candidate;
             changed = true;
         }
@@ -688,6 +851,16 @@ SubmitResult Service::requestBeacon(radio_link::RequestId request)
 void Service::tick(std::uint16_t budget)
 {
     auto& p = *impl_;
+    p.now64(); // Extend the monotonic clock even while disconnected.
+    // Drain at most one previously failed local receipt write per tick.
+    // The slot remains outside the transmit scheduler while storage recovers.
+    for (auto& job : p.jobs)
+    {
+        if (job.pending_receipt == MessageState::Unknown || !due(p.clock.monotonicMs(), job.next)) continue;
+        if (p.persist(job, job.pending_receipt)) job.pending_receipt = MessageState::Unknown;
+        else job.next = p.clock.monotonicMs() + 30000;
+        break;
+    }
     radio_link::Snapshot link;
     p.radio.snapshot(link);
     p.status.radio_ready = link.phase == radio_link::Phase::Receiving || link.phase == radio_link::Phase::ForwardingRequested;
@@ -705,10 +878,14 @@ void Service::tick(std::uint16_t budget)
         }
         if (const auto* tx = std::get_if<radio_link::TxProgress>(&e.value))
         {
-            if (tx->request == p.beacon_transport && tx->evidence != radio_link::TxEvidence::QueuedLocally && tx->evidence != radio_link::TxEvidence::WrittenToDevice)
+            if (p.beacon_transport && tx->request == p.beacon_transport && tx->evidence != radio_link::TxEvidence::QueuedLocally && tx->evidence != radio_link::TxEvidence::WrittenToDevice)
             {
                 const bool accepted = tx->evidence == radio_link::TxEvidence::AcceptedByRadio || tx->evidence == radio_link::TxEvidence::ConfirmedOnAir;
-                p.schedule.complete(p.beacon_generation, p.now64(), true, accepted);
+                p.last_beacon_result_ms = p.now64();
+                p.schedule.complete(p.beacon_generation, p.last_beacon_result_ms, true, accepted);
+                p.beacon_retry_after_ms = accepted ? 0 : p.schedule.snapshot().due;
+                p.status.beacon.has_last_tx = true;
+                p.status.beacon.last_tx = tx->evidence;
                 if (accepted) ++p.beacon_count;
                 p.beacon_transport = 0;
             }
@@ -785,30 +962,7 @@ void Service::tick(std::uint16_t budget)
     }
     const auto now = p.clock.monotonicMs();
     if (p.beacon_transport) return;
-    weave::services::OwnPositionSnapshot own;
-    const StoredLocation* stored = nullptr;
-    own.source = p.config.position.source == PositionSource::Manual ? weave::services::PositionSource::Manual : p.config.position.source == PositionSource::Saved ? weave::services::PositionSource::Saved
-                                                                                                                                                                  : weave::services::PositionSource::External;
-    if (p.config.position.source == PositionSource::Manual) stored = &p.config.position.manual;
-    if (p.config.position.source == PositionSource::Saved) stored = &p.config.position.saved[p.config.position.saved_slot].location;
-    if (stored && stored->configured)
-    {
-        own.fix.valid = true;
-        own.state = weave::services::FixState::Valid;
-        own.fix.latitude = {stored->latitude, wp::ValueState::Valid};
-        own.fix.longitude = {stored->longitude, wp::ValueState::Valid};
-        if (stored->has_altitude) own.fix.altitude_meters = {stored->altitude_meters, wp::ValueState::Valid};
-    }
-    else if (p.config.position.source == PositionSource::LocalGnss && p.own.valid && !p.own.stale && static_cast<std::uint32_t>(now - p.own.source.observed_at_ms) <= p.config.position.maximum_fix_age_ms)
-    {
-        own.fix.valid = true;
-        own.state = weave::services::FixState::Valid;
-        own.fix.latitude = {p.own.latitude, wp::ValueState::Valid};
-        own.fix.longitude = {p.own.longitude, wp::ValueState::Valid};
-        if (p.local_fix.has_altitude) own.fix.altitude_meters = {p.local_fix.altitude_meters, wp::ValueState::Valid};
-        if (p.local_fix.has_speed) own.fix.speed_knots = {p.local_fix.speed_knots, wp::ValueState::Valid};
-        if (p.local_fix.has_course) own.fix.course_degrees = {p.local_fix.course_degrees, wp::ValueState::Valid};
-    }
+    const auto own = p.beaconPosition(now);
     weave::services::BeaconTrigger trigger;
     if (!p.schedule.next(p.now64(), own, true, true, trigger)) return;
     p.beacon_generation = trigger.generation;
@@ -827,6 +981,7 @@ void Service::tick(std::uint16_t budget)
     {
         p.status.error = Error::InvalidInput;
         p.schedule.complete(p.beacon_generation, p.now64(), false, false);
+        p.beacon_retry_after_ms = p.schedule.snapshot().due;
         return;
     }
     StationId app;
@@ -837,7 +992,11 @@ void Service::tick(std::uint16_t budget)
     {
         p.beacon_transport = request;
     }
-    else p.schedule.complete(p.beacon_generation, p.now64(), false, false);
+    else
+    {
+        p.schedule.complete(p.beacon_generation, p.now64(), false, false);
+        p.beacon_retry_after_ms = p.schedule.snapshot().due;
+    }
 }
 namespace
 {

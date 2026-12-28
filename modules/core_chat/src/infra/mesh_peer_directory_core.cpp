@@ -388,19 +388,7 @@ bool hasMeshPeerText(const char* text)
 bool matchesDirectoryView(const MeshPeerRecord& record,
                           MeshPeerDirectoryView view)
 {
-    const bool contact = meshPeerIsContact(record);
-    switch (view)
-    {
-    case MeshPeerDirectoryView::Contacts:
-        return contact;
-    case MeshPeerDirectoryView::Nearby:
-        return !contact && !record.flags.ignored;
-    case MeshPeerDirectoryView::Ignored:
-        return !contact && record.flags.ignored;
-    case MeshPeerDirectoryView::All:
-    default:
-        return true;
-    }
+    return meshPeerMatchesView(record, view);
 }
 
 void copyNonEmptyMeshPeerText(char* out, std::size_t out_len, const char* text)
@@ -481,9 +469,7 @@ void mergeMeshtasticFacts(MeshtasticPeerFacts& dst,
         std::memcpy(dst.public_key,
                     src.public_key,
                     kMeshPeerMeshtasticPublicKeyLen);
-        dst.key_manually_verified =
-            changed ? src.key_manually_verified
-                    : (dst.key_manually_verified || src.key_manually_verified);
+        if (changed) dst.key_manually_verified = false;
     }
 }
 
@@ -508,9 +494,6 @@ void mergeMeshCoreFacts(MeshCorePeerFacts& dst,
         std::memcpy(dst.public_key,
                     src.public_key,
                     kMeshPeerMeshCorePublicKeyLen);
-        dst.public_key_verified =
-            changed ? src.public_key_verified
-                    : (dst.public_key_verified || src.public_key_verified);
     }
     if (src.has_peer_hash)
     {
@@ -624,7 +607,11 @@ MeshPeerRecord mergePeerRecordFactsImpl(const MeshPeerRecord& existing,
         next.observations.device_metrics =
             incoming.observations.device_metrics;
     }
-    if (incoming.observations.has_position)
+    // The contact's communication clock and the measurement clock are
+    // independent. Never replace a dated fix with a late or undated one.
+    if (incoming.observations.has_position &&
+        (!existing.observations.has_position ||
+         incoming.observations.position.timestamp >= existing.observations.position.timestamp))
     {
         next.observations.has_position = true;
         next.observations.position = incoming.observations.position;
@@ -775,7 +762,7 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::hydratePersistenceBlob(
 MeshPeerDirectoryStatus MeshPeerDirectoryCore::record(
     const MeshPeerRecord& record)
 {
-    if (!begun_ || !meshPeerRecordIsValid(record))
+    if (!begun_ || !meshPeerIsObservation(record))
     {
         return MeshPeerDirectoryStatus::fail(
             MeshPeerDirectoryStatusCode::InvalidArgument);
@@ -813,9 +800,7 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::record(
                 if (keyed) identity = keyed->identity;
             }
             if (placeholder_index < records_.size() && identity.kind == MeshPeerIdentityKind::PublicKey &&
-                records_[placeholder_index].meshcore.has_public_key &&
-                std::memcmp(records_[placeholder_index].meshcore.public_key, identity.public_key,
-                            kMeshPeerMeshCorePublicKeyLen) != 0)
+                !meshPeerCanPromote(records_[placeholder_index], identity))
                 placeholder_index = records_.size(); // A node-ID collision cannot rebind an existing key.
         }
     }
@@ -827,11 +812,21 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::record(
         const MeshPeerRecord& existing = records_[existing_index];
         MeshPeerRecord next = mergeMeshPeerRecordFacts(existing, record);
         next.identity = identity;
+        if (identity.kind == MeshPeerIdentityKind::PublicKey && existing.identity.kind == MeshPeerIdentityKind::NodeId)
+        {
+            // A provisional number can contribute observations, never policy.
+            next.flags = {};
+            next.user_alias[0] = '\0';
+            next.meshcore.public_key_verified = false;
+        }
+        if (identity.protocol == MeshProtocol::MeshCore && identity.kind == MeshPeerIdentityKind::PublicKey &&
+            !next.meshcore.node_id_hint) next.meshcore.node_id_hint = meshPeerProjectedNodeId(record);
         if (placeholder_index < records_.size() && placeholder_index != existing_index)
         {
             next = mergeMeshPeerRecordFacts(records_[placeholder_index], next);
             next.identity = identity;
             next.flags = existing.flags;
+            next.meshcore.public_key_verified = existing.meshcore.public_key_verified;
             copyMeshPeerText(next.user_alias, sizeof(next.user_alias), existing.user_alias);
         }
         records_[existing_index] = next;
@@ -847,10 +842,16 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::record(
         countForProtocol(record.identity.protocol) >= capacity.persisted_records)
     {
         evictOldest(record.identity.protocol);
+        if (countForProtocol(record.identity.protocol) >= capacity.persisted_records)
+            return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::CapacityExceeded);
     }
 
     MeshPeerRecord next = record;
     next.identity = identity;
+    next.meshtastic.key_manually_verified = false;
+    next.meshcore.public_key_verified = false;
+    if (identity.protocol == MeshProtocol::MeshCore && !next.meshcore.node_id_hint)
+        next.meshcore.node_id_hint = meshPeerProjectedNodeId(record);
     next.user_alias[0] = '\0';
     next.flags = {};
     if (next.last_seen_s < next.first_seen_s)
@@ -888,39 +889,20 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::findByNodeId(
             MeshPeerDirectoryStatusCode::InvalidArgument);
     }
 
+    const MeshPeerRecord* match = nullptr;
     for (const auto& record : records_)
     {
-        if (!meshPeerSameProtocol(record.identity.protocol, protocol))
-        {
-            continue;
-        }
-
-        if (record.identity.kind == MeshPeerIdentityKind::NodeId &&
-            record.identity.node_id == node_id)
-        {
-            out_record = record;
-            return MeshPeerDirectoryStatus::success();
-        }
-
-        if (protocol == MeshProtocol::MeshCore &&
-            record.meshcore.node_id_hint == node_id)
-        {
-            out_record = record;
-            return MeshPeerDirectoryStatus::success();
-        }
-
-        if (meshPeerIsReticulumProtocol(protocol) &&
-            record.identity.kind == MeshPeerIdentityKind::ReticulumDestination &&
-            record.identity.reticulum.valid &&
-            reticulumNodeIdFromDestinationHash(
-                record.identity.reticulum.destination_hash) == node_id)
-        {
-            out_record = record;
-            return MeshPeerDirectoryStatus::success();
-        }
+        if (!meshPeerSameProtocol(record.identity.protocol, protocol)) continue;
+        const auto projected = record.identity.kind == MeshPeerIdentityKind::ReticulumDestination
+                                   ? reticulumNodeIdFromDestinationHash(record.identity.reticulum.destination_hash)
+                                   : meshPeerProjectedNodeId(record);
+        if (projected != node_id) continue;
+        if (match) return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
+        match = &record;
     }
-
-    return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::NotFound);
+    if (!match) return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::NotFound);
+    out_record = *match;
+    return MeshPeerDirectoryStatus::success();
 }
 
 MeshPeerDirectoryStatus MeshPeerDirectoryCore::loadRecent(
@@ -1033,6 +1015,9 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::setUserAlias(
                      sizeof(records_[index].user_alias),
                      alias);
     records_[index].flags.favorite = alias[0] != '\0';
+    if (!alias[0] && meshPeerIsReticulumProtocol(identity.protocol) &&
+        (records_[index].source == MeshPeerSource::Manual || records_[index].source == MeshPeerSource::Import))
+        records_[index].source = MeshPeerSource::RuntimeRx;
     markDirty();
     maybeSave();
     return MeshPeerDirectoryStatus::success();
@@ -1063,6 +1048,12 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::setKeyManuallyVerified(
     const MeshPeerIdentity& identity,
     bool verified)
 {
+    return verifyKeyIfCurrent(identity, verified, nullptr);
+}
+
+MeshPeerDirectoryStatus MeshPeerDirectoryCore::verifyKeyIfCurrent(
+    const MeshPeerIdentity& identity, bool verified, const uint8_t* expected_key)
+{
     const std::size_t index = findIndex(identity);
     if (index >= records_.size())
     {
@@ -1070,24 +1061,24 @@ MeshPeerDirectoryStatus MeshPeerDirectoryCore::setKeyManuallyVerified(
             MeshPeerDirectoryStatusCode::NotFound);
     }
     MeshPeerRecord& record = records_[index];
-    if (record.identity.protocol == MeshProtocol::Meshtastic &&
-        record.meshtastic.has_public_key)
-    {
-        record.meshtastic.key_manually_verified = verified;
-    }
-    else if (record.identity.protocol == MeshProtocol::MeshCore &&
-             (record.meshcore.has_public_key ||
-              record.identity.kind == MeshPeerIdentityKind::PublicKey))
-    {
-        record.meshcore.public_key_verified = verified;
-    }
-    else
-    {
-        return MeshPeerDirectoryStatus::fail(
-            MeshPeerDirectoryStatusCode::Unsupported);
-    }
+    const auto* current = meshPeerVerificationKey(record);
+    if (!current || (expected_key && std::memcmp(current, expected_key, 32) != 0))
+        return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
+    auto& pin = record.identity.protocol == MeshProtocol::Meshtastic
+                    ? record.meshtastic.key_manually_verified
+                    : record.meshcore.public_key_verified;
+    const bool previous = pin;
+    pin = verified;
     markDirty();
-    maybeSave();
+    if (options_.auto_save)
+    {
+        const auto result = saveRecords();
+        if (!result.succeeded())
+        {
+            pin = previous;
+            return result;
+        }
+    }
     return MeshPeerDirectoryStatus::success();
 }
 
@@ -1379,6 +1370,9 @@ void MeshPeerDirectoryCore::evictOldest(MeshProtocol protocol)
         {
             continue;
         }
+        if (meshPeerIsContact(*it) || it->flags.ignored || it->flags.trusted ||
+            it->meshtastic.key_manually_verified || it->meshcore.public_key_verified ||
+            it->source == MeshPeerSource::Manual || it->source == MeshPeerSource::Import) continue;
         if (oldest == records_.end() || it->last_seen_s < oldest->last_seen_s)
         {
             oldest = it;

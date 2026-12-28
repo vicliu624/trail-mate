@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/ui/team_ui_store_runtime.h"
+#include "ui/presentation_sources/team_position_view.h"
 #include "ui_map_runtime/map_overlay_projection_adapter.h"
 
 #include <cstddef>
@@ -40,12 +41,31 @@ class TeamMapOverlaySource final : public ::ui::map_overlay::IMapOverlayTeamSour
     bool loadMemberLocation(uint32_t member_id,
                             TeamMapLocation& out) const;
 
+    // Visit the same authorized reports used on the map. Borrow names from
+    // the current roster and avoid creating a second array or label cache.
+    template <typename Visit>
+    void visitMemberPositions(uint32_t self, Visit visit) const
+    {
+        ::team::ui::TeamUiSnapshot snapshot;
+        const std::vector<::team::ui::TeamPosSample>* samples = nullptr;
+        if (!loadCachedPositions(snapshot, samples) || !samples) return;
+        for (const auto& sample : *samples)
+        {
+            if (sample.member_id == self || !visibleTeamMemberPosition(snapshot, sample)) continue;
+            for (const auto& member : snapshot.members)
+            {
+                if (member.node_id != sample.member_id) continue;
+                visit(member.name, sample.lat_e7 / 1e7, sample.lon_e7 / 1e7);
+                break;
+            }
+        }
+    }
+
   private:
     ::team::ui::ITeamUiSnapshotStore& snapshot_store_;
     mutable bool cached_positions_valid_ = false;
     mutable uint32_t cached_positions_ms_ = 0;
     mutable ::team::TeamId cached_team_id_{};
-    mutable ::team::ui::TeamUiSnapshot cached_snapshot_{};
     mutable std::vector<::team::ui::TeamPosSample> cached_samples_;
     mutable char* label_storage_ = nullptr;
     mutable bool label_storage_allocation_failed_logged_ = false;

@@ -29,11 +29,8 @@ void ChatDeliveryEventProjectionAdapter::onChatSendResult(
         return;
     }
 
-    const ::chat::ChatMessage* message = chat_service_.getMessage(msg_id);
-    if (has_protocol)
-    {
-        message = chat_service_.getMessageForProtocol(msg_id, protocol);
-    }
+    const auto* message = chat_service_.getMessageForProtocol(
+        msg_id, has_protocol ? protocol : chat_service_.getActiveProtocol());
     if (!::chat::delivery::ChatOutboxService::shouldApplyStatus(message,
                                                                 status))
     {
@@ -45,9 +42,7 @@ void ChatDeliveryEventProjectionAdapter::onChatSendResult(
     {
         failure = ::chat::delivery::SendFailureKind::None;
     }
-    (void)publishSendResult(msg_id,
-                            has_protocol,
-                            protocol,
+    (void)publishSendResult(message,
                             state,
                             failure,
                             timestamp_ms);
@@ -58,31 +53,19 @@ void ChatDeliveryEventProjectionAdapter::onAckTimeout(
     uint32_t timestamp_ms)
 {
     (void)publishSendResult(
-        msg_id,
-        false,
-        ::chat::MeshProtocol::Meshtastic,
+        chat_service_.getMessageForProtocol(msg_id, chat_service_.getActiveProtocol()),
         ::chat::delivery::DeliveryState::Failed,
         ::chat::delivery::SendFailureKind::AckTimeout,
         timestamp_ms);
 }
 
 bool ChatDeliveryEventProjectionAdapter::publishSendResult(
-    ::chat::MessageId msg_id,
-    bool has_protocol,
-    ::chat::MeshProtocol protocol,
+    const ::chat::ChatMessage* message,
     ::chat::delivery::DeliveryState state,
     ::chat::delivery::SendFailureKind failure,
     uint32_t timestamp_ms)
 {
-    if (msg_id == 0)
-    {
-        return false;
-    }
-
-    const ::chat::ChatMessage* message =
-        has_protocol ? chat_service_.getMessageForProtocol(msg_id, protocol)
-                     : chat_service_.getMessage(msg_id);
-    if (message == nullptr)
+    if (!message || !message->msg_id)
     {
         return false;
     }

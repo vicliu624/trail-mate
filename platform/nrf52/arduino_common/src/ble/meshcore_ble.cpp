@@ -183,7 +183,7 @@ void MeshCoreBleService::start()
 
     if (!observer_registered_)
     {
-        ctx_.getChatService().addIncomingTextObserver(this);
+        ctx_.getChatService().addIncomingMessageObserver(this);
         observer_registered_ = true;
     }
     startAdvertising(service_);
@@ -194,7 +194,7 @@ void MeshCoreBleService::stop()
 {
     if (observer_registered_)
     {
-        ctx_.getChatService().removeIncomingTextObserver(this);
+        ctx_.getChatService().removeIncomingMessageObserver(this);
         observer_registered_ = false;
     }
     disconnectAll();
@@ -229,8 +229,12 @@ void MeshCoreBleService::update()
     }
 }
 
-void MeshCoreBleService::onIncomingText(const chat::MeshIncomingText& msg)
+void MeshCoreBleService::onCommittedMessage(const chat::ChatMessage& owner, const chat::MeshIncomingText& msg)
 {
+    if (owner.protocol != chat::MeshProtocol::MeshCore)
+    {
+        return;
+    }
     if (core_)
     {
         core_->onIncomingText(msg);

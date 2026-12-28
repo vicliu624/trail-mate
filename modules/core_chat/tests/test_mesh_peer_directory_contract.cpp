@@ -239,16 +239,8 @@ class MemoryMeshPeerDirectory final : public chat::IMeshPeerDirectory
 
         for (const auto& record : records_)
         {
-            const bool contact = chat::meshPeerIsContact(record);
-            const bool matches =
-                view == chat::MeshPeerDirectoryView::All ||
-                (view == chat::MeshPeerDirectoryView::Contacts && contact) ||
-                (view == chat::MeshPeerDirectoryView::Nearby && !contact &&
-                 !record.flags.ignored) ||
-                (view == chat::MeshPeerDirectoryView::Ignored && !contact &&
-                 record.flags.ignored);
             if (chat::meshPeerSameProtocol(record.identity.protocol, protocol) &&
-                matches && !visitor.visit(record))
+                chat::meshPeerMatchesView(record, view) && !visitor.visit(record))
             {
                 break;
             }
@@ -1161,8 +1153,135 @@ static void card_browse_reads_only_the_selected_peer()
     assert(sizeof(chat::contacts::PeerBrowseEntry) < sizeof(chat::contacts::PeerDirectoryItem));
 }
 
+static void contact_actions_retain_the_original_identity()
+{
+    using namespace chat;
+    using contacts::PeerBrowseEntry;
+    CountingMeshPeerDirectoryBlobStore blob;
+    MeshPeerDirectoryCore directory(blob);
+    contacts::ContactService service(directory);
+    service.begin();
+    constexpr NodeId id = 0x12345678;
+    auto mt = makeMeshtasticKeyOnlyPeer(id, 0x13, 100);
+    mt.meshtastic.key_manually_verified = true;
+    assert(service.recordPeer(mt));
+    PeerBrowseEntry mt_entry;
+    assert(service.findEntry(id, mt_entry) && service.hasUniqueAddress(mt_entry));
+    contacts::PeerDirectoryItem row;
+    assert(service.readPeer(mt_entry, row).succeeded() && !row.key_manually_verified);
+    uint8_t original[32]{};
+    assert(service.readVerificationKey(mt_entry, original));
+    const auto rotated = makeMeshtasticKeyOnlyPeer(id, 0x31, 110);
+    assert(service.recordPeer(rotated));
+    assert(!service.setNodeKeyManuallyVerified(mt_entry, true, original));
+    blob.unavailable = true;
+    assert(!service.setNodeKeyManuallyVerified(mt_entry, true, rotated.meshtastic.public_key));
+    assert(service.readPeer(mt_entry, row).succeeded() && !row.key_manually_verified);
+    blob.unavailable = false;
+    assert(service.setNodeKeyManuallyVerified(mt_entry, true, rotated.meshtastic.public_key));
+    assert(!service.acceptsMeshtasticKey(id, original));
+    assert(service.acceptsMeshtasticKey(id, rotated.meshtastic.public_key));
+    const ConversationId mt_history(ChannelId::PRIMARY, id, MeshProtocol::Meshtastic);
+    assert(service.permitsReply(mt_history));
+    assert(service.setNodeIgnored(mt_entry, true));
+    assert(!service.permitsReply(mt_history));
+    assert(service.recordPeer(mt));
+    contacts::NodeUpdate unsolicited;
+    unsolicited.has_key_manually_verified = unsolicited.has_is_ignored = true;
+    service.applyNodeUpdate(id, unsolicited);
+    assert(service.readPeer(mt_entry, row).succeeded() && row.key_manually_verified && row.is_ignored);
+    assert(!service.setNodeKeyManuallyVerified(mt_entry, false, original));
+
+    service.setActiveProtocol(MeshProtocol::MeshCore);
+    assert(!service.editContact(mt_entry, "wrong owner"));
+    assert(!service.setNodeIgnored(mt_entry, false));
+    auto mc = makeMeshCorePeer(0x23, "first", 121);
+    mc.meshcore.node_id_hint = id;
+    auto sibling = mc;
+    sibling.identity.public_key[31] ^= 1;
+    sibling.meshcore.public_key[31] ^= 1;
+    service.updateNodeInfo(id, "TMP", "temporary", 0, 0, 120);
+    PeerBrowseEntry temporary;
+    assert(service.findEntry(id, temporary) && !service.hasUniqueAddress(temporary));
+    assert(!service.editContact(temporary, "unstable"));
+    assert(!service.setNodeIgnored(temporary, true));
+    assert(!service.setNodeKeyManuallyVerified(temporary, true));
+    assert(service.recordPeer(mc));
+    PeerBrowseEntry first, second;
+    assert(PeerBrowseEntry::fromRecord(mc, first) && PeerBrowseEntry::fromRecord(sibling, second));
+    assert(service.hasUniqueAddress(first));
+    assert(service.readPeer(first, row).succeeded() && !row.key_manually_verified);
+    assert(contacts::peerKey(row) == first.key());
+    assert(service.recordPeer(sibling));
+    assert(!service.findEntry(id, temporary) && !service.getPeerByNodeId(id));
+    assert(!service.hasUniqueAddress(first) && !service.hasUniqueAddress(second));
+    assert(!service.setNodeIgnored(id, true) && !service.editContact(id, "ambiguous"));
+    assert(service.editContact(second, "saved"));
+    assert(service.setNodeIgnored(second, true));
+    assert(service.setNodeKeyManuallyVerified(second, true, sibling.identity.public_key));
+    assert(service.readPeer(second, row).succeeded() && row.is_ignored && row.is_contact && row.key_manually_verified);
+    assert(contacts::peerKey(row) == second.key());
+    std::vector<PeerBrowseEntry> visible;
+    assert(service.browsePeers(MeshPeerDirectoryView::Ignored, "", visible).succeeded());
+    assert(visible.size() == 1 && visible.front().key() == second.key());
+    assert(service.browsePeers(MeshPeerDirectoryView::Contacts, "", visible).succeeded() && visible.empty());
+    assert(service.getIgnoredNodes().size() == 1 && service.getContacts().empty());
+    assert(service.setNodeIgnored(second, false));
+    assert(service.browsePeers(MeshPeerDirectoryView::Contacts, "", visible).succeeded());
+    assert(visible.size() == 1 && visible.front().key() == second.key());
+    assert(service.getIgnoredNodes().empty() && service.getContacts().size() == 1);
+    assert(service.setNodeIgnored(second, true));
+    assert(service.readPeer(first, row).succeeded() && !row.is_contact && !row.is_ignored && !row.key_manually_verified);
+    assert(service.removeContact(second));
+    assert(service.readPeer(second, row).succeeded() && !row.is_contact && row.is_ignored && row.key_manually_verified);
+    assert(service.removeNode(first) && service.hasUniqueAddress(second));
+    assert(!service.hasUniqueAddress(first));
+
+    auto rt = makeReticulumPeer(0x20, "remote", 130);
+    rt.source = MeshPeerSource::Import;
+    std::memset(rt.identity.reticulum.destination_hash + 12, 0, 4);
+    rt.reticulum.identity = rt.identity.reticulum;
+    PeerBrowseEntry destination;
+    assert(PeerBrowseEntry::fromRecord(rt, destination) && destination.node_id == 0);
+    service.setActiveProtocol(MeshProtocol::Reticulum);
+    assert(service.recordPeer(rt) && service.hasUniqueAddress(destination));
+    assert(service.readPeer(destination, row).succeeded() && row.is_contact);
+    ConversationId history(ChannelId::PRIMARY, 0, MeshProtocol::Reticulum);
+    history.reticulum_identity = rt.identity.reticulum;
+    assert(service.permitsReply(history) && !service.permitsReply(mt_history));
+    assert(service.setNodeIgnored(destination, true) && service.removeContact(destination));
+    assert(!service.permitsReply(history));
+    history.reticulum_identity.destination_hash[0] ^= 1;
+    assert(service.permitsReply(history));
+    assert(service.readPeer(destination, row).succeeded() && !row.is_contact && row.is_ignored);
+    assert(!service.readVerificationKey(destination, original));
+    assert(directory.flush().succeeded());
+
+    MeshPeerDirectoryCore restored(blob);
+    contacts::ContactService cold(restored);
+    cold.begin();
+    assert(cold.readVerificationKey(mt_entry, original));
+    assert(!std::memcmp(original, rotated.meshtastic.public_key, 32));
+    assert(cold.readPeer(mt_entry, row).succeeded() && row.key_manually_verified && row.is_ignored);
+    cold.setActiveProtocol(MeshProtocol::MeshCore);
+    assert(cold.readPeer(second, row).succeeded() && row.key_manually_verified && row.is_ignored && !row.is_contact);
+    cold.setActiveProtocol(MeshProtocol::Reticulum);
+    assert(cold.readPeer(destination, row).succeeded() && !row.is_contact && row.is_ignored);
+
+    // Cache pressure may evict observations but never an explicit pin.
+    CountingMeshPeerDirectoryBlobStore small_store;
+    MeshPeerDirectoryCore::Options limits;
+    limits.meshtastic_capacity = {1, 1};
+    MeshPeerDirectoryCore small(small_store, limits);
+    assert(small.begin().succeeded() && small.record(mt).succeeded());
+    assert(small.setKeyManuallyVerified(mt.identity, true).succeeded());
+    assert(small.record(makeMeshtasticPeer(888, "new", 190)).code == MeshPeerDirectoryStatusCode::CapacityExceeded);
+    assert(!small.acceptsMeshtasticKey(id, rotated.meshtastic.public_key));
+}
+
 int main()
 {
+    contact_actions_retain_the_original_identity();
     upsert_preserves_first_seen_and_updates_peer_facts();
     protocol_identity_shapes_do_not_collapse();
     core_persists_reticulum_ratchet();

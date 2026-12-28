@@ -523,6 +523,7 @@ set(TRAILMATE_ESP_IDF_PLATFORM_COMMON_SOURCES
     "${TRAILMATE_ROOT}/platform/esp/arduino_common/src/voice/vmp_pager_session.cpp"
     "${TRAILMATE_ROOT}/platform/esp/arduino_common/src/voice/vmp_radio_lease.cpp"
     "${TRAILMATE_ROOT}/platform/esp/arduino_common/src/sys/event_bus.cpp"
+    "${TRAILMATE_ROOT}/platform/esp/arduino_common/src/chat/infra/chat_event_bus_bridge.cpp"
     "${TRAILMATE_ROOT}/platform/esp/idf_common/src/app_runtime_support.cpp"
     "${TRAILMATE_ROOT}/platform/esp/idf_common/src/ble_manager_stub.cpp"
     "${TRAILMATE_ROOT}/platform/esp/idf_common/src/bsp_runtime.cpp"

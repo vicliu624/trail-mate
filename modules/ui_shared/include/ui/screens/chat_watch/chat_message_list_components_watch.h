@@ -3,6 +3,7 @@
 #include "chat/domain/chat_types.h"
 #include "lvgl.h"
 #include "ui/widgets/top_bar.h"
+#include "ui_presentation/chat/chat_workspace_snapshot.h"
 #include <string>
 #include <vector>
 
@@ -12,6 +13,7 @@ namespace chat::ui
 class ChatMessageListScreen
 {
   public:
+    using ListId = ::ui::chat::ConversationId;
     enum class ActionIntent
     {
         SelectConversation,
@@ -21,15 +23,16 @@ class ChatMessageListScreen
     explicit ChatMessageListScreen(lv_obj_t* parent);
     ~ChatMessageListScreen();
 
-    void setConversations(const std::vector<chat::ConversationMeta>& convs);
+    void setConversations(const std::vector<chat::ConversationMeta>& convs,
+                          const std::vector<::ui::chat::ConversationRow>& extra = {});
     void updateBatteryFromBoard();
     void setSelected(int index);
-    void setSelectedConversation(const chat::ConversationId& conv);
-    bool tryGetSelectedConversation(chat::ConversationId* conv) const;
-    chat::ConversationId getSelectedConversation() const;
+    void setSelectedConversation(const ListId& conv);
+    bool tryGetSelectedConversation(ListId* conv) const;
+    ListId getSelectedConversation() const;
 
     void setActionCallback(void (*cb)(ActionIntent intent,
-                                      const chat::ConversationId& conv,
+                                      const ListId& conv,
                                       void*),
                            void* user_data);
 
@@ -56,11 +59,11 @@ class ChatMessageListScreen
     {
         LifetimeGuard* guard = nullptr;
         void (*action_cb)(ActionIntent intent,
-                          const chat::ConversationId& conv,
+                          const ListId& conv,
                           void*) = nullptr;
         void* user_data = nullptr;
         ActionIntent intent = ActionIntent::SelectConversation;
-        chat::ConversationId conv{};
+        ListId conv{};
     };
 
     enum class ViewMode
@@ -72,7 +75,7 @@ class ChatMessageListScreen
 
     struct ListItem
     {
-        chat::ConversationId conv{};
+        ListId conv{};
         lv_obj_t* btn = nullptr;
         lv_obj_t* label = nullptr;
         bool is_back = false;
@@ -88,9 +91,14 @@ class ChatMessageListScreen
     lv_obj_t* back_label_ = nullptr;
 
     int selected_index_ = 0;
-    std::vector<chat::ConversationMeta> convs_;
-    chat::ConversationId direct_conv_{};
-    chat::ConversationId broadcast_conv_{};
+    struct Row
+    {
+        ListId id{};
+        std::string name;
+        int unread = 0;
+    };
+    std::vector<Row> convs_;
+    ListId broadcast_conv_{};
     int direct_unread_ = 0;
     int broadcast_unread_ = 0;
     bool has_direct_ = false;
@@ -101,7 +109,7 @@ class ChatMessageListScreen
     LifetimeGuard* guard_ = nullptr;
 
     void (*action_cb_)(ActionIntent intent,
-                       const chat::ConversationId& conv,
+                       const ListId& conv,
                        void*) = nullptr;
     void* action_cb_user_data_ = nullptr;
 
@@ -110,7 +118,7 @@ class ChatMessageListScreen
     void rebuildMenu();
     void rebuildList();
     void refreshTargets();
-    void schedule_action_async(ActionIntent intent, const chat::ConversationId& conv);
+    void schedule_action_async(ActionIntent intent, const ListId& conv);
     static void release_async_guard(LifetimeGuard* guard);
 
     static void menu_event_cb(lv_event_t* e);

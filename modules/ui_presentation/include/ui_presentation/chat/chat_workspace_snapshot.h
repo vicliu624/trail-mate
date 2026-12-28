@@ -29,86 +29,39 @@ struct ConversationRow
     MessageDeliveryState last_delivery = MessageDeliveryState::Unknown;
 };
 
-enum class TeamMessageRichPayloadKind : uint8_t
+struct MessageRow : ::communication::business::Message
 {
-    None,
-    Text,
-    Location,
-    Command,
-    Unsupported,
-};
-
-enum class TeamMessageCommandKind : uint8_t
-{
-    Unknown,
-    MoveTo,
-    RallyPoint,
-    Hold,
-    Help,
-    CheckIn,
-    Custom,
-};
-
-struct TeamMessageLocationPayload
-{
-    double lat = 0.0;
-    double lon = 0.0;
-    bool has_altitude = false;
-    float altitude_m = 0.0f;
-    uint8_t marker_icon = 0;
-};
-
-struct TeamMessageCommandPayload
-{
-    TeamMessageCommandKind kind = TeamMessageCommandKind::Unknown;
-    double lat = 0.0;
-    double lon = 0.0;
-    float radius_m = 0.0f;
-    uint8_t priority = 0;
-};
-
-struct TeamMessageRichPayload
-{
-    TeamMessageRichPayloadKind kind = TeamMessageRichPayloadKind::None;
-
-    ui::FixedText<32> title;
-    ui::FixedText<96> summary;
-    ui::FixedText<32> badge;
-
-    TeamMessageLocationPayload location;
-    TeamMessageCommandPayload command;
-};
-
-struct MessageRow
-{
-    MessageRef ref;
-    ConversationId conversation;
-
-    bool outgoing = false;
     MessageDeliveryState delivery = MessageDeliveryState::Unknown;
     MessageFailureKind failure = MessageFailureKind::None;
     MessageIngressTransport ingress_transport = MessageIngressTransport::Unknown;
-    bool source_unverified = false;
     bool local_storage_volatile = false;
+    bool sender_explicit = false;
+    bool receiver_acknowledgment = false;
+    bool retry_allowed = false;
 
-    uint32_t sender_node_id = 0;
     ui::FixedText<160> text;
     ui::FixedText<24> time_label;
     ui::FixedText<32> sender_label;
 
-    bool has_team_rich_payload = false;
-    TeamMessageRichPayload team_rich_payload;
+    // Optional decorations for a structured bubble. The body is always
+    // text and ref.kind is the only semantic content discriminator.
+    ui::FixedText<32> content_title;
+    ui::FixedText<32> content_badge;
 };
 
 struct ConversationLocationParticipant
 {
     uint32_t node_id = 0;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    AprsIdentity::Station aprs_station{};
+#endif
     ui::FixedText<32> label;
     double lat = 0.0;
     double lon = 0.0;
     uint32_t timestamp = 0;
     bool valid = false;
     bool self = false;
+    bool symbol_only = false;
 };
 
 struct ChatWorkspaceSnapshot
@@ -167,28 +120,36 @@ inline void resetMessageRow(MessageRow& row)
     row.ref = MessageRef{};
     row.conversation = ConversationId{};
     row.outgoing = false;
+    row.source_unverified = false;
     row.delivery = MessageDeliveryState::Unknown;
     row.failure = MessageFailureKind::None;
     row.ingress_transport = MessageIngressTransport::Unknown;
     row.sender_node_id = 0;
     row.local_storage_volatile = false;
+    row.sender_explicit = false;
+    row.receiver_acknowledgment = false;
+    row.retry_allowed = false;
     row.text.clear();
     row.time_label.clear();
     row.sender_label.clear();
-    row.has_team_rich_payload = false;
-    row.team_rich_payload = TeamMessageRichPayload{};
+    row.content_title.clear();
+    row.content_badge.clear();
 }
 
 inline void resetConversationLocationParticipant(
     ConversationLocationParticipant& participant)
 {
     participant.node_id = 0;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    participant.aprs_station = {};
+#endif
     participant.label.clear();
     participant.lat = 0.0;
     participant.lon = 0.0;
     participant.timestamp = 0;
     participant.valid = false;
     participant.self = false;
+    participant.symbol_only = false;
 }
 
 inline void resetChatWorkspaceSnapshot(ChatWorkspaceSnapshot& out)

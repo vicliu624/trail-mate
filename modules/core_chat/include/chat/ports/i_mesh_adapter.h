@@ -63,6 +63,9 @@ struct MeshCapabilities
     bool supports_meshcore_rich_trace_projection = false;
     bool supports_reticulum_destination_ping = false;
     bool supports_reticulum_audio_call = false;
+    // Explicit limit for a broadcast-only or restricted text transport.
+    // Zero preserves the normal slots of a full unicast text transport.
+    uint8_t broadcast_text_channels = 0;
 };
 
 struct MeshTransportStatus

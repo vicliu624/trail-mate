@@ -63,10 +63,6 @@ class ContactService
      */
     void updateNodeProtocol(uint32_t node_id, uint8_t protocol, uint32_t now_secs);
 
-    /**
-     * @brief Update node position info
-     */
-    void updateNodePosition(uint32_t node_id, const NodePosition& pos);
     bool setNextHop(uint32_t node_id, uint8_t next_hop);
     uint8_t getNextHop(uint32_t node_id) const;
 
@@ -95,7 +91,7 @@ class ContactService
     std::vector<PeerDirectoryItem> getNearby() const;
 
     /**
-     * @brief Get ignored non-contact nodes so local admin UIs can still manage them
+     * @brief Ignored peers remain manageable even when saved or long unseen.
      */
     std::vector<PeerDirectoryItem> getIgnoredNodes() const;
 
@@ -108,6 +104,33 @@ class ContactService
                                         std::vector<PeerBrowseEntry>& output) const;
     MeshPeerDirectoryStatus readPeer(const PeerBrowseEntry& entry,
                                      PeerDirectoryItem& output) const;
+
+    // A projected radio number is sufficient for an action only while it
+    // resolves uniquely to the original peer. Reticulum uses the destination.
+    bool hasUniqueAddress(const PeerBrowseEntry& entry) const;
+    bool findEntry(uint32_t node_id, PeerBrowseEntry& entry) const;
+    // A separate ingress task must not share the UI's mutable lookup record.
+    // The caller owns the scratch and the directory serializes this lookup.
+    bool capturePeer(MeshProtocol owner, NodeId node, MeshPeerRecord& scratch, PeerBrowseEntry& out) const
+    {
+        out = {};
+        return node && node != UINT32_MAX && directory_.findByNodeId(owner, node, scratch).succeeded() &&
+               PeerBrowseEntry::fromRecord(scratch, out) && out.protocol == owner && out.node_id == node &&
+               out.key().isValid();
+    }
+    // A historical MT or RT address is complete even without a saved row.
+    // A short MC number must go through the bound public-key path instead.
+    bool permitsReply(const ::chat::ConversationId& target) const;
+    bool readVerificationKey(const PeerBrowseEntry& entry, uint8_t* out_key32) const;
+    bool acceptsMeshtasticKey(NodeId node, const uint8_t* key) const
+    {
+        return directory_.acceptsMeshtasticKey(node, key);
+    }
+    bool editContact(const PeerBrowseEntry& entry, const char* nickname);
+    bool removeContact(const PeerBrowseEntry& entry);
+    bool setNodeIgnored(const PeerBrowseEntry& entry, bool ignored);
+    bool removeNode(const PeerBrowseEntry& entry);
+    bool setNodeKeyManuallyVerified(const PeerBrowseEntry& entry, bool verified, const uint8_t* expected_key = nullptr);
 
     /**
      * @brief Add contact (set nickname)
@@ -182,7 +205,7 @@ class ContactService
 
     void invalidateCache() const;
     void buildCache() const;
-    bool ensureNodeExistsForContact(uint32_t node_id);
+    bool lookup(const PeerBrowseEntry& entry, bool require_stable = true) const;
     bool hasNodeEntry(uint32_t node_id) const;
     bool isNodeVisible(uint32_t last_seen) const;
     std::string formatTimeStatus(uint32_t last_seen) const;

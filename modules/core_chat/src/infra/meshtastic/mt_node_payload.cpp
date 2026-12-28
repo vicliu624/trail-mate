@@ -1,5 +1,6 @@
 #include "chat/infra/meshtastic/mt_node_payload.h"
 
+#include "../../../../core_communication/include/communication/position.h"
 #include "chat/infra/meshtastic/mt_protocol_helpers.h"
 #include "meshtastic/config.pb.h"
 #include "meshtastic/mqtt.pb.h"
@@ -140,6 +141,7 @@ bool positionFromMapReport(const meshtastic_MapReport& report,
                            contacts::NodePosition* out)
 {
     if (out == nullptr || !report.has_opted_report_location ||
+        !::communication::position::validE7(report.latitude_i, report.longitude_i) ||
         (report.latitude_i == 0 && report.longitude_i == 0))
     {
         return false;
@@ -161,7 +163,7 @@ bool positionFromProto(const meshtastic_Position& pos,
                        std::uint32_t fallback_timestamp,
                        contacts::NodePosition* out)
 {
-    if (out == nullptr || !hasValidPosition(pos))
+    if (out == nullptr || !hasValidPosition(pos) || !::communication::position::validE7(pos.latitude_i, pos.longitude_i))
     {
         return false;
     }
@@ -253,8 +255,8 @@ contacts::NodeUpdate DecodedNodePayload::toNodeUpdate() const
     }
     update.has_via_mqtt = true;
     update.via_mqtt = via_mqtt;
-    update.has_is_ignored = true;
-    update.is_ignored = is_ignored;
+    // Incoming node information cannot change this device's ignore list.
+    update.has_is_ignored = false;
     update.has_public_key = has_public_key_state;
     update.public_key_present = has_public_key;
     // Trust is a local decision. Do not overwrite local trust state with

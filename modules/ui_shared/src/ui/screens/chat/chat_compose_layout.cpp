@@ -33,6 +33,7 @@
 #include "ui/screens/chat/chat_compose_layout.h"
 
 #include <algorithm>
+#include <string>
 
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/input/cardputer_softkeys.h"
@@ -126,7 +127,14 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     lv_obj_set_style_pad_all(w.textarea, 4, 0);
     auto* keyboard_hint = lv_label_create(w.content);
-    ::ui::i18n::set_label_text(keyboard_hint, "Ctrl+Enter Send / Tab controls");
+    const auto mode = DraftMode(plan.interaction());
+    if (mode == DraftMode::Standard)
+        ::ui::i18n::set_label_text(keyboard_hint, "Ctrl+Enter Send / Tab controls");
+    else
+    {
+        const auto* action = mode == DraftMode::Review ? ::ui::i18n::tr("Review") : ::ui::i18n::tr("Actions");
+        ::ui::i18n::set_label_text_raw(keyboard_hint, (std::string("Ctrl+Enter ") + action).c_str());
+    }
     lv_obj_set_style_text_font(keyboard_hint, ::ui::page_profile::resolve_tiny_font(), 0);
     lv_obj_set_style_text_color(keyboard_hint, lv_color_hex(0x6A5646), 0);
 #endif
@@ -190,8 +198,10 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
         // The optional Position/Voice button leaves little room at 320 px.
         // Let the counter occupy the spacer and wrap, preserving editor height.
         lv_obj_set_style_pad_column(w.action_bar, 4, 0);
+#if !defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
         lv_obj_set_width(w.len_label, 1);
         lv_obj_set_flex_grow(w.len_label, 1);
+#endif
         lv_label_set_long_mode(w.len_label, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_align(w.len_label, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_style_text_font(w.len_label, ::ui::page_profile::resolve_tiny_font(), 0);
@@ -203,6 +213,10 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
     ::ui::input::cardputer::softkeys::bind_button(w.action_bar, w.cancel_btn, 4);
     // Length is information, outside the physical action-key row.
     lv_obj_set_parent(w.len_label, w.content);
+    // The editor stacks controls vertically. A horizontal spacer's width
+    // and grow factor would turn the counter into a one-pixel column.
+    lv_obj_set_size(w.len_label, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_label_set_long_mode(w.len_label, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(w.len_label, ::ui::page_profile::resolve_tiny_font(), 0);
 #endif
 }

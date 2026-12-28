@@ -1,5 +1,6 @@
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat_presentation_adapters/chat_conversation_mapper.h"
+#include "ui/presentation_sources/draft_submission.h"
 #include "ui_presentation/chat/chat_workspace_snapshot.h"
 #include "ui_presentation/common/ui_action_result.h"
 #include <cassert>
@@ -22,14 +23,19 @@ struct Service
     unsigned calls = 0;
     bool stored_failed = false;
     chat::ChatMessage stored{};
-    chat::MeshSendResult sendTextToConversationDetailed(const chat::ConversationId&, const std::string& text)
+    chat::MeshSendResult sendTextToConversationDetailed(const chat::ConversationId& recipient, const std::string& text)
     {
         assert(text == "unsent draft");
+        stored.protocol = recipient.protocol;
+        stored.channel = recipient.channel;
+        stored.peer = recipient.peer;
+        stored.reticulum_identity = recipient.reticulum_identity;
         ++calls;
         return result;
     }
-    const chat::ChatMessage* getMessage(chat::MessageId)
+    const chat::ChatMessage* getMessageForProtocol(chat::MessageId id, chat::MeshProtocol protocol)
     {
+        assert(id == result.msg_id && protocol == stored.protocol);
         stored.status = stored_failed ? chat::MessageStatus::Failed : chat::MessageStatus::Queued;
         return &stored;
     }
@@ -40,13 +46,15 @@ class RuntimeChatActionSink
 {
   public:
     Service& chat_service_;
+    ui::chat::ConversationId selected;
+    ui::UiActionFailure (*admission_)(const ::chat::ConversationId&) = nullptr;
+    bool stillAddresses(const ui::chat::ConversationId& id) const { return id.isValid() && id == selected; }
     ui::UiActionResult sendMessage(const ui::chat::SendMessageView&);
 };
 #include "failure_map.inc"
 #include "send_action.inc"
 } // namespace ui::presentation_sources
 
-#include "send_feedback.inc"
 class UiController
 {
   public:
@@ -56,12 +64,10 @@ class UiController
         Conversation
     };
     State state_ = State::Compose;
-    int current_conv_ = 42;
     std::string draft = "unsent draft";
     unsigned navigations = 0;
-    void switchToConversation(int conversation)
+    void returnToConversation()
     {
-        assert(conversation == current_conv_);
         ++navigations;
         state_ = State::Conversation;
         draft.clear();
@@ -78,14 +84,14 @@ int main()
     destination.has_reticulum_destination_hash = true;
     destination.reticulum_destination_hash[0] = 0x11;
     Service service;
-    ui::presentation_sources::RuntimeChatActionSink sink{service};
+    ui::presentation_sources::RuntimeChatActionSink sink{service, destination};
     ui::chat::SendMessageView send{destination, "unsent draft", 12};
     for (int detail : {1, 2})
     {
         service.result = chat::MeshSendResult::fail(chat::MeshOperationFailure::NotReady, 0, detail);
         const auto result = sink.sendMessage(send);
         assert(!result.ok && result.failure == ui::UiActionFailure::PeerUnresolved);
-        assert(std::strcmp(local_text_send_failure_message(result), "Peer unresolved; retry Send") == 0);
+        assert(std::strcmp(ui::presentation_sources::local_text_send_failure_message(result), "Peer unresolved; retry Send") == 0);
         UiController controller;
         controller.handleComposeSendDone(result.ok, false);
         assert(controller.navigations == 0 && controller.draft == "unsent draft");
@@ -96,8 +102,11 @@ int main()
     send.conversation.has_reticulum_destination_hash = false;
     send.conversation.primary = 1234;
     service.result = chat::MeshSendResult::fail(chat::MeshOperationFailure::NotReady, 0, 1);
+    const auto attempts = service.calls;
+    assert(sink.sendMessage(send).failure == ui::UiActionFailure::PeerUnresolved && service.calls == attempts);
+    sink.selected = send.conversation;
     assert(sink.sendMessage(send).failure == ui::UiActionFailure::NotReady);
-    send.conversation = destination;
+    sink.selected = send.conversation = destination;
     service.result = chat::MeshSendResult::fail(chat::MeshOperationFailure::PeerKeyMissing);
     const auto failed = sink.sendMessage(send);
     assert(failed.failure == ui::UiActionFailure::PeerKeyMissing);

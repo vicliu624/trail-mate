@@ -101,7 +101,7 @@ struct
     char reticulum_group_storage_message[96]{};
     chat::ReticulumPeerIdentity modal_reticulum_group{};
     ContactsMode current_mode = ContactsMode::Groups;
-    int current_page = 0, selected_index = -1;
+    int selected_index = -1;
 } g_contacts_state;
 static std::string ui_error, notice;
 const char* lv_textarea_get_text(Textarea* input) { return input->text.c_str(); }
@@ -142,6 +142,7 @@ int main(int argc, char** argv)
     facade.config_.mesh_protocol = chat::MeshProtocol::Reticulum;
     uint8_t destination[16];
     std::memset(destination, id, sizeof(destination));
+    if (operation == "save_collision_source" || operation == "inspect_collision_source") destination[0] ^= 1;
     chat::ReticulumPeerIdentity identity = chat::makeReticulumDestinationIdentity(destination);
     assert(chat::hasReticulumDestinationIdentity(identity));
     if (operation == "seed") assert(facade.writePersistedConfig(facade.config_));
@@ -193,13 +194,28 @@ int main(int argc, char** argv)
     }
     if (operation.starts_with("save"))
     {
+        if (operation == "save_rename" || operation == "save_rotate" || operation == "save_stale" || operation == "save_redirect")
+            g_contacts_state.modal_reticulum_group = identity;
+        if (operation == "save_redirect")
+        {
+            // The edited target and attempted replacement share the last four bytes.
+            g_contacts_state.modal_reticulum_group.destination_hash[0] ^= 1;
+        }
         name_input.text = operation == "save_rename" ? "Renamed group" : "Synthetic group";
         char text[33]{};
         chat::formatReticulumDestinationHashText(identity, text, sizeof(text));
         assert(text[0]);
         destination_input.text = text;
-        key_input.text = operation == "save_rename" ? "" : std::string(64, operation == "save_rotate" ? 'b' : 'a');
+        const bool blank = operation == "save_rename" || operation == "save_blank";
+        const bool alternate = operation == "save_rotate" || operation == "save_duplicate" ||
+                               operation == "save_redirect" || operation == "save_collision_source";
+        key_input.text = blank ? "" : std::string(64, alternate ? 'b' : 'a');
         on_reticulum_group_save_clicked(nullptr);
+    }
+    if (operation == "upsert")
+    {
+        const auto result = ::ui::presentation_sources::saveContactGroup(facade, identity, "Programmatic", std::string(64, 'c').c_str());
+        assert(result == ::ui::presentation_sources::GroupCommandResult::Saved);
     }
     if (operation.starts_with("delete"))
     {
@@ -256,5 +272,9 @@ int main(int argc, char** argv)
               << ",\"import_result\":" << import_result
               << ",\"reset_admitted\":" << reset_admitted
               << ",\"saved_notice\":" << (notice == "Reticulum group saved")
-              << ",\"error\":" << (!ui_error.empty() || notice.starts_with("Cannot ") || notice.starts_with("Group recovery ")) << "}\n";
+              << ",\"missing\":" << (notice == "Group not found" || ui_error == "Group not found")
+              << ",\"duplicate\":" << (ui_error == "Group address already in use")
+              << ",\"redirected\":" << (ui_error == "Invalid destination")
+              << ",\"recovery_pending\":" << (notice.starts_with("Group recovery ") || ui_error.starts_with("Group recovery "))
+              << ",\"error\":" << (!ui_error.empty() || (!notice.empty() && notice != "Reticulum group saved")) << "}\n";
 }

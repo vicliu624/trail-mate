@@ -3,6 +3,7 @@
 #include "platform/ui/team_ui_chat_log_store.h"
 #include "platform/ui/team_ui_snapshot_store.h"
 #include "sys/clock.h"
+#include "ui/presentation_sources/team_identity.h"
 #include "ui/runtime/ui_feedback.h"
 
 #include <atomic>
@@ -46,7 +47,7 @@ uint32_t TeamChatCommandRuntime::timestamp()
 }
 
 ui::UiActionResult TeamChatCommandRuntime::sendText(const char* text, size_t length,
-                                                    uint32_t* message_id)
+                                                    uint32_t* message_id, const ui::chat::ConversationId* expected_team)
 {
     if (message_id) *message_id = 0;
     if (!text || length == 0)
@@ -54,24 +55,30 @@ ui::UiActionResult TeamChatCommandRuntime::sendText(const char* text, size_t len
         return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
     }
     ::team::ui::TeamUiSnapshot snapshot;
-    if (!prepare(snapshot)) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
+    if (!prepare(snapshot, expected_team)) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
     ::team::proto::TeamChatMessage message;
     message.header.type = ::team::proto::TeamChatType::Text;
     message.payload.assign(text, text + length);
     return send(message, snapshot.team_id, message_id);
 }
 
-bool TeamChatCommandRuntime::prepare(::team::ui::TeamUiSnapshot& snapshot)
+bool TeamChatCommandRuntime::isCurrentTeam(const ui::chat::ConversationId& id) const
+{
+    return ui::presentation_sources::isCurrentTeam(id, snapshots_);
+}
+
+bool TeamChatCommandRuntime::prepare(::team::ui::TeamUiSnapshot& snapshot, const ui::chat::ConversationId* expected_team)
 {
     return port_ && snapshots_.load(snapshot) && snapshot.has_team_id && snapshot.has_team_psk &&
+           (!expected_team || ui::presentation_sources::isCurrentTeam(*expected_team, snapshot)) &&
            port_->setKeysFromPsk(snapshot.team_id, snapshot.security_round,
                                  snapshot.team_psk.data(), snapshot.team_psk.size());
 }
 
-ui::UiActionResult TeamChatCommandRuntime::sendLocation(const ::team::proto::TeamChatLocation& location)
+ui::UiActionResult TeamChatCommandRuntime::sendLocation(const ::team::proto::TeamChatLocation& location, const ui::chat::ConversationId* expected_team)
 {
     ::team::ui::TeamUiSnapshot snapshot;
-    if (!prepare(snapshot)) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
+    if (!prepare(snapshot, expected_team)) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
     ::team::proto::TeamChatMessage message;
     message.header.type = ::team::proto::TeamChatType::Location;
     message.header.ts = location.ts;
@@ -80,10 +87,10 @@ ui::UiActionResult TeamChatCommandRuntime::sendLocation(const ::team::proto::Tea
     return send(message, snapshot.team_id);
 }
 
-ui::UiActionResult TeamChatCommandRuntime::sendCommand(const ::team::proto::TeamChatCommand& command)
+ui::UiActionResult TeamChatCommandRuntime::sendCommand(const ::team::proto::TeamChatCommand& command, const ui::chat::ConversationId* expected_team)
 {
     ::team::ui::TeamUiSnapshot snapshot;
-    if (!prepare(snapshot)) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
+    if (!prepare(snapshot, expected_team)) return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
     ::team::proto::TeamChatMessage message;
     message.header.type = ::team::proto::TeamChatType::Command;
     if (!::team::proto::encodeTeamChatCommand(command, message.payload))
@@ -113,15 +120,15 @@ ui::UiActionResult TeamChatCommandRuntime::send(::team::proto::TeamChatMessage& 
     return ui::UiActionResult::success();
 }
 
-ui::UiActionResult TeamChatCommandRuntime::markRead()
+ui::UiActionResult TeamChatCommandRuntime::markReadThrough(const ui::chat::ConversationId& expected_team, uint64_t through)
 {
     ::team::ui::TeamUiSnapshot snapshot;
-    if (!snapshots_.load(snapshot) || !snapshot.has_team_id)
-    {
+    if (!through || !snapshots_.load(snapshot) || !ui::presentation_sources::isCurrentTeam(expected_team, snapshot))
         return ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    }
-    snapshot.team_chat_unread = 0;
-    snapshots_.save(snapshot);
+    uint32_t remaining = 0;
+    if (!history_.countIncomingAfter(snapshot.team_id, through, remaining) ||
+        !snapshots_.commitChatRead(snapshot, remaining))
+        return ui::UiActionResult::fail(ui::UiActionFailure::StorageError);
     return ui::UiActionResult::success();
 }
 

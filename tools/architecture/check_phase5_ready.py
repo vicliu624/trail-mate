@@ -65,7 +65,7 @@ def check_required_files() -> int:
         "modules/ui_shared/include/ui/presentation_sources/runtime_map_workspace_source.h",
         "modules/ui_shared/src/ui/presentation_sources/runtime_map_workspace_source.cpp",
         "modules/ui_shared/tests/test_runtime_map_presentation_adapters.cpp",
-        "legacy/app_implementations/linux_sim/tests/map_workspace_ascii_probe.cpp",
+        "modules/ui_presentation/tests/test_map_workspace_model.cpp",
     ]
 
     failures = 0
@@ -330,7 +330,7 @@ def check_uconsole_map_surface_uses_workspace_model() -> int:
 
 
 def check_map_ascii_probe_exists() -> int:
-    path = "legacy/app_implementations/linux_sim/tests/map_workspace_ascii_probe.cpp"
+    path = "modules/ui_presentation/tests/test_map_workspace_model.cpp"
     if not exists(path):
         return fail("Map ASCII/headless probe is missing")
 
@@ -338,10 +338,10 @@ def check_map_ascii_probe_exists() -> int:
     failures = 0
     for token in [
         "MapWorkspaceModel",
-        "MAP CENTER:",
-        "SELF:",
-        "LAYERS:",
-        "TEAM:",
+        "model.centerOnSelf()",
+        "snap.self.valid",
+        "snap.layers.contour",
+        "snap.team.visible_members",
     ]:
         if token not in text:
             failures += fail(f"Map ASCII/headless probe missing token: {token}")
@@ -494,8 +494,15 @@ def check_chat_presentation_sources_are_bounded() -> int:
         ]:
             if token in text:
                 failures += fail(f"ChatPresentationSource uses stack-heavy snapshot reset: {token}")
-        if "(void)request.message_offset;" not in text:
-            failures += fail("ChatPresentationSource does not explicitly ignore message_offset")
+        code = strip_cpp_comments(text)
+        if not re.search(
+            r"getMessagePageFromLatest\(\s*core_selected,\s*request\.message_offset,\s*kMaxMessageRows,",
+            code,
+        ):
+            failures += fail("ChatPresentationSource must read the requested bounded message page")
+        for token in ("out.message_offset = request.message_offset", "out.has_older_messages", "out.has_newer_messages"):
+            if token not in code:
+                failures += fail(f"ChatPresentationSource missing page metadata: {token}")
     return failures
 
 
@@ -524,12 +531,27 @@ def check_team_chat_presentation_context() -> int:
         r"(?<!ui::)chat::ConversationId",
     ]
 
+    identity = "modules/ui_shared/include/ui/presentation_sources/team_identity.h"
+    if not exists(identity):
+        failures += fail("Missing shared Team conversation identity")
+    else:
+        code = strip_cpp_comments(read_text(identity))
+        for token in ("ConversationKind::Team", "ChatProtocolKind::TrailMate", "id.primary", "id.secondary",
+                      "teamConversationId", "canReadTeamChat"):
+            if token not in code:
+                failures += fail(f"Team identity does not retain its native scope: {token}")
+
     for path in team_paths:
         if not exists(path):
             continue
         text = read_text(path)
         code_text = strip_cpp_comments(text)
-        if "ConversationKind::Team" not in text:
+        if path.endswith("team_chat_presentation_source.cpp"):
+            for token in ("teamConversationId(snap.team_id)", "canReadTeamChat(snap)",
+                          "selected != id", "row.id = id", "row.kind = id.kind"):
+                if token not in code_text:
+                    failures += fail(f"{path} missing shared Team scope check or projection: {token}")
+        elif "ConversationKind::Team" not in text:
             failures += fail(f"{path} does not explicitly use ConversationKind::Team")
         for token in forbidden_tokens:
             if token in code_text:
@@ -602,12 +624,14 @@ def check_chat_ui_controller_closeout() -> int:
             failures += fail("ChatUiController does not include ChatWorkspaceModel")
         if "ChatWorkspaceModel&" not in text:
             failures += fail("ChatUiController constructor does not receive ChatWorkspaceModel&")
-        if "legacy application controller" not in text:
-            failures += fail("ChatUiController is not marked as a legacy controller")
-        if "Phase 5.6-f" not in text:
-            failures += fail("ChatUiController does not mark Team path for Phase 5.6-f")
-        if "team_chat_model_" not in text:
-            failures += fail("ChatUiController does not retain a dedicated team_chat_model_")
+        code = strip_cpp_comments(text)
+        if len(re.findall(r"ChatWorkspaceModel\s*&\s*\w+\s*;", code)) != 1:
+            failures += fail("ChatUiController must have one shared workspace model reference")
+        if len(re.findall(r"ChatWorkspaceSnapshot\s+\w+\s*(?:\{\})?;", code)) != 1:
+            failures += fail("ChatUiController must reuse one workspace snapshot")
+        for token in ("team_chat_model_", "team_chat_snapshot_buffer_", "ChatTeamWorkflow"):
+            if token in code:
+                failures += fail(f"ChatUiController reintroduced a parallel Team path: {token}")
 
     audit = "docs/audits/CHAT_UI_CONTROLLER_LEGACY_OWNERSHIP_AUDIT.md"
     if exists(audit):

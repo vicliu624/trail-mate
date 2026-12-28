@@ -1022,7 +1022,7 @@ bool MeshCoreBleService::start()
 
     multi_acks_ = phone_facade_.getMeshCorePhoneConfig().mesh.meshcore_multi_acks ? 1 : 0;
 
-    ctx_.getChatService().addIncomingTextObserver(this);
+    ctx_.getChatService().addIncomingMessageObserver(this);
     if (auto* team = ctx_.getTeamService())
     {
         team->addIncomingDataObserver(this);
@@ -1034,7 +1034,7 @@ void MeshCoreBleService::stop()
 {
     pending_passkey_.store(0);
     ::ui::BlePairingPopup::hide();
-    ctx_.getChatService().removeIncomingTextObserver(this);
+    ctx_.getChatService().removeIncomingMessageObserver(this);
     if (auto* team = ctx_.getTeamService())
     {
         team->removeIncomingDataObserver(this);
@@ -1413,8 +1413,12 @@ void MeshCoreBleService::update()
     sendPendingFrames();
 }
 
-void MeshCoreBleService::onIncomingText(const chat::MeshIncomingText& msg)
+void MeshCoreBleService::onCommittedMessage(const chat::ChatMessage& owner, const chat::MeshIncomingText& msg)
 {
+    if (owner.protocol != chat::MeshProtocol::MeshCore)
+    {
+        return;
+    }
     noteRxMeta(msg.rx_meta);
     Frame frame;
     int i = 0;

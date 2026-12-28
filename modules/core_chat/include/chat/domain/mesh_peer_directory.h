@@ -255,14 +255,60 @@ inline bool meshPeerIsStableContactIdentity(const MeshPeerIdentity& identity)
     }
     if (identity.protocol == MeshProtocol::Meshtastic)
     {
-        return identity.kind == MeshPeerIdentityKind::NodeId;
+        return identity.kind == MeshPeerIdentityKind::NodeId && identity.node_id != UINT32_MAX;
     }
     if (identity.protocol == MeshProtocol::MeshCore)
     {
-        return identity.kind == MeshPeerIdentityKind::PublicKey;
+        return identity.kind == MeshPeerIdentityKind::PublicKey &&
+               identity.public_key_len == kMeshPeerMeshCorePublicKeyLen;
     }
     return meshPeerIsReticulumProtocol(identity.protocol) &&
            identity.kind == MeshPeerIdentityKind::ReticulumDestination;
+}
+
+// Cryptographic peer material is independent of names, routing hints and
+// the local user's decision to verify it. Never synthesize absent key bytes.
+inline const uint8_t* meshPeerVerificationKey(const MeshPeerRecord& record)
+{
+    if (!record.valid || !meshPeerIsStableContactIdentity(record.identity)) return nullptr;
+    if (record.identity.protocol == MeshProtocol::Meshtastic)
+    {
+        const auto& facts = record.meshtastic;
+        return facts.has_public_key && meshPeerHasNonZeroBytes(facts.public_key, sizeof(facts.public_key))
+                   ? facts.public_key
+                   : nullptr;
+    }
+    if (record.identity.protocol != MeshProtocol::MeshCore) return nullptr;
+    if (record.meshcore.has_public_key &&
+        std::memcmp(record.meshcore.public_key, record.identity.public_key, kMeshPeerMeshCorePublicKeyLen) != 0) return nullptr;
+    return record.identity.public_key;
+}
+
+inline bool meshPeerIsObservation(const MeshPeerRecord& record)
+{
+    if (!meshPeerRecordIsValid(record)) return false;
+    const auto& id = record.identity;
+    if (id.kind == MeshPeerIdentityKind::NodeId)
+        return id.node_id != UINT32_MAX &&
+               (id.protocol == MeshProtocol::Meshtastic || id.protocol == MeshProtocol::MeshCore ||
+                meshPeerIsReticulumProtocol(id.protocol));
+    if (id.protocol == MeshProtocol::MeshCore) return meshPeerVerificationKey(record) != nullptr;
+    return meshPeerIsReticulumProtocol(id.protocol) && id.kind == MeshPeerIdentityKind::ReticulumDestination &&
+           (!record.reticulum.identity.valid ||
+            sameReticulumDestinationHash(id.reticulum, record.reticulum.identity));
+}
+
+inline bool meshPeerCanPromote(const MeshPeerRecord& provisional, const MeshPeerIdentity& stable)
+{
+    if (provisional.identity.kind != MeshPeerIdentityKind::NodeId ||
+        !meshPeerSameProtocol(provisional.identity.protocol, stable.protocol) ||
+        !meshPeerIsStableContactIdentity(stable)) return false;
+    if (stable.protocol == MeshProtocol::MeshCore)
+        return !provisional.meshcore.has_public_key ||
+               std::memcmp(provisional.meshcore.public_key, stable.public_key, kMeshPeerMeshCorePublicKeyLen) == 0;
+    return meshPeerIsReticulumProtocol(stable.protocol) &&
+           (!provisional.reticulum.identity.valid ||
+            sameReticulumDestinationHash(provisional.reticulum.identity, stable.reticulum));
 }
 
 inline NodeId meshPeerProjectedNodeId(const MeshPeerRecord& record)

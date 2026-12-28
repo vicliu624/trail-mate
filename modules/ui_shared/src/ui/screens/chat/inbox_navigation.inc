@@ -51,13 +51,22 @@ void ChatMessageListScreen::inbox_build_tools()
     lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
 }
 
-void ChatMessageListScreen::inbox_filter(std::vector<chat::ConversationMeta>& rows) const
+void ChatMessageListScreen::inbox_filter(std::vector<const ListRow*>& rows)
 {
+    unread_end_ = most_unread_ = 0;
     auto* bar = inbox_strip();
     if (!bar) return;
-    const auto start_read = std::find_if(rows.begin(), rows.end(), [](const auto& row)
-                                         { return row.unread <= 0; });
-    const bool tiles = interaction::inbox() == interaction::Inbox::Tiles;
+    // The full projection is already sorted. Keep only the two offsets
+    // needed by the tools, even when the unread range spans several pages.
+    const auto mode = interaction::inbox();
+    while (unread_end_ < rows.size() && rows[unread_end_]->display.unread > 0)
+    {
+        if (mode == interaction::Inbox::Ledger && rows[unread_end_]->display.unread > rows[most_unread_]->display.unread)
+            most_unread_ = unread_end_;
+        ++unread_end_;
+    }
+    const auto start_read = rows.begin() + unread_end_;
+    const bool tiles = mode == interaction::Inbox::Tiles;
     if (rows.empty() || (!tiles && start_read == rows.begin()))
         lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
@@ -113,32 +122,30 @@ void ChatMessageListScreen::inbox_action(unsigned id)
         if (lv_buttonmatrix_has_button_ctrl(bar, id, LV_BUTTONMATRIX_CTRL_CHECKED)) return;
         lv_buttonmatrix_clear_button_ctrl_all(bar, LV_BUTTONMATRIX_CTRL_CHECKED);
         lv_buttonmatrix_set_button_ctrl(bar, id, LV_BUTTONMATRIX_CTRL_CHECKED);
-        rebuildList();
+        ListId previous{};
+        rebuildPage(0, tryGetSelectedConversation(&previous) ? &previous : nullptr);
         chat::ui::message_list::input::focus_list(&input_controller_);
         return;
     }
 
-    // The inbox is already sorted with unread conversations first, newest
-    // first within each group. Navigate the current projection only.
-    size_t end = 0;
-    size_t most = 0;
-    while (end < items_.size() && items_[end].unread_count > 0)
-    {
-        if (items_[end].unread_count > items_[most].unread_count) most = end;
-        ++end;
-    }
-    if (!end) return;
+    if (!unread_end_) return;
     size_t index = 0;
     if (mode == Inbox::Preview)
     {
-        if (selected_index_ >= 0 && size_t(selected_index_) + 1 < end)
-            index = size_t(selected_index_) + 1;
-        lv_obj_clear_flag(items_[index].preview_label, LV_OBJ_FLAG_HIDDEN);
+        if (selected_index_ >= 0 && page_offset_ + size_t(selected_index_) + 1 < unread_end_)
+            index = page_offset_ + size_t(selected_index_) + 1;
     }
-    else if (id == 1) index = most;
-    else if (id == 2) index = end - 1;
-    lv_group_focus_obj(items_[index].btn);
-    lv_obj_scroll_to_view(items_[index].btn, LV_ANIM_OFF);
+    else if (id == 1) index = most_unread_;
+    else if (id == 2) index = unread_end_ - 1;
+    if (index < page_offset_ || index >= page_offset_ + items_.size())
+        rebuildPage(index / kPageSize * kPageSize, nullptr);
+    if (index < page_offset_ || index >= page_offset_ + items_.size()) return;
+    const auto local = index - page_offset_;
+    setSelected(static_cast<int>(local));
+    auto& item = items_[local];
+    lv_group_focus_obj(item.btn);
+    if (mode == Inbox::Preview) lv_obj_clear_flag(item.preview_label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_scroll_to_view(item.btn, LV_ANIM_OFF);
 }
 
 void ChatMessageListScreen::inbox_action_cb(lv_event_t* e)

@@ -19,6 +19,9 @@
 #include "chat/ports/i_mesh_peer_directory_blob_store.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/node_observations.h"
+#include "chat/usecase/peer_discovery.h"
+#include "chat_presentation_adapters/chat_conversation_mapper.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -31,6 +34,7 @@
 #include "mbedtls/sha256.h"
 #include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/esp/arduino_common/app_tasks.h"
+#include "platform/esp/arduino_common/chat/infra/chat_event_bus_bridge.h"
 #include "platform/esp/arduino_common/chat/infra/mesh_adapter_router.h"
 #include "platform/esp/arduino_common/chat/infra/meshcore/meshcore_adapter.h"
 #include "platform/esp/arduino_common/chat/infra/reticulum/reticulum_adapter.h"
@@ -41,6 +45,7 @@
 #include "platform/esp/idf_common/bsp_runtime.h"
 #include "platform/esp/idf_common/storage_runtime.h"
 #include "platform/esp/radio/meshtastic_radio_adapter.h"
+#include "platform/ui/device_runtime.h"
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
 #include "platform/ui/reticulum_group_config_runtime.h"
@@ -58,7 +63,13 @@
 #include "team/usecase/team_service.h"
 #include "team/usecase/team_track_sampler.h"
 #include "ui/chat_ui_runtime.h"
+#include "ui/localization.h"
+#include "ui/presentation_sources/team_identity.h"
+#include "ui/runtime/ui_feedback.h"
+#include "ui/screens/chat/chat_page_runtime.h"
+#include "ui/screens/team/team_page_activity_sink.h"
 #include "ui/screens/team/team_page_shell.h"
+#include "ui/ui_status.h"
 #include "ui/widgets/reticulum_call_overlay.h"
 #include "ui/widgets/top_bar_power_presenter.h"
 
@@ -69,6 +80,7 @@
 #include <ctime>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
 #include <vector>
 #endif
@@ -159,7 +171,7 @@ bool idfSupportsMeshProtocol(chat::MeshProtocol protocol)
            protocol == chat::MeshProtocol::Meshtastic;
 }
 
-void syncReticulumGroupConfig(app::AppConfig& config)
+void syncReticulumGroupConfig(app::AppConfig& config, chat::MeshProtocol protocol)
 {
     // Current TMS documents contain groups. The legacy TSV is read only while
     // establishing the migration baseline, never over a bound working config.
@@ -168,7 +180,7 @@ void syncReticulumGroupConfig(app::AppConfig& config)
         return;
     }
     if (!chat::infra::isReticulumMeshProtocol(
-            chat::infra::normalizeMeshProtocol(config.mesh_protocol)))
+            chat::infra::normalizeMeshProtocol(protocol)))
     {
         return;
     }
@@ -880,16 +892,7 @@ class IdfTeamTrackSourceGps final : public team::ITeamTrackSource
         }
 
         const platform::ui::gps::GpsState state = platform::ui::gps::get_data();
-        if (!state.valid)
-        {
-            out_point->lat_e7 = 0;
-            out_point->lon_e7 = 0;
-            return false;
-        }
-
-        out_point->lat_e7 = static_cast<int32_t>(std::lround(state.lat * 10000000.0));
-        out_point->lon_e7 = static_cast<int32_t>(std::lround(state.lng * 10000000.0));
-        return true;
+        return team::position::trackPoint(state, out_point);
     }
 };
 
@@ -944,29 +947,8 @@ class IdfTeamEventBusSink final : public team::ITeamEventSink
 
     void onTeamPosition(const team::TeamPositionEvent& event) override
     {
-        team::proto::TeamPositionMessage msg;
-        if (event.ctx.from != 0 &&
-            team::proto::decodeTeamPositionMessage(event.payload.data(),
-                                                   event.payload.size(),
-                                                   &msg))
-        {
-            const uint32_t timestamp = (msg.ts != 0) ? msg.ts : event.ctx.timestamp;
-            sys::EventBus::publish(
-                new sys::NodePositionUpdateEvent(
-                    event.ctx.from,
-                    msg.lat_e7,
-                    msg.lon_e7,
-                    team::proto::teamPositionHasAltitude(msg),
-                    team::proto::teamPositionHasAltitude(msg) ? msg.alt_m : 0,
-                    timestamp,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0),
-                0);
-        }
-
+        // A team member ID has no unambiguous mesh protocol or public
+        // address. Only the team-scoped consumer owns this observation.
         sys::EventBus::publish(new sys::TeamPositionEvent(event), 0);
     }
 
@@ -1021,6 +1003,7 @@ constexpr uint8_t kDeferredRadioApplyMesh = 1U << 0;
 constexpr uint8_t kDeferredRadioApplyUserInfo = 1U << 1;
 constexpr uint8_t kDeferredRadioApplyNetworkLimits = 1U << 2;
 constexpr uint8_t kDeferredRadioApplyPrivacy = 1U << 3;
+constexpr uint8_t kDeferredRadioPersistSelection = 1U << 4;
 
 // This object is embedded in IdfAppFacadeRuntime, which is allocated in PSRAM
 // by createRuntime().  Keeping three fixed slots avoids a heap-backed queue,
@@ -1074,7 +1057,7 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         }
         if (working != app::sd_tms::LoadResult::Applied)
         {
-            syncReticulumGroupConfig(config_);
+            syncReticulumGroupConfig(config_, config_.mesh_protocol);
             if (working == app::sd_tms::LoadResult::Legacy &&
                 !app::sd_tms::applyLegacyWorkingConfig(config_))
             {
@@ -1143,7 +1126,10 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         config_persistence_runtime_.initialize();
 
         contact_service_.begin();
+        contact_service_.setActiveProtocol(mesh_router_.backendProtocol());
+        chat_event_bridge_.reset();
         chat_service_.reset(new chat::ChatService(chat_model_, meshAdapter(), *chat_store_));
+        chat_event_bridge_.emplace(*chat_service_);
         chat_service_->setDeliveryEventPort(&delivery_event_port_);
         chat_service_->setActiveProtocol(config_.mesh_protocol);
         chat_service_->switchChannel(config_.chat_channel == 1 ? chat::ChannelId::SECONDARY
@@ -1235,10 +1221,6 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
     void saveConfig(app::AppConfigChangeSet changes) override
     {
         normalizeIdfAppConfig(config_);
-        if (chat_service_)
-        {
-            chat_service_->setActiveProtocol(config_.mesh_protocol);
-        }
 
         if (app::sd_tms::workingConfigIsBound())
         {
@@ -1260,6 +1242,9 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
     void applyMeshConfig() override
     {
+        const auto protocol = chat::infra::normalizeMeshProtocol(config_.mesh_protocol);
+        const auto* selected = config_.meshConfigFor(protocol);
+        if (!selected || !lora_board_ || !idfSupportsMeshProtocol(protocol)) return;
 #if defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4) || \
     defined(TRAIL_MATE_ESP_BOARD_TAB5)
         if (initialized_)
@@ -1267,10 +1252,10 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
             queueDeferredRadioApply(kDeferredRadioApplyMesh);
             return;
         }
-        applyMeshConfigNow(config_.mesh_protocol, config_.activeMeshConfig());
+        applyMeshConfigNow(protocol, *selected);
 #else
         normalizeIdfAppConfig(config_);
-        syncReticulumGroupConfig(config_);
+        syncReticulumGroupConfig(config_, protocol);
         if (!mesh_router_.hasBackend() ||
             mesh_router_.backendProtocol() != config_.mesh_protocol)
         {
@@ -1284,17 +1269,20 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         }
         else
         {
-            meshAdapter().applyConfig(config_.activeMeshConfig());
+            meshAdapter().applyConfig(*selected);
         }
         if (board_)
         {
-            board_->applyRadioConfig(config_.mesh_protocol, config_.activeMeshConfig());
+            board_->applyRadioConfig(protocol, *selected);
         }
 #endif
     }
 
     void applyUserInfo() override
     {
+        const auto protocol = chat::infra::normalizeMeshProtocol(config_.mesh_protocol);
+        if (!config_.meshConfigFor(protocol) || !idfSupportsMeshProtocol(protocol) ||
+            !mesh_router_.hasBackend() || mesh_router_.backendProtocol() != protocol) return;
 #if defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4) || \
     defined(TRAIL_MATE_ESP_BOARD_TAB5)
         if (initialized_)
@@ -1369,7 +1357,8 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
     {
         const chat::MeshProtocol normalized =
             chat::infra::normalizeMeshProtocol(protocol);
-        if (!chat::infra::isValidMeshProtocol(normalized) ||
+        const auto* selected = config_.meshConfigFor(normalized);
+        if (!selected || !lora_board_ || !chat::infra::isValidMeshProtocol(normalized) ||
             !idfSupportsMeshProtocol(normalized))
         {
             ESP_LOGW(kIdfConfigTag,
@@ -1382,18 +1371,11 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
     defined(TRAIL_MATE_ESP_BOARD_TAB5)
         if (initialized_)
         {
-            if (lora_board_ == nullptr)
-            {
-                return false;
-            }
-            config_.mesh_protocol = normalized;
-            syncReticulumGroupConfig(config_);
-            queueDeferredRadioApply(kDeferredRadioApplyMesh);
-            if (persist)
-            {
-                saveConfig();
-            }
-            return true;
+            // Keep the current protocol and both service partitions active
+            // until the radio owner has successfully installed the new one.
+            return queueDeferredRadioApply(kDeferredRadioApplyMesh |
+                                               (persist ? kDeferredRadioPersistSelection : 0U),
+                                           &normalized);
         }
 #endif
 
@@ -1404,10 +1386,8 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
             return false;
         }
 
-        const chat::MeshProtocol previous_protocol = config_.mesh_protocol;
-        config_.mesh_protocol = normalized;
-        syncReticulumGroupConfig(config_);
-        backend->applyConfig(config_.activeMeshConfig());
+        syncReticulumGroupConfig(config_, normalized);
+        backend->applyConfig(*selected);
 
         char long_name[sizeof(config_.node_name)] = {};
         char short_name[sizeof(config_.short_name)] = {};
@@ -1421,14 +1401,15 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
         if (!mesh_router_.installBackend(normalized, std::move(backend)))
         {
-            config_.mesh_protocol = previous_protocol;
             return false;
         }
         mesh_adapter_ = &mesh_router_;
+        config_.mesh_protocol = normalized;
+        contact_service_.setActiveProtocol(normalized);
 
         if (board_)
         {
-            board_->applyRadioConfig(normalized, config_.activeMeshConfig());
+            board_->applyRadioConfig(normalized, *selected);
         }
         if (chat_service_)
         {
@@ -1469,7 +1450,13 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
     void broadcastNodeInfo() override
     {
-        (void)meshAdapter().triggerDiscoveryAction(chat::MeshDiscoveryAction::SendIdBroadcast);
+        // This settings entry historically offered the transport's public
+        // discovery broadcast only, never a manual Reticulum announce.
+        using Intent = chat::peer_discovery::DiscoveryIntent;
+        if (config_.mesh_protocol == chat::MeshProtocol::MeshCore)
+            (void)chat::peer_discovery::submit(config_.mesh_protocol, config_, getMeshAdapter(), Intent::AdvertiseFlood);
+        else if (config_.mesh_protocol == chat::MeshProtocol::Meshtastic)
+            (void)chat::peer_discovery::submit(config_.mesh_protocol, config_, getMeshAdapter(), Intent::BroadcastIdentity);
     }
 
     void clearNodeDb() override
@@ -1562,6 +1549,7 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
     void dispatchPendingEvents(std::size_t max_events = 32) override
     {
+        bool refresh_badges = false;
         sys::Event* event = nullptr;
         for (std::size_t processed = 0;
              processed < max_events && sys::EventBus::subscribe(&event, 0);)
@@ -1572,6 +1560,8 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
             }
             ++processed;
 
+            if (event->type == sys::EventType::ChatNewMessage || event->type == sys::EventType::ChatUnreadChanged)
+                refresh_badges = true;
             if (dispatchRuntimeEvent(event))
             {
                 continue;
@@ -1591,6 +1581,14 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
             delete event;
         }
+        if (chat_event_bridge_ && chat_event_bridge_->takeMissedRefresh())
+        {
+            // Recover the durable list and unread count without synthesizing
+            // an arrival or replaying an alert for a dropped queue entry.
+            chat::ui::runtime::refreshCommittedMessages();
+            refresh_badges = true;
+        }
+        if (refresh_badges) ::ui::status::force_update();
     }
 
     bool initialized() const { return initialized_; }
@@ -1603,13 +1601,15 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
 #if defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4) || \
     defined(TRAIL_MATE_ESP_BOARD_TAB5)
-    void captureDeferredRadioApply(DeferredRadioApplySnapshot& snapshot,
-                                   uint8_t flags)
+    bool captureDeferredRadioApply(DeferredRadioApplySnapshot& snapshot,
+                                   uint8_t flags, chat::MeshProtocol protocol)
     {
+        const auto* selected = config_.meshConfigFor(protocol);
+        if (!selected || !lora_board_ || !idfSupportsMeshProtocol(protocol)) return false;
         normalizeIdfAppConfig(config_);
-        syncReticulumGroupConfig(config_);
-        snapshot.protocol = config_.mesh_protocol;
-        snapshot.mesh_config = config_.activeMeshConfig();
+        syncReticulumGroupConfig(config_, protocol);
+        snapshot.protocol = protocol;
+        snapshot.mesh_config = *selected;
         snapshot.net_duty_cycle = config_.net_duty_cycle ? 1U : 0U;
         snapshot.net_channel_util = config_.net_channel_util;
         snapshot.privacy_encrypt_mode = config_.privacy_encrypt_mode;
@@ -1618,19 +1618,28 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
                              snapshot.short_name,
                              sizeof(snapshot.short_name));
         snapshot.flags = flags;
+        return true;
     }
 
-    void queueDeferredRadioApply(uint8_t flags)
+    bool queueDeferredRadioApply(uint8_t flags, const chat::MeshProtocol* selection = nullptr)
     {
         int8_t write_slot = -1;
         uint8_t coalesced_flags = flags;
+        auto protocol = selection ? *selection : chat::infra::normalizeMeshProtocol(config_.mesh_protocol);
+        if (!lora_board_ || !idfSupportsMeshProtocol(protocol) || !config_.meshConfigFor(protocol)) return false;
 
         portENTER_CRITICAL(&deferred_radio_apply_mux_);
         if (deferred_radio_pending_slot_ >= 0)
         {
-            coalesced_flags = static_cast<uint8_t>(
-                coalesced_flags |
-                deferred_radio_apply_slots_[deferred_radio_pending_slot_].flags);
+            const auto& pending = deferred_radio_apply_slots_[deferred_radio_pending_slot_];
+            if (!selection) protocol = pending.protocol;
+            coalesced_flags |= selection ? (pending.flags & ~kDeferredRadioPersistSelection) : pending.flags;
+        }
+        else if (!selection && deferred_radio_active_slot_ >= 0)
+        {
+            // A user-info change queued during a switch belongs to that
+            // target. It must never switch the radio back by itself.
+            protocol = deferred_radio_apply_slots_[deferred_radio_active_slot_].protocol;
         }
         for (std::size_t index = 0; index < kDeferredRadioApplySlotCount; ++index)
         {
@@ -1651,19 +1660,24 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
             ESP_LOGE(kIdfConfigTag,
                      "radio apply request dropped flags=0x%02x slots exhausted",
                      static_cast<unsigned>(flags));
-            return;
+            return false;
         }
 
         DeferredRadioApplySnapshot& snapshot =
             deferred_radio_apply_slots_[write_slot];
-        captureDeferredRadioApply(snapshot, coalesced_flags);
+        const bool captured = captureDeferredRadioApply(snapshot, coalesced_flags, protocol);
 
         portENTER_CRITICAL(&deferred_radio_apply_mux_);
+        if (!captured)
+        {
+            deferred_radio_writing_slot_ = -1;
+            portEXIT_CRITICAL(&deferred_radio_apply_mux_);
+            return false;
+        }
         if (deferred_radio_pending_slot_ >= 0)
         {
-            snapshot.flags = static_cast<uint8_t>(
-                snapshot.flags |
-                deferred_radio_apply_slots_[deferred_radio_pending_slot_].flags);
+            const auto& pending = deferred_radio_apply_slots_[deferred_radio_pending_slot_];
+            snapshot.flags |= selection ? (pending.flags & ~kDeferredRadioPersistSelection) : pending.flags;
         }
         deferred_radio_pending_slot_ = write_slot;
         deferred_radio_writing_slot_ = -1;
@@ -1674,6 +1688,7 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
                  static_cast<unsigned>(snapshot.flags),
                  static_cast<unsigned>(snapshot.protocol),
                  static_cast<int>(write_slot));
+        return true;
     }
 
     int8_t takeDeferredRadioApply()
@@ -1710,10 +1725,10 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         {
             if (deferred_radio_pending_slot_ >= 0)
             {
-                deferred_radio_apply_slots_[deferred_radio_pending_slot_].flags =
-                    static_cast<uint8_t>(
-                        deferred_radio_apply_slots_[deferred_radio_pending_slot_].flags |
-                        deferred_radio_apply_slots_[slot].flags);
+                auto& pending = deferred_radio_apply_slots_[deferred_radio_pending_slot_];
+                const auto& active = deferred_radio_apply_slots_[slot];
+                pending.flags |= pending.protocol == active.protocol ? active.flags
+                                                                     : (active.flags & ~kDeferredRadioPersistSelection);
                 deferred_radio_active_slot_ = -1;
             }
             else
@@ -1763,6 +1778,8 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         }
 
         mesh_adapter_ = &mesh_router_;
+        config_.mesh_protocol = normalized;
+        contact_service_.setActiveProtocol(normalized);
         if (chat_service_)
         {
             chat_service_->setActiveProtocol(normalized);
@@ -1772,13 +1789,14 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
     void applyDeferredRadioApply(const DeferredRadioApplySnapshot& snapshot)
     {
+        if (!lora_board_ || !idfSupportsMeshProtocol(snapshot.protocol) || !config_.meshConfigFor(snapshot.protocol)) return;
         const bool backend_switch_needed =
             !mesh_router_.hasBackend() ||
             mesh_router_.backendProtocol() != snapshot.protocol;
         bool backend_switched = false;
         if (backend_switch_needed)
         {
-            if (!switchMeshBackendNow(snapshot))
+            if (!(snapshot.flags & kDeferredRadioApplyMesh) || !switchMeshBackendNow(snapshot))
             {
                 return;
             }
@@ -1812,6 +1830,7 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         {
             meshAdapter().setPrivacyConfig(snapshot.privacy_encrypt_mode);
         }
+        if (snapshot.flags & kDeferredRadioPersistSelection) saveConfig();
     }
 
     void flushDeferredRadioApplies()
@@ -1857,8 +1876,10 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
     void applyMeshConfigNow(chat::MeshProtocol protocol,
                             const chat::MeshConfig& mesh_config)
     {
+        if (!lora_board_ || !idfSupportsMeshProtocol(protocol) ||
+            config_.meshConfigFor(protocol) != &mesh_config) return;
         normalizeIdfAppConfig(config_);
-        syncReticulumGroupConfig(config_);
+        syncReticulumGroupConfig(config_, protocol);
         if (!mesh_router_.hasBackend() ||
             mesh_router_.backendProtocol() != protocol)
         {
@@ -2046,17 +2067,20 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
     bool installMeshAdapter()
     {
+        const auto protocol = chat::infra::normalizeMeshProtocol(config_.mesh_protocol);
+        if (!lora_board_ || !idfSupportsMeshProtocol(protocol) || !config_.meshConfigFor(protocol)) return false;
         null_mesh_adapter_.setSelfNodeId(resolveSelfNodeId());
         mesh_adapter_ = &null_mesh_adapter_;
 
         std::unique_ptr<chat::IMeshAdapter> backend =
-            createMeshBackend(config_.mesh_protocol);
+            createMeshBackend(protocol);
         if (!backend ||
-            !mesh_router_.installBackend(config_.mesh_protocol, std::move(backend)))
+            !mesh_router_.installBackend(protocol, std::move(backend)))
         {
             return false;
         }
         mesh_adapter_ = &mesh_router_;
+        config_.mesh_protocol = protocol;
         return true;
     }
 
@@ -2089,6 +2113,41 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
                type == sys::EventType::TeamError;
     }
 
+    static bool shouldAlert(const ::ui::chat::ConversationId& target)
+    {
+        return ::platform::ui::settings_store::get_int("settings", "chat_message_alerts", 1) != 0 &&
+               !chat::ui::runtime::isReading(target);
+    }
+
+    static void showIncoming(const char* text)
+    {
+        if (::platform::ui::settings_store::get_bool("settings", "vibration_enabled", true))
+            ::platform::ui::device::trigger_haptic();
+        ::platform::ui::device::play_message_tone();
+        ::ui::feedback::show_notice(text && text[0] ? text : ::ui::i18n::tr("Message"), 3000);
+    }
+
+    static void alertTeamChat(const team::TeamChatEvent& arrival)
+    {
+        const auto target = ::ui::presentation_sources::teamConversationId(arrival.ctx.team_id);
+        if (!shouldAlert(target)) return;
+        const auto& message = arrival.msg;
+        std::string preview = ::ui::i18n::tr("Team: ");
+        if (message.header.type == team::proto::TeamChatType::Text && !message.payload.empty())
+        {
+            auto length = std::min<std::size_t>(48, message.payload.size());
+            while (length && length < message.payload.size() && (message.payload[length] & 0xc0U) == 0x80U) --length;
+            preview.append(reinterpret_cast<const char*>(message.payload.data()), length);
+            if (length < message.payload.size()) preview += "...";
+        }
+        else if (message.header.type == team::proto::TeamChatType::Location)
+            preview += ::ui::i18n::tr("Location");
+        else if (message.header.type == team::proto::TeamChatType::Command)
+            preview += ::ui::i18n::tr("Command");
+        else preview += ::ui::i18n::tr("Message");
+        showIncoming(preview.c_str());
+    }
+
     bool dispatchTeamUiEvent(sys::Event* event)
     {
         if (event == nullptr)
@@ -2101,7 +2160,16 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
             return false;
         }
 
+        const bool is_chat = event->type == sys::EventType::TeamChat;
+        bool committed = false;
+        if (is_chat) team::ui::bindTeamChatArrival(nullptr, nullptr, false, &committed);
         team::ui::shell::handle_event(nullptr, event);
+        if (is_chat) team::ui::bindTeamChatArrival(nullptr, nullptr);
+        if (committed)
+        {
+            alertTeamChat(static_cast<const sys::TeamChatEvent*>(event)->data);
+            ::ui::status::force_update();
+        }
         delete event;
         return true;
     }
@@ -2115,6 +2183,16 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
 
         switch (event->type)
         {
+        case sys::EventType::ChatNewMessage:
+        {
+            const auto& arrival = *static_cast<const sys::ChatNewMessageEvent*>(event);
+            chat::ConversationId conversation;
+            if (arrival.committedConversation(conversation) &&
+                shouldAlert(chat_presentation_adapters::toUiConversationId(conversation)))
+                showIncoming(arrival.text);
+            // The existing event pump owns deletion and timeline refresh.
+            return false;
+        }
         case sys::EventType::ChatSendResult:
         {
             auto* result_event = static_cast<sys::ChatSendResultEvent*>(event);
@@ -2139,72 +2217,21 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
         case sys::EventType::NodeInfoUpdate:
         {
             auto* node_event = static_cast<sys::NodeInfoUpdateEvent*>(event);
-            chat::contacts::NodeUpdate update{};
-            update.short_name = node_event->short_name;
-            update.long_name = node_event->long_name;
-            update.has_last_seen = true;
-            update.last_seen = node_event->timestamp;
-            update.has_snr = true;
-            update.snr = node_event->snr;
-            update.has_rssi = true;
-            update.rssi = node_event->rssi;
-            update.has_protocol = true;
-            update.protocol = node_event->protocol;
-            update.has_role = true;
-            update.role = node_event->role;
-            update.has_hops_away = true;
-            update.hops_away = node_event->hops_away;
-            update.has_hw_model = true;
-            update.hw_model = node_event->hw_model;
-            update.has_channel = true;
-            update.channel = node_event->channel;
-            update.has_macaddr = node_event->has_macaddr;
-            if (node_event->has_macaddr)
-            {
-                std::memcpy(update.macaddr, node_event->macaddr, sizeof(update.macaddr));
-            }
-            update.has_via_mqtt = true;
-            update.via_mqtt = node_event->via_mqtt;
-            update.has_is_ignored = true;
-            update.is_ignored = node_event->is_ignored;
-            update.has_public_key = node_event->has_public_key_state;
-            update.public_key_present = node_event->has_public_key;
-            update.has_key_manually_verified = node_event->has_key_manually_verified_state;
-            update.key_manually_verified = node_event->key_manually_verified;
-            update.has_device_metrics = node_event->has_device_metrics;
-            if (node_event->has_device_metrics)
-            {
-                update.device_metrics = node_event->device_metrics;
-            }
-            contact_service_.applyNodeUpdate(node_event->node_id, update);
+            ::chat::contacts::observations::identity(contact_service_, *node_event, node_event->timestamp);
             delete event;
             return true;
         }
         case sys::EventType::NodeProtocolUpdate:
         {
             auto* protocol_event = static_cast<sys::NodeProtocolUpdateEvent*>(event);
-            contact_service_.updateNodeProtocol(protocol_event->node_id,
-                                                protocol_event->protocol,
-                                                protocol_event->timestamp);
+            ::chat::contacts::observations::protocol(contact_service_, *protocol_event, protocol_event->timestamp);
             delete event;
             return true;
         }
         case sys::EventType::NodePositionUpdate:
         {
             auto* pos_event = static_cast<sys::NodePositionUpdateEvent*>(event);
-            chat::contacts::NodePosition pos{};
-            pos.valid = true;
-            pos.latitude_i = pos_event->latitude_i;
-            pos.longitude_i = pos_event->longitude_i;
-            pos.has_altitude = pos_event->has_altitude;
-            pos.altitude = pos_event->altitude;
-            pos.timestamp = pos_event->timestamp;
-            pos.precision_bits = pos_event->precision_bits;
-            pos.pdop = pos_event->pdop;
-            pos.hdop = pos_event->hdop;
-            pos.vdop = pos_event->vdop;
-            pos.gps_accuracy_mm = pos_event->gps_accuracy_mm;
-            contact_service_.updateNodePosition(pos_event->node_id, pos);
+            ::chat::contacts::observations::position(contact_service_, *pos_event, pos_event->timestamp);
             delete event;
             return true;
         }
@@ -2236,6 +2263,7 @@ class IdfAppFacadeRuntime final : public app::IAppFacade
     chat::delivery::ProjectingChatDeliveryEventPort delivery_event_port_{
         delivery_projector_};
     std::unique_ptr<chat::ChatService> chat_service_{};
+    std::optional<chat::infra::ChatEventBusBridge> chat_event_bridge_{};
     std::unique_ptr<team::ITeamCrypto> team_crypto_{};
     std::unique_ptr<team::ITeamEventSink> team_event_sink_{};
     std::unique_ptr<team::TeamService::UnhandledAppDataObserver> team_app_data_bridge_{};

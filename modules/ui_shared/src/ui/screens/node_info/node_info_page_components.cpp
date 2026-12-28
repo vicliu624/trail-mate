@@ -25,6 +25,7 @@
 #include "ui/widgets/map/map_tiles.h"
 #include "ui/widgets/map/map_viewport.h"
 #include "ui/widgets/top_bar.h"
+#include "ui_presentation/position/position_policy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1169,14 +1170,14 @@ map_viewport::Model build_map_model(const map_viewport::GeoPoint& node_point,
 map_viewport::GeoPoint node_point_from_info(const chat::contacts::PeerDirectoryItem& node)
 {
     map_viewport::GeoPoint point{};
-    if (!node.position.valid)
-    {
+    const double lat = node.position.latitude_i * 1e-7;
+    const double lon = node.position.longitude_i * 1e-7;
+    namespace policy = ::ui::position;
+    if (policy::evaluate(policy::Basis::Report, policy::Purpose::Detail, lat, lon, node.position.valid) != policy::Decision::Available)
         return point;
-    }
-
     point.valid = true;
-    point.lat = static_cast<double>(node.position.latitude_i) * 1e-7;
-    point.lon = static_cast<double>(node.position.longitude_i) * 1e-7;
+    point.lat = lat;
+    point.lon = lon;
     return point;
 }
 
@@ -1184,14 +1185,8 @@ map_viewport::GeoPoint resolve_self_position()
 {
     map_viewport::GeoPoint point{};
 
-    if (::ui::presentation_sources::readSelfCoordinates(point.lat, point.lon))
-    {
-        point.valid = true;
-        return point;
-    }
-
     const auto gps = platform::ui::gps::get_data();
-    if (gps.valid)
+    if (::ui::position::currentDevice(gps))
     {
         point.valid = true;
         point.lat = gps.lat;

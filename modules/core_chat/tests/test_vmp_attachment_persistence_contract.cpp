@@ -97,6 +97,12 @@ int main(int argc, char** argv)
         root / "platform/esp/arduino_common/src/storage/storage_runtime.cpp");
     const std::string chat_voice_runtime = readFile(
         root / "modules/ui_shared/src/ui/chat_voice_runtime.cpp");
+    const std::string providers = readFile(
+        root / "modules/ui_shared/include/ui/presentation_sources/communication_providers.h");
+    const std::string inbox = readFile(
+        root / "modules/ui_shared/include/ui/presentation_sources/inbox_summary.h");
+    const std::string recent = readFile(
+        root / "modules/ui_shared/include/ui/presentation_sources/recent_inbox.h");
     const std::string pager_board = readFile(
         root / "boards/tlora_pager/src/tlora_pager_board.cpp");
 
@@ -153,9 +159,15 @@ int main(int argc, char** argv)
     // Durable attachment recovery is intentionally a send gate, never a
     // reason to hide the supported Pager's only voice affordance.
     assert(chat_voice_runtime.find("bool isRuntimeBound()") != std::string::npos);
-    assert(chat_controller.find(
-               "setVoiceButton(::ui::i18n::tr(\"Voice\"), voice_runtime_bound)") !=
-           std::string::npos);
+    assert(providers.find("::ui::chat_voice::supportsRecording(target)") != std::string::npos);
+    assert(chat_controller.find("if (actions.voice)") != std::string::npos);
+    assert(chat_controller.find("setVoiceButton(::ui::i18n::tr(\"Voice\"), true)") != std::string::npos);
+    const auto support = positionOf(session, "bool supportsRecording(");
+    const auto readiness = positionOfAfter(session, "bool canRecordAndSend()", support);
+    const auto capability = session.substr(support, readiness - support);
+    assert(capability.find("audio.canCapture()") != std::string::npos);
+    assert(capability.find("inbox_ready_") == std::string::npos);
+    assert(session.find("!inbox_ready_", readiness) != std::string::npos);
     assert(chat_controller.find("Hold to talk") == std::string::npos);
     assert(chat_controller.find("setVoiceButton(::ui::i18n::tr(\"Release\"), true)") !=
            std::string::npos);
@@ -164,19 +176,30 @@ int main(int argc, char** argv)
     // number alone is insufficient because channels and mesh backends can
     // legitimately reuse it. The logical chat channel is part of VMP control
     // and the local protocol/channel binding is persisted/projected.
-    assert(chat_controller.find("summary.presentation_protocol !=") !=
-           std::string::npos);
-    assert(chat_controller.find("appendVoiceConversationsToControllerList") !=
-           std::string::npos);
+    assert(chat_controller.find("::ui::chat_voice::matchesConversation(") != std::string::npos);
+    assert(chat_controller.find("::ui::chat_voice::mergeConversations(") != std::string::npos);
+    assert(recent.find("::ui::chat_voice::mergeConversations(") != std::string::npos);
+    assert(inbox.find("::ui::chat_voice::unreadCount(") != std::string::npos);
     assert(chat_controller.find("::ui::chat_voice::markConversationRead(") !=
            std::string::npos);
-    assert(chat_controller.find("current_conv_.peer == 0U ? chat::voice::vmp::kBroadcastTargetId") !=
-           std::string::npos);
+    assert(chat_controller.find("conversation_->collectVisibleVoice(voice, visible)") != std::string::npos);
+    assert(chat_controller.find("markConversationRead(voice, visible)") != std::string::npos);
+    assert(chat_controller.find("chat_model_.actions(target).voice_target") != std::string::npos);
+    assert(providers.find("voiceTarget(core, target)") != std::string::npos);
+    assert(providers.find("actions.voice_target = target") != std::string::npos);
+    assert(chat_controller.find("const auto& request = actions.voice_target") != std::string::npos);
+    assert(chat_controller.find("::ui::chat_voice::supportsRecording(request)") != std::string::npos);
+    assert(providers.find("hasReticulumDestinationIdentity(id.reticulum_identity)") != std::string::npos);
+    assert(providers.find("id.peer == ::chat::voice::vmp::kBroadcastTargetId") != std::string::npos);
+    assert(providers.find("id.peer ? id.peer : ::chat::voice::vmp::kBroadcastTargetId") != std::string::npos);
     assert(session.find("outgoing_control_.conversation_channel =") !=
            std::string::npos);
     assert(session.find("control.conversation_channel") != std::string::npos);
-    assert(app.find("metadata.presentation_protocol") != std::string::npos);
-    assert(app.find("metadata.presentation_channel") != std::string::npos);
+    const auto projection = readFile(root / "modules/core_chat/include/chat/usecase/voice_attachments.h");
+    assert(app.find("chat::voice::projectAttachment(") != std::string::npos);
+    assert(projection.find("metadata.presentation_protocol") != std::string::npos);
+    assert(projection.find("metadata.presentation_channel") != std::string::npos);
+    assert(projection.find("canPresent(target, directory)") != std::string::npos);
     // Press-to-talk begins on PRESSED, but release must leave the compose
     // event stack before it can destroy that view. The conversation then
     // polls the local attachment commit quickly enough to expose Sending.
@@ -202,15 +225,18 @@ int main(int argc, char** argv)
     // Contacts chooses a destination but must not create a competing Compose
     // tree. The Chat app owns push-to-talk, durable projections, and the
     // post-send return to the conversation for every entry path.
-    assert(contacts_components.find("chat::ui::runtime::requestCompose(conv)") !=
-           std::string::npos);
-    assert(contacts_components.find("launchAppByStableId(\"chat\")") !=
-           std::string::npos);
-    assert(contacts_components.find("new chat::ui::ChatComposeScreen") ==
-           std::string::npos);
-    assert(chat_page_runtime.find("PendingComposeRoute") != std::string::npos);
-    assert(chat_page_runtime.find("openComposeForConversation(requested)") !=
-           std::string::npos);
+    assert(contacts_components.find("openChat(actions.conversation)") != std::string::npos);
+    assert(contacts_components.find("contactConversation(peer, *node, active)") != std::string::npos);
+    assert(contacts_components.find("new chat::ui::ChatComposeScreen") == std::string::npos);
+    assert(contacts_components.find("launchAppByStableId(\"chat\")") == std::string::npos);
+    assert(chat_page_runtime.find("ConversationRequest s_pending_entry") != std::string::npos);
+    assert(chat_page_runtime.find("launchAppByStableId(\"chat\")") != std::string::npos);
+    const auto workspace = readFile(root / "modules/ui_presentation/src/chat/chat_workspace_model.cpp");
+    const auto bind_recipient = positionOf(workspace, "sink->bindRecipient(id, request.peer)");
+    assert(positionOfAfter(workspace, "sink->selectConversation(id)", bind_recipient) > bind_recipient);
+    assert(chat_page_runtime.find("openWorkspaceRoute(pending)") != std::string::npos);
+    assert(chat_page_runtime.find("pending.conversation") == std::string::npos);
+    assert(chat_page_runtime.find("openWorkspaceRoute(request)") != std::string::npos);
 
     // Check only this method. Missing registrations must fail, even for Back.
     const auto focus_start = positionOf(chat_compose, "void ChatComposeScreen::syncFocusOrder(");

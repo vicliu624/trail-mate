@@ -5,6 +5,8 @@
 
 #include "team/protocol/team_position.h"
 
+#include "../../../core_communication/include/communication/position.h"
+
 namespace team::proto
 {
 namespace
@@ -97,6 +99,7 @@ bool read_i32_le(const uint8_t* data, size_t len, size_t& off, int32_t& out)
 bool encodeTeamPositionMessage(const TeamPositionMessage& msg, std::vector<uint8_t>& out)
 {
     out.clear();
+    if (!::communication::position::validE7(msg.lat_e7, msg.lon_e7)) return false;
     out.reserve(1 + 2 + 4 + 4 + 2 + 2 + 2 + 1 + 4);
     out.push_back(msg.version);
     write_u16_le(out, msg.flags);
@@ -139,7 +142,7 @@ bool decodeTeamPositionMessage(const uint8_t* data, size_t len, TeamPositionMess
     {
         return false;
     }
-    if (!read_i32_le(data, len, off, msg.lon_e7))
+    if (!read_i32_le(data, len, off, msg.lon_e7) || !::communication::position::validE7(msg.lat_e7, msg.lon_e7))
     {
         return false;
     }

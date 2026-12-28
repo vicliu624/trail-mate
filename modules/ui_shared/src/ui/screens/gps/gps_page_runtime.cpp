@@ -25,6 +25,7 @@ using Projection = gps::ui::shell::Projection;
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/communication_overlays.h"
 #include "ui/presentation_sources/runtime_gps_status_source.h"
 #include "ui/presentation_sources/runtime_map_workspace_source.h"
 #include "ui/presentation_sources/runtime_peer_source.h"
@@ -61,6 +62,7 @@ using Projection = gps::ui::shell::Projection;
 #include "ui_presentation/map/map_overlay_snapshot.h"
 #include "ui_presentation/map/map_target_request.h"
 #include "ui_presentation/map/map_workspace_model.h"
+#include "ui_presentation/position/position_policy.h"
 
 #include "ui/menu/dashboard/dashboard_style.h"
 #include <algorithm>
@@ -208,6 +210,7 @@ lv_obj_t* s_root = nullptr;
 lv_timer_t* s_timer = nullptr;
 ::ui::widgets::TopBar s_top_bar;
 ::ui::widgets::map::Runtime s_map_runtime;
+::ui::presentation_sources::CommunicationOverlays<::ui::presentation_sources::ProductCommunication> s_network_layers;
 lv_obj_t* s_map_viewport = nullptr;
 int s_map_zoom = kCardputerZeroMapDefaultZoom;
 int s_map_pan_x = 0;
@@ -462,9 +465,10 @@ class RuntimeMapOverlayGpsSource final : public ::ui::map_overlay::IMapOverlayGp
             return false;
         }
 
-        lat = gps.latitude;
-        lon = gps.longitude;
-        valid = gps.header.valid && gps.fix_valid;
+        const auto fix = ::platform::ui::gps::get_data();
+        valid = gps.header.valid && gps.receiver_ready && ::ui::position::currentDevice(fix);
+        lat = valid ? fix.lat : 0.0;
+        lon = valid ? fix.lng : 0.0;
         return true;
     }
 };
@@ -5225,6 +5229,12 @@ void create_map_content(lv_obj_t* content)
     {
         lv_obj_align(map_widgets.root, LV_ALIGN_CENTER, 0, 0);
         bind_map_key_handler(map_widgets.root);
+        // Live layers belong to the full map. Pickers have their own scope.
+        if (!s_location_request)
+            s_network_layers.mount(
+                map_widgets.root, &s_map_runtime,
+                [](void* context, double latitude, double longitude, lv_point_t& point)
+                { return ::ui::widgets::map::project_point(*static_cast<::ui::widgets::map::Runtime*>(context), {true, latitude, longitude}, point); });
     }
     create_map_control_bar(viewport);
     if (s_location_request)
@@ -5474,6 +5484,7 @@ void exit(lv_obj_t* parent)
     gps_runtime_pump().setActive(false);
     if (s_projection == Projection::Map)
     {
+        s_network_layers.reset();
         ::ui::widgets::map::destroy(s_map_runtime);
         release_overlay_snapshot();
     }

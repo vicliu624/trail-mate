@@ -13,36 +13,21 @@ namespace ui::team_presentation
 namespace
 {
 
-void copyTextPayloadSummary(TeamRichPayloadDisplay& out,
-                            const uint8_t* data,
-                            std::size_t size)
+// For a valid UTF-8 payload, move the ellipsis to the start of the
+// character spanning the cut. All formats use the same bounded body.
+void finishSummary(TeamRichPayloadDisplay& out, std::size_t length)
 {
-    char buffer[96]{};
-    if (data == nullptr || size == 0)
+    auto& body = out.summary.data;
+    if (length >= sizeof(body))
     {
-        ui::copyText(out.summary, "");
-        return;
-    }
-
-    const std::size_t max_copy = sizeof(buffer) - 1U;
-    const bool truncated = size > max_copy;
-    std::size_t copy_len = truncated ? sizeof(buffer) - 4U : size;
-    if (copy_len > 0)
-    {
-        std::memcpy(buffer, data, copy_len);
-    }
-    if (truncated)
-    {
-        buffer[copy_len] = '.';
-        buffer[copy_len + 1U] = '.';
-        buffer[copy_len + 2U] = '.';
-        buffer[copy_len + 3U] = '\0';
+        length = sizeof(body) - 4;
+        while (length && (static_cast<unsigned char>(body[length]) & 0xC0) == 0x80) --length;
+        std::memcpy(body + length, "...", 4);
     }
     else
     {
-        buffer[copy_len] = '\0';
+        body[length] = '\0';
     }
-    ui::copyText(out.summary, buffer);
 }
 
 const char* teamCommandName(team::proto::TeamCommandType type)
@@ -56,21 +41,7 @@ const char* teamCommandName(team::proto::TeamCommandType type)
     case team::proto::TeamCommandType::Hold:
         return "Hold";
     }
-    return "Command";
-}
-
-TeamCommandDisplayKind toDisplayKind(team::proto::TeamCommandType type)
-{
-    switch (type)
-    {
-    case team::proto::TeamCommandType::RallyTo:
-        return TeamCommandDisplayKind::RallyPoint;
-    case team::proto::TeamCommandType::MoveTo:
-        return TeamCommandDisplayKind::MoveTo;
-    case team::proto::TeamCommandType::Hold:
-        return TeamCommandDisplayKind::Hold;
-    }
-    return TeamCommandDisplayKind::Unknown;
+    return nullptr;
 }
 
 void formatCoordinate(char* out, std::size_t out_len, double lat, double lon)
@@ -82,11 +53,6 @@ void formatCoordinate(char* out, std::size_t out_len, double lat, double lon)
     std::snprintf(out, out_len, "%.5f, %.5f", lat, lon);
 }
 
-void copySummary(TeamRichPayloadDisplay& out, const char* value)
-{
-    ui::copyText(out.summary, value);
-}
-
 } // namespace
 
 bool TeamRichPayloadProjector::project(
@@ -94,148 +60,70 @@ bool TeamRichPayloadProjector::project(
     TeamRichPayloadDisplay& out) const
 {
     out = TeamRichPayloadDisplay{};
-
+    auto& body = out.summary.data;
     if (entry.type == team::proto::TeamChatType::Text)
     {
-        out.kind = TeamRichPayloadKind::Text;
-        ui::copyText(out.title, "Message");
-        ui::copyText(out.badge, "Text");
-        copyTextPayloadSummary(out,
-                               entry.payload.empty() ? nullptr
-                                                     : entry.payload.data(),
-                               entry.payload.size());
+        out.kind = ui::chat::MessageKind::Text;
+        if (entry.payload.empty() || entry.payload.front() == 0)
+        {
+            ui::copyText(out.summary, "Message");
+            return true;
+        }
+        const auto count = entry.payload.size();
+        std::memcpy(body, entry.payload.data(), count < sizeof(body) ? count : sizeof(body) - 1);
+        finishSummary(out, count);
         return true;
     }
 
     if (entry.type == team::proto::TeamChatType::Location)
     {
         team::proto::TeamChatLocation loc;
-        out.kind = TeamRichPayloadKind::Location;
-        ui::copyText(out.title, "Location");
-        ui::copyText(out.badge, "Location");
-
-        if (!team::proto::decodeTeamChatLocation(entry.payload.data(),
-                                                 entry.payload.size(),
-                                                 &loc))
+        if (!team::proto::decodeTeamChatLocation(entry.payload.data(), entry.payload.size(), &loc))
         {
-            copySummary(out, "Location");
+            ui::copyText(out.summary, "Location");
             return false;
         }
 
-        out.location.lat = static_cast<double>(loc.lat_e7) / 10000000.0;
-        out.location.lon = static_cast<double>(loc.lon_e7) / 10000000.0;
-        out.location.has_altitude = loc.alt_m != 0;
-        out.location.altitude_m = static_cast<float>(loc.alt_m);
-        out.location.marker_icon = loc.source;
-
+        out.kind = ui::chat::MessageKind::SharedLocation;
         char coord[64]{};
-        formatCoordinate(coord,
-                         sizeof(coord),
-                         out.location.lat,
-                         out.location.lon);
-        const bool marker =
-            team::proto::team_location_marker_icon_is_valid(loc.source);
-        const char* marker_name =
-            team::proto::team_location_marker_icon_name(loc.source);
-
-        char buffer[160]{};
-        if (marker)
-        {
-            ui::copyText(out.title, marker_name);
-            ui::copyText(out.badge, "Marker");
-            std::snprintf(buffer,
-                          sizeof(buffer),
-                          "%s: %s",
-                          marker_name,
-                          coord);
-        }
-        else if (!loc.label.empty())
-        {
-            std::snprintf(buffer,
-                          sizeof(buffer),
-                          "Location: %s %s",
-                          loc.label.c_str(),
-                          coord);
-        }
-        else
-        {
-            std::snprintf(buffer,
-                          sizeof(buffer),
-                          "Location: %s",
-                          coord);
-        }
-        copySummary(out, buffer);
+        formatCoordinate(coord, sizeof(coord), loc.lat_e7 / 1e7, loc.lon_e7 / 1e7);
+        const bool marker = team::proto::team_location_marker_icon_is_valid(loc.source);
+        const char* title = marker ? team::proto::team_location_marker_icon_name(loc.source) : "Location";
+        ui::copyText(out.title, title);
+        ui::copyText(out.badge, marker ? "Marker" : "Location");
+        const char* label = marker ? "" : loc.label.c_str();
+        const int written = std::snprintf(body, sizeof(body), "%s: %s%s%s", title, label, *label ? " " : "", coord);
+        finishSummary(out, written > 0 ? static_cast<std::size_t>(written) : 0);
         return true;
     }
 
     if (entry.type == team::proto::TeamChatType::Command)
     {
         team::proto::TeamChatCommand command;
-        out.kind = TeamRichPayloadKind::Command;
-        ui::copyText(out.title, "Command");
-        ui::copyText(out.badge, "Command");
-
-        if (!team::proto::decodeTeamChatCommand(entry.payload.data(),
-                                                entry.payload.size(),
-                                                &command))
+        if (!team::proto::decodeTeamChatCommand(entry.payload.data(), entry.payload.size(), &command))
         {
-            copySummary(out, "Command");
+            ui::copyText(out.summary, "Command");
             return false;
         }
-
         const char* name = teamCommandName(command.cmd_type);
-        out.command.kind = toDisplayKind(command.cmd_type);
-        out.command.lat = static_cast<double>(command.lat_e7) / 10000000.0;
-        out.command.lon = static_cast<double>(command.lon_e7) / 10000000.0;
-        out.command.radius_m = static_cast<float>(command.radius_m);
-        out.command.priority = command.priority;
-
-        char buffer[160]{};
+        if (!name)
+        {
+            ui::copyText(out.summary, "Unsupported team payload");
+            return false;
+        }
+        out.kind = ui::chat::MessageKind::Command;
+        ui::copyText(out.title, "Command");
+        ui::copyText(out.badge, "Command");
+        char coord[64]{};
         if (command.lat_e7 != 0 || command.lon_e7 != 0)
-        {
-            char coord[64]{};
-            formatCoordinate(coord,
-                             sizeof(coord),
-                             out.command.lat,
-                             out.command.lon);
-            if (!command.note.empty())
-            {
-                std::snprintf(buffer,
-                              sizeof(buffer),
-                              "Command: %s %s %s",
-                              name,
-                              coord,
-                              command.note.c_str());
-            }
-            else
-            {
-                std::snprintf(buffer,
-                              sizeof(buffer),
-                              "Command: %s %s",
-                              name,
-                              coord);
-            }
-        }
-        else if (!command.note.empty())
-        {
-            std::snprintf(buffer,
-                          sizeof(buffer),
-                          "Command: %s %s",
-                          name,
-                          command.note.c_str());
-        }
-        else
-        {
-            std::snprintf(buffer, sizeof(buffer), "Command: %s", name);
-        }
-        copySummary(out, buffer);
+            formatCoordinate(coord, sizeof(coord), command.lat_e7 / 1e7, command.lon_e7 / 1e7);
+        const int written = std::snprintf(body, sizeof(body), "Command: %s%s%s%s%s", name, *coord ? " " : "", coord,
+                                          command.note.empty() ? "" : " ", command.note.c_str());
+        finishSummary(out, written > 0 ? static_cast<std::size_t>(written) : 0);
         return true;
     }
 
-    out.kind = TeamRichPayloadKind::Unsupported;
-    ui::copyText(out.title, "Unsupported");
-    ui::copyText(out.badge, "Unsupported");
-    copySummary(out, "Unsupported team payload");
+    ui::copyText(out.summary, "Unsupported team payload");
     return false;
 }
 

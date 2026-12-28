@@ -1,3 +1,4 @@
+#include "chat_view.h"
 #include "screen_app_internal.h"
 
 #include <cstdio>
@@ -58,7 +59,7 @@ lv_obj_t* create_bubble_label(lv_obj_t* bubble, bool outgoing)
     return label;
 }
 
-void add_message_bubble(lv_obj_t* parent, const ::ui::chat::MessageRow& message)
+lv_obj_t* add_message_bubble(lv_obj_t* parent, const ::ui::chat::MessageRow& message)
 {
     const bool outgoing = message.outgoing;
     lv_obj_t* row = lv_obj_create(parent);
@@ -89,6 +90,7 @@ void add_message_bubble(lv_obj_t* parent, const ::ui::chat::MessageRow& message)
     lv_obj_t* text = create_bubble_label(bubble, outgoing);
     lv_label_set_long_mode(text, LV_LABEL_LONG_WRAP);
     lv_label_set_text(text, message.text.empty() ? "(NO TEXT)" : message.text.c_str());
+    return text;
 }
 
 void create_conversation_body()
@@ -125,7 +127,7 @@ void reset_chat_conversation_page()
     s_conversation_body = nullptr;
 }
 
-void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix)
+void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix, ::ui::chat::ChatWorkspaceModel& model)
 {
     const ::ui::chat::ChatWorkspaceSnapshot& snapshot = flow.snapshot;
     reset_chat_conversation_page();
@@ -147,9 +149,14 @@ void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix
     lv_obj_set_style_text_opa(caption, LV_OPA_70, LV_PART_MAIN);
 #endif
 
+    if (snapshot.message_count > snapshot.kMaxMessages) return;
+    lv_obj_t* tail = nullptr;
+    lv_obj_t* incoming = nullptr;
     for (size_t index = 0; index < snapshot.message_count; ++index)
     {
-        add_message_bubble(s_conversation_body, snapshot.messages[index]);
+        const auto& message = snapshot.messages[index];
+        tail = add_message_bubble(s_conversation_body, message);
+        if (!message.outgoing) incoming = tail;
     }
     if (snapshot.message_count == 0)
     {
@@ -161,6 +168,30 @@ void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix
 #else
         set_text(empty, "NO MESSAGES IN THIS CONVERSATION");
 #endif
+    }
+    else if (tail && !snapshot.has_newer_messages && !snapshot.message_offset)
+    {
+        lv_obj_update_layout(s_conversation_body);
+        lv_obj_scroll_to_view(tail, LV_ANIM_OFF);
+        confirm_history(snapshot, model, lv_obj_is_visible(tail), incoming && lv_obj_is_visible(incoming),
+                        flow.last_read_sequence);
+    }
+}
+
+void configure_history_actions(const ChatFlowState& flow)
+{
+    set_action_visible(0, flow.snapshot.has_older_messages);
+    set_action_visible(1, flow.snapshot.has_newer_messages);
+    set_action_visible(2, flow.snapshot.composer_enabled);
+}
+
+void step_chat_history(const ChatFlowState& flow, ::ui::chat::ChatWorkspaceModel& model, Action action)
+{
+    uint16_t offset = model.messageOffset();
+    if (step_history(flow.snapshot, action == Action::ChatPrevious, offset))
+    {
+        model.setMessageOffset(offset);
+        set_notice(action == Action::ChatPrevious ? "OLDER MESSAGES" : "NEWER MESSAGES");
     }
 }
 

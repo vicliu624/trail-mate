@@ -1382,5 +1382,224 @@ Active theme: %s	현재 테마: %s
 Next boot: %s  |  Menu: layout	다음 시작: %s  |  메뉴: 배치
 %s\nNext: %s	%s\n다음 시작: %s
 Verified	검증 완료
+Unverified	미인증
+Local trust	로컬 신뢰
+Key known	공개 키 있음
+MC Key	MC 키
+RT Dest	RT 목적지
+Ping	연결 확인
+Call	통화
+Saving contact...	연락처 저장 중...
+Saving local contact	기기에 연락처 저장 중
+Updating SD address book	SD 카드 주소록 업데이트 중
 %s | %ux%u | %u routes	%s | %ux%u | %u개 화면
 Theme unavailable	테마 사용 불가
+
+# APRS fixed station and beacon status
+Station status	무선국 상태
+Fixed station setup	고정국 설정
+1/4 Identity	1/4 무선국 식별
+2/4 Fixed position	2/4 고정 위치
+3/4 Beacon & radio	3/4 비콘 및 무전기
+4/4 Review	4/4 설정 검토
+Review	설정 검토
+Apply settings	설정 적용
+Timed interval	정기 전송 간격
+Minimum gap	최소 간격
+Slow interval	저속 간격
+Fast interval	고속 간격
+Min turn gap	최소 회전 간격
+Max fix age	위치 유효 시간
+Seconds	초
+Minutes	분
+Hours	시간
+%s s	%s초
+%s min	%s분
+%s h	%s시간
+Next beacon	다음 비콘
+Last beacon	마지막 비콘
+Packets received	수신한 패킷
+Beacons accepted	무전기가 수락한 비콘
+Automatic beacon off	자동 비콘 꺼짐
+RF transmit off	무선 송신 꺼짐
+APRS off	APRS 꺼짐
+Waiting for radio	무전기 대기 중
+Waiting for position	위치 대기 중
+Waiting for motion	이동 대기 중
+Due now	송신 시각 도달
+On air confirmed	전파 송신 확인됨
+No beacons yet	비콘 없음
+Beacon failed	비콘 송신 실패
+Precise	정밀
+~185 m	약 185m
+~1.85 km	약 1.85km
+~18.5 km	약 18.5km
+~111 km	약 111km
+Area height, not a privacy guarantee.	영역의 남북 길이이며 위치 보호를 보장하지 않습니다.
+Anyone in range can receive this position.	수신 범위 내 누구나 이 위치를 받을 수 있습니다.
+Enter both coordinates.	위도와 경도를 모두 입력하세요.
+Interval: 30 s to 1 h	간격: 30초~1시간
+Timed beacons use the manual position.	정기 비콘은 수동 설정 위치를 사용합니다.
+Radio saved; APRS not saved.	무전기 설정만 저장됨. APRS 설정은 저장 안 됨.
+Radio unavailable	무전기 사용 불가
+Check callsign and SSID	호출 부호와 SSID를 확인하세요
+Edit symbol	기호 편집
+Save & continue	저장 후 계속
+Automatic beacon ready	자동 비콘 준비 완료
+Beacon requested	비콘 송신 요청됨
+Radio and APRS settings saved	무전기 및 APRS 설정 저장됨
+Channel key missing	채널 키 없음
+Peer key missing	상대방 키 없음
+Peer unresolved; retry Send	상대방을 찾지 못했습니다. 다시 전송하세요
+TX disabled	송신 비활성화
+Radio offline	무전기 오프라인
+TX rate limited	송신 횟수 제한
+Radio TX failed	무전기 송신 실패
+Identity missing	식별 정보 없음
+Radio busy	무전기 사용 중
+Conversation unsupported	지원하지 않는 대화
+Message unavailable	메시지를 사용할 수 없음
+Radio not ready	무전기 준비 안 됨
+Retry unavailable	재시도 불가
+Message not retryable	다시 보낼 수 없는 메시지
+Retry failed	재시도 실패
+Retry queued	재전송 대기 중
+Chat destination unavailable	대화 상대에 연결할 수 없음
+Chat deleted	대화 삭제됨
+No more messages	더 이상 메시지가 없음
+Team chat unsupported	팀 채팅 미지원
+Team location not ready	팀 위치 준비 안 됨
+Team location unsupported	팀 위치 미지원
+Team location send failed	팀 위치 전송 실패
+Key verification unavailable	키를 확인할 수 없음
+Key verification unsupported	키 확인 미지원
+Key verification failed	키 확인 실패
+Anonymous Peer	익명 상대
+Path requested	경로 요청됨
+Path pending	경로 대기 중
+Ping unavailable	핑 사용 불가
+Ping unsupported	핑 미지원
+Peer identity missing	상대방 식별 정보 없음
+Ping setup failed	핑 준비 실패
+Ping send failed	핑 전송 실패
+Ping failed	핑 실패
+Display Name	표시 이름
+LXMF Address	LXMF 주소
+Identity Hash	식별 해시
+Node ID	노드 ID
+Hops	홉 수
+Peer	상대방
+RX %d%% C:cancel	수신 %d%% C:취소
+Incoming message cancelled	메시지 수신 취소됨
+Unable to cancel incoming message	메시지 수신을 취소할 수 없음
+Received	수신됨
+Volatile: lost on restart	임시 저장, 재시작 시 삭제
+Loading messages...	메시지 불러오는 중...
+Search chats	대화 검색
+Cannot send here	여기서 전송할 수 없음
+Previous page	이전 페이지
+Next page	다음 페이지
+Switch symbol table	기호 표 전환
+Show all symbols	모든 기호 표시
+Assigned symbols only	할당된 기호만 표시
+Remove from Contacts	연락처에서 삭제
+Add to Contacts	연락처에 추가
+Unsupported	지원 안 됨
+Text	텍스트
+Chat runtime unavailable	채팅 서비스 사용 불가
+Group address already in use	이미 사용 중인 그룹 주소
+Announced	공지된 노드
+Pinging	응답 확인 중
+Timeout after 30 s	30초 후 시간 초과
+Waiting for response	응답 대기 중
+Unable to send	전송할 수 없음
+Latency: %lu ms | Hops: %u	지연 %lu ms, %u홉
+Reachable	응답 있음
+Timeout after %lu s	%lu초 후 시간 초과
+Call unavailable	통화 사용 불가
+Invalid peer	잘못된 상대
+Call unsupported	통화 미지원
+Wi-Fi gateway unavailable	Wi-Fi 게이트웨이 사용 불가
+Call setup failed	통화 설정 실패
+Gateway send failed	게이트웨이 전송 실패
+Call already active	이미 통화 중
+Call failed	통화 실패
+Calling	전화 거는 중
+Answer	받기
+Hang up	종료
+Decline	거절
+Mic	마이크
+Speaker	스피커
+Reticulum call	Reticulum 통화
+Preparing call screen	통화 화면 준비 중
+Identifying caller	발신자 확인 중
+Incoming call	전화 수신
+Closing call	통화 종료 중
+Network gateway unavailable	네트워크 게이트웨이 사용 불가
+Audio hardware unavailable	오디오 장치 사용 불가
+Connecting to peer	상대에게 연결 중
+Hanging up	전화 끊는 중
+Establishing audio	오디오 연결 중
+Secure call over Reticulum	Reticulum 보안 통화
+Mic off	마이크 끔
+Mic on	마이크 켬
+Spk off	소리 끔
+Spk on	소리 켬
+TX on	송신 중
+Call could not start	통화를 시작할 수 없음
++/- Volume %u%%	+/- 음량 %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB 손실 %lu/%lu
+Dest	대상
+Configure	설정
+Local	로컬
+Group %u	그룹 %u
+Address pending	주소 저장 대기 중
+Address save unsupported	주소 저장 미지원
+Address save failed	주소 저장 실패
+Search current contacts list	현재 연락처 목록 검색
+Search contacts	연락처 검색
+Invalid LXMF address	잘못된 LXMF 주소
+Contact saved	연락처 저장됨
+Contact added; SD pending	연락처 추가됨, SD 저장 대기
+Contact added; wait announce	연락처 추가됨, 공지 대기
+LXMF address is Reticulum only	LXMF 주소는 Reticulum 전용입니다
+Add LXMF Address	LXMF 주소 추가
+Search names	이름 검색
+Add LXMF address	LXMF 주소 추가
+Show or hide filters	필터 표시 또는 숨기기
+Open selected item	선택 항목 열기
+Return or close	돌아가기 또는 닫기
+Close help	도움말 닫기
+Add opens group config	추가로 그룹 설정 열기
+Contacts Help	연락처 도움말
+Contact	연락처
+%u hops	%u홉
+Mesh not ready	메시 준비 안 됨
+Packet build failed	패킷 생성 실패
+Signature failed	서명 실패
+Invalid action	잘못된 작업
+ID local sent	로컬 ID 전송됨
+ID bcast sent	ID 방송됨
+ID local fail	로컬 ID 전송 실패
+ID bcast fail	ID 방송 실패
+SD card required	SD 카드 필요
+Destination required	대상 주소 필요
+Destination must be 32 hex chars	대상 주소는 32자리 16진수입니다
+Destination contains non-hex chars	대상 주소에 16진수가 아닌 문자가 있습니다
+5s	5초
+Add Group	그룹 추가
+Group not found	그룹을 찾을 수 없음
+Blank keeps an existing key	비워 두면 기존 키 유지
+Invalid destination	잘못된 대상 주소
+Reticulum required	Reticulum을 활성화하세요
+Configuration busy	설정 업데이트 중
+Group recovery pending; check storage	그룹 복구 대기 중, 저장소를 확인하세요
+Group list full	그룹 목록이 가득 참
+Name needs valid UTF-8, max 31 bytes	이름은 유효한 UTF-8로 최대 31바이트
+Key needs 64 or 128 hex digits	키는 64자리 또는 128자리 16진수
+Shared key required	공유 키 필요
+Cannot save Reticulum group	Reticulum 그룹 저장 불가
+Cannot remove Reticulum group	Reticulum 그룹 삭제 불가
+Reticulum group saved	Reticulum 그룹 저장됨
+Stored in working configuration	현재 설정에 저장됨
+Team message	팀 메시지

@@ -5,6 +5,17 @@
 
 namespace ui::support
 {
+// LVGL emits KEY first and CLICKED on release. Moving focus on the KEY
+// would deliver that same release to a different button. Synthetic key
+// dispatch without an input device still needs explicit activation.
+inline bool enter_generates_click()
+{
+    auto* input = lv_indev_get_act();
+    if (!input) return false;
+    const auto type = lv_indev_get_type(input);
+    return type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER;
+}
+
 // Called on the LVGL thread. A successful enqueue runs on a later timer
 // pass. Until then the caller owns the payload and no callback can consume it.
 template <class Payload>

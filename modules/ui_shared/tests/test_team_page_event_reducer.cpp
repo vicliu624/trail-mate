@@ -443,6 +443,18 @@ void testOwnRadioIdentityTouchesTheLocalAlias()
 
 int main()
 {
+    {
+        auto reducer = makeReducer();
+        team::ui::TeamPageEventState left;
+        const auto packet = makeEventContext();
+        assert(!reducer.reduceActivity(left, packet, packet.from).accepted);
+        assert(!left.has_team_id && left.members.empty());
+        left.has_team_id = true;
+        left.team_id = packet.team_id;
+        left.team_id[0] ^= 1;
+        assert(!reducer.reduceActivity(left, packet, packet.from).accepted);
+        assert(left.members.empty());
+    }
     testOwnRadioIdentityTouchesTheLocalAlias();
     testStatusRostersPreservePresenceAndLeader();
     testStatusFromOtherTeamIsIgnored();

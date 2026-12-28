@@ -29,9 +29,7 @@ class ChatDeliveryEventProjectionAdapter
     void onAckTimeout(::chat::MessageId msg_id, uint32_t timestamp_ms = 0);
 
   private:
-    bool publishSendResult(::chat::MessageId msg_id,
-                           bool has_protocol,
-                           ::chat::MeshProtocol protocol,
+    bool publishSendResult(const ::chat::ChatMessage* message,
                            ::chat::delivery::DeliveryState state,
                            ::chat::delivery::SendFailureKind failure,
                            uint32_t timestamp_ms);

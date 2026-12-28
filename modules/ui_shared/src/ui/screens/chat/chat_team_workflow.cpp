@@ -5,66 +5,41 @@
 namespace chat::ui
 {
 
-ChatTeamWorkflow::ChatTeamWorkflow(
-    ::ui::chat::ChatWorkspaceModel& team_chat_model,
-    ::ui::team_actions::ITeamActionSink* team_action_sink)
-    : team_chat_model_(team_chat_model),
-      team_action_sink_(team_action_sink)
+::ui::chat::ConversationProvider ChatTeamWorkflow::provider(
+    ::ui::chat::IChatPresentationSource& source, ::ui::chat::IChatActionSink& sink,
+    ::ui::chat::ConversationActions (*actions)(const ::ui::chat::ConversationId&))
 {
-}
-
-bool ChatTeamWorkflow::buildSnapshot(::ui::chat::ChatWorkspaceSnapshot& out)
-{
-    return team_chat_model_.buildSnapshot(out);
-}
-
-bool ChatTeamWorkflow::buildSelectedSnapshot(
-    ::ui::chat::ChatWorkspaceSnapshot& out)
-{
-    if (!team_chat_model_.buildSnapshot(out) || out.conversation_count == 0)
-    {
-        return false;
-    }
-
-    (void)team_chat_model_.selectConversation(out.conversations[0].id);
-    (void)team_chat_model_.buildSnapshot(out);
-    return out.header.valid && out.conversation_count > 0;
-}
-
-::ui::UiActionResult ChatTeamWorkflow::markRead(
-    const ::ui::chat::ConversationId& conversation)
-{
-    return team_chat_model_.markRead(conversation);
-}
-
-::ui::UiActionResult ChatTeamWorkflow::sendText(const char* text)
-{
-    return team_chat_model_.sendMessage(text);
+    return {::ui::chat::ChatProtocolKind::TrailMate, &source, &sink, nullptr, actions,
+            nullptr, "Sent", textSendFailureMessage};
 }
 
 ::ui::UiActionResult ChatTeamWorkflow::sendCurrentLocationMarker(
-    uint8_t icon_id)
+    ::ui::team_actions::ITeamActionSink* sink, const ::ui::chat::ConversationId& selected, uint8_t icon_id)
 {
+    if (selected.kind != ::ui::chat::ConversationKind::Team ||
+        selected.protocol != ::ui::chat::ChatProtocolKind::TrailMate)
+        return ::ui::UiActionResult::fail(::ui::UiActionFailure::InvalidInput);
     if (!team::proto::team_location_marker_icon_is_valid(icon_id))
     {
         return ::ui::UiActionResult::fail(::ui::UiActionFailure::InvalidInput);
     }
-    if (team_action_sink_ == nullptr)
+    if (sink == nullptr)
     {
         return ::ui::UiActionResult::fail(::ui::UiActionFailure::NotReady);
     }
 
     ::ui::team_actions::TeamActionRequest request;
+    request.expected_team = &selected;
     request.kind = ::ui::team_actions::TeamActionKind::LocationMarker;
     request.location.use_current_location = true;
     request.location.marker_icon = icon_id;
     request.location.label = team::proto::team_location_marker_icon_name(icon_id);
 
-    return team_action_sink_->sendTeamAction(request);
+    return sink->sendTeamAction(request);
 }
 
 const char* ChatTeamWorkflow::textSendFailureMessage(
-    ::ui::UiActionResult result) const
+    ::ui::UiActionResult result)
 {
     if (result.failure == ::ui::UiActionFailure::NotReady)
     {
@@ -82,7 +57,7 @@ const char* ChatTeamWorkflow::textSendFailureMessage(
 }
 
 const char* ChatTeamWorkflow::locationSendFailureMessage(
-    ::ui::UiActionResult result) const
+    ::ui::UiActionResult result)
 {
     if (result.failure == ::ui::UiActionFailure::NotReady)
     {

@@ -32,6 +32,7 @@ struct TeamPagePersistentState
     bool self_is_leader = false;
     uint32_t last_event_seq = 0;
     uint32_t team_chat_unread = 0;
+    uint32_t team_chat_received = 0;
 
     TeamId team_id{};
     bool has_team_id = false;
@@ -54,8 +55,8 @@ class TeamPageStateStore
     bool refresh(ITeamUiSnapshotStore& store,
                  TeamPagePersistentState& state,
                  TeamPageColorContext color_context);
-    void save(ITeamUiSnapshotStore& store,
-              const TeamPagePersistentState& state);
+    bool save(ITeamUiSnapshotStore& store,
+              const TeamPagePersistentState& state, bool require_commit = false);
     void resetLoaded();
 
     static TeamUiSnapshot snapshotFromState(const TeamPagePersistentState& state);
@@ -65,6 +66,7 @@ class TeamPageStateStore
 
   private:
     bool loaded_ = false;
+    uint32_t read_generation_ = 0;
 };
 
 void assignTeamPageMemberColors(std::vector<TeamMemberUi>& members,

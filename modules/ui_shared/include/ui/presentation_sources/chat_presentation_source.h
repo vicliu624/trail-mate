@@ -25,11 +25,16 @@ namespace ui::presentation_sources
 class ChatPresentationSource final : public ui::chat::IChatPresentationSource
 {
   public:
+    using SelfNode = ::chat::NodeId (*)();
+
     ChatPresentationSource(::chat::ChatService& chat_service,
                            ::chat::contacts::ContactService* contact_service = nullptr,
                            const ::chat::delivery::ChatDeliveryReadModel*
                                delivery_read_model = nullptr,
-                           const ::chat::IMeshAdapter* mesh_adapter = nullptr);
+                           SelfNode self_node = nullptr);
+
+    bool visitConversations(ui::chat::ChatProtocolKind protocol, ui::chat::ChatWorkspaceSnapshot& scratch,
+                            ui::chat::IConversationVisitor& visitor) const override;
 
     bool buildChatWorkspaceSnapshot(
         const ui::chat::ChatWorkspaceRequest& request,
@@ -39,7 +44,7 @@ class ChatPresentationSource final : public ui::chat::IChatPresentationSource
     ::chat::ChatService& chat_service_;
     ::chat::contacts::ContactService* contact_service_ = nullptr;
     const ::chat::delivery::ChatDeliveryReadModel* delivery_read_model_ = nullptr;
-    const ::chat::IMeshAdapter* mesh_adapter_ = nullptr;
+    SelfNode self_node_ = nullptr;
 };
 
 } // namespace ui::presentation_sources

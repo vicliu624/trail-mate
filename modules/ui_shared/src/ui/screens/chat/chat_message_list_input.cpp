@@ -84,13 +84,13 @@ static int get_preferred_filter_index(void* ctx)
 static size_t get_list_count(void* ctx)
 {
     auto* screen = static_cast<ChatMessageListScreen*>(ctx);
-    return screen ? screen->getItemCount() : 0;
+    return screen ? screen->getNavigationCount() : 0;
 }
 
 static lv_obj_t* get_list_button(void* ctx, size_t index)
 {
     auto* screen = static_cast<ChatMessageListScreen*>(ctx);
-    return screen ? screen->getItemButton(index) : nullptr;
+    return screen ? screen->getNavigationButton(index) : nullptr;
 }
 
 static int get_preferred_list_index(void* ctx)

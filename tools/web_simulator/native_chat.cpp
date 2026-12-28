@@ -1,7 +1,9 @@
 // Preview data and application navigation around the unchanged firmware chat views.
+#include "chat_presentation_adapters/chat_conversation_mapper.h"
 #include "ui/screens/chat/chat_compose_components.h"
 #include "ui/screens/chat/chat_conversation_components.h"
 #include "ui/screens/chat/chat_message_list_components.h"
+#include "ui/screens/chat/chat_page_runtime.h"
 #include "ui_presentation/chat/chat_workspace_snapshot.h"
 #include <memory>
 #include <string>
@@ -12,7 +14,6 @@ static std::unique_ptr<chat::ui::ChatConversationScreen> conversation;
 static std::unique_ptr<chat::ui::ChatComposeScreen> compose;
 static chat::ConversationId selected(chat::ChannelId::PRIMARY, 0x12345678);
 static std::vector<std::string> sent_messages;
-static int requested_page = 5;
 
 void preview_chat_exit()
 {
@@ -22,27 +23,25 @@ void preview_chat_exit()
 }
 namespace chat::ui::runtime
 {
-bool requestCompose(const chat::ConversationId& id)
+bool openChat(const ::ui::chat::ConversationRequest& request)
 {
-    selected = id;
-    requested_page = 7;
+    chat::ConversationId native;
+    if (!request.isValid() || !chat_presentation_adapters::toCoreConversationId(request.id, native)) return false;
+    selected = native;
+    native_open_page(request.mode == ::ui::chat::ConversationMode::Compose ? 7 : 6);
     return true;
 }
-bool requestConversation(const chat::ConversationId& id)
+
+bool openConversation(const ::ui::chat::ConversationId& id)
 {
-    selected = id;
-    requested_page = 6;
-    return true;
+    return openChat({id});
 }
-void clearRequestedCompose() { requested_page = 5; }
 } // namespace chat::ui::runtime
 namespace chat::ui::shell
 {
 void enter(void*, lv_obj_t*)
 {
-    const int page = requested_page;
-    requested_page = 5;
-    native_open_page(page);
+    native_open_page(5);
 }
 void exit(void*, lv_obj_t*) { preview_chat_exit(); }
 lv_obj_t* get_container()
@@ -69,9 +68,9 @@ void preview_chat_enter(int page)
         rows[1].preview = "Trail conditions are clear.";
         rows[1].last_timestamp = 1789109000;
         message_list->setConversations(rows);
-        message_list->setActionCallback([](auto intent, const chat::ConversationId& id, void*)
+        message_list->setActionCallback([](auto intent, const chat::ui::ChatMessageListScreen::ListId& id, void*)
                                         {
-            if(intent==chat::ui::ChatMessageListScreen::ActionIntent::SelectConversation){selected=id;native_open_page(6);}
+            if(intent==chat::ui::ChatMessageListScreen::ActionIntent::SelectConversation)chat::ui::runtime::openConversation(id);
             if(intent==chat::ui::ChatMessageListScreen::ActionIntent::Back)native_open_page(10); },
                                         nullptr);
     }

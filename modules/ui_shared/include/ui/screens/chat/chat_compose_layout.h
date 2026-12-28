@@ -3,6 +3,17 @@
 #include "ui/theme/layout.h"
 #include "ui/widgets/top_bar.h"
 
+namespace chat::ui
+{
+enum class DraftMode : uint8_t
+{
+    Standard,
+    Focus,
+    Review,
+    Commands
+};
+} // namespace chat::ui
+
 namespace chat::ui::compose::layout
 {
 

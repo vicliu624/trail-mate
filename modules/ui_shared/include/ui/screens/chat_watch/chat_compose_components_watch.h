@@ -2,6 +2,7 @@
 
 #include "chat/domain/chat_types.h"
 #include "lvgl.h"
+#include "ui/screens/chat/chat_compose_route.h"
 #include "ui/widgets/top_bar.h"
 #include <string>
 #include <vector>
@@ -32,7 +33,8 @@ class ChatComposeScreen
         Cancel
     };
 
-    ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv);
+    ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv,
+                      ::ui::chat::ConversationKind kind = ::ui::chat::ConversationKind::None);
     ~ChatComposeScreen();
 
     void setHeaderText(const char* title, const char* status = nullptr);
@@ -82,7 +84,7 @@ class ChatComposeScreen
     lv_timer_t* morse_timer_ = nullptr;
     input::MorseEngine* morse_ = nullptr;
 
-    chat::ConversationId conv_{};
+    compose::EditorContext conv_{};
 
     void (*action_cb_)(ActionIntent intent, void*) = nullptr;
     void* action_cb_user_data_ = nullptr;

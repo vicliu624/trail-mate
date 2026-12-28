@@ -1,5 +1,6 @@
 #include "chat/runtime/meshtastic_waypoint_core.h"
 
+#include "../../../core_communication/include/communication/position.h"
 #include "meshtastic/mesh.pb.h"
 #include "pb_encode.h"
 
@@ -32,7 +33,9 @@ MeshtasticWaypointAvailability MeshtasticWaypointCore::resolveAvailability(
         availability.reason = MeshtasticWaypointAvailabilityReason::InvalidFix;
         return availability;
     }
-    if (!std::isfinite(input.latitude_deg) || !std::isfinite(input.longitude_deg))
+    namespace position = ::communication::position;
+    if (position::evaluate(position::Basis::Designated, position::Purpose::ShareTarget,
+                           input.latitude_deg, input.longitude_deg, true) != position::Decision::Available)
     {
         MeshtasticWaypointAvailability availability{};
         availability.available = false;

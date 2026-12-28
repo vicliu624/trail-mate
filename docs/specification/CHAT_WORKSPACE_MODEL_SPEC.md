@@ -4,11 +4,12 @@
 
 `ChatWorkspaceModel` is a presentation-layer ViewModel.
 
-It owns UI-local workspace state only:
+The workspace keeps the following presentation state.
 
 - selected conversation
 - conversation list offset
 - message list offset
+- pending submission and read tickets used to match asynchronous results
 
 It does not own:
 
@@ -49,17 +50,21 @@ rendering.
 Renderer calls:
 
 ```text
-ChatWorkspaceModel::selectConversation(id)
+ChatWorkspaceModel::open(request)
 ChatWorkspaceModel::sendMessage(text)
-ChatWorkspaceModel::markRead(id)
+ChatWorkspaceModel::markVisibleRead(displayed_page)
 ```
 
 The model forwards actions to `IChatActionSink`.
 
 ## Read State Authority
 
-`ChatWorkspaceModel::markRead(id)` is a UI intent. It is not the authoritative
-read-state mutation.
+`ChatWorkspaceModel::markVisibleRead(displayed_page)` requests a read commit
+after the renderer displays the latest page. The selected conversation,
+each row's owner and the current page must agree. The last visible incoming
+row supplies a stable local sequence. An outgoing-only page has no read
+effect. A missing sequence, historical page or stale selection cannot clear
+the conversation.
 
 The authoritative read/unread owner is `ReadStateLedger`, as frozen by
 `RUNTIME_OWNERSHIP_BOUNDARY_FREEZE.md`.
@@ -68,16 +73,17 @@ Required flow:
 
 ```text
 Renderer
-    -> ChatWorkspaceModel::markRead(...)
-    -> IChatActionSink
+    -> ChatWorkspaceModel::markVisibleRead(displayed_page)
+    -> IChatActionSink::markReadThrough(id, last_incoming, ticket)
     -> app/runtime read command
     -> ReadStateLedger commit or pending result
     -> ConversationProjectionStore / ChatPresentationSource
     -> unread badge projection
 ```
 
-The workspace model may optimistically keep local selection and offsets, but it
-must not claim durable read success. Conversation index entries, SD file
+The workspace tracks an asynchronous ticket until the matching provider
+reports the result. Concurrent arrivals after the cutoff remain unread.
+Conversation index entries, SD file
 headers, unread counters, and app badges are projections of the ledger. They
 may cache or mirror read state, but they must be rebuildable from
 `MessageLedger + ReadStateLedger`.
@@ -92,9 +98,10 @@ Mark-read failure semantics must stay explicit:
 - pending: projection may show a temporary pending read state.
 - failed: projection must not pretend the conversation is read.
 
-This rule applies equally to Meshtastic, MeshCore, and Reticulum conversations.
-The read reference must preserve protocol identity; a bare message id or peer id
-is not a valid cross-protocol read key.
+The same rule applies to Mesh, Team and APRS. Use the complete owner, including
+the Team ID or station pair where applicable. Compact clients without a
+workspace use [the same visible-record contract](CHAT_CLIENT_ENTRY_POINTS.md)
+through `chat::read::acknowledgeVisible`.
 
 ## Protocol Send Eligibility
 
@@ -117,36 +124,28 @@ Required behavior:
   renderers that already provide channel selection must not grow a second
   duplicate entry.
 
-## Optimistic Selection
+## Selection and recipient binding
 
-`selectConversation(id)` uses optimistic UI selection.
+`selectConversation(id)` delegates to `open({id})` for history. A request
+from a directory can also bind a selected full credential.
 
 Semantics:
 
 1. Validate the presentation `ConversationId`.
-2. Update local `selected_conversation`.
-3. Reset `message_offset`.
-4. Notify `IChatActionSink::selectConversation(id)`.
-5. Do not roll back local selection if the sink returns failure.
-
-Rationale:
-
-- selected conversation is presentation-local state.
-- sink selection is a synchronization hook for business-side side effects.
-- unsupported conversations may still be visible/selectable in UI.
+2. Resolve the provider and verify the current owner and any supplied peer key.
+3. Check compose eligibility when opening a draft.
+4. Ask `IChatActionSink::selectConversation(id)` to accept the target.
+5. On acceptance, select the conversation and reset `message_offset`. A failed
+   request preserves the previous selection and pending submission. Opening
+   the conversation alone never advances unread state.
 
 ## Message Paging
 
-`ChatWorkspaceRequest::message_offset` is reserved for future message paging.
-
-`ChatPresentationSource` currently ignores `message_offset` and returns the
-recent message window.
-
-This is intentional. The closeout phase must not change `ChatService` storage
-or paging behavior.
-
-Renderers must not assume `message_offset` is already honored by the chat read
-projection.
+`ChatWorkspaceRequest::message_offset` counts records skipped from the newest
+end. Zero selects the latest window. Older pages increase the offset and newer
+pages decrease it. A renderer uses `has_older_messages` and
+`has_newer_messages` from the current snapshot to choose available actions.
+Rows within a page run from oldest to newest.
 
 ## Send Feedback
 

@@ -609,9 +609,17 @@ class UConsoleDesktopShell : private DesktopStyles
             return;
         }
 
+        auto& shell = *binding->shell;
+        const char* draft = shell.chat_input_ ? lv_textarea_get_text(shell.chat_input_) : nullptr;
+        if (draft && *draft)
+        {
+            setLabel(shell.chat_status_label_, "Send or clear the draft before changing conversations.");
+            return;
+        }
         if (binding->shell->chat_model_.selectConversationAt(
                 binding->index, kChatConversationRows))
         {
+            shell.follow_new_chat_ = true;
             binding->shell->refreshDashboard(true);
         }
     }
@@ -1798,10 +1806,11 @@ class UConsoleDesktopShell : private DesktopStyles
 
         chat_messages_panel_ = lv_obj_create(thread);
         applyPanel(chat_messages_panel_, embedded_palette::kPanelBg);
+        lv_obj_add_flag(chat_messages_panel_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(chat_messages_panel_, LV_DIR_VER);
         lv_obj_set_width(chat_messages_panel_, LV_PCT(100));
         lv_obj_set_flex_grow(chat_messages_panel_, 1);
         lv_obj_set_style_pad_row(chat_messages_panel_, conversation.native() ? 5 : conversation.gap(), 0);
-        lv_obj_add_flag(chat_messages_panel_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_flex_flow(chat_messages_panel_, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(chat_messages_panel_, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -3584,6 +3593,7 @@ class UConsoleDesktopShell : private DesktopStyles
         }
 
         const bool has_messages = !snapshot.messages.empty();
+        const bool follow_latest = follow_new_chat_ || lv_obj_get_scroll_bottom(chat_messages_panel_) <= 0;
         if (chat_empty_label_ != nullptr)
         {
             if (has_messages)
@@ -3632,6 +3642,23 @@ class UConsoleDesktopShell : private DesktopStyles
                 lv_obj_set_style_text_color(chat_message_meta_labels_[index], pigment(style.ink), 0);
             }
         }
+
+        // A forced dashboard refresh also populates this panel while hidden.
+        // Commit only the incoming row in a visible, current history page.
+        if (!has_messages || active_section_ != Section::Chat || shortcuts_visible_) return;
+        lv_obj_update_layout(chat_messages_panel_);
+        const auto last = snapshot.messages.size() - 1;
+        if (last >= chat_message_rows_.size() || !lv_obj_is_visible(chat_messages_panel_)) return;
+        if (follow_latest)
+        {
+            lv_obj_scroll_to_view(chat_message_rows_[last], LV_ANIM_OFF);
+            follow_new_chat_ = false;
+        }
+        if (snapshot.incoming.sequence && snapshot.incoming_row <= last &&
+            lv_obj_is_visible(chat_message_text_labels_[last]) &&
+            lv_obj_is_visible(chat_message_text_labels_[snapshot.incoming_row]) &&
+            !chat_model_.acknowledgeVisible(snapshot))
+            setLabel(chat_status_label_, "Read state not saved.");
     }
 
     linux_app::LinuxAppServices services_;
@@ -3654,6 +3681,7 @@ class UConsoleDesktopShell : private DesktopStyles
     std::string theme_status_;
     bool sidebar_collapsed_ = false;
     bool shortcuts_visible_ = false;
+    bool follow_new_chat_ = true;
     Section active_section_ = Section::Overview;
     lv_group_t* group_ = nullptr;
     std::deque<QueuedKeyEvent> key_events_{};

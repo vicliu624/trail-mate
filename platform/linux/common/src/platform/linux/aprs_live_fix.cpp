@@ -10,7 +10,7 @@ namespace platform::linux_runtime
 {
     const auto data = ::platform::ui::gps::get_aprs_live_data();
     ::aprs::runtime::LocalFix fix;
-    fix.position.valid = data.valid;
+    fix.position.valid = data.valid && !data.simulated;
     fix.position.latitude = data.lat;
     fix.position.longitude = data.lng;
     fix.position.source.domain = communication::IngressDomain::Local;

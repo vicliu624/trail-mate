@@ -76,7 +76,102 @@ void inbox_check(int expected, unsigned peer)
 {
     assert(message_list && int(message_list->getItemCount()) == expected);
     const auto selected = message_list->getSelectedConversation();
-    assert(chat_inbox_focus() >= 0 && selected.peer == 0x12345678u + peer);
+    assert(chat_inbox_focus() >= 0 && selected.kind == ui::chat::ConversationKind::DirectPeer &&
+           selected.protocol == ui::chat::ChatProtocolKind::Meshtastic &&
+           selected.primary == 0x12345678u + peer && selected.secondary == 0);
+}
+
+lv_obj_t* inbox_pointer();
+
+// Exercise the signed controls after capture, without changing any reference
+// images. The first page is full and the three other unread owners share
+// the same numeric display ID as its first row.
+void inbox_page_check(int mode, void (*key)(int))
+{
+    using ui::chat::ChatProtocolKind;
+    constexpr uint32_t peer = 0x12345678u;
+    std::vector<chat::ConversationMeta> rows(34);
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        rows[i].id = chat::ConversationId(chat::ChannelId::PRIMARY, peer + i);
+        rows[i].name = "Field";
+        rows[i].last_timestamp = 1789110000u - i * 60;
+        rows[i].unread = i < 16;
+    }
+    std::vector<ui::chat::ConversationRow> extra(3);
+    for (size_t i = 0; i < extra.size(); ++i)
+    {
+        auto& source = extra[i];
+        source.id.kind = ui::chat::ConversationKind::DirectPeer;
+        source.id.protocol = i ? ChatProtocolKind::Reticulum : ChatProtocolKind::MeshCore;
+        source.id.primary = peer;
+        source.id.secondary = i ? 0 : 7;
+        if (i)
+        {
+            source.id.has_reticulum_destination_hash = true;
+            source.id.reticulum_destination_hash[15] = static_cast<uint8_t>(i);
+        }
+        source.last_timestamp = rows[15].last_timestamp - i - 1;
+        source.unread_count = i ? 1 : 41;
+        ui::copyText(source.title, "Field");
+    }
+    const auto first = chat_presentation_adapters::toUiConversationId(rows[0].id);
+    const auto expect = [](const ui::chat::ConversationId& selected)
+    {
+        lv_obj_update_layout(message_list->getObj());
+        assert(message_list->getItemCount() <= 16 && chat_inbox_focus() >= 0);
+        assert(message_list->getSelectedConversation() == selected);
+    };
+    message_list->setConversations(rows, extra);
+    message_list->setSelectedConversation(rows[15].id);
+    if (mode == 1)
+    {
+        for (const auto& source : extra)
+        {
+            key('n');
+            expect(source.id);
+        }
+        key('n');
+        expect(first);
+    }
+    else if (mode == 2)
+    {
+        key('2');
+        key(']');
+        assert(message_list->getItemCount() == 3);
+        expect(extra[0].id);
+    }
+    else
+    {
+        key('2');
+        expect(extra[0].id);
+        key('3');
+        expect(extra.back().id);
+        key('1');
+        expect(first);
+    }
+    // Live updates must retain the exact RT destination across page changes.
+    message_list->setSelectedConversation(extra.back().id);
+    extra.back().last_timestamp = rows.front().last_timestamp + 1;
+    message_list->setConversations(rows, extra);
+    expect(extra.back().id);
+    for (auto& row : rows) row.unread = 0;
+    for (auto& source : extra) source.unread_count = 0;
+    message_list->setConversations(rows, extra);
+    key(mode == 1 ? 'n' : '2');
+    expect(extra.back().id);
+    if (mode == 2)
+    {
+        key('3');
+        message_list->setConversations({});
+        assert(!message_list->getItemCount());
+        message_list->setConversations(rows, extra);
+        auto* bar = inbox_pointer();
+        assert(bar && lv_buttonmatrix_has_button_ctrl(bar, 0, LV_BUTTONMATRIX_CTRL_CHECKED));
+        message_list->setSelectedConversation(extra.back().id);
+        key('1');
+        expect(extra.back().id);
+    }
 }
 
 lv_obj_t* inbox_pointer()

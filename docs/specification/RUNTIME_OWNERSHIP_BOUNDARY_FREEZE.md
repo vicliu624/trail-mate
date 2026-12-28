@@ -83,7 +83,7 @@ If a state should remain consistent after restarting, it must have an independen
 | Delivery state | `MessageLedger` + `ChatDeliveryEventProjector` | Message badge, feedback | `Delivered` must come from ACK/proof/receipt or protocol equivalent fact |
 | Read/unread state | `ReadStateLedger` | Conversation badge, unread budget, app badge | Index/header can only be mirrored, not authoritative |
 | Conversation list | `ConversationProjectionStore` | Chat workspace snapshot | Can be rebuilt, cannot be reversed ledger |
-| UI chat state | `ChatWorkspaceModel` | Renderer | Only saves selection/offset, not business status |
+| UI chat state | `ChatWorkspaceModel` | Renderer | Owns selection, offsets and UI correlation tickets |
 | Runtime events | `ChatPageRuntimeEventPump` | UI refresh sink | Event pump routing events, no rendering, no inference of business results |
 | Reticulum destination | `DestinationRegistry` | Contacts/Network row | Full destination hash/aspect is authoritative, projected node id is not |
 | Reticulum path | `PathManager` | Path diagnostics, send eligibility | Freshness/replay/coalescing/expiry can only be adjudicated in one place |
@@ -337,11 +337,11 @@ Reading rules:
 
 Writing rules:
 
-1. `ChatWorkspaceModel::markRead(...)` is just a UI intent.
-2. `IChatActionSink` hands the intent to the app/runtime service.
-3. app/runtime service submits `ReadStateLedger`.
-4. The projection store refreshes the badge after receiving the committed or pending fact.
-5. When durable commit fails, explainable failure or pending must be retained instead of UI false success.
+1. After display, `ChatWorkspaceModel::markVisibleRead(page)` checks that the latest page belongs to the current selection.
+2. `IChatActionSink::markReadThrough` passes the complete conversation identity and the last visible incoming reference to its owner.
+3. The runtime commits through that local sequence. A later incoming record remains unread.
+4. The projection store refreshes the badge from the committed result. A worker can return a ticket while a commit is pending.
+5. On failure, retain the unread projection and allow a retry. Compact native clients use `chat::read::acknowledgeVisible` with the same cutoff rule.
 
 Forbidden:
 

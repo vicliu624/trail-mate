@@ -1,9 +1,11 @@
+#include "ui/presentation_sources/team_identity.h"
 #include "ui/team_actions/team_action_runtime_sink.h"
 
 #include "team/protocol/team_chat.h"
 #include "team/protocol/team_location_marker.h"
 
 #include <cassert>
+#include <limits>
 #include <vector>
 
 namespace
@@ -107,6 +109,16 @@ int main()
     assert(sink.sendTeamAction(location).failure == ui::UiActionFailure::NotReady);
 
     store.save(readySnapshot());
+
+    auto original = readySnapshot();
+    const auto expected = ui::presentation_sources::teamConversationId(original.team_id);
+    auto switched = original;
+    switched.team_id[7] ^= 0x80;
+    store.save(switched);
+    location.expected_team = &expected;
+    assert(sink.sendTeamAction(location).failure == ui::UiActionFailure::NotReady);
+    assert(port.send_count == 0 && port.set_keys_count == 0);
+    store.save(original);
 
     location.location.marker_icon = 99;
     assert(sink.sendTeamAction(location).failure ==
@@ -224,6 +236,32 @@ int main()
         &decoded_command));
     assert(decoded_command.cmd_type == team::proto::TeamCommandType::MoveTo);
     assert(decoded_command.note == "move");
+
+    // Both chat forms share rounding and optional telemetry rules. A stale
+    // team or invalid coordinate cannot reach the transport.
+    location_source.snapshot.lat = 30.12345678;
+    location_source.snapshot.lon = -97.76543219;
+    location_source.snapshot.altitude_m = std::numeric_limits<double>::quiet_NaN();
+    location_source.snapshot.accuracy_m = std::numeric_limits<float>::infinity();
+    for (auto* request : {&share_location, &current_location})
+    {
+        request->expected_team = &expected;
+        assert(sink.sendTeamAction(*request).ok);
+        assert(team::proto::decodeTeamChatLocation(port.last_message.payload.data(),
+                                                   port.last_message.payload.size(), &decoded_location));
+        assert(decoded_location.lat_e7 == 301234568 && decoded_location.lon_e7 == -977654322);
+        assert(decoded_location.alt_m == 0 && decoded_location.acc_m == 0);
+        assert((decoded_location.source != 0) == (request == &current_location));
+    }
+    const auto sent = port.send_count;
+    auto pending = original;
+    pending.pending_join = true;
+    store.save(pending);
+    assert(!sink.sendTeamAction(current_location).ok);
+    store.save(original);
+    location_source.snapshot.lon = std::numeric_limits<double>::infinity();
+    assert(sink.sendTeamAction(share_location).failure == ui::UiActionFailure::InvalidInput);
+    assert(port.send_count == sent);
 
     store.clear();
     team::ui::team_ui_set_snapshot_store(nullptr);

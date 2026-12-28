@@ -254,20 +254,19 @@ TeamService::TeamService(team::ITeamCrypto& crypto,
 
 void TeamService::setKeys(const TeamKeys& keys)
 {
-    if (!keys_.valid ||
-        keys_.team_id != keys.team_id ||
-        keys_.key_id != keys.key_id)
-    {
-        team_member_ids_.clear();
-    }
+    const bool changed = !keys_.valid || keys_.team_id != keys.team_id || keys_.key_id != keys.key_id;
+    if (changed) team_member_ids_.clear();
     keys_ = keys;
     keys_.valid = true;
+    if (changed) advancePositionGeneration();
 }
 
 void TeamService::clearKeys()
 {
+    const bool changed = keys_.valid;
     keys_ = TeamKeys{};
     team_member_ids_.clear();
+    if (changed) advancePositionGeneration();
 }
 
 bool TeamService::setKeysFromPsk(const TeamId& team_id, uint32_t key_id,
@@ -302,14 +301,7 @@ bool TeamService::setKeysFromPsk(const TeamId& team_id, uint32_t key_id,
     {
         return false;
     }
-    if (!keys_.valid ||
-        keys_.team_id != keys.team_id ||
-        keys_.key_id != keys.key_id)
-    {
-        team_member_ids_.clear();
-    }
-    keys.valid = true;
-    keys_ = keys;
+    setKeys(keys);
     return true;
 }
 
@@ -1210,6 +1202,13 @@ bool TeamService::sendMeshAppData(uint32_t portnum,
     };
 
     const chat::MeshCapabilities caps = mesh_.getCapabilities();
+    // Team uses zero for a group. A wire broadcast sentinel must never
+    // pass the direct-recipient check on a unicast-only backend.
+    if (dest == UINT32_MAX)
+    {
+        last_send_error_ = SendError::UnsupportedByProtocol;
+        return false;
+    }
     if (dest != 0 || caps.supports_broadcast_appdata)
     {
         const bool ok = send_one(dest);
@@ -1224,7 +1223,7 @@ bool TeamService::sendMeshAppData(uint32_t portnum,
     bool sent_any = false;
     for (chat::NodeId member_id : team_member_ids_)
     {
-        if (member_id == 0 || member_id == self_id)
+        if (member_id == 0 || member_id == UINT32_MAX || member_id == self_id)
         {
             continue;
         }
@@ -1241,9 +1240,8 @@ bool TeamService::sendMeshAppData(uint32_t portnum,
         return true;
     }
 
-    const bool ok = mesh_.sendAppData(channel, portnum, payload, len, 0, want_ack, 0, want_response);
-    last_send_error_ = ok ? SendError::None : SendError::MeshSendFail;
-    return ok;
+    last_send_error_ = SendError::UnsupportedByProtocol;
+    return false;
 }
 
 bool TeamService::sendMgmtPlain(const team::proto::TeamMgmtType type,

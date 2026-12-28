@@ -12,6 +12,7 @@
 #include "chat/runtime/meshtastic_protocol_policy.h"
 #include "chat/runtime/meshtastic_self_announcement_core.h"
 #include "chat/runtime/self_identity_policy.h"
+#include "chat/usecase/node_observations.h"
 #include "meshtastic/mqtt.pb.h"
 #include "platform/nrf52/arduino_common/chat/infra/radio_packet_io.h"
 #include "platform/nrf52/arduino_common/device_identity.h"
@@ -427,21 +428,7 @@ uint32_t nowSeconds()
 
 ::chat::runtime::MeshtasticPositionInput buildSelfPositionInput()
 {
-    const platform::ui::gps::GpsState gps_state = platform::ui::gps::get_data();
-
-    ::chat::runtime::MeshtasticPositionInput input{};
-    input.valid = gps_state.valid;
-    input.latitude_deg = gps_state.lat;
-    input.longitude_deg = gps_state.lng;
-    input.has_altitude = gps_state.has_alt;
-    input.altitude_m = gps_state.alt_m;
-    input.has_speed = gps_state.has_speed;
-    input.speed_mps = gps_state.speed_mps;
-    input.has_course = gps_state.has_course;
-    input.course_deg = gps_state.course_deg;
-    input.satellites = gps_state.satellites;
-    input.timestamp_s = nowSeconds();
-    return input;
+    return ::chat::runtime::currentPositionInput(platform::ui::gps::get_data(), nowSeconds());
 }
 
 } // namespace
@@ -1294,7 +1281,8 @@ void MeshtasticRadioAdapter::handleRawPacket(const uint8_t* data, size_t size)
                                                       nowSeconds(),
                                                       &position))
         {
-            contact_service_->updateNodePosition(position.node_id, position.position);
+            ::chat::contacts::observations::position(*contact_service_, position.node_id, position.position,
+                                                     ::chat::contacts::NodePositionOrigin::meshtastic());
         }
         else
         {
@@ -2647,7 +2635,7 @@ MeshtasticRadioAdapter::upsertPkiNodeKey(::chat::NodeId node_id,
     {
         *out_evicted = false;
     }
-    if (node_id == 0 || !key)
+    if (node_id == 0 || !key || (contact_service_ && !contact_service_->acceptsMeshtasticKey(node_id, key)))
     {
         return nullptr;
     }

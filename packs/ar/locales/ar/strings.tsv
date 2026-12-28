@@ -1382,5 +1382,224 @@ Active theme: %s	السمة الحالية: %s
 Next boot: %s  |  Menu: layout	عند التشغيل: %s  |  القائمة: التخطيط
 %s\nNext: %s	%s\nعند التشغيل: %s
 Verified	تم التحقق
+Unverified	غير متحقق
+Local trust	موثوق محليًا
+Key known	المفتاح معروف
+MC Key	مفتاح MC
+RT Dest	وجهة RT
+Ping	اختبار الاتصال
+Call	اتصال
+Saving contact...	جارٍ حفظ جهة الاتصال...
+Saving local contact	حفظ جهة الاتصال محليًا
+Updating SD address book	تحديث دفتر العناوين على بطاقة SD
 %s | %ux%u | %u routes	%s | %ux%u | %u شاشة
 Theme unavailable	السمة غير متاحة
+
+# APRS fixed station and beacon status
+Station status	حالة المحطة
+Fixed station setup	إعداد محطة ثابتة
+1/4 Identity	1/4 الهوية
+2/4 Fixed position	2/4 موقع ثابت
+3/4 Beacon & radio	3/4 المنارة والراديو
+4/4 Review	4/4 المراجعة
+Review	مراجعة
+Apply settings	تطبيق الإعدادات
+Timed interval	فاصل الإرسال
+Minimum gap	أقصر فاصل
+Slow interval	فاصل السرعة المنخفضة
+Fast interval	فاصل السرعة العالية
+Min turn gap	أقصر فاصل للانعطاف
+Max fix age	أقصى عمر للموقع
+Seconds	ثوانٍ
+Minutes	دقائق
+Hours	ساعات
+%s s	%s ث
+%s min	%s د
+%s h	%s س
+Next beacon	المنارة التالية
+Last beacon	آخر منارة
+Packets received	الحزم المستلمة
+Beacons accepted	المنارات المقبولة
+Automatic beacon off	المنارة التلقائية متوقفة
+RF transmit off	الإرسال اللاسلكي متوقف
+APRS off	APRS متوقف
+Waiting for radio	بانتظار الراديو
+Waiting for position	بانتظار الموقع
+Waiting for motion	بانتظار الحركة
+Due now	حان وقت الإرسال
+On air confirmed	تأكد البث اللاسلكي
+No beacons yet	لا توجد منارات بعد
+Beacon failed	فشل إرسال المنارة
+Precise	دقيق
+~185 m	حوالي 185 م
+~1.85 km	حوالي 1.85 كم
+~18.5 km	حوالي 18.5 كم
+~111 km	حوالي 111 كم
+Area height, not a privacy guarantee.	ارتفاع المنطقة لا يضمن الخصوصية.
+Anyone in range can receive this position.	يمكن لأي شخص ضمن النطاق استقبال هذا الموقع.
+Enter both coordinates.	أدخل خط العرض وخط الطول.
+Interval: 30 s to 1 h	الفاصل: 30 ثانية إلى ساعة
+Timed beacons use the manual position.	تستخدم المنارات الدورية الموقع اليدوي.
+Radio saved; APRS not saved.	حُفظت إعدادات الراديو ولم تُحفظ إعدادات APRS.
+Radio unavailable	الراديو غير متاح
+Check callsign and SSID	تحقق من إشارة النداء وSSID
+Edit symbol	تحرير الرمز
+Save & continue	حفظ ومتابعة
+Automatic beacon ready	المنارة التلقائية جاهزة
+Beacon requested	طُلب إرسال المنارة
+Radio and APRS settings saved	حُفظت إعدادات الراديو وAPRS
+Channel key missing	مفتاح القناة مفقود
+Peer key missing	مفتاح الطرف الآخر مفقود
+Peer unresolved; retry Send	تعذر تحديد الطرف الآخر، أعد الإرسال
+TX disabled	الإرسال معطّل
+Radio offline	جهاز اللاسلكي غير متصل
+TX rate limited	معدل الإرسال محدود
+Radio TX failed	فشل الإرسال اللاسلكي
+Identity missing	الهوية مفقودة
+Radio busy	جهاز اللاسلكي مشغول
+Conversation unsupported	المحادثة غير مدعومة
+Message unavailable	الرسالة غير متاحة
+Radio not ready	جهاز اللاسلكي غير جاهز
+Retry unavailable	إعادة المحاولة غير متاحة
+Message not retryable	لا يمكن إعادة إرسال هذه الرسالة
+Retry failed	فشلت إعادة المحاولة
+Retry queued	أُضيفت إلى قائمة إعادة المحاولة
+Chat destination unavailable	وجهة المحادثة غير متاحة
+Chat deleted	حُذفت المحادثة
+No more messages	لا مزيد من الرسائل
+Team chat unsupported	محادثة الفريق غير مدعومة
+Team location not ready	موقع الفريق غير جاهز
+Team location unsupported	موقع الفريق غير مدعوم
+Team location send failed	فشل إرسال موقع الفريق
+Key verification unavailable	التحقق من المفتاح غير متاح
+Key verification unsupported	التحقق من المفتاح غير مدعوم
+Key verification failed	فشل التحقق من المفتاح
+Anonymous Peer	طرف مجهول
+Path requested	طُلب المسار
+Path pending	بانتظار المسار
+Ping unavailable	اختبار الاتصال غير متاح
+Ping unsupported	اختبار الاتصال غير مدعوم
+Peer identity missing	هوية الطرف الآخر مفقودة
+Ping setup failed	فشل إعداد اختبار الاتصال
+Ping send failed	فشل إرسال اختبار الاتصال
+Ping failed	فشل اختبار الاتصال
+Display Name	اسم العرض
+LXMF Address	عنوان LXMF
+Identity Hash	بصمة الهوية
+Node ID	معرّف العقدة
+Hops	عدد القفزات
+Peer	الطرف الآخر
+RX %d%% C:cancel	استقبال %d%% C:إلغاء
+Incoming message cancelled	أُلغي استقبال الرسالة
+Unable to cancel incoming message	تعذر إلغاء استقبال الرسالة
+Received	تم الاستلام
+Volatile: lost on restart	مؤقت، يُفقد عند إعادة التشغيل
+Loading messages...	جارٍ تحميل الرسائل...
+Search chats	البحث في المحادثات
+Cannot send here	لا يمكن الإرسال هنا
+Previous page	الصفحة السابقة
+Next page	الصفحة التالية
+Switch symbol table	تبديل جدول الرموز
+Show all symbols	عرض كل الرموز
+Assigned symbols only	الرموز المعيّنة فقط
+Remove from Contacts	إزالة من جهات الاتصال
+Add to Contacts	إضافة إلى جهات الاتصال
+Unsupported	غير مدعوم
+Text	نص
+Chat runtime unavailable	خدمة المحادثة غير متاحة
+Group address already in use	عنوان المجموعة مستخدم بالفعل
+Announced	معلن
+Pinging	اختبار الاتصال
+Timeout after 30 s	انتهت المهلة بعد 30 ث
+Waiting for response	بانتظار الرد
+Unable to send	تعذر الإرسال
+Latency: %lu ms | Hops: %u	التأخير %lu ملث، القفزات %u
+Reachable	متصل
+Timeout after %lu s	انتهت المهلة بعد %lu ث
+Call unavailable	الاتصال غير متاح
+Invalid peer	طرف غير صالح
+Call unsupported	الاتصال غير مدعوم
+Wi-Fi gateway unavailable	بوابة Wi-Fi غير متاحة
+Call setup failed	فشل إعداد المكالمة
+Gateway send failed	فشل الإرسال عبر البوابة
+Call already active	مكالمة جارية
+Call failed	فشلت المكالمة
+Calling	جارٍ الاتصال
+Answer	رد
+Hang up	إنهاء
+Decline	رفض
+Mic	ميكروفون
+Speaker	مكبّر
+Reticulum call	مكالمة Reticulum
+Preparing call screen	تجهيز شاشة المكالمة
+Identifying caller	تحديد المتصل
+Incoming call	مكالمة واردة
+Closing call	إنهاء المكالمة
+Network gateway unavailable	بوابة الشبكة غير متاحة
+Audio hardware unavailable	جهاز الصوت غير متاح
+Connecting to peer	الاتصال بالطرف الآخر
+Hanging up	قطع الاتصال
+Establishing audio	توصيل الصوت
+Secure call over Reticulum	مكالمة آمنة عبر Reticulum
+Mic off	مكتوم
+Mic on	مفتوح
+Spk off	صامت
+Spk on	صوت
+TX on	إرسال
+Call could not start	تعذر بدء المكالمة
++/- Volume %u%%	+/- الصوت %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB فقد %lu/%lu
+Dest	الوجهة
+Configure	ضبط
+Local	محلي
+Group %u	المجموعة %u
+Address pending	العنوان بانتظار الحفظ
+Address save unsupported	حفظ العنوان غير مدعوم
+Address save failed	فشل حفظ العنوان
+Search current contacts list	البحث في قائمة جهات الاتصال الحالية
+Search contacts	البحث في جهات الاتصال
+Invalid LXMF address	عنوان LXMF غير صالح
+Contact saved	حُفظت جهة الاتصال
+Contact added; SD pending	أُضيفت جهة الاتصال، بانتظار الحفظ على SD
+Contact added; wait announce	أُضيفت جهة الاتصال، بانتظار الإعلان
+LXMF address is Reticulum only	عنوان LXMF خاص بـ Reticulum
+Add LXMF Address	إضافة عنوان LXMF
+Search names	البحث بالأسماء
+Add LXMF address	إضافة عنوان LXMF
+Show or hide filters	عرض المرشحات أو إخفاؤها
+Open selected item	فتح العنصر المحدد
+Return or close	رجوع أو إغلاق
+Close help	إغلاق المساعدة
+Add opens group config	اختر إضافة لفتح إعدادات المجموعة
+Contacts Help	مساعدة جهات الاتصال
+Contact	جهة اتصال
+%u hops	عدد القفزات %u
+Mesh not ready	الشبكة غير جاهزة
+Packet build failed	فشل إنشاء الحزمة
+Signature failed	فشل التوقيع
+Invalid action	إجراء غير صالح
+ID local sent	أُرسل المعرّف محليًا
+ID bcast sent	بُثّ المعرّف
+ID local fail	فشل إرسال المعرّف محليًا
+ID bcast fail	فشل بث المعرّف
+SD card required	يلزم وجود بطاقة SD
+Destination required	عنوان الوجهة مطلوب
+Destination must be 32 hex chars	يجب أن يكون العنوان 32 خانة سداسية عشرية
+Destination contains non-hex chars	يحتوي العنوان على أحرف غير سداسية عشرية
+5s	5 ث
+Add Group	إضافة مجموعة
+Group not found	لم يتم العثور على المجموعة
+Blank keeps an existing key	اتركه فارغًا للاحتفاظ بالمفتاح
+Invalid destination	عنوان الوجهة غير صالح
+Reticulum required	يلزم تفعيل Reticulum
+Configuration busy	الإعدادات قيد التحديث
+Group recovery pending; check storage	استرداد المجموعة معلّق، تحقّق من التخزين
+Group list full	قائمة المجموعات ممتلئة
+Name needs valid UTF-8, max 31 bytes	يجب أن يكون الاسم بصيغة UTF-8 صالحة وبحد أقصى 31 بايت
+Key needs 64 or 128 hex digits	يتطلب المفتاح 64 أو 128 خانة سداسية عشرية
+Shared key required	المفتاح المشترك مطلوب
+Cannot save Reticulum group	تعذر حفظ مجموعة Reticulum
+Cannot remove Reticulum group	تعذر حذف مجموعة Reticulum
+Reticulum group saved	حُفظت مجموعة Reticulum
+Stored in working configuration	محفوظ في الإعدادات الحالية
+Team message	رسالة الفريق

@@ -28,9 +28,11 @@ bool show_notice(const char*, uint32_t) { return false; }
 namespace ui::chat_voice
 {
 unsigned played = 0;
-bool requestPlayback(uint64_t id)
+bool requestPlayback(uint64_t id, const SendRequest* expected)
 {
     assert(id == 42);
+    assert(expected && expected->target_id == UINT32_MAX && expected->presentation_channel == 1);
+    assert(expected->presentation_protocol == static_cast<uint8_t>(::chat::MeshProtocol::Meshtastic));
     ++played;
     return true;
 }

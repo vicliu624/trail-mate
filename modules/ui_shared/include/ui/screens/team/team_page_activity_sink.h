@@ -1,5 +1,7 @@
 #pragma once
 
+#include "team/domain/chat_receipt.h"
+#include "team/domain/position_kind.h"
 #include "team/domain/team_events.h"
 #include "team/protocol/team_chat.h"
 #include "team/protocol/team_track.h"
@@ -24,7 +26,8 @@ class ITeamPagePositionLog
                                 int32_t lon_e7,
                                 int16_t alt_m,
                                 uint16_t speed_dmps,
-                                uint32_t ts) = 0;
+                                uint32_t ts,
+                                PositionKind kind) = 0;
     virtual bool appendMemberTrack(
         const TeamId& team_id,
         uint32_t member_id,
@@ -39,13 +42,14 @@ class ITeamPageChatLog
   public:
     virtual ~ITeamPageChatLog() = default;
 
-    virtual bool appendStructuredChat(
+    virtual TeamChatWrite appendStructuredChat(
         const TeamId& team_id,
         uint32_t peer_id,
         bool incoming,
         uint32_t ts,
         team::proto::TeamChatType type,
-        const std::vector<uint8_t>& payload) = 0;
+        const std::vector<uint8_t>& payload,
+        const TeamChatSource& source, uint32_t received) = 0;
 };
 
 class ITeamPageGpsTrackLoader
@@ -70,6 +74,7 @@ struct TeamPageActivityState
     TeamId team_id{};
     bool has_team_id = false;
     uint32_t team_chat_unread = 0;
+    uint32_t team_chat_received = 0;
 };
 
 struct TeamPageActivityContext
@@ -77,7 +82,16 @@ struct TeamPageActivityContext
     uint32_t now_s = 0;
     uint32_t self_node_id = 0;
     bool team_chat_visible = false;
+    bool (*commit_chat)(const TeamPageActivityState&) = nullptr;
 };
+
+// UI thread only. The callback borrows the original validated event
+// until it returns, after history and unread metadata have both committed.
+using TeamChatArrival = void (*)(void*, const team::TeamChatEvent&);
+// Optional synchronous receipt for the dispatcher. An open conversation
+// suppresses a user alert but does not suppress a committed state change.
+void bindTeamChatArrival(TeamChatArrival arrival, void* context, bool include_rich_messages = false,
+                         bool* committed_incoming = nullptr);
 
 class TeamPageActivitySink
 {
@@ -106,7 +120,8 @@ class TeamPageActivitySink
                               int32_t lon_e7,
                               int16_t alt_m,
                               uint16_t speed_dmps,
-                              uint32_t ts) const;
+                              uint32_t ts,
+                              PositionKind kind) const;
     void publishUnreadIfChanged(uint32_t previous,
                                 uint32_t current) const;
 
@@ -127,7 +142,8 @@ class TeamPageActivityStoreAdapter final : public ITeamPagePositionLog,
                         int32_t lon_e7,
                         int16_t alt_m,
                         uint16_t speed_dmps,
-                        uint32_t ts) override;
+                        uint32_t ts,
+                        PositionKind kind) override;
     bool appendMemberTrack(
         const TeamId& team_id,
         uint32_t member_id,
@@ -135,13 +151,14 @@ class TeamPageActivityStoreAdapter final : public ITeamPagePositionLog,
     bool memberTrackPath(const TeamId& team_id,
                          uint32_t member_id,
                          std::string& out_path) override;
-    bool appendStructuredChat(
+    TeamChatWrite appendStructuredChat(
         const TeamId& team_id,
         uint32_t peer_id,
         bool incoming,
         uint32_t ts,
         team::proto::TeamChatType type,
-        const std::vector<uint8_t>& payload) override;
+        const std::vector<uint8_t>& payload,
+        const TeamChatSource& source, uint32_t received) override;
 };
 
 class TeamPageGpsTrackLoaderAdapter final : public ITeamPageGpsTrackLoader

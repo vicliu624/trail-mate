@@ -32,7 +32,6 @@ struct ChatStore final : chat::IChatStore
         if (total) *total = 0;
         return {};
     }
-    bool setUnread(const chat::ConversationId&, int) override { return true; }
     int getUnread(const chat::ConversationId&) const override { return 0; }
     void clearConversation(const chat::ConversationId&) override {}
     void clearAll() override {}
@@ -50,8 +49,8 @@ int main(int argc, char** argv)
 {
     assert(argc == 2);
     const std::string scenario = argv[1];
-    char root_template[] = "/tmp/trailmate-peer-recovery-XXXXXX";
-    const char* created = mkdtemp(root_template);
+    std::string root_template = (fs::temp_directory_path() / "trailmate-peer-recovery-XXXXXX").string();
+    const char* created = mkdtemp(root_template.data());
     assert(created);
     const fs::path root(created);
     setenv("TRAIL_MATE_TEST_SD_ROOT", created, 1);
@@ -153,6 +152,54 @@ int main(int argc, char** argv)
         const bool repaired = scenario == "overwritten_header" || scenario == "interrupted_publish" || scenario == "forensic_retry";
         const char* wanted = repaired || scenario == "metadata_busy" ? "After" : "Before";
         assert(loaded.flags.favorite && std::strcmp(loaded.user_alias, wanted) == 0);
+        chat::MeshPeerRecord mc;
+        mc.valid = true;
+        mc.source = chat::MeshPeerSource::DiscoveryResponse;
+        mc.meshcore.has_public_key = true;
+        mc.meshcore.public_key_verified = true;
+        mc.meshcore.node_id_hint = 0x23232323;
+        std::memset(mc.meshcore.public_key, 0x23, 32);
+        assert(chat::makeMeshPeerPublicKeyIdentity(chat::MeshProtocol::MeshCore, mc.meshcore.public_key, 32, mc.identity));
+        auto other = mc;
+        other.meshcore.public_key[31] ^= 1;
+        other.identity.public_key[31] ^= 1;
+        chat::MeshPeerRecord rt;
+        rt.valid = true;
+        rt.source = chat::MeshPeerSource::RuntimeRx;
+        rt.reticulum.identity.valid = true;
+        std::memset(rt.reticulum.identity.destination_hash, 0x2B, 16);
+        rt.identity = chat::makeMeshPeerReticulumIdentity(rt.reticulum.identity);
+        auto sibling = rt;
+        sibling.reticulum.identity.destination_hash[0] ^= 1;
+        sibling.identity = chat::makeMeshPeerReticulumIdentity(sibling.reticulum.identity);
+        const auto check_owners = [&]
+        {
+            chat::MeshPeerRecord selected;
+            assert(!repository->findByNodeId(chat::MeshProtocol::MeshCore, 0x23232323, selected).succeeded());
+            assert(repository->find(mc.identity, selected).succeeded() && selected.meshcore.public_key_verified);
+            assert(!std::strcmp(selected.user_alias, "trusted"));
+            assert(repository->find(other.identity, selected).succeeded() && !selected.meshcore.public_key_verified);
+            assert(!selected.user_alias[0]);
+            assert(!repository->findByNodeId(chat::MeshProtocol::Reticulum, 0x2B2B2B2B, selected).succeeded());
+            assert(repository->find(rt.identity, selected).succeeded() && selected.flags.ignored);
+            assert(repository->find(sibling.identity, selected).succeeded() && !selected.flags.ignored);
+        };
+        if (scenario == "valid")
+        {
+            assert(repository->record(mc).succeeded());
+            assert(repository->find(mc.identity, loaded).succeeded() && !loaded.meshcore.public_key_verified);
+            assert(!repository->verifyKeyIfCurrent(mc.identity, true, other.meshcore.public_key).succeeded());
+            assert(repository->verifyKeyIfCurrent(mc.identity, true, mc.meshcore.public_key).succeeded());
+            assert(repository->setUserAlias(mc.identity, "trusted").succeeded());
+            assert(repository->record(other).succeeded());
+            assert(repository->record(rt).succeeded());
+            chat::MeshPeerUserFlags policy;
+            policy.ignored = true;
+            assert(repository->setUserFlags(rt.identity, policy).succeeded());
+            assert(repository->record(sibling).succeeded());
+            check_owners();
+            for (int i = 0; i < 12; ++i) assert(repository->flush().succeeded());
+        }
         // A fresh repository must hydrate the published journal after restart.
         repository = std::make_unique<chat::SdProtocolPeerRepository>(chat);
         assert(repository->begin().succeeded());
@@ -163,6 +210,7 @@ int main(int argc, char** argv)
         assert(result.completed());
         assert(repository->findByNodeId(protocol, 0x4BE5DDEFU, loaded).succeeded());
         assert(loaded.flags.favorite && std::strcmp(loaded.user_alias, wanted) == 0);
+        if (scenario == "valid") check_owners();
         if (repaired)
         {
             assert(bytes(root / "data/v2/mt/contacts.delta.corrupt") == damaged);

@@ -1,65 +1,14 @@
 #pragma once
 
-#include <stdint.h>
+#include "../../../../core_communication/include/communication/message.h"
 
 namespace ui::chat
 {
+using ::communication::business::MessageKind;
+using ::communication::business::MessageOrigin;
+using ::communication::business::MessageRef;
 
-enum class MessageOrigin : uint8_t
-{
-    LocalDraft,
-    LocalPending,
-    LocalStored,
-    RemoteStored,
-    SystemGenerated,
-};
-
-struct MessageRef
-{
-    MessageOrigin origin = MessageOrigin::SystemGenerated;
-
-    uint64_t local_id = 0;
-    uint32_t protocol_id = 0;
-    uint32_t nonce_or_seq = 0;
-    uint8_t protocol = 0;
-
-    bool isValid() const
-    {
-        return local_id != 0 || protocol_id != 0 || nonce_or_seq != 0;
-    }
-};
-
-enum class MessageDeliveryState : uint8_t
-{
-    Draft,
-    Queued,
-    Sending,
-    Sent,
-    Delivered,
-    Failed,
-    Received,
-    Unknown,
-};
-
-enum class MessageIngressTransport : uint8_t
-{
-    Unknown,
-    LoRa,
-    Mqtt,
-    WiFi,
-};
-
-enum class MessageFailureKind : uint8_t
-{
-    None,
-    PeerKeyMissing,
-    ChannelKeyMissing,
-    LocalIdentityMissing,
-    RadioSendFailed,
-    AckTimeout,
-    UnsupportedProtocol,
-    Rejected,
-    Unknown,
-};
-
+using ::communication::business::MessageDeliveryState;
+using ::communication::business::MessageFailureKind;
+using ::communication::business::MessageIngressTransport;
 } // namespace ui::chat

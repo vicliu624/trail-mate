@@ -241,13 +241,14 @@ TeamPageEventEffects TeamPageEventReducer::reduceActivity(
     uint32_t member_id) const
 {
     TeamPageEventEffects effects;
-    if (!acceptsTeam(state, event))
+    // Position, waypoint, track and chat events cannot establish membership.
+    // After leaving, a late activity packet must not recreate a team.
+    if (!state.has_team_id || state.kicked_out || !acceptsTeam(state, event))
     {
         return effects;
     }
 
     effects.accepted = true;
-    ensureTeamIdentity(state, event);
     touchMember(state, member_id, event.timestamp);
     if (event.key_id != 0 && member_id != 0)
     {

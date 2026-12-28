@@ -35,7 +35,8 @@ class TeamChatActionSink final : public ui::chat::IChatActionSink
 
     ui::UiActionResult selectConversation(ui::chat::ConversationId id) override;
     ui::UiActionResult sendMessage(const ui::chat::SendMessageView& message) override;
-    ui::UiActionResult markRead(ui::chat::ConversationId id) override;
+    ui::UiActionResult markReadThrough(ui::chat::ConversationId id, const ui::chat::MessageRef& last,
+                                       uint64_t& ticket) override;
 
   private:
     ::ui::team_actions::TeamChatCommandRuntime commands_;

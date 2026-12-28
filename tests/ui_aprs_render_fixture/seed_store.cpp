@@ -18,8 +18,8 @@ int main(int argc, char** argv)
 {
     if (argc != 3) return 2;
     const std::string mode(argv[1]);
-    if (mode != "--fixture-only" && mode != "--display-fixture" && mode != "--private-radio" && mode != "--private-report" && mode != "--message-fixture" && mode != "--ssid-fixture") return 2;
-    const bool private_radio = std::string(argv[1]) == "--private-radio" || std::string(argv[1]) == "--private-report";
+    const bool private_radio = mode == "--private-radio" || mode == "--private-report" || mode == "--private-message";
+    if (!private_radio && mode != "--fixture-only" && mode != "--display-fixture" && mode != "--message-fixture" && mode != "--ssid-fixture") return 2;
     const std::filesystem::path directory(argv[2]);
     bool occupied = false;
     if (std::filesystem::exists(directory))
@@ -37,9 +37,8 @@ int main(int argc, char** argv)
     text(config.local_station.callsign, "BI8TCX");
     config.enabled = true;
     config.radio_tx_permitted = false;
-    if (private_radio) config.notifications = {};
-    if (private_radio) config.notifications.private_messages = false;
-    if (std::string(argv[1]) == "--private-report") config.notifications.report_popup_mask = 2;
+    if (private_radio) config.notifications.private_messages = mode == "--private-message";
+    if (mode == "--private-report") config.notifications.report_popup_mask = 2;
     std::uint64_t revision = 0;
     if (store.compareExchange(0, config, revision) != Error::None) return 1;
     if (private_radio)

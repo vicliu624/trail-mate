@@ -1382,5 +1382,224 @@ Active theme: %s	Активная тема: %s
 Next boot: %s  |  Menu: layout	При запуске: %s  |  Меню: вид
 %s\nNext: %s	%s\nПри запуске: %s
 Verified	Проверено
+Unverified	Не проверен
+Local trust	Локальное доверие
+Key known	Ключ известен
+MC Key	Ключ MC
+RT Dest	Адрес RT
+Ping	Пинг
+Call	Вызов
+Saving contact...	Сохранение контакта...
+Saving local contact	Сохранение на устройстве
+Updating SD address book	Обновление контактов на SD
 %s | %ux%u | %u routes	%s | %ux%u | экранов: %u
 Theme unavailable	Тема недоступна
+
+# APRS fixed station and beacon status
+Station status	Состояние станции
+Fixed station setup	Настройка стационарной станции
+1/4 Identity	1/4 Позывной
+2/4 Fixed position	2/4 Фиксированная позиция
+3/4 Beacon & radio	3/4 Маяк и радио
+4/4 Review	4/4 Проверка
+Review	Проверка
+Apply settings	Применить настройки
+Timed interval	Интервал передачи
+Minimum gap	Мин. интервал
+Slow interval	Интервал на малой скорости
+Fast interval	Интервал на высокой скорости
+Min turn gap	Мин. пауза поворота
+Max fix age	Макс. возраст позиции
+Seconds	Секунды
+Minutes	Минуты
+Hours	Часы
+%s s	%s с
+%s min	%s мин
+%s h	%s ч
+Next beacon	Следующий маяк
+Last beacon	Последний маяк
+Packets received	Принято пакетов
+Beacons accepted	Маяков принято станцией
+Automatic beacon off	Автомаяк выключен
+RF transmit off	Радиопередача отключена
+APRS off	APRS выключен
+Waiting for radio	Ожидание радиостанции
+Waiting for position	Ожидание координат
+Waiting for motion	Ожидание движения
+Due now	Пора передавать
+On air confirmed	Выход в эфир подтверждён
+No beacons yet	Маяков ещё нет
+Beacon failed	Ошибка передачи маяка
+Precise	Точное
+~185 m	ок. 185 м
+~1.85 km	ок. 1,85 км
+~18.5 km	ок. 18,5 км
+~111 km	ок. 111 км
+Area height, not a privacy guarantee.	Высота области. Конфиденциальность не гарантирована.
+Anyone in range can receive this position.	Любой в зоне приёма может получить координаты.
+Enter both coordinates.	Введите обе координаты.
+Interval: 30 s to 1 h	Интервал: от 30 с до 1 ч
+Timed beacons use the manual position.	Маяк по таймеру использует введённые координаты.
+Radio saved; APRS not saved.	Радио сохранено. APRS не сохранён.
+Radio unavailable	Радиостанция недоступна
+Check callsign and SSID	Проверьте позывной и SSID
+Edit symbol	Изменить символ
+Save & continue	Сохранить и продолжить
+Automatic beacon ready	Автомаяк готов
+Beacon requested	Запрошена передача маяка
+Radio and APRS settings saved	Настройки радио и APRS сохранены
+Channel key missing	Нет ключа канала
+Peer key missing	Нет ключа узла
+Peer unresolved; retry Send	Узел не найден, повторите отправку
+TX disabled	Передача отключена
+Radio offline	Радиостанция не в сети
+TX rate limited	Частота отправки ограничена
+Radio TX failed	Сбой радиопередачи
+Identity missing	Нет данных идентификации
+Radio busy	Радиостанция занята
+Conversation unsupported	Чат не поддерживается
+Message unavailable	Сообщение недоступно
+Radio not ready	Радиостанция не готова
+Retry unavailable	Повтор недоступен
+Message not retryable	Нельзя повторно отправить сообщение
+Retry failed	Ошибка повторной отправки
+Retry queued	Повтор в очереди
+Chat destination unavailable	Адресат чата недоступен
+Chat deleted	Чат удалён
+No more messages	Больше сообщений нет
+Team chat unsupported	Чат команды не поддерживается
+Team location not ready	Координаты команды не готовы
+Team location unsupported	Координаты команды не поддерживаются
+Team location send failed	Не удалось отправить координаты команды
+Key verification unavailable	Проверка ключа недоступна
+Key verification unsupported	Проверка ключа не поддерживается
+Key verification failed	Не удалось проверить ключ
+Anonymous Peer	Анонимный узел
+Path requested	Маршрут запрошен
+Path pending	Ожидание маршрута
+Ping unavailable	Пинг недоступен
+Ping unsupported	Пинг не поддерживается
+Peer identity missing	Нет идентификатора узла
+Ping setup failed	Сбой подготовки пинга
+Ping send failed	Не удалось отправить пинг
+Ping failed	Ошибка пинга
+Display Name	Отображаемое имя
+LXMF Address	Адрес LXMF
+Identity Hash	Хеш идентификатора
+Node ID	ID узла
+Hops	Переходы
+Peer	Узел
+RX %d%% C:cancel	Приём %d%% C:отмена
+Incoming message cancelled	Приём сообщения отменён
+Unable to cancel incoming message	Не удалось отменить приём
+Received	Получено
+Volatile: lost on restart	Временно, до перезапуска
+Loading messages...	Загрузка сообщений...
+Search chats	Поиск чатов
+Cannot send here	Отправка здесь невозможна
+Previous page	Предыдущая страница
+Next page	Следующая страница
+Switch symbol table	Сменить таблицу символов
+Show all symbols	Показать все символы
+Assigned symbols only	Только назначенные символы
+Remove from Contacts	Удалить из контактов
+Add to Contacts	Добавить в контакты
+Unsupported	Не поддерживается
+Text	Текст
+Chat runtime unavailable	Служба чата недоступна
+Group address already in use	Адрес группы уже занят
+Announced	Анонсы
+Pinging	Проверка связи
+Timeout after 30 s	Нет ответа за 30 с
+Waiting for response	Ожидание ответа
+Unable to send	Отправка невозможна
+Latency: %lu ms | Hops: %u	Задержка %lu мс, переходов %u
+Reachable	Доступен
+Timeout after %lu s	Нет ответа за %lu с
+Call unavailable	Вызов недоступен
+Invalid peer	Недопустимый узел
+Call unsupported	Вызовы не поддерживаются
+Wi-Fi gateway unavailable	Шлюз Wi-Fi недоступен
+Call setup failed	Сбой подготовки вызова
+Gateway send failed	Сбой отправки через шлюз
+Call already active	Уже идёт вызов
+Call failed	Ошибка вызова
+Calling	Вызов
+Answer	Ответ
+Hang up	Отбой
+Decline	Откл.
+Mic	Микр.
+Speaker	Динамик
+Reticulum call	Вызов Reticulum
+Preparing call screen	Подготовка экрана вызова
+Identifying caller	Определение абонента
+Incoming call	Входящий вызов
+Closing call	Завершение вызова
+Network gateway unavailable	Сетевой шлюз недоступен
+Audio hardware unavailable	Аудиоустройство недоступно
+Connecting to peer	Связь с абонентом
+Hanging up	Завершение
+Establishing audio	Подключение звука
+Secure call over Reticulum	Защищённый вызов Reticulum
+Mic off	Микр. -
+Mic on	Микр. +
+Spk off	Звук -
+Spk on	Звук +
+TX on	Передача
+Call could not start	Не удалось начать вызов
++/- Volume %u%%	+/- Громкость %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB пот. %lu/%lu
+Dest	Адрес
+Configure	Настроить
+Local	Локально
+Group %u	Группа %u
+Address pending	Адрес ожидает сохранения
+Address save unsupported	Сохранение адреса не поддерживается
+Address save failed	Адрес не сохранён
+Search current contacts list	Поиск в текущем списке
+Search contacts	Поиск контактов
+Invalid LXMF address	Неверный адрес LXMF
+Contact saved	Контакт сохранён
+Contact added; SD pending	Контакт добавлен, идёт запись на SD
+Contact added; wait announce	Контакт добавлен, ждём анонса
+LXMF address is Reticulum only	Адрес LXMF только для Reticulum
+Add LXMF Address	Добавить адрес LXMF
+Search names	Поиск по имени
+Add LXMF address	Добавить адрес LXMF
+Show or hide filters	Показать или скрыть фильтры
+Open selected item	Открыть выбранное
+Return or close	Назад или закрыть
+Close help	Закрыть справку
+Add opens group config	Добавить открывает настройки группы
+Contacts Help	Справка по контактам
+Contact	Контакт
+%u hops	Переходы: %u
+Mesh not ready	Сеть не готова
+Packet build failed	Ошибка создания пакета
+Signature failed	Ошибка подписи
+Invalid action	Недопустимое действие
+ID local sent	ID отправлен локально
+ID bcast sent	ID передан всем
+ID local fail	Ошибка локальной отправки ID
+ID bcast fail	Ошибка рассылки ID
+SD card required	Нужна SD-карта
+Destination required	Укажите адрес назначения
+Destination must be 32 hex chars	Адрес должен содержать 32 шестнадцатеричных знака
+Destination contains non-hex chars	В адресе есть не шестнадцатеричные знаки
+5s	5 с
+Add Group	Добавить группу
+Group not found	Группа не найдена
+Blank keeps an existing key	Оставьте пустым, чтобы сохранить ключ
+Invalid destination	Неверный адрес назначения
+Reticulum required	Включите Reticulum
+Configuration busy	Настройки обновляются
+Group recovery pending; check storage	Группа ожидает восстановления, проверьте накопитель
+Group list full	Список групп заполнен
+Name needs valid UTF-8, max 31 bytes	Имя в UTF-8, не более 31 байта
+Key needs 64 or 128 hex digits	Ключ из 64 или 128 шестнадцатеричных цифр
+Shared key required	Нужен общий ключ
+Cannot save Reticulum group	Не удалось сохранить группу Reticulum
+Cannot remove Reticulum group	Не удалось удалить группу Reticulum
+Reticulum group saved	Группа Reticulum сохранена
+Stored in working configuration	Сохранено в текущих настройках
+Team message	Сообщение команды

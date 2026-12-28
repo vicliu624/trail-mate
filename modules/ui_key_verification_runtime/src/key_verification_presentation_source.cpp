@@ -99,6 +99,18 @@ bool KeyVerificationPresentationSource::buildKeyVerificationSnapshot(
                            ::ui::key_verification::VerificationProtocol::Unknown
                        ? request.protocol
                        : currentProtocol();
+    const auto active = currentProtocol();
+    if (out.protocol != active ||
+        (session_.peer_id == request.peer_id &&
+         session_.state == ::ui::key_verification::VerificationState::Pending &&
+         (!mesh_ || !contacts_ || session_.protocol != active ||
+          !session_.subject.matches(*contacts_, mesh_->backendProtocol(), request.peer_id))))
+    {
+        out.state = ::ui::key_verification::VerificationState::Failed;
+        out.failure = ::ui::key_verification::VerificationFailureKind::MissingPeerKey;
+        copyStatusLine(out);
+        return true;
+    }
     copyPeerLabel(request.peer_id, out);
 
     if (session_.peer_id != request.peer_id ||
@@ -153,31 +165,49 @@ bool KeyVerificationPresentationSource::buildKeyVerificationSnapshot(
     return true;
 }
 
-void KeyVerificationPresentationSource::onNumberRequest(uint32_t peer_id,
-                                                        uint64_t nonce)
+bool KeyVerificationPresentationSource::beginChallenge(uint32_t peer_id, uint64_t nonce, bool sender)
 {
+    using namespace ::ui::key_verification;
+    if (!mesh_ || !contacts_ || !nonce)
+    {
+        onRuntimeFailure(peer_id);
+        return false;
+    }
+    if (session_.state == VerificationState::Pending && session_.peer_id == peer_id &&
+        (!session_.nonce || session_.nonce == nonce))
+    {
+        if (!session_.subject.matches(*contacts_, mesh_->backendProtocol(), peer_id))
+        {
+            onRuntimeFailure(peer_id);
+            return false;
+        }
+        if (session_.nonce == nonce) return false;
+    }
     session_ = {};
-    session_.peer_id = peer_id;
-    session_.nonce = nonce;
+    if (!session_.subject.capture(*contacts_, mesh_->backendProtocol(), peer_id))
+    {
+        onPeerKeyMissing(peer_id);
+        return false;
+    }
     session_.protocol = currentProtocol();
-    session_.state = ::ui::key_verification::VerificationState::Pending;
-    session_.prompt =
-        ::ui::key_verification::VerificationPromptKind::EnterNumber;
+    session_.peer_id = peer_id;
+    session_.is_sender = sender;
+    session_.nonce = nonce;
+    session_.state = VerificationState::Pending;
+    return true;
 }
 
-void KeyVerificationPresentationSource::onNumberInform(
-    uint32_t peer_id,
-    uint64_t nonce,
-    uint32_t security_number)
+void KeyVerificationPresentationSource::onNumberRequest(uint32_t peer_id, uint64_t nonce)
 {
-    session_ = {};
-    session_.peer_id = peer_id;
-    session_.nonce = nonce;
+    if (!beginChallenge(peer_id, nonce, true)) return;
+    session_.prompt = ::ui::key_verification::VerificationPromptKind::EnterNumber;
+}
+
+void KeyVerificationPresentationSource::onNumberInform(uint32_t peer_id, uint64_t nonce, uint32_t security_number)
+{
+    if (!beginChallenge(peer_id, nonce, false)) return;
     session_.security_number = security_number;
-    session_.protocol = currentProtocol();
-    session_.state = ::ui::key_verification::VerificationState::Pending;
-    session_.prompt =
-        ::ui::key_verification::VerificationPromptKind::ShowNumber;
+    session_.prompt = ::ui::key_verification::VerificationPromptKind::ShowNumber;
 }
 
 void KeyVerificationPresentationSource::onFinal(
@@ -186,22 +216,22 @@ void KeyVerificationPresentationSource::onFinal(
     bool is_sender,
     const char* verification_code)
 {
-    session_ = {};
-    session_.peer_id = peer_id;
-    session_.nonce = nonce;
-    session_.is_sender = is_sender;
-    session_.protocol = currentProtocol();
-    session_.state = ::ui::key_verification::VerificationState::Pending;
+    // A terminal event can only complete the challenge the user saw.
+    // In particular it cannot rebind to a replacement key for this number.
+    if (session_.state != ::ui::key_verification::VerificationState::Pending ||
+        session_.peer_id != peer_id || session_.nonce != nonce || !nonce ||
+        session_.protocol != currentProtocol() || session_.is_sender != is_sender ||
+        session_.prompt != (is_sender ? ::ui::key_verification::VerificationPromptKind::None : ::ui::key_verification::VerificationPromptKind::ShowNumber)) return;
+    if (!mesh_ || !contacts_ || !verification_code || !*verification_code ||
+        !session_.subject.matches(*contacts_, mesh_->backendProtocol(), peer_id))
+    {
+        onRuntimeFailure(peer_id);
+        return;
+    }
     session_.prompt =
         ::ui::key_verification::VerificationPromptKind::CompareCode;
-    if (verification_code != nullptr)
-    {
-        std::strncpy(session_.verification_code,
-                     verification_code,
-                     sizeof(session_.verification_code) - 1U);
-        session_.verification_code[sizeof(session_.verification_code) - 1U] =
-            '\0';
-    }
+    std::strncpy(session_.verification_code, verification_code, sizeof(session_.verification_code) - 1U);
+    session_.verification_code[sizeof(session_.verification_code) - 1U] = '\0';
 }
 
 void KeyVerificationPresentationSource::onPeerKeyMissing(uint32_t peer_id)

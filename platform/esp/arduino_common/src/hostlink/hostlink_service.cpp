@@ -9,6 +9,8 @@
 #include "platform/esp/arduino_common/hostlink/hostlink_config_service.h"
 #include "platform/esp/arduino_common/hostlink/hostlink_download_mode.h"
 #include "platform/esp/arduino_common/hostlink/hostlink_management_service.h"
+#include "platform/esp/arduino_common/hostlink/hostlink_team_scope.h"
+#include "platform/esp/arduino_common/hostlink/hostlink_text.h"
 #include "usb/usb_cdc_transport.h"
 
 #include "app/app_config.h"
@@ -19,6 +21,8 @@
 #include "team/protocol/team_chat.h"
 #include "team/protocol/team_mgmt.h"
 #include "team/protocol/team_portnum.h"
+#include "team/protocol/team_position.h"
+#include "team/protocol/team_track.h"
 #include "team/protocol/team_waypoint.h"
 #include "team/usecase/team_controller.h"
 
@@ -327,15 +331,7 @@ bool enqueue_pending_command(const PendingCommand& command)
 
 ErrorCode execute_cmd_tx_msg(const PendingCommand& command)
 {
-    app::IAppMessagingFacade& messaging_api = app::messagingFacade();
-    chat::ChannelId ch = static_cast<chat::ChannelId>(command.channel);
-    std::string text(reinterpret_cast<const char*>(command.payload), command.payload_len);
-    chat::MessageId msg_id = messaging_api.getChatService().sendText(ch, text, command.to);
-    if (msg_id == 0)
-    {
-        return ErrorCode::Busy;
-    }
-    return ErrorCode::Ok;
+    return text::execute(command, app::messagingFacade(), app::configFacade().readConfig());
 }
 
 ErrorCode execute_cmd_tx_app_data(const PendingCommand& command)
@@ -349,6 +345,8 @@ ErrorCode execute_cmd_tx_app_data(const PendingCommand& command)
     app::IAppMessagingFacade& messaging_api = app::messagingFacade();
     app::IAppTeamFacade& team_api = app::teamFacade();
     team::TeamController* controller = team_api.getTeamController();
+    if (team_scope::teamPort(command.portnum) && !team_scope::matches(command, team_api.getTeamService(), prefer_plain_mgmt))
+        return ErrorCode::NotInMode;
     switch (command.portnum)
     {
     case team::proto::TEAM_MGMT_APP:
@@ -360,6 +358,8 @@ ErrorCode execute_cmd_tx_app_data(const PendingCommand& command)
         {
             return ErrorCode::Internal;
         }
+        team::proto::TeamPositionMessage report;
+        if (!team::proto::decodeTeamPositionMessage(payload, payload_len, &report)) return ErrorCode::InvalidParam;
         std::vector<uint8_t> app_payload(payload, payload + payload_len);
         return map_team_send_result(controller->onPosition(app_payload, ch, command.to, false, want_response),
                                     controller);
@@ -384,6 +384,8 @@ ErrorCode execute_cmd_tx_app_data(const PendingCommand& command)
         {
             return ErrorCode::Internal;
         }
+        team::proto::TeamTrackMessage track;
+        if (!team::proto::decodeTeamTrackMessage(payload, payload_len, &track) || !track.valid_mask) return ErrorCode::InvalidParam;
         std::vector<uint8_t> app_payload(payload, payload + payload_len);
         return map_team_send_result(controller->onTrack(app_payload, ch, command.to, false, want_response),
                                     controller);
@@ -399,6 +401,16 @@ ErrorCode execute_cmd_tx_app_data(const PendingCommand& command)
             msg.header.version != team::proto::kTeamChatVersion)
         {
             return ErrorCode::InvalidParam;
+        }
+        if (msg.header.type == team::proto::TeamChatType::Location)
+        {
+            team::proto::TeamChatLocation marker;
+            if (!team::proto::decodeTeamChatLocation(msg.payload.data(), msg.payload.size(), &marker)) return ErrorCode::InvalidParam;
+        }
+        else if (msg.header.type == team::proto::TeamChatType::Command)
+        {
+            team::proto::TeamChatCommand action;
+            if (!team::proto::decodeTeamChatCommand(msg.payload.data(), msg.payload.size(), &action)) return ErrorCode::InvalidParam;
         }
         return map_team_send_result(controller->onChat(msg, ch, command.to, false, want_response), controller);
     }
@@ -422,7 +434,8 @@ ErrorCode execute_cmd_tx_app_data(const PendingCommand& command)
 ErrorCode handle_cmd_tx_msg(const Frame& frame)
 {
     PendingCommand command{};
-    if (!parse_tx_msg_command(frame, active_protocol_channel_limit(), command))
+    if (!parse_tx_msg_command(frame, active_protocol_channel_limit(), command) ||
+        !text::capture(command, app::configFacade().readConfig().mesh_protocol, app::messagingFacade().getContactService()))
     {
         return ErrorCode::InvalidParam;
     }
@@ -437,11 +450,14 @@ ErrorCode handle_cmd_tx_msg(const Frame& frame)
 ErrorCode handle_cmd_tx_app_data(const Frame& frame)
 {
     PendingCommand command{};
+    AppDataTarget target{};
     if (!parse_tx_app_data_command(
-            frame, active_protocol_channel_limit(), team::proto::kTeamIdSize, command))
+            frame, active_protocol_channel_limit(), team::proto::kTeamIdSize, command, &target))
     {
         return ErrorCode::InvalidParam;
     }
+    if (team_scope::teamPort(command.portnum) && !team_scope::capture(command, target, app::teamFacade().getTeamService()))
+        return ErrorCode::NotInMode;
 
     if (!enqueue_pending_command(command))
     {

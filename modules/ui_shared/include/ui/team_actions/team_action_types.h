@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui_presentation/chat/chat_identity.h"
 #include <stdint.h>
 
 namespace ui::team_actions
@@ -74,6 +75,8 @@ struct TeamActionRequest
     TeamLocationShareRequest location_share;
     TeamLocationMarkerRequest location;
     TeamCommandRequest command;
+    // Borrowed for this synchronous command, like the text and label fields.
+    const ::ui::chat::ConversationId* expected_team = nullptr;
 };
 
 } // namespace ui::team_actions

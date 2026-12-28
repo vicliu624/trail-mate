@@ -4,14 +4,13 @@
  */
 
 #include "platform/esp/arduino_common/chat/infra/store/sd_store.h"
+#include "chat/infra/mesh_protocol_traits.h"
 
 #include "platform/esp/arduino_common/storage/scoped_state_lock.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
-#else
-#include <esp_timer.h>
 #endif
 
 #include <algorithm>
@@ -63,15 +62,6 @@ class ScopedPersistenceLease final
     bool locked_ = false;
 };
 
-uint32_t monotonic_millis()
-{
-#if defined(ARDUINO)
-    return millis();
-#else
-    return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
-#endif
-}
-
 #if defined(ARDUINO)
 #define CHAT_STORE_LOG(...) Serial.printf(__VA_ARGS__)
 #else
@@ -90,16 +80,9 @@ constexpr TickType_t kPersistenceLeaseWaitTicks = pdMS_TO_TICKS(50U);
 
 std::size_t protocolIndex(MeshProtocol protocol)
 {
-    if (protocol == MeshProtocol::MeshCore)
-    {
-        return 1;
-    }
-    if (protocol == MeshProtocol::Reticulum ||
-        protocol == MeshProtocol::RNode)
-    {
-        return 2;
-    }
-    return 0;
+    static_assert(::chat::infra::kProtocolSlotCount == sizeof(kProtocols) / sizeof(kProtocols[0]),
+                  "Update SD partitions and projection state for each new protocol");
+    return ::chat::infra::protocolSlot(protocol);
 }
 
 bool sameConversationKey(const ConversationId& lhs,
@@ -261,6 +244,7 @@ bool SdStore::resetHydrationState()
     {
         return false;
     }
+    catalog_epoch_ += static_cast<uint32_t>(catalog_.size()) + 1;
     catalog_.clear();
     read_state_.clear();
     statuses_.clear();
@@ -1687,7 +1671,7 @@ bool SdStore::appendIncomingDurably(const ChatMessage& msg)
 
 bool SdStore::appendInternal(const ChatMessage& input, bool incoming_commit)
 {
-    if (!ready_.load(std::memory_order_acquire))
+    if (!::chat::infra::validMeshChannel(input.protocol, input.channel) || !ready_.load(std::memory_order_acquire))
     {
         return false;
     }
@@ -1839,7 +1823,7 @@ std::vector<ChatMessage> SdStore::loadPageFromLatest(
     std::size_t limit,
     std::size_t* total)
 {
-    if (!ready_.load(std::memory_order_acquire))
+    if (!::chat::infra::validMeshChannel(input.protocol, input.channel) || !ready_.load(std::memory_order_acquire))
     {
         if (total)
         {
@@ -1872,16 +1856,23 @@ std::vector<ChatMessage> SdStore::loadPageFromLatest(
         return result;
     }
     const uint32_t end = count - static_cast<uint32_t>(offset_from_latest);
+    uint32_t tag = 0;
+    {
+        storage_runtime::ScopedRecursiveStateLock state_lock(mutex_);
+        if (!state_lock.locked()) return {};
+        const auto* catalog = findCatalog(conversation);
+        if (!catalog || catalog->deleted || catalog->message_count != count) return {};
+        tag = catalog_epoch_ + static_cast<uint32_t>(catalog - catalog_.data());
+    }
     const uint32_t start =
         end > limit ? end - static_cast<uint32_t>(limit) : 0U;
     result.reserve(end - start);
     for (uint32_t ordinal = start; ordinal < end; ++ordinal)
     {
-        ChatMessage message{};
-        if (readMessageByOrdinal(conversation, ordinal, message))
-        {
-            result.push_back(std::move(message));
-        }
+        result.emplace_back();
+        uint32_t sequence = 0;
+        if (!readMessageByOrdinal(conversation, ordinal, result.back(), &sequence) || sequence != ordinal + 1U) return {};
+        result.back().store_sequence = (static_cast<uint64_t>(tag) << 32U) | sequence;
     }
     return result;
 }
@@ -1946,7 +1937,7 @@ std::vector<ConversationMeta> SdStore::loadConversationPageForProtocol(
     std::size_t limit,
     std::size_t* total)
 {
-    if (!ready_.load(std::memory_order_acquire))
+    if (!storage_v2::supportedProtocol(protocol) || !ready_.load(std::memory_order_acquire))
     {
         if (total)
         {
@@ -1996,9 +1987,9 @@ std::vector<ConversationMeta> SdStore::loadConversationPageForProtocol(
         result.begin() + static_cast<std::ptrdiff_t>(end));
 }
 
-bool SdStore::setUnread(const ConversationId& input, int unread)
+bool SdStore::markReadThrough(const ConversationId& input, uint64_t through, int& remaining)
 {
-    if (!ready_.load(std::memory_order_acquire))
+    if (!through || !::chat::infra::validMeshChannel(input.protocol, input.channel) || !ready_.load(std::memory_order_acquire))
     {
         return false;
     }
@@ -2015,6 +2006,7 @@ bool SdStore::setUnread(const ConversationId& input, int unread)
     ConversationId conversation = input;
     conversation.protocol = normalizeProtocol(conversation.protocol);
     storage_v2::ChatCatalogProjection catalog_snapshot{};
+    uint32_t last_read = 0;
     {
         storage_runtime::ScopedRecursiveStateLock state_lock(mutex_);
         if (!state_lock.locked() || !ready_)
@@ -2023,26 +2015,44 @@ bool SdStore::setUnread(const ConversationId& input, int unread)
         }
         const storage_v2::ChatCatalogProjection* catalog =
             findCatalog(conversation);
-        if (!catalog)
-        {
-            return unread == 0;
-        }
+        if (!catalog || catalog->deleted) return false;
+        const auto tag = catalog_epoch_ + static_cast<uint32_t>(catalog - catalog_.data());
+        if ((through >> 32U) != tag) return false;
+        if (const auto* previous = findReadState(conversation)) last_read = previous->last_read_sequence;
         catalog_snapshot = *catalog;
     }
 
-    const uint32_t bounded_unread =
-        unread <= 0 ? 0U : static_cast<uint32_t>(unread);
+    const auto cutoff = static_cast<uint32_t>(through);
+    if (!cutoff || cutoff > catalog_snapshot.message_count ||
+        catalog_snapshot.message_count != messageCountOnDisk(conversation)) return false;
+    // A failed flush can still leave a complete read record on disk.
+    // Validate the requested row even for a replay, then reconcile the
+    // cached count without moving the durable cursor backwards.
+    const auto boundary = std::max(cutoff, last_read);
+    if (boundary > catalog_snapshot.message_count) return false;
+    uint32_t newer = 0;
+    for (uint32_t ordinal = cutoff - 1; ordinal < catalog_snapshot.message_count; ++ordinal)
+    {
+        uint32_t sequence = 0;
+        if (!readMessageByOrdinal(conversation, ordinal, read_window_row_, &sequence) || sequence != ordinal + 1U)
+            return false;
+        const bool incoming = read_window_row_.status == MessageStatus::Incoming;
+        if (sequence == cutoff && !incoming) return false;
+        if (sequence > boundary && incoming) ++newer;
+    }
+    if (cutoff <= last_read && newer == catalog_snapshot.unread)
+    {
+        remaining = static_cast<int>(newer);
+        return true;
+    }
     storage_v2::ChatReadProjection projection{};
     projection.conversation = conversation;
-    projection.last_read_sequence =
-        sequenceForUnread(conversation, bounded_unread);
+    projection.last_read_sequence = boundary;
+    catalog_snapshot.unread = newer;
     if (!appendReadProjection(projection))
     {
         return false;
     }
-    catalog_snapshot.unread =
-        countUnreadAfter(conversation,
-                         projection.last_read_sequence);
     const bool catalog_persisted =
         appendCatalogProjection(catalog_snapshot);
 
@@ -2073,12 +2083,13 @@ bool SdStore::setUnread(const ConversationId& input, int unread)
     {
         projection_dirty_[protocolIndex(conversation.protocol)] = true;
     }
+    remaining = static_cast<int>(catalog_snapshot.unread);
     return true;
 }
 
 int SdStore::getUnread(const ConversationId& input) const
 {
-    if (!ready_.load(std::memory_order_acquire))
+    if (!::chat::infra::validMeshChannel(input.protocol, input.channel) || !ready_.load(std::memory_order_acquire))
     {
         return 0;
     }
@@ -2096,19 +2107,24 @@ int SdStore::getUnread(const ConversationId& input) const
 
 void SdStore::clearConversation(const ConversationId& input)
 {
-    if (!ready_.load(std::memory_order_acquire))
+    (void)tryClearConversation(input);
+}
+
+bool SdStore::tryClearConversation(const ConversationId& input)
+{
+    if (!::chat::infra::validMeshChannel(input.protocol, input.channel) || !ready_.load(std::memory_order_acquire))
     {
-        return;
+        return false;
     }
     ScopedPersistenceLease persistence_lease(persistence_mutex_,
                                              kPersistenceLeaseWaitTicks);
     if (!persistence_lease.locked())
     {
-        return;
+        return false;
     }
     if (!ready_.load(std::memory_order_acquire))
     {
-        return;
+        return false;
     }
     ConversationId conversation = input;
     conversation.protocol = normalizeProtocol(conversation.protocol);
@@ -2117,7 +2133,7 @@ void SdStore::clearConversation(const ConversationId& input)
         storage_runtime::ScopedRecursiveStateLock state_lock(mutex_);
         if (!state_lock.locked() || !ready_)
         {
-            return;
+            return false;
         }
         if (const storage_v2::ChatCatalogProjection* existing =
                 findCatalog(conversation))
@@ -2128,11 +2144,24 @@ void SdStore::clearConversation(const ConversationId& input)
 
     char path[128]{};
     buildConversationDirectory(conversation, path, sizeof(path));
+    // Historical keyed Reticulum directories did not include a channel.
+    // Refuse destructive removal of a mixed or unreadable directory.
+    if (conversation.protocol == MeshProtocol::Reticulum &&
+        hasReticulumDestinationIdentity(conversation.reticulum_identity))
+    {
+        const uint32_t count = messageCountOnDisk(conversation);
+        if (count != tombstone.message_count || (count == 0 && storage_runtime::sd_exists(path))) return false;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (!readMessageByOrdinal(conversation, i, maintenance_reconcile_latest_message_)) return false;
+        }
+    }
     if (!removeTree(path))
     {
-        return;
+        return false;
     }
 
+    catalog_epoch_ += static_cast<uint32_t>(catalog_.size()) + 1;
     tombstone.conversation = conversation;
     tombstone.deleted = true;
     const bool catalog_persisted =
@@ -2147,7 +2176,7 @@ void SdStore::clearConversation(const ConversationId& input)
     storage_runtime::ScopedRecursiveStateLock state_lock(mutex_);
     if (!state_lock.locked())
     {
-        return;
+        return false;
     }
     catalog_.erase(std::remove_if(catalog_.begin(),
                                   catalog_.end(),
@@ -2171,6 +2200,7 @@ void SdStore::clearConversation(const ConversationId& input)
     {
         projection_dirty_[protocolIndex(conversation.protocol)] = true;
     }
+    return true;
 }
 
 void SdStore::clearAll()
@@ -2196,6 +2226,7 @@ void SdStore::clearAll()
     {
         return;
     }
+    catalog_epoch_ += static_cast<uint32_t>(catalog_.size()) + 1;
     catalog_.clear();
     read_state_.clear();
     statuses_.clear();
@@ -2310,14 +2341,16 @@ bool SdStore::getMessage(MessageId msg_id, ChatMessage* out) const
     {
         return false;
     }
+    bool found = false;
     for (MeshProtocol protocol : kProtocols)
     {
-        if (getMessageForProtocol(msg_id, protocol, out))
+        if (getMessageForProtocol(msg_id, protocol, found ? nullptr : out))
         {
-            return true;
+            if (found) return false;
+            found = true;
         }
     }
-    return false;
+    return found;
 }
 
 bool SdStore::getMessageForProtocol(MessageId msg_id,
@@ -2336,7 +2369,7 @@ bool SdStore::getMessageForProtocol(MessageId msg_id,
         return false;
     }
     protocol = normalizeProtocol(protocol);
-    if (msg_id == 0U)
+    if (msg_id == 0U || !storage_v2::supportedProtocol(protocol))
     {
         return false;
     }
@@ -2692,6 +2725,24 @@ SdStore::stepConversationDirectoryReconcile(
         }
 
         ChatMessage& latest = maintenance_reconcile_latest_message_;
+        if (!::chat::infra::validMeshChannel(conversation.protocol, conversation.channel)) return ReconcileStepResult::Failed;
+        if (conversation.protocol == MeshProtocol::Reticulum &&
+            conversation.channel == ChannelId::SECONDARY &&
+            hasReticulumDestinationIdentity(conversation.reticulum_identity))
+        {
+            // Older layouts used the primary directory name for both slots.
+            // Move the entire directory without replacing any existing data.
+            buildConversationDirectory(conversation, maintenance_final_path_, sizeof(maintenance_final_path_));
+            auto legacy = conversation;
+            legacy.channel = ChannelId::PRIMARY;
+            buildConversationDirectory(legacy, maintenance_path_, sizeof(maintenance_path_));
+            if (std::strcmp(maintenance_path_, maintenance_reconcile_directory_path_) == 0 &&
+                (storage_runtime::sd_exists(maintenance_final_path_) ||
+                 !storage_runtime::sd_rename(maintenance_path_, maintenance_final_path_)))
+            {
+                return ReconcileStepResult::Failed;
+            }
+        }
         storage_v2::ChatCatalogProjection& projection =
             maintenance_reconcile_projection_;
         projection.conversation = conversation;
@@ -2708,7 +2759,9 @@ SdStore::stepConversationDirectoryReconcile(
 
         maintenance_reconcile_unread_ordinal_ = last_read;
         maintenance_reconcile_unread_count_ = 0U;
-        if (maintenance_reconcile_catalog_current_)
+        // The read journal is durable before the catalog delta. A crash
+        // between them can leave a matching last message but stale unread.
+        if (maintenance_reconcile_catalog_current_ && !last_read)
         {
             maintenance_reconcile_phase_ =
                 ConversationReconcilePhase::Commit;
@@ -2774,6 +2827,8 @@ SdStore::stepConversationDirectoryReconcile(
                 findCatalog(
                     maintenance_reconcile_projection_.conversation))
         {
+            if (projection->unread != maintenance_reconcile_projection_.unread)
+                maintenance_reconcile_catalog_current_ = false;
             *projection = maintenance_reconcile_projection_;
         }
         else
@@ -2864,7 +2919,8 @@ bool SdStore::readMessageByOrdinal(const ConversationId& input,
                                        scratch_.data(),
                                        slot_size,
                                        out_message,
-                                       out_sequence))
+                                       out_sequence) ||
+        !sameConversationKey(conversation, conversationIdForMessage(out_message)))
     {
         return false;
     }
@@ -3462,39 +3518,9 @@ uint32_t SdStore::countUnreadAfter(const ConversationId& conversation,
     return unread;
 }
 
-uint32_t SdStore::sequenceForUnread(const ConversationId& conversation,
-                                    uint32_t unread) const
-{
-    const uint32_t count = messageCountOnDisk(conversation);
-    if (unread == 0U)
-    {
-        return count;
-    }
-    uint32_t incoming = 0;
-    for (uint32_t ordinal = count; ordinal > 0U; --ordinal)
-    {
-        ChatMessage message{};
-        uint32_t sequence = 0;
-        if (!readMessageByOrdinal(conversation,
-                                  ordinal - 1U,
-                                  message,
-                                  &sequence) ||
-            message.status != MessageStatus::Incoming)
-        {
-            continue;
-        }
-        ++incoming;
-        if (incoming == unread)
-        {
-            return sequence > 0U ? sequence - 1U : 0U;
-        }
-    }
-    return 0U;
-}
-
 MeshProtocol SdStore::normalizeProtocol(MeshProtocol protocol)
 {
-    return protocol == MeshProtocol::RNode ? MeshProtocol::Reticulum : protocol;
+    return ::chat::infra::canonicalMeshProtocol(protocol);
 }
 
 const char* SdStore::protocolRoot(MeshProtocol protocol)
@@ -3508,7 +3534,7 @@ const char* SdStore::protocolRoot(MeshProtocol protocol)
     {
         return kReticulumRoot;
     }
-    return kMeshtasticRoot;
+    return protocol == MeshProtocol::Meshtastic ? kMeshtasticRoot : "";
 }
 
 const char* SdStore::protocolSlug(MeshProtocol protocol)
@@ -3522,7 +3548,7 @@ const char* SdStore::protocolSlug(MeshProtocol protocol)
     {
         return "rt";
     }
-    return "mt";
+    return protocol == MeshProtocol::Meshtastic ? "mt" : "";
 }
 
 bool SdStore::sameProtocol(MeshProtocol lhs, MeshProtocol rhs)
@@ -3607,6 +3633,11 @@ void SdStore::buildConversationDirectory(const ConversationId& input,
     {
         return;
     }
+    if (!::chat::infra::validMeshChannel(input.protocol, input.channel))
+    {
+        out[0] = '\0';
+        return;
+    }
     ConversationId conversation = input;
     conversation.protocol = normalizeProtocol(conversation.protocol);
     if (conversation.protocol == MeshProtocol::Reticulum &&
@@ -3618,9 +3649,10 @@ void SdStore::buildConversationDirectory(const ConversationId& input,
                   sizeof(hash));
         std::snprintf(out,
                       out_len,
-                      "%s/conversations/d_%s",
+                      "%s/conversations/d_%s%s",
                       protocolRoot(conversation.protocol),
-                      hash);
+                      hash,
+                      conversation.channel == ChannelId::PRIMARY ? "" : "_c01");
         return;
     }
     std::snprintf(out,

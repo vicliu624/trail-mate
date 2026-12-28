@@ -11,6 +11,7 @@
 #include "platform/esp/arduino_common/gps/gps_service_api.h"
 #include "platform/shared/ble/app_config_phone_snapshot_bridge.h"
 #include "platform/shared/ble/meshtastic_phone_runtime_bridge.h"
+#include "platform/shared/ble/phone_text.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -218,14 +219,12 @@ chat::NodeId AppPhoneFacade::getSelfNodeId() const
     return app_.getSelfNodeId();
 }
 
-bool AppPhoneFacade::sendPhoneText(chat::ChannelId channel,
+bool AppPhoneFacade::sendPhoneText(const phone::PhoneTextTarget& target,
                                    const std::string& text,
                                    chat::MessageId forced_msg_id,
-                                   chat::NodeId peer,
                                    chat::MessageId& out_msg_id)
 {
-    out_msg_id = app_.getChatService().sendTextWithId(channel, text, forced_msg_id, peer);
-    return out_msg_id != 0;
+    return platform::shared::ble_bridge::submitPhoneText(app_, target, text, forced_msg_id, out_msg_id);
 }
 
 bool AppPhoneFacade::sendPhoneAppData(chat::ChannelId channel,

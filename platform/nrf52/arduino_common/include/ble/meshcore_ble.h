@@ -17,7 +17,7 @@ namespace ble
 
 class MeshCoreBleService final : public BleService,
                                  public phone::meshcore::MeshCorePhoneHooks,
-                                 public chat::ChatService::IncomingTextObserver
+                                 public chat::ChatService::IncomingMessageObserver
 {
   public:
     MeshCoreBleService(app::IAppBleFacade& ctx, const std::string& device_name);
@@ -29,7 +29,7 @@ class MeshCoreBleService final : public BleService,
     bool isRunning() const override;
     void setDeviceName(const std::string& name) override;
     bool getPairingStatus(BlePairingStatus* out) const override;
-    void onIncomingText(const chat::MeshIncomingText& msg) override;
+    void onCommittedMessage(const chat::ChatMessage& owner, const chat::MeshIncomingText& msg) override;
 
     bool handleRxFrame(const uint8_t* data, size_t len);
     bool popTxFrame(uint8_t* out, size_t* out_len);

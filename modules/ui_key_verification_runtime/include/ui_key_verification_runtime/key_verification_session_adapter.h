@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chat/usecase/peer_verification.h"
 #include "ui_presentation/key_verification/key_verification_snapshot.h"
 
 #include <stdint.h>
@@ -18,6 +19,7 @@ struct KeyVerificationSessionAdapter
     ::ui::key_verification::VerificationPromptKind prompt =
         ::ui::key_verification::VerificationPromptKind::None;
 
+    ::chat::contacts::VerificationSubject subject{};
     uint32_t peer_id = 0;
     uint64_t nonce = 0;
     uint32_t security_number = 0;

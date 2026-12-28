@@ -24,6 +24,7 @@
 #include "chat/linux_meshcore_verification.h"
 #include "chat/linux_meshtastic_repeater.h"
 #include "chat/ports/i_mesh_adapter.h"
+#include "chat/ports/i_mesh_peer_directory.h"
 #include "meshtastic/mesh.pb.h"
 #include "platform/linux/identity_owner_lease.h"
 #include "platform/linux/mesh/linux_meshcore_identity.h"
@@ -50,6 +51,8 @@ class LinuxRawLoraMeshAdapter final : public ::chat::IMeshAdapter
 
     [[nodiscard]] static bool hardwareCandidatePresent();
 
+    // The worker binds the repository before loading transport caches.
+    void bindPeerDirectory(::chat::IMeshPeerDirectory& directory) { peer_directory_ = &directory; }
     bool begin();
     void tick();
     bool takePendingSendResult(::chat::MessageId& out_msg_id, bool& out_ok);
@@ -121,6 +124,8 @@ class LinuxRawLoraMeshAdapter final : public ::chat::IMeshAdapter
     void setUserInfo(const char* long_name, const char* short_name) override;
     bool isPkiReady() const override;
     bool hasPkiKey(::chat::NodeId dest) const override;
+    bool matchesRecipient(::chat::MeshProtocol protocol, ::chat::NodeId peer,
+                          const std::array<std::uint8_t, 32>& credential) const;
     void setNetworkLimits(bool duty_cycle_enabled,
                           std::uint8_t util_percent) override;
     void setPrivacyConfig(std::uint8_t encrypt_mode) override;
@@ -328,6 +333,8 @@ class LinuxRawLoraMeshAdapter final : public ::chat::IMeshAdapter
     ::platform::linux_runtime::IdentityOwnerLease pki_owner_;
     std::array<std::uint8_t, 32> pki_public_key_{};
     std::array<std::uint8_t, 32> pki_private_key_{};
+    ::chat::IMeshPeerDirectory* peer_directory_ = nullptr;
+    bool applyPinnedKey(::chat::NodeId node_id, std::array<std::uint8_t, 32>& key, bool& pinned) const;
     std::map<::chat::NodeId, std::array<std::uint8_t, 32>> node_public_keys_{};
     std::map<::chat::NodeId, std::uint32_t> node_key_last_seen_{};
     std::map<::chat::NodeId, std::uint32_t> nodeinfo_last_reply_ms_{};

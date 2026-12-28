@@ -1,4 +1,6 @@
 #include "platform/nrf52/arduino_common/chat/infra/store/internal_fs_store.h"
+#include "chat/infra/mesh_protocol_traits.h"
+#include "chat/read/visible_suffix.h"
 
 #include "platform/nrf52/arduino_common/internal_fs_utils.h"
 
@@ -19,6 +21,12 @@ constexpr const char* kTempSuffix = ".tmp";
 constexpr uint8_t kMessageHasGeoFlag = 0x01U;
 constexpr uint8_t kMessageHasReticulumIdentityFlag = 0x02U;
 constexpr uint16_t kConversationHasReticulumIdentityFlag = 0x0001U;
+
+::chat::ConversationId canonicalConversation(::chat::ConversationId key)
+{
+    key.protocol = ::chat::infra::canonicalMeshProtocol(key.protocol);
+    return key;
+}
 
 void copyReticulumIdentityToRecord(
     uint8_t* destination_hash,
@@ -51,28 +59,54 @@ void readReticulumIdentityFromRecord(
 InternalFsStore::InternalFsStore(const char* path)
     : path_(path)
 {
-    (void)loadFromFs();
+    // Do not allow a firmware downgrade or a partial read to turn an
+    // unrecognized history into a writable empty store.
+    ready_ = loadFromFs();
+    if (!ready_)
+    {
+        conversations_.clear();
+        total_message_count_ = 0;
+    }
 }
 
 void InternalFsStore::append(const ::chat::ChatMessage& msg)
 {
+    (void)appendDurably(msg);
+}
+
+bool InternalFsStore::appendDurably(const ::chat::ChatMessage& msg)
+{
+    if (!ready_ || !next_sequence_ || next_sequence_ == UINT32_MAX ||
+        !::chat::infra::validMeshChannel(msg.protocol, msg.channel) ||
+        msg.text.size() > sizeof(MessageRecord::text)) return false;
+    // Preserve buffered status changes before a possible eviction. On a
+    // failed replacement the previous complete file is the rollback source.
+    if (dirty_ && !saveToFs()) return false;
     if (total_message_count_ >= kMaxMessagesTotal)
     {
         evictOldestMessage();
     }
 
-    ConversationStorage& storage = getConversationStorage(::chat::conversationIdForMessage(msg));
-    StoredMessageEntry entry;
-    entry.message = msg;
-    entry.sequence = next_sequence_++;
-    storage.messages.push_back(entry);
+    auto key = canonicalConversation(::chat::conversationIdForMessage(msg));
+    if (key.protocol == ::chat::MeshProtocol::Reticulum) key.reticulum_identity = msg.reticulum_identity;
+    ConversationStorage& storage = getConversationStorage(key);
+    storage.messages.push_back(msg);
+    auto& entry = storage.messages.back();
+    entry.protocol = ::chat::infra::canonicalMeshProtocol(msg.protocol);
+    entry.store_sequence = next_sequence_++;
     total_message_count_++;
     if (msg.status == ::chat::MessageStatus::Incoming)
     {
         storage.unread_count++;
     }
-    markDirty();
-    maybeSave();
+    if (saveToFs()) return true;
+    ready_ = loadFromFs();
+    if (!ready_)
+    {
+        conversations_.clear();
+        total_message_count_ = 0;
+    }
+    return false;
 }
 
 std::vector<::chat::ChatMessage> InternalFsStore::loadRecent(const ::chat::ConversationId& conv, size_t n)
@@ -86,7 +120,8 @@ std::vector<::chat::ChatMessage> InternalFsStore::loadPageFromLatest(
     size_t limit,
     size_t* total)
 {
-    const ConversationStorage& storage = getConversationStorage(conv);
+    const auto& self = static_cast<const InternalFsStore&>(*this);
+    const ConversationStorage& storage = self.getConversationStorage(canonicalConversation(conv));
     std::vector<::chat::ChatMessage> result;
 
     size_t count = storage.messages.size();
@@ -105,7 +140,7 @@ std::vector<::chat::ChatMessage> InternalFsStore::loadPageFromLatest(
     const size_t end = start + to_read;
     for (size_t i = start; i < end; ++i)
     {
-        result.push_back(storage.messages[i].message);
+        result.push_back(storage.messages[i]);
     }
     return result;
 }
@@ -129,8 +164,8 @@ std::vector<::chat::ConversationMeta> InternalFsStore::loadConversationPage(size
 
         ::chat::ConversationMeta meta;
         meta.id = conv;
-        meta.preview = storage.messages.back().message.text;
-        meta.last_timestamp = storage.messages.back().message.timestamp;
+        meta.preview = storage.messages.back().text;
+        meta.last_timestamp = storage.messages.back().timestamp;
         meta.unread = storage.unread_count;
         meta.reticulum_identity = conv.reticulum_identity;
         if (conv.peer == 0)
@@ -171,75 +206,77 @@ std::vector<::chat::ConversationMeta> InternalFsStore::loadConversationPage(size
                                                  list.begin() + static_cast<long>(end));
 }
 
-bool InternalFsStore::setUnread(const ::chat::ConversationId& conv, int unread)
+bool InternalFsStore::markReadThrough(const ::chat::ConversationId& conv, uint64_t sequence, int& remaining)
 {
-    getConversationStorage(conv).unread_count = unread;
-    markDirty();
-    maybeSave(true);
-    return !dirty_;
+    if (!ready_ || !::chat::infra::validMeshChannel(conv.protocol, conv.channel)) return false;
+    const auto it = conversations_.find(canonicalConversation(conv));
+    if (it == conversations_.end()) return false;
+    auto& storage = it->second;
+    const auto previous = storage.unread_count;
+    int unread = 0;
+    if (!::chat::read::unreadAfter(storage.messages, previous, sequence, unread)) return false;
+    if (unread != previous)
+    {
+        storage.unread_count = unread;
+        if (!saveToFs())
+        {
+            storage.unread_count = previous;
+            return false;
+        }
+    }
+    remaining = unread;
+    return true;
 }
 
 int InternalFsStore::getUnread(const ::chat::ConversationId& conv) const
 {
-    return getConversationStorage(conv).unread_count;
+    return getConversationStorage(canonicalConversation(conv)).unread_count;
 }
 
 void InternalFsStore::clearConversation(const ::chat::ConversationId& conv)
 {
-    auto it = conversations_.find(conv);
-    if (it == conversations_.end())
-    {
-        return;
-    }
+    (void)tryClearConversation(conv);
+}
 
-    total_message_count_ -= std::min(total_message_count_, it->second.messages.size());
-    it->second.messages.clear();
-    it->second.unread_count = 0;
-    conversations_.erase(it);
-    markDirty();
-    maybeSave(true);
+bool InternalFsStore::tryClearConversation(const ::chat::ConversationId& conv)
+{
+    if (!ready_ || !::chat::infra::validMeshChannel(conv.protocol, conv.channel)) return false;
+    auto it = conversations_.find(canonicalConversation(conv));
+    if (it == conversations_.end()) return true;
+    const auto removed = it->second.messages.size();
+    auto node = conversations_.extract(it);
+    if (!saveToFs())
+    {
+        conversations_.insert(std::move(node));
+        return false;
+    }
+    total_message_count_ -= removed;
+    return true;
 }
 
 void InternalFsStore::clearAll()
 {
+    if (!ready_ || !ensureFs() || (InternalFS.exists(path_) && !InternalFS.remove(path_))) return;
     conversations_.clear();
     total_message_count_ = 0;
-    next_sequence_ = 1;
     dirty_ = false;
     pending_write_count_ = 0;
     dirty_since_ms_ = 0;
-    if (ensureFs() && path_ && InternalFS.exists(path_))
-    {
-        InternalFS.remove(path_);
-    }
 }
 
 bool InternalFsStore::updateMessageStatus(::chat::MessageId msg_id, ::chat::MessageStatus status)
 {
-    if (msg_id == 0)
+    ::chat::MeshProtocol match{};
+    for (const auto& pair : conversations_)
     {
-        return false;
-    }
-
-    for (auto& pair : conversations_)
-    {
-        auto& storage = pair.second;
-        const size_t count = storage.messages.size();
-        for (size_t i = 0; i < count; ++i)
+        for (const auto& entry : pair.second.messages)
         {
-            ::chat::ChatMessage* msg = &storage.messages[i].message;
-            if (!msg || msg->msg_id != msg_id || msg->from != 0)
-            {
-                continue;
-            }
-            msg->status = status;
-            markDirty();
-            maybeSave();
-            return true;
+            if (entry.msg_id != msg_id || entry.from != 0) continue;
+            if (match != ::chat::MeshProtocol{} && match != entry.protocol) return false;
+            match = entry.protocol;
         }
     }
-
-    return false;
+    return updateMessageStatusForProtocol(msg_id, match, status);
 }
 
 bool InternalFsStore::updateMessageStatusForProtocol(
@@ -247,7 +284,8 @@ bool InternalFsStore::updateMessageStatusForProtocol(
     ::chat::MeshProtocol protocol,
     ::chat::MessageStatus status)
 {
-    if (msg_id == 0)
+    protocol = ::chat::infra::canonicalMeshProtocol(protocol);
+    if (!ready_ || !::chat::infra::protocolTraits(protocol) || msg_id == 0)
     {
         return false;
     }
@@ -258,7 +296,7 @@ bool InternalFsStore::updateMessageStatusForProtocol(
         const size_t count = storage.messages.size();
         for (size_t i = 0; i < count; ++i)
         {
-            ::chat::ChatMessage* msg = &storage.messages[i].message;
+            ::chat::ChatMessage* msg = &storage.messages[i];
             if (!msg || msg->msg_id != msg_id || msg->protocol != protocol ||
                 msg->from != 0)
             {
@@ -276,29 +314,19 @@ bool InternalFsStore::updateMessageStatusForProtocol(
 
 bool InternalFsStore::getMessage(::chat::MessageId msg_id, ::chat::ChatMessage* out) const
 {
-    if (msg_id == 0)
-    {
-        return false;
-    }
-
+    if (!msg_id) return false;
+    const ::chat::ChatMessage* match = nullptr;
     for (const auto& pair : conversations_)
     {
-        const auto& storage = pair.second;
-        for (const auto& entry : storage.messages)
+        for (const auto& entry : pair.second.messages)
         {
-            if (entry.message.msg_id != msg_id)
-            {
-                continue;
-            }
-            if (out)
-            {
-                *out = entry.message;
-            }
-            return true;
+            if (entry.msg_id != msg_id) continue;
+            if (match && match->protocol != entry.protocol) return false;
+            match = &entry;
         }
     }
-
-    return false;
+    if (match && out) *out = *match;
+    return match != nullptr;
 }
 
 bool InternalFsStore::getMessageForProtocol(
@@ -306,7 +334,8 @@ bool InternalFsStore::getMessageForProtocol(
     ::chat::MeshProtocol protocol,
     ::chat::ChatMessage* out) const
 {
-    if (msg_id == 0)
+    protocol = ::chat::infra::canonicalMeshProtocol(protocol);
+    if (!::chat::infra::protocolTraits(protocol) || msg_id == 0)
     {
         return false;
     }
@@ -316,14 +345,14 @@ bool InternalFsStore::getMessageForProtocol(
         const auto& storage = pair.second;
         for (const auto& entry : storage.messages)
         {
-            if (entry.message.msg_id != msg_id ||
-                entry.message.protocol != protocol)
+            if (entry.msg_id != msg_id ||
+                entry.protocol != protocol)
             {
                 continue;
             }
             if (out)
             {
-                *out = entry.message;
+                *out = entry;
             }
             return true;
         }
@@ -342,11 +371,12 @@ bool InternalFsStore::loadFromFs()
     conversations_.clear();
     total_message_count_ = 0;
     next_sequence_ = 1;
-    if (!ensureFs() || !InternalFS.exists(path_))
+    if (!ensureFs())
     {
         return false;
     }
 
+    if (!InternalFS.exists(path_)) return true;
     auto file = InternalFS.open(path_, FILE_O_READ);
     if (!file)
     {
@@ -357,7 +387,7 @@ bool InternalFsStore::loadFromFs()
     if (file.read(&header, sizeof(header)) != sizeof(header) || header.magic != kMagic)
     {
         file.close();
-        InternalFS.remove(path_);
+
         return false;
     }
 
@@ -366,11 +396,16 @@ bool InternalFsStore::loadFromFs()
         header.version != kLegacyVersion)
     {
         file.close();
-        InternalFS.remove(path_);
+
         return false;
     }
 
     const uint16_t conversation_count = header.conversation_count;
+    if (conversation_count > kMaxMessagesTotal)
+    {
+        file.close();
+        return false;
+    }
     next_sequence_ = std::max<uint32_t>(1U, header.next_sequence);
     const bool legacy_format = header.version == kLegacyVersion;
     const bool reticulum_identity_format =
@@ -388,7 +423,7 @@ bool InternalFsStore::loadFromFs()
             if (file.read(&conv_record, sizeof(conv_record)) != sizeof(conv_record))
             {
                 file.close();
-                InternalFS.remove(path_);
+
                 conversations_.clear();
                 return false;
             }
@@ -405,7 +440,7 @@ bool InternalFsStore::loadFromFs()
             if (file.read(&conv_record, sizeof(conv_record)) != sizeof(conv_record))
             {
                 file.close();
-                InternalFS.remove(path_);
+
                 conversations_.clear();
                 return false;
             }
@@ -424,6 +459,14 @@ bool InternalFsStore::loadFromFs()
             message_count = conv_record.message_count;
         }
 
+        conv = canonicalConversation(conv);
+        if (!::chat::infra::validMeshChannel(conv.protocol, conv.channel) ||
+            conversations_.count(conv) || message_count > kMaxMessagesTotal - total_message_count_ ||
+            unread_count < 0 || unread_count > message_count)
+        {
+            file.close();
+            return false;
+        }
         ConversationStorage& storage = getConversationStorage(conv);
         storage.unread_count = unread_count;
 
@@ -437,7 +480,7 @@ bool InternalFsStore::loadFromFs()
                 if (file.read(&legacy_rec, sizeof(legacy_rec)) != sizeof(legacy_rec))
                 {
                     file.close();
-                    InternalFS.remove(path_);
+
                     conversations_.clear();
                     return false;
                 }
@@ -447,7 +490,7 @@ bool InternalFsStore::loadFromFs()
                 if (file.read(&rec_v3, sizeof(rec_v3)) != sizeof(rec_v3))
                 {
                     file.close();
-                    InternalFS.remove(path_);
+
                     conversations_.clear();
                     return false;
                 }
@@ -455,7 +498,7 @@ bool InternalFsStore::loadFromFs()
             else if (file.read(&rec, sizeof(rec)) != sizeof(rec))
             {
                 file.close();
-                InternalFS.remove(path_);
+
                 conversations_.clear();
                 return false;
             }
@@ -530,23 +573,23 @@ bool InternalFsStore::loadFromFs()
                                 std::min<size_t>(rec.text_len, sizeof(rec.text)));
                 sequence = rec.sequence;
             }
-            StoredMessageEntry entry;
-            entry.message = msg;
-            entry.sequence = sequence;
-            storage.messages.push_back(entry);
+            msg.protocol = ::chat::infra::canonicalMeshProtocol(msg.protocol);
+            if (!(::chat::conversationIdForMessage(msg) == conv))
+            {
+                file.close();
+                return false;
+            }
+            msg.store_sequence = sequence;
+            storage.messages.push_back(msg);
             total_message_count_++;
             if (sequence >= next_sequence_)
             {
-                next_sequence_ = sequence + 1U;
+                next_sequence_ = sequence == UINT32_MAX ? UINT32_MAX : sequence + 1U;
             }
         }
     }
 
     file.close();
-    while (total_message_count_ > kMaxMessagesTotal)
-    {
-        evictOldestMessage();
-    }
     dirty_ = false;
     pending_write_count_ = 0;
     dirty_since_ms_ = 0;
@@ -556,7 +599,7 @@ bool InternalFsStore::loadFromFs()
 
 bool InternalFsStore::saveToFs() const
 {
-    if (!ensureFs())
+    if (!ready_ || !ensureFs())
     {
         return false;
     }
@@ -608,8 +651,7 @@ bool InternalFsStore::saveToFs() const
 
         for (size_t i = 0; i < storage.messages.size(); ++i)
         {
-            const StoredMessageEntry& entry = storage.messages[i];
-            const ::chat::ChatMessage* msg = &entry.message;
+            const ::chat::ChatMessage* msg = &storage.messages[i];
 
             MessageRecord rec{};
             rec.protocol = static_cast<uint8_t>(msg->protocol);
@@ -630,7 +672,7 @@ bool InternalFsStore::saveToFs() const
             rec.peer = msg->peer;
             rec.msg_id = msg->msg_id;
             rec.timestamp = msg->timestamp;
-            rec.sequence = entry.sequence;
+            rec.sequence = static_cast<uint32_t>(msg->store_sequence);
             rec.team_location_icon = msg->team_location_icon;
             rec.geo_lat_e7 = msg->geo_lat_e7;
             rec.geo_lon_e7 = msg->geo_lon_e7;
@@ -652,7 +694,9 @@ bool InternalFsStore::saveToFs() const
     file.flush();
     file.close();
 
-    const bool renamed = ::platform::nrf52::arduino_common::internal_fs::commitTempReplace(path_, temp_path.c_str());
+    // Never remove the live history as a fallback for a failed rename.
+    const bool renamed = InternalFS.rename(temp_path.c_str(), path_);
+    if (!renamed) ::platform::nrf52::arduino_common::internal_fs::removeIfExists(temp_path.c_str());
     if (renamed)
     {
         dirty_ = false;
@@ -709,11 +753,11 @@ void InternalFsStore::evictOldestMessage()
         auto& messages = it->second.messages;
         for (size_t index = 0; index < messages.size(); ++index)
         {
-            if (!found || messages[index].sequence < oldest_sequence)
+            if (!found || messages[index].store_sequence < oldest_sequence)
             {
                 oldest_it = it;
                 oldest_index = index;
-                oldest_sequence = messages[index].sequence;
+                oldest_sequence = messages[index].store_sequence;
                 found = true;
             }
         }
@@ -726,11 +770,14 @@ void InternalFsStore::evictOldestMessage()
     }
 
     auto& storage = oldest_it->second;
-    const ::chat::ChatMessage removed = storage.messages[oldest_index].message;
+    const auto removed_status = storage.messages[oldest_index].status;
     storage.messages.erase(storage.messages.begin() + static_cast<long>(oldest_index));
-    if (removed.status == ::chat::MessageStatus::Incoming && storage.unread_count > 0)
+    if (removed_status == ::chat::MessageStatus::Incoming && storage.unread_count > 0)
     {
-        storage.unread_count--;
+        const auto retained = std::count_if(storage.messages.begin(), storage.messages.end(),
+                                            [](const auto& entry)
+                                            { return entry.status == ::chat::MessageStatus::Incoming; });
+        storage.unread_count = std::min(storage.unread_count, static_cast<int>(retained));
     }
     if (storage.messages.empty())
     {

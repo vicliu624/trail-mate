@@ -1,4 +1,5 @@
 #include "../../../modules/ui_shared/src/ui/screens/contacts/contacts_page_components.cpp"
+#include "chat/usecase/node_observations.h"
 #include <cassert>
 
 void configure_contacts()
@@ -33,7 +34,7 @@ void populate_contacts()
         pos.latitude_i = 312316000 + static_cast<int>(i) * 1500;
         pos.longitude_i = 1214741000 + static_cast<int>(i) * 1100;
         pos.timestamp = seen;
-        service.updateNodePosition(id, pos);
+        assert(chat::contacts::observations::position(service, id, pos, chat::contacts::NodePositionOrigin::meshtastic()));
     }
     refresh_contacts_data();
     // The simulator already contains two peers. Normal refresh follows their
@@ -43,6 +44,32 @@ void populate_contacts()
     refresh_ui();
     contacts_focus_to_list();
     assert(node_card_count() >= 12 && state.card_peer_valid);
+    if (directory_ui::list() != directory_ui::Card)
+    {
+        // A custom list hides the card's sections but reuses its buttons,
+        // text slots and one peer projection. Cross a page and return.
+        assert(lv_obj_has_flag(lv_obj_get_child(state.node_card, 0), LV_OBJ_FLAG_HIDDEN));
+        assert(lv_obj_has_state(state.prev_btn, LV_STATE_DISABLED));
+        const auto first = state.card_entries.front();
+        for (size_t index = 1; index < node_card_count(); ++index)
+        {
+            assert(!lv_obj_has_state(state.next_btn, LV_STATE_DISABLED));
+            lv_obj_send_event(state.next_btn, LV_EVENT_CLICKED, nullptr);
+            assert(state.card_index == index && state.card_peer_valid);
+            assert(state.card_entries[index].node_id == state.card_peer.node_id);
+            assert(!std::strcmp(lv_label_get_text(directory_ui::slot(static_cast<int>(index) - directory_ui::start())),
+                                layout::preferred_node_display_name(state.card_peer).c_str()));
+        }
+        assert(lv_obj_has_state(state.next_btn, LV_STATE_DISABLED));
+        for (size_t index = node_card_count() - 1; index > 0; --index)
+        {
+            assert(!lv_obj_has_state(state.prev_btn, LV_STATE_DISABLED));
+            lv_obj_send_event(state.prev_btn, LV_EVENT_CLICKED, nullptr);
+            assert(state.card_index == index - 1);
+        }
+        assert(lv_obj_has_state(state.prev_btn, LV_STATE_DISABLED));
+        assert(selected_mesh_entry() && first.samePeer(*selected_mesh_entry()));
+    }
 }
 
 int contact_index()

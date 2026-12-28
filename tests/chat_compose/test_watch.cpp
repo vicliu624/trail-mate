@@ -26,6 +26,7 @@ static lv_result_t test_async(lv_async_cb_t cb, void* user)
 #include "chat_message_list_components_watch.cpp"
 #undef lv_async_call
 #undef lv_timer_create
+#include "ui/presentation_sources/team_identity.h"
 
 static ui::skin::Layout plan;
 static ui::skin::Route route{};
@@ -171,6 +172,59 @@ static void check_chat_layouts(lv_indev_t* pointer)
     route = Route::Invalid;
     plan = {};
 }
+static void check_watch_selection()
+{
+    using Screen = chat::ui::ChatMessageListScreen;
+    struct Selection
+    {
+        team::ui::TeamUiSnapshot current{};
+        Screen::ListId clicked{};
+        bool accepted = false;
+    } state;
+    state.current.in_team = state.current.has_team_id = true;
+    state.current.team_id[0] = 42;
+    state.current.team_id[7] = 1;
+    ui::chat::ConversationRow team_row{};
+    team_row.id = ui::presentation_sources::teamConversationId(state.current.team_id);
+    ui::copyText(team_row.title, "Trail");
+    const auto old_team = team_row.id;
+    chat::ConversationMeta direct{};
+    direct.id.protocol = chat::MeshProtocol::Reticulum;
+    uint8_t hash[chat::kReticulumPeerHashSize]{};
+    hash[15] = 3;
+    direct.id.reticulum_identity = chat::makeReticulumDestinationIdentity(hash);
+    direct.name = "Full address";
+    Screen list(lv_screen_active());
+    list.setActionCallback([](Screen::ActionIntent intent, const Screen::ListId& selected, void* data)
+                           {
+                               auto& result = *static_cast<Selection*>(data);
+                               assert(intent == Screen::ActionIntent::SelectConversation);
+                               result.clicked = selected;
+                               result.accepted = ui::presentation_sources::isCurrentTeam(selected, result.current); },
+                           &state);
+    list.setConversations({direct}, {team_row});
+    click(list.getObj(), "Direct");
+    assert(list.getItemCount() == 2);
+    assert(list.getSelectedConversation().kind == ui::chat::ConversationKind::DirectPeer);
+    lv_obj_send_event(list.getItemButton(0), LV_EVENT_CLICKED, nullptr);
+    pump();
+    assert(state.clicked.kind == ui::chat::ConversationKind::DirectPeer);
+    assert(state.clicked.has_reticulum_destination_hash && state.clicked.reticulum_destination_hash[15] == 3);
+    click(list.getObj(), "Back");
+    click(list.getObj(), "Broadcast");
+    assert(list.getItemCount() == 2);
+    assert(list.getSelectedConversation() == old_team);
+    lv_obj_send_event(list.getItemButton(0), LV_EVENT_CLICKED, nullptr);
+    state.current.team_id[7] = 2;
+    team_row.id = ui::presentation_sources::teamConversationId(state.current.team_id);
+    list.setConversations({direct}, {team_row});
+    pump();
+    assert(state.clicked == old_team && !state.accepted);
+    lv_obj_send_event(list.getItemButton(0), LV_EVENT_CLICKED, nullptr);
+    pump();
+    assert(state.clicked == team_row.id && state.accepted);
+}
+
 int main()
 {
     using namespace chat::ui;
@@ -186,6 +240,7 @@ int main()
     lv_indev_set_read_cb(pointer, [](lv_indev_t*, lv_indev_data_t* out)
                          { *out = sample; });
     check_chat_layouts(pointer);
+    check_watch_selection();
     lv_indev_delete(pointer);
     int calls = 0;
     for (int pass = 0; pass < 100; ++pass)
@@ -197,7 +252,7 @@ int main()
         conversation.setBackCallback([](void* p)
                                      { ++*static_cast<int*>(p); },
                                      &calls);
-        list.setActionCallback([](ChatMessageListScreen::ActionIntent, const chat::ConversationId&, void* p)
+        list.setActionCallback([](ChatMessageListScreen::ActionIntent, const ChatMessageListScreen::ListId&, void* p)
                                { ++*static_cast<int*>(p); },
                                &calls);
         editor.setActionCallback([](ChatComposeScreen::ActionIntent, void* p)

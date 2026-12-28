@@ -94,68 +94,70 @@ int main()
     sender.callsign.size = 6;
     sender.ssid = 15;
     aprs::MessageView message;
-    message.local_id = 1;
+    message.local_id = 0;
     message.sender = {communication::Protocol::Aprs, sender};
     message.conversation.peer = message.sender;
     message.state = aprs::MessageState::Incoming;
     message.unread = true;
     AprsNotification notice;
-    queue.observe(&message, 1, config, nullptr, 0);
-    assert(!queue.poll(notice)); // Historical unread is not a new arrival.
+    queue.observe(message, config, nullptr, 0);
+    assert(!queue.poll(notice)); // No persistent identity yet.
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(queue.poll(notice) && notice.popup && !notice.sound && !notice.wake_screen);
-    assert(notice.message.local_id == 2);
-    queue.observe(&message, 1, config, nullptr, 0);
-    assert(!queue.poll(notice)); // Repeated publications do not repeat alerts.
+    assert(notice.message.local_id == 1);
+    message.outgoing = true;
+    queue.observe(message, config, nullptr, 0);
+    assert(!queue.poll(notice));
+    message.outgoing = false;
     config.notifications.private_messages = false;
     config.notifications.sound_mask = 1;
     config.notifications.wake_screen = true;
     config.notifications.alert_seconds = 12;
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(queue.poll(notice) && !notice.popup && notice.sound && notice.wake_screen && notice.alert_seconds == 12);
     communication::ContactView contact;
     contact.address = message.sender;
     contact.ignored = true;
     ++message.local_id;
-    queue.observe(&message, 1, config, &contact, 1);
+    queue.observe(message, config, &contact, 1);
     assert(!queue.poll(notice));
     std::get<communication::AprsStationId>(contact.address.value).ssid = 1;
     ++message.local_id;
-    queue.observe(&message, 1, config, &contact, 1);
+    queue.observe(message, config, &contact, 1);
     assert(queue.poll(notice)); // Ignore is specific to the exact callsign/SSID.
     communication::AprsGroupAddress group;
     group.addressee.bytes = {'T', 'E', 'A', 'M'};
     group.addressee.size = 4;
     message.conversation.peer = {communication::Protocol::Aprs, group};
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(!queue.poll(notice));
     config.notifications.groups = true;
     config.notifications.sound_mask = 2;
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(queue.poll(notice) && notice.popup && notice.sound);
     group.addressee.bytes = {'B', 'L', 'N', '1'};
     message.conversation.peer.value = group;
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(!queue.poll(notice));
     config.notifications.bulletins = true;
     config.notifications.sound_mask = 4;
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(queue.poll(notice) && notice.popup && notice.sound);
     config.enabled = false;
     ++message.local_id;
-    queue.observe(&message, 1, config, nullptr, 0);
+    queue.observe(message, config, nullptr, 0);
     assert(!queue.poll(notice));
     config.enabled = true;
     for (unsigned i = 0; i < 40; ++i)
     {
         ++message.local_id;
-        queue.observe(&message, 1, config, nullptr, 0);
+        queue.observe(message, config, nullptr, 0);
     }
     assert(queue.dropped() == 8);
     unsigned count = 0;

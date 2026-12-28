@@ -23,19 +23,12 @@ struct Adapter
     }
     void updateNodeInfo(chat::NodeId, const char* short_value, const char* name,
                         float, float, uint32_t, uint8_t) { setUserInfo(name, short_value); }
-    template <class Update>
-    void applyNodeUpdate(chat::NodeId, const Update& update)
+    bool setNodeIgnored(chat::NodeId id, bool ignored)
     {
-        assert(update.has_is_ignored && update.is_ignored);
+        assert(id && ignored);
+        return true;
     }
 };
-namespace chat::contacts
-{
-struct NodeUpdate
-{
-    bool has_is_ignored = false, is_ignored = false;
-};
-} // namespace chat::contacts
 namespace sys
 {
 inline uint32_t epoch_seconds_now() { return 1794500000; }

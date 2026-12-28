@@ -46,11 +46,14 @@ class LinuxAprsRuntime final : public aprs::IAprsService
     radio_link::Error messages(const communication::ConversationKey&, aprs::PageRequest, aprs::MessageView*, std::size_t, aprs::PageResult&) const override;
     radio_link::Error conversations(aprs::PageRequest, aprs::ConversationView*, std::size_t, aprs::PageResult&) const override;
     radio_link::Error contacts(aprs::PageRequest, communication::ContactView*, std::size_t, aprs::PageResult&) const override;
+    radio_link::Error findContact(const communication::AprsStationId&, communication::ContactView&) const override;
     radio_link::Error stations(aprs::PageRequest, communication::PositionView*, std::size_t, aprs::PageResult&) const override;
     radio_link::Error settings(aprs::Settings&, std::uint64_t&) const override;
     radio_link::SubmitResult requestMessage(const aprs::MessageRequest&) override;
     radio_link::SubmitResult requestContactUpdate(radio_link::RequestId, const communication::ContactView&) override;
-    radio_link::SubmitResult requestMarkRead(radio_link::RequestId, const communication::ConversationKey&) override;
+    radio_link::SubmitResult requestMarkRead(radio_link::RequestId, const communication::ConversationKey&, aprs::LocalMessageId through = UINT64_MAX) override;
+    bool takeMessageResult(radio_link::RequestId, aprs::MessageStateChanged&) override;
+    bool takeReadResult(radio_link::RequestId, radio_link::Error&) override;
     radio_link::SubmitResult cancelMessage(radio_link::RequestId, aprs::LocalMessageId) override;
     radio_link::SubmitResult requestBeacon(radio_link::RequestId) override;
     radio_link::Error validateSettings(const aprs::Settings&, aprs::SettingsIssue&) const override;

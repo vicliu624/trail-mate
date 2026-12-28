@@ -1168,7 +1168,8 @@ bool MeshtasticPhoneCore::handleToRadioPacket(meshtastic_MeshPacket& packet)
     {
         std::string text(reinterpret_cast<const char*>(packet.decoded.payload.bytes), packet.decoded.payload.size);
         chat::MessageId msg_id = 0;
-        app_.sendPhoneText(channel, text, packet.id, packet.to, msg_id);
+        if (packet.channel < chat::kPrimarySecondaryChannelMaxCount)
+            app_.sendPhoneText({chat::MeshProtocol::Meshtastic, channel, packet.to}, text, packet.id, msg_id);
         enqueueQueueStatus(packet.id, msg_id != 0);
         return msg_id != 0;
     }

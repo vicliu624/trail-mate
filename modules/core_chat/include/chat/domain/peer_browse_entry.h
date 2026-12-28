@@ -1,6 +1,6 @@
 #pragma once
 
-#include "chat/domain/mesh_peer_directory.h"
+#include "chat/domain/peer_identity.h"
 #include <array>
 
 namespace chat::contacts
@@ -58,14 +58,35 @@ struct PeerBrowseEntry
         return result;
     }
 
+    PeerKey key() const
+    {
+        return meshPeerKey(protocol, kind, node_id, identity_bytes.data(), identity_size);
+    }
+
     bool samePeer(const PeerBrowseEntry& other) const
     {
-        if (protocol != other.protocol || kind != other.kind) return false;
-        if (kind == MeshPeerIdentityKind::NodeId) return node_id == other.node_id;
-        return identity_size == other.identity_size &&
-               std::memcmp(identity_bytes.data(), other.identity_bytes.data(), identity_size) == 0;
+        return key() == other.key();
     }
 };
+
+inline PeerBrowseEntry browseEntry(const PeerDirectoryItem& row)
+{
+    const auto key = peerKey(row);
+    if (!key.isValid()) return {};
+    PeerBrowseEntry entry;
+    entry.protocol = infra::canonicalMeshProtocol(static_cast<MeshProtocol>(row.protocol));
+    entry.node_id = row.node_id;
+    entry.last_seen = row.last_seen;
+    if (key.size == sizeof(NodeId)) entry.kind = MeshPeerIdentityKind::NodeId;
+    else
+    {
+        entry.kind = row.reticulum_identity.valid ? MeshPeerIdentityKind::ReticulumDestination
+                                                  : MeshPeerIdentityKind::PublicKey;
+        entry.identity_bytes = key.bytes;
+        entry.identity_size = key.size;
+    }
+    return entry;
+}
 
 static_assert(sizeof(PeerBrowseEntry) <= 52, "Peer navigation must stay compact");
 

@@ -11,14 +11,22 @@
 #include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/runtime/ui_feedback.h"
+#include "ui/screens/chat/chat_page_runtime.h"
+#include "ui/support/deferred_ui_call.h"
+#include "ui/ui_theme.h"
 #include "ui/widgets/top_bar.h"
-#include "ui_aprs_runtime/message_page.h"
+#include "ui_aprs_runtime/chat_adapter.h"
+#include "ui_aprs_runtime/contact_adapter.h"
+#include "ui_aprs_runtime/position_query.h"
 #include "ui_aprs_runtime/received_summary.h"
+#include "ui_aprs_runtime/station_view.h"
 #include "weave/symbol_art.hpp"
 #include "weave/symbols.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,13 +44,12 @@ namespace styles
 {
 using ::ui::components::widget_styles::apply_btn_basic;
 using ::ui::theme::widgets::kAccent;
-using ::ui::theme::widgets::kBorder;
 using ::ui::theme::widgets::kMainPanelBg;
 using ::ui::theme::widgets::kTextPrimary;
-constexpr auto kSidePanelBg = ::ui::theme::widgets::kSurfaceBg;
 } // namespace styles
 using ::aprs::runtime::SettingField;
 std::uint64_t request_sequence = 100000;
+void openSelectedChat();
 struct Route
 {
     std::string page;
@@ -57,6 +64,11 @@ struct State
     lv_obj_t* input = nullptr;
     lv_obj_t* editor = nullptr;
     lv_obj_t* editor_error = nullptr;
+    lv_obj_t* unit = nullptr;
+    station::Setup setup;
+    lv_obj_t *next_beacon = nullptr, *link_state = nullptr, *last_beacon = nullptr;
+    lv_obj_t *beacon_age = nullptr, *rx_count = nullptr, *tx_count = nullptr;
+    uint32_t station_updated = 0;
     lv_obj_t* received_age = nullptr;
     std::uint32_t rendered_age_second = UINT32_MAX;
     int rendered_age_locale = -1;
@@ -75,12 +87,11 @@ struct State
     radio_link::RadioLinkSettings radio;
     std::uint64_t revision = 0, radio_revision = 0, pending = 0;
     std::uint64_t& request = request_sequence;
-    radio_link::RequestId message_request = 0;
+    radio_link::RequestId beacon_request = 0;
     bool previous_overlay = false;
     std::string page = "aprs", notice;
     std::vector<Route> history;
     int route_focus = -1;
-    std::vector<const SettingField*> rows;
     std::vector<lv_obj_t*> controls;
     const SettingField* editing = nullptr;
     const SettingField* focus_field = nullptr;
@@ -101,19 +112,60 @@ struct State
     const SettingField* symbol_field = nullptr;
     communication::AprsStationId selected;
     communication::ContactView selected_contact;
-    communication::ConversationKey conversation;
-    bool has_conversation = false;
-    std::uint32_t message_page_end = MessagePage::latest;
-    MessagePage message_page;
-    bool message_redraw = false;
+    ContactEdit edit;
+    ::ui::chat::ConversationId selected_thread;
+    ::ui::support::DeferredUiCall<openSelectedChat> enter_chat;
     bool has_selected_position = false;
     communication::PositionView selected_position;
 };
 std::unique_ptr<State> state;
+bool canOpenStationChat()
+{
+    if (state->edit.pending()) return false;
+    if (state->selected_thread.isValid()) return true; // Return to the original read-only history.
+    auto* service = api::service();
+    const communication::Address owner{communication::Protocol::Aprs, state->selected};
+    const bool pinned = state->selected_contact.address.protocol == communication::Protocol::Aprs;
+    return service && (!pinned || stationKey(state->selected_contact.address) == stationKey(owner)) &&
+           canMessageStation(*service, owner, pinned);
+}
+
+void openSelectedChat()
+{
+    if (!state || (state->page != "contact-actions" && state->page != "node-info")) return;
+    if (!canOpenStationChat())
+    {
+        ::ui::feedback::show_notice(::ui::i18n::tr("Chat unavailable"));
+        return;
+    }
+    // Info opened from a historical thread retains both original SSIDs.
+    // Contacts and map nodes use the current local identity.
+    const auto id = state->selected_thread.isValid()
+                        ? state->selected_thread
+                        : chatId({{communication::Protocol::Aprs, state->settings.local_station},
+                                  {communication::Protocol::Aprs, state->selected}});
+    if (!id.isValid())
+    {
+        ::ui::feedback::show_notice(::ui::i18n::tr("Check callsign and SSID"));
+        return;
+    }
+    ::ui::chat::ConversationRequest request{id};
+    if (!state->selected_thread.isValid() && state->selected_contact.address.protocol == communication::Protocol::Aprs)
+        request.peer = stationKey(state->selected_contact.address);
+    close();
+    if (!::chat::ui::runtime::openChat(request))
+        ::ui::feedback::show_notice(::ui::i18n::tr("Chat unavailable"));
+}
+void requestSelectedChat(lv_event_t*)
+{
+    if (state && !state->enter_chat.request())
+        ::ui::feedback::show_notice(::ui::i18n::tr("Not enough memory"));
+}
 void draw();
 void back();
 void activate(const SettingField*);
 void go(std::string page);
+void pageMenu();
 void later(void (*callback)(void*), void* value = nullptr) { lv_async_call(callback, value); }
 void redraw(void*)
 {
@@ -136,10 +188,19 @@ void key(lv_event_t* e)
 {
     if (!state || lv_event_get_code(e) != LV_EVENT_KEY) return;
     const auto code = lv_event_get_key(e);
-    if (state->input && lv_obj_check_type(state->input, &lv_dropdown_class) && lv_dropdown_is_open(state->input)) return;
+    auto* target = lv_event_get_target_obj(e);
+    if (lv_obj_check_type(target, &lv_dropdown_class) && lv_dropdown_is_open(target))
+    {
+        if (code == LV_KEY_BACKSPACE)
+        {
+            lv_dropdown_close(target);
+            lv_event_stop_processing(e);
+        }
+        return;
+    }
     if (code == LV_KEY_ESC || code == LV_KEY_BACKSPACE)
     {
-        if (state->input && lv_event_get_target(e) == state->input && code == LV_KEY_BACKSPACE) return;
+        if (target == state->input && code == LV_KEY_BACKSPACE && lv_obj_check_type(target, &lv_textarea_class)) return;
         lv_event_stop_processing(e);
         later([](void*)
               {if(state)back(); });
@@ -151,11 +212,11 @@ void key(lv_event_t* e)
         else lv_group_focus_next(state->group);
         if (auto* focused = lv_group_get_focused(state->group)) lv_obj_scroll_to_view(focused, LV_ANIM_OFF);
     }
-    else if ((code == 'm' || code == 'M') && (!state->input || lv_event_get_target_obj(e) != state->input))
+    else if ((code == 'm' || code == 'M') && !state->editor && (!state->input || lv_event_get_target_obj(e) != state->input))
     {
         lv_event_stop_processing(e);
         later([](void*)
-              {if(state){if(state->page=="symbols-browser"||state->page=="conversation")state->symbol_menu.toggle();else go("aprs");} });
+              { if (state) pageMenu(); });
     }
 }
 void focusable(lv_obj_t* object)
@@ -250,6 +311,7 @@ void image(lv_obj_t* parent, const weave::protocol::AprsSymbol& symbol)
 }
 void refresh()
 {
+    if (state->setup.active) return;
     if (auto* service = api::service()) service->settings(state->settings, state->revision);
     if (auto* radio = api::radio()) radio->settings(state->radio, state->radio_revision);
 }
@@ -292,7 +354,6 @@ void submitRadio()
 void go(std::string page)
 {
     if (page == state->page) return;
-    if (page == "conversation") state->message_page_end = MessagePage::latest;
     int focused = 0;
     for (std::size_t i = 0; i < state->controls.size(); ++i)
         if (lv_group_get_focused(state->group) == state->controls[i]) focused = static_cast<int>(i);
@@ -315,6 +376,7 @@ void go(std::string page)
 }
 void back()
 {
+    if (state->setup.active && state->pending) return;
     if (state->editor)
     {
         state->editing = nullptr;
@@ -324,12 +386,25 @@ void back()
         draw();
         return;
     }
+    if (state->page == "fixed")
+    {
+        if (state->setup.step != station::Setup::Step::Identity)
+        {
+            state->setup.step = static_cast<station::Setup::Step>(static_cast<int>(state->setup.step) - 1);
+            state->notice.clear();
+            state->focus_field = nullptr;
+            draw();
+            return;
+        }
+        state->setup = {};
+    }
     if (state->history.empty())
     {
         close();
         return;
     }
     const auto last = state->history.back();
+    state->notice.clear();
     state->history.pop_back();
     state->page = last.page;
     state->focus_field = nullptr;
@@ -358,21 +433,81 @@ void editorSave(lv_event_t*)
         lv_obj_remove_flag(state->editor_error, LV_OBJ_FLAG_HIDDEN);
         lv_obj_scroll_to_view(state->editor_error, LV_ANIM_OFF);
     };
+    const std::string_view key(field->key);
+    if (state->unit)
+    {
+        const bool age = key == "position.maximum_fix_age_ms";
+        std::uint32_t milliseconds = 0;
+        if (!parseDuration(value, static_cast<DurationUnit>(lv_dropdown_get_selected(state->unit)), milliseconds,
+                           age ? 1u : 30000u, age ? 0x7fffffffu : 3600000u))
+        {
+            state->notice = age ? "Invalid value" : "Interval: 30 s to 1 h";
+            show_error();
+            return;
+        }
+        value = std::to_string(milliseconds);
+    }
     if (!field->write || !field->write(candidate, value))
     {
         state->notice = "Invalid value";
         show_error();
         return;
     }
-    submit(candidate);
-    if (state->pending)
+    if ((key == "position.manual.latitude" && std::abs(candidate.position.manual.latitude) > 90) ||
+        (key == "position.manual.longitude" && std::abs(candidate.position.manual.longitude) > 180))
+    {
+        state->notice = "Invalid value";
+        show_error();
+        return;
+    }
+    if (state->setup.active)
+    {
+        if (key == "position.manual.latitude") state->setup.latitude = true;
+        if (key == "position.manual.longitude") state->setup.longitude = true;
+        candidate.position.manual.configured = state->setup.latitude && state->setup.longitude;
+        state->settings = candidate;
+        state->notice.clear();
+    }
+    else submit(candidate);
+    if (state->pending || state->setup.active)
     {
         state->editor = nullptr;
         state->editing = nullptr;
         state->input = nullptr;
+        state->unit = nullptr;
         later(redraw);
     }
     else show_error();
+}
+lv_obj_t* optionPicker(lv_obj_t* parent, const std::string& options, uint32_t index)
+{
+    auto* picker = lv_dropdown_create(parent);
+    lv_dropdown_set_options(picker, options.c_str());
+    lv_dropdown_set_selected(picker, index);
+    ::ui::fonts::apply_localized_font(picker, options.c_str(), ::ui::page_profile::resolve_body_font());
+    lv_obj_set_style_pad_all(picker, 3, 0);
+    lv_obj_set_style_bg_color(picker, ::ui::theme::surface(), 0);
+    lv_obj_set_style_text_color(picker, ::ui::theme::text(), 0);
+    lv_obj_set_style_border_color(picker, ::ui::theme::border(), 0);
+    lv_obj_add_event_cb(
+        picker, [](lv_event_t* event)
+        {
+            auto* box = lv_event_get_target_obj(event);
+            auto* list = lv_dropdown_get_list(box);
+            if (!list) return;
+            ::ui::fonts::apply_localized_font(list, lv_dropdown_get_options(box), ::ui::page_profile::resolve_body_font());
+            lv_obj_set_style_text_font(list, lv_obj_get_style_text_font(box, LV_PART_MAIN), LV_PART_SELECTED);
+            lv_obj_set_style_bg_color(list, ::ui::theme::surface(), 0);
+            lv_obj_set_style_text_color(list, ::ui::theme::text(), 0);
+            lv_obj_set_style_border_color(list, ::ui::theme::border(), 0);
+            lv_obj_set_style_bg_color(list, ::ui::theme::accent(), LV_PART_SELECTED);
+            const auto selected = lv_style_selector_t(LV_PART_SELECTED) | lv_style_selector_t(LV_STATE_CHECKED);
+            lv_obj_set_style_bg_color(list, ::ui::theme::accent(), selected);
+            lv_obj_set_style_text_color(list, ::ui::theme::text(), selected);
+            lv_obj_set_style_text_color(list, ::ui::theme::text(), LV_PART_SELECTED); },
+        LV_EVENT_READY, nullptr);
+    focusable(picker);
+    return picker;
 }
 void edit(const SettingField* field)
 {
@@ -381,22 +516,33 @@ void edit(const SettingField* field)
     lv_group_remove_all_objs(state->group);
     state->controls.clear();
     state->editor = lv_obj_create(state->root);
-    lv_obj_set_size(state->editor, LV_PCT(96), LV_PCT(80));
-    lv_obj_center(state->editor);
+    // Don't leave partially visible footer actions behind a modal editor.
+    lv_obj_add_flag(state->footer, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(state->body, LV_OBJ_FLAG_HIDDEN);
+    const auto top = ::ui::page_profile::current().top_bar_height;
+    lv_obj_set_size(state->editor, LV_PCT(96), lv_obj_get_height(state->root) - top - 4);
+    lv_obj_align(state->editor, LV_ALIGN_TOP_MID, 0, top + 2);
     lv_obj_set_style_bg_color(state->editor, lv_color_hex(styles::kMainPanelBg), 0);
     lv_obj_set_style_pad_all(state->editor, 5, 0);
     lv_obj_set_flex_flow(state->editor, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(state->editor, 3, 0);
-    label(state->editor, field->label);
-    const auto value = field->read ? field->read(state->settings) : std::string();
+    const auto* duration = station::durationTitle(field->key);
+    const bool privacy = std::string_view(field->key) == "beacon.ambiguity";
+    label(state->editor, duration ? duration : field->label);
+    auto value = field->read ? field->read(state->settings) : std::string();
+    if (state->setup.active && ((!state->setup.latitude && std::string_view(field->key) == "position.manual.latitude") ||
+                                (!state->setup.longitude && std::string_view(field->key) == "position.manual.longitude"))) value.clear();
     if (std::string_view(field->kind) == "choice")
     {
-        state->input = lv_dropdown_create(state->editor);
-        lv_obj_set_size(state->input, LV_PCT(100), 24);
-        const auto options = localizedOptions(field->options);
-        lv_dropdown_set_options(state->input, options.c_str());
-        lv_dropdown_set_selected(state->input, static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
-        focusable(state->input);
+        const auto options = privacy ? station::privacyOptions() : localizedOptions(field->options);
+        state->input = optionPicker(state->editor, options, static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+        lv_obj_set_size(state->input, LV_PCT(100), 26);
+        if (privacy)
+        {
+            auto* hint = label(state->editor, "Area height, not a privacy guarantee.", true);
+            lv_obj_set_width(hint, LV_PCT(100));
+            lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        }
     }
     else if (std::string_view(field->kind).substr(0, 4) == "mask")
     {
@@ -427,11 +573,32 @@ void edit(const SettingField* field)
     }
     else
     {
-        state->input = lv_textarea_create(state->editor);
-        lv_obj_set_size(state->input, LV_PCT(100), 26);
+        auto* parent = state->editor;
+        if (duration)
+        {
+            parent = lv_obj_create(state->editor);
+            lv_obj_remove_style_all(parent);
+            lv_obj_set_size(parent, LV_PCT(100), 28);
+            lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
+            lv_obj_set_style_pad_column(parent, 4, 0);
+            lv_obj_remove_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+        }
+        state->input = lv_textarea_create(parent);
+        lv_obj_set_size(state->input, duration ? LV_PCT(49) : LV_PCT(100), 26);
         lv_textarea_set_one_line(state->input, true);
-        lv_textarea_set_text(state->input, value.c_str());
+        lv_obj_set_style_pad_ver(state->input, 3, 0);
         focusable(state->input);
+        if (duration)
+        {
+            const auto parts = durationEdit(static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)));
+            lv_textarea_set_max_length(state->input, 11);
+            lv_textarea_set_accepted_chars(state->input, "0123456789.");
+            lv_textarea_set_text(state->input, parts.value.c_str());
+            state->unit = optionPicker(parent, localizedOptions("Seconds\nMinutes\nHours"), static_cast<uint32_t>(parts.unit));
+            lv_obj_set_size(state->unit, 0, 26);
+            lv_obj_set_flex_grow(state->unit, 1);
+        }
+        else lv_textarea_set_text(state->input, value.c_str());
     }
     state->editor_error = label(state->editor, "", true);
     lv_obj_set_width(state->editor_error, LV_PCT(100));
@@ -546,7 +713,7 @@ void activate(const SettingField* field)
         else if (key == "radio.reconnect_selected_peer")
         {
             state->radio.reconnect_selected_peer = !state->radio.reconnect_selected_peer;
-            submitRadio();
+            if (!state->setup.active) submitRadio();
         }
         else if (key == "radio.peer")
         {
@@ -578,7 +745,8 @@ void activate(const SettingField* field)
     {
         auto candidate = state->settings;
         field->write(candidate, field->read(candidate) == "ON" ? "OFF" : "ON");
-        submit(candidate);
+        if (state->setup.active) state->settings = candidate;
+        else submit(candidate);
         later(redraw);
         return;
     }
@@ -636,21 +804,406 @@ void pageMenuChanged(void*, bool open)
         lv_group_focus_obj(state->symbol_menu.button());
     }
 }
+void drawField(const SettingField& field, lv_obj_t*& restore_focus)
+{
+
+    const std::string_view key(field.key);
+    const std::string_view kind(field.kind);
+    bool formatted_value = key == "radio.connect" || key == "radio.clock_policy" ||
+                           (key == "radio.peer" && !state->radio.peer.selected);
+    auto value = field.target[0] ? std::string("> ") : key.substr(0, 6) == "radio." ? radioValue(key)
+                                                   : field.read                     ? field.read(state->settings)
+                                                                                    : std::string();
+    const char* duration = station::durationTitle(key);
+    if (duration)
+    {
+        value = formatDuration(static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10)), ::ui::i18n::format);
+        formatted_value = true;
+    }
+    else if (key == "beacon.ambiguity")
+    {
+        value = station::privacy(state->settings.beacon.ambiguity);
+        formatted_value = true;
+    }
+    else if (state->setup.active && ((key == "position.manual.latitude" && !state->setup.latitude) ||
+                                     (key == "position.manual.longitude" && !state->setup.longitude)))
+        value.clear();
+    else if (std::string_view(field.kind) == "choice" && !value.empty())
+    {
+        const auto selected = std::strtoul(value.c_str(), nullptr, 10);
+        std::string options(field.options);
+        std::size_t at = 0;
+        for (unsigned n = 0; n < selected && at != std::string::npos; ++n)
+        {
+            at = options.find('\n', at);
+            if (at != std::string::npos) ++at;
+        }
+        if (at != std::string::npos) value = options.substr(at, options.find('\n', at) - at);
+    }
+    if (std::string_view(field.kind).substr(0, 4) == "mask")
+    {
+        const std::string options(field.options);
+        const auto total = options.empty() ? 0u : 1u + static_cast<unsigned>(std::count(options.begin(), options.end(), '\n'));
+        const auto mask = std::strtoul(value.c_str(), nullptr, 10);
+        unsigned selected = 0;
+        for (unsigned bit = 0; bit < total && bit < 32; ++bit)
+            if (mask & (1ul << bit)) ++selected;
+        value = selected == 0 ? ::ui::i18n::tr("None") : selected == total ? ::ui::i18n::tr("All")
+                                                                           : ::ui::i18n::format("%u selected", selected);
+        formatted_value = true;
+    }
+    const auto* caption = duration ? duration : state->setup.active && kind == "symbol" ? "Edit symbol"
+                                                                                        : field.label;
+    auto* row = button(
+        state->body, caption, [](lv_event_t* e)
+        { activate(static_cast<const SettingField*>(lv_event_get_user_data(e))); },
+        const_cast<SettingField*>(&field));
+    if (state->focus_field == &field) restore_focus = row;
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 3, 0);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    auto* name = lv_obj_get_child(row, 0);
+    lv_obj_set_width(name, LV_PCT(53));
+    const bool ui_value = field.target[0] || kind == "choice" || kind == "toggle" || kind == "tx" || kind == "auto" ||
+                          (key.substr(0, 6) == "radio." && key != "radio.peer.adapter_id" && !(key == "radio.peer" && state->radio.peer.selected)) ||
+                          key == "internet.enabled" || key == "internet.gateway_rx" || key == "internet.gateway_tx";
+    auto* current = value.empty()     ? label(row, "Not configured", true)
+                    : formatted_value ? formattedLabel(row, value.c_str(), true)
+                    : ui_value        ? label(row, value.c_str(), true)
+                                      : contentLabel(row, value.c_str(), true);
+    if (key == "radio.connect") state->radio_status = current;
+    lv_obj_set_width(current, 0);
+    lv_obj_set_flex_grow(current, 1);
+    lv_obj_set_style_text_align(current, LV_TEXT_ALIGN_RIGHT, 0);
+    if (std::string_view(field.kind) == "symbol")
+    {
+        weave::protocol::AprsSymbol symbol;
+        const auto code = field.read(state->settings);
+        if (code.size() == 2) weave::protocol::decode_symbol(code[0], code[1], symbol);
+        lv_obj_set_height(row, 28);
+        lv_obj_set_style_pad_all(row, 1, 0);
+        lv_obj_set_width(name, LV_PCT(55));
+        lv_obj_set_flex_grow(current, 0);
+        lv_obj_set_width(current, LV_PCT(28));
+        if (state->setup.active)
+        {
+            lv_obj_set_width(name, LV_PCT(42));
+            lv_obj_set_width(current, LV_PCT(44));
+            ::ui::i18n::set_label_text(current, std::string(weave::protocol::symbol_name(symbol)).c_str());
+        }
+        image(row, symbol);
+        if (lv_obj_get_child_count(row) > 2) lv_obj_move_to_index(lv_obj_get_child(row, 2), 0);
+    }
+}
+using SetupStep = station::Setup::Step;
+
+void pageMenu()
+{
+    if (state->editor || state->pending) return;
+    if (state->symbol_menu.content()) state->symbol_menu.toggle();
+    else if (state->setup.active && state->page == "symbol-confirm") go("symbols-browser");
+    else if (!state->setup.active) go("aprs");
+}
+
+void setupStart(lv_event_t*)
+{
+    if (state->pending || state->setup.active) return;
+    refresh();
+    state->setup.start(state->settings, state->radio.reconnect_selected_peer);
+    go("fixed");
+}
+
+void setupCancel(lv_event_t*)
+{
+    if (state->pending || !state->setup.active) return;
+    state->setup = {};
+    later([](void*)
+          { if (state && state->page == "fixed") back(); });
+}
+
+bool setupValid()
+{
+    const auto& config = state->settings;
+    if (!config.local_station.callsign.size || config.local_station.ssid > 15)
+    {
+        state->notice = "Check callsign and SSID";
+        return false;
+    }
+    if (state->setup.step != SetupStep::Identity && !config.position.manual.configured)
+    {
+        state->notice = "Enter both coordinates.";
+        return false;
+    }
+    ::aprs::SettingsIssue issue;
+    auto* service = api::service();
+    if (!service || service->validateSettings(config, issue) != radio_link::Error::None)
+    {
+        const std::string_view field(issue.field.bytes.data(), issue.field.size);
+        if (field == "local_station") state->notice = "Check callsign and SSID";
+        else state->notice = "Invalid value";
+        return false;
+    }
+    return true;
+}
+
+void advanceSetup(lv_event_t*)
+{
+    if (state->pending || !state->setup.active) return;
+    state->notice.clear();
+    state->focus_field = nullptr;
+    if (setupValid())
+    {
+        auto& wizard = state->setup;
+        if (wizard.step != SetupStep::Review)
+            wizard.step = static_cast<SetupStep>(static_cast<unsigned>(wizard.step) + 1);
+        else if (wizard.original_reconnect != state->radio.reconnect_selected_peer)
+        {
+            // These stores have independent revisions. Never enable RF after
+            // a rejected radio change, and report a partial save explicitly.
+            if (!api::radio()) state->notice = "Radio unavailable";
+            else
+            {
+                submitRadio();
+                wizard.saving_radio = state->pending != 0;
+            }
+        }
+        else submit(state->settings);
+    }
+    later(redraw);
+}
+
+void stationMenu(lv_obj_t* anchor)
+{
+    auto* menu = lv_obj_create(state->root);
+    lv_obj_set_width(menu, LV_SIZE_CONTENT);
+    using ::ui::components::bottom_bar::add_button;
+    if (state->setup.active)
+    {
+        if (state->setup.step != SetupStep::Identity)
+            add_button(menu, "Previous", [](lv_event_t*)
+                       { later([](void*)
+                               { if (state) back(); }); });
+        add_button(menu, "Cancel", setupCancel);
+    }
+    else
+    {
+        if (state->page != "station")
+            add_button(menu, "Station status", [](lv_event_t*)
+                       { go("station"); });
+        add_button(menu, "Fixed station setup", setupStart);
+        if (state->page != "beacon")
+            add_button(menu, "Beacon", [](lv_event_t*)
+                       { go("beacon"); });
+        add_button(menu, "Radio connection", [](lv_event_t*)
+                   { go("radio"); });
+        if (state->page != "aprs")
+            add_button(menu, "APRS settings", [](lv_event_t*)
+                       { go("aprs"); });
+    }
+    state->symbol_menu.init(state->root, anchor, menu, pageMenuChanged, nullptr, {false, true});
+}
+
+lv_obj_t* stationRow(const char* name, const std::string& value, lv_event_cb_t action = nullptr)
+{
+    auto* row = action ? button(state->body, name, action) : lv_obj_create(state->body);
+    if (!action)
+    {
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_PCT(100), lv_font_get_line_height(::ui::page_profile::resolve_body_font()) + 6);
+        lv_obj_set_style_pad_hor(row, 4, 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(styles::kAccent), LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_FOCUSED);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        label(row, name, true);
+        focusable(row);
+    }
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 3, 0);
+    lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(42));
+    auto* text = formattedLabel(row, value.c_str(), true);
+    lv_obj_set_width(text, 0);
+    lv_obj_set_flex_grow(text, 1);
+    lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_RIGHT, 0);
+    return text;
+}
+
+void stationHint(const char* key)
+{
+    auto* hint = label(state->body, key, true);
+    lv_obj_set_width(hint, LV_PCT(100));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_pad_all(hint, 3, 0);
+    lv_obj_set_style_text_color(hint, ::ui::theme::text(), 0);
+}
+
+void updateStation()
+{
+    using namespace ::ui::i18n;
+    ::aprs::Snapshot current;
+    api::service()->snapshot(current);
+    state->station_updated = lv_tick_get();
+    auto update = [](lv_obj_t* target, const std::string& text)
+    {
+        if (target && text != lv_label_get_text(target)) ::ui::i18n::set_label_text_raw(target, text.c_str());
+    };
+    const auto& b = current.beacon;
+    if (b.state == ::aprs::BeaconState::Manual && state->settings.beacon.automatic_enabled)
+        update(state->next_beacon, tr("Manual"));
+    else update(state->next_beacon, station::next(b));
+    if (state->page != "station") return;
+    radio_link::Snapshot radio;
+    if (auto* control = api::radio()) control->snapshot(radio);
+    update(state->link_state, phaseName(radio.phase));
+    update(state->last_beacon, station::last(b));
+    update(state->beacon_age, b.has_last_tx ? receivedAge(b.last_tx_age_ms / 1000, true, tr, format) : "-");
+    update(state->rx_count, std::to_string(current.received_packets));
+    update(state->tx_count, std::to_string(b.accepted_count));
+}
+
+void drawStation()
+{
+    const auto& c = state->settings;
+    const auto name = stationName(c.local_station);
+    stationRow("Callsign", name.empty() ? ::ui::i18n::tr("Not configured") : name, [](lv_event_t*)
+               { go("identity"); });
+    state->link_state = stationRow("Radio", "", [](lv_event_t*)
+                                   { go("radio"); });
+    state->next_beacon = stationRow("Next beacon", "", [](lv_event_t*)
+                                    {
+        ::aprs::Snapshot snapshot;
+        api::service()->snapshot(snapshot);
+        switch (snapshot.beacon.state)
+        {
+        case ::aprs::BeaconState::Disabled:
+        case ::aprs::BeaconState::TxDisabled: go("identity"); break;
+        case ::aprs::BeaconState::RadioUnavailable: go("radio"); break;
+        case ::aprs::BeaconState::WaitingPosition: go("position"); break;
+        default: go("beacon"); break;
+        } });
+    state->last_beacon = stationRow("Last beacon", "");
+    state->beacon_age = stationRow("Time", "");
+    stationRow("Position source", station::source(c.position), [](lv_event_t*)
+               { go("position"); });
+    stationRow("Mode", ::ui::i18n::tr(c.beacon.mode == ::aprs::BeaconMode::Timed ? "Timed" : c.beacon.mode == ::aprs::BeaconMode::Smart ? "Smart"
+                                                                                                                                        : "Manual"),
+               [](lv_event_t*)
+               { go("beacon"); });
+    if (c.beacon.mode == ::aprs::BeaconMode::Timed)
+        stationRow("Timed interval", formatDuration(c.beacon.interval_ms, ::ui::i18n::format), [](lv_event_t*)
+                   { go("beacon"); });
+    stationRow("Position ambiguity", station::privacy(c.beacon.ambiguity), [](lv_event_t*)
+               { go("beacon"); });
+    stationRow("RF transmit", ::ui::i18n::tr(c.radio_tx_permitted ? "ON" : "OFF"), [](lv_event_t*)
+               { go("identity"); });
+    stationRow("Auto reconnect", state->radio.reconnect_selected_peer ? ::ui::i18n::tr("ON") : ::ui::i18n::tr("OFF"), [](lv_event_t*)
+               { go("radio"); });
+    state->rx_count = stationRow("Packets received", "");
+    state->tx_count = stationRow("Beacons accepted", "");
+    updateStation();
+}
+
+const SettingField* fieldByKey(std::string_view key)
+{
+    std::size_t count = 0;
+    const auto* fields = ::aprs::runtime::settingsFields(count);
+    for (std::size_t i = 0; i < count; ++i)
+        if (key == fields[i].key) return &fields[i];
+    return nullptr;
+}
+
+void drawSetup(std::string& title, lv_obj_t*& restore_focus)
+{
+    auto row = [&](std::string_view key)
+    {
+        if (auto* field = fieldByKey(key)) drawField(*field, restore_focus);
+    };
+    const auto& c = state->settings;
+    switch (state->setup.step)
+    {
+    case SetupStep::Identity:
+        title = "1/4 Identity";
+        row("enabled");
+        row("local_station.callsign");
+        row("local_station.ssid");
+        row("symbols[" + std::to_string(c.selected_symbol) + "]");
+        break;
+    case SetupStep::Location:
+        title = "2/4 Fixed position";
+        row("position.manual.latitude");
+        row("position.manual.longitude");
+        row("beacon.ambiguity");
+        stationHint("Anyone in range can receive this position.");
+        stationHint("Area height, not a privacy guarantee.");
+        break;
+    case SetupStep::Radio:
+        title = "3/4 Beacon & radio";
+        row("beacon.interval_ms");
+        row("beacon.automatic_enabled");
+        row("radio_tx_permitted");
+        row("radio.reconnect_selected_peer");
+        stationRow("Selected device", state->radio.peer.selected ? radioValue("radio.peer") : ::ui::i18n::tr("Not configured"));
+        if (!state->radio.enabled) stationHint("Enable the radio adapter first");
+        stationHint("Timed beacons use the manual position.");
+        break;
+    case SetupStep::Review:
+    {
+        title = "4/4 Review";
+        const auto flag = [](bool enabled)
+        { return enabled ? ::ui::i18n::tr("ON") : ::ui::i18n::tr("OFF"); };
+        const auto& location = c.position.manual;
+        char coordinates[48];
+        std::snprintf(coordinates, sizeof(coordinates), "%.6f, %.6f", location.latitude, location.longitude);
+        stationRow("Callsign", stationName(c.local_station));
+        stationRow("Manual position", coordinates);
+        stationRow("Position ambiguity", station::privacy(c.beacon.ambiguity));
+        stationHint("Anyone in range can receive this position.");
+        weave::protocol::AprsSymbol symbol;
+        const auto code = c.symbols[c.selected_symbol];
+        if (weave::protocol::decode_symbol(code[0], code[1], symbol))
+            stationRow("Active symbol", ::ui::i18n::tr(std::string(weave::protocol::symbol_name(symbol)).c_str()));
+        stationRow("APRS", flag(c.enabled));
+        stationRow("Timed interval", formatDuration(c.beacon.interval_ms, ::ui::i18n::format));
+        stationRow("Automatic beacon", flag(c.beacon.automatic_enabled));
+        stationRow("RF transmit", flag(c.radio_tx_permitted));
+        stationRow("Auto reconnect", flag(state->radio.reconnect_selected_peer));
+        stationRow("Selected device", state->radio.peer.selected ? radioValue("radio.peer") : ::ui::i18n::tr("Not configured"));
+        if (!c.enabled) stationHint("APRS off");
+        else if (!c.radio_tx_permitted) stationHint("RF transmit off");
+        else if (!c.beacon.automatic_enabled) stationHint("Automatic beacon off");
+        else if (!state->radio.enabled || !state->radio.peer.selected) stationHint("Waiting for radio");
+        button(state->body, "Apply settings", advanceSetup);
+        return;
+    }
+    }
+}
+
+void editContact(ContactEdit::Field field)
+{
+    if (!state || state->page != "contact-actions" || state->edit.pending()) return;
+    auto* service = api::service();
+    state->notice = service && state->edit.begin(*service, state->selected_contact, field, ++state->request)
+                        ? "Updating contact..."
+                        : "Contact save failed";
+    later(redraw);
+}
+
 void draw()
 {
     if (!state) return;
     refresh();
     state->symbol_menu.reset();
-    state->message_redraw = false;
     lv_group_remove_all_objs(state->group);
     state->controls.clear();
-    state->rows.clear();
     state->editor = nullptr;
     state->input = nullptr;
+    state->unit = nullptr;
     state->editor_error = nullptr;
     state->received_age = nullptr;
     state->rendered_age_second = UINT32_MAX;
     state->radio_status = state->radio_firmware = state->radio_counters = nullptr;
+    state->next_beacon = state->link_state = state->last_beacon = nullptr;
+    state->beacon_age = state->rx_count = state->tx_count = nullptr;
     state->rendered_radio_valid = false;
     state->descriptor_count = 0;
     lv_obj_clean(state->root);
@@ -690,8 +1243,13 @@ void draw()
                                                           { later([](void*)
                                                                   {if(state)back(); }); });
     focusable(done);
+    if (state->page == "fixed" && state->setup.step != SetupStep::Review)
+    {
+        auto* next = ::ui::components::bottom_bar::add_button(state->footer, state->setup.step == SetupStep::Radio ? "Review" : "Next", advanceSetup);
+        focusable(next);
+    }
     auto* categories = ::ui::components::bottom_bar::add_button(state->footer, "Menu", [](lv_event_t*)
-                                                                { if (state->page == "symbols-browser" || state->page == "conversation") state->symbol_menu.toggle(); else go("aprs"); });
+                                                                { pageMenu(); });
     focusable(categories);
     std::string title = "APRS";
     lv_obj_t* restore_focus = nullptr;
@@ -706,7 +1264,18 @@ void draw()
         lv_obj_set_y(state->body, profile.top_bar_height + 2 + notice_height);
         lv_obj_set_height(state->body, std::max(1, static_cast<int>(height - profile.top_bar_height - 28) - notice_height));
     }
-    if (state->page == "scan")
+    if (state->page == "station")
+    {
+        title = "Station status";
+        drawStation();
+        stationMenu(categories);
+    }
+    else if (state->page == "fixed")
+    {
+        drawSetup(title, restore_focus);
+        stationMenu(categories);
+    }
+    else if (state->page == "scan")
     {
         title = "Select radio";
         const int previous = state->scan_focus_index - static_cast<int>(state->controls.size());
@@ -765,189 +1334,56 @@ void draw()
     }
     else if (state->page == "contact-actions")
     {
-        communication::ContactView contact;
-        ::aprs::PageResult result;
-        for (std::uint32_t offset = 0;; ++offset)
-        {
-            if (api::service()->contacts({offset, 1}, &contact, 1, result) != radio_link::Error::None || !result.written) break;
-            if (const auto* peer = std::get_if<communication::AprsStationId>(&contact.address.value))
-                if (stationName(*peer) == stationName(state->selected))
-                {
-                    state->selected_contact = contact;
-                    break;
-                }
-            if (offset + 1 >= result.total) break;
-        }
+        stationMenu(categories);
         title = stationName(state->selected) + " / APRS";
-        button(state->body, "Message", [](lv_event_t*)
-               { go("conversation"); });
-        button(state->body, "Info", [](lv_event_t*)
-               { go("node-info"); });
-        button(state->body, state->selected_contact.favorite ? "Remove from Contacts" : "Add to Contacts", [](lv_event_t*)
-               {state->selected_contact.favorite=!state->selected_contact.favorite;api::service()->requestContactUpdate(++state->request,state->selected_contact);state->notice="Updating contact...";later(redraw); });
-        button(state->body, state->selected_contact.ignored ? "Unignore" : "Ignore", [](lv_event_t*)
-               {state->selected_contact.ignored=!state->selected_contact.ignored;api::service()->requestContactUpdate(++state->request,state->selected_contact);state->notice="Updating contact...";later(redraw); });
-    }
-    else if (state->page == "conversation")
-    {
-        title = stationName(state->selected) + " / APRS";
-        const communication::ConversationKey conversation = state->has_conversation ? state->conversation : communication::ConversationKey{{communication::Protocol::Aprs, state->settings.local_station}, {communication::Protocol::Aprs, state->selected}};
-        const bool direct = std::holds_alternative<communication::AprsStationId>(conversation.peer.value);
-        const communication::Address active{communication::Protocol::Aprs, state->settings.local_station};
-        const bool historical = direct && !::aprs::runtime::sameAddress(conversation.local, active);
-        if (const auto* local = std::get_if<communication::AprsStationId>(&conversation.local.value); historical && local)
-            title += " (" + stationName(*local) + ")";
-        if (const auto* group = std::get_if<communication::AprsGroupAddress>(&conversation.peer.value)) title = std::string(group->addressee.bytes.data(), group->addressee.size) + " / APRS";
-        api::service()->requestMarkRead(++state->request, conversation);
-        ::aprs::PageResult count;
-        api::service()->messages(conversation, {0, 0}, nullptr, 0, count);
-        ::aprs::MessageView message;
-        ::aprs::PageResult result;
-        const int row_height = lv_font_get_line_height(::ui::page_profile::resolve_body_font()) + lv_font_get_line_height(::ui::page_profile::resolve_caption_font()) + 10;
-        const auto capacity = static_cast<std::uint32_t>(std::max(1, (lv_obj_get_height(state->body) - (direct ? 28 : 0)) / row_height));
-        state->message_page = messagePage(count.total, state->message_page_end, capacity);
-        for (auto offset = state->message_page.first; offset < state->message_page.end; ++offset)
+        communication::ContactView current;
+        auto* service = api::service();
+        if (!service || !ContactAdapter{}.readContact(*service, state->selected_contact.address, current))
+            label(state->body, "Unavailable");
+        else
         {
-            if (api::service()->messages(conversation, {offset, 1}, &message, 1, result) != radio_link::Error::None || !result.written) break;
-            auto* bubble = lv_obj_create(state->body);
-            lv_obj_set_width(bubble, LV_PCT(96));
-            lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-            lv_obj_set_style_bg_color(bubble, lv_color_hex(message.outgoing ? styles::kSidePanelBg : styles::kMainPanelBg), 0);
-            lv_obj_set_style_border_color(bubble, lv_color_hex(styles::kBorder), 0);
-            lv_obj_set_style_pad_all(bubble, 4, 0);
-            lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
-            focusable(bubble);
-            auto* content = contentLabel(bubble, std::string(message.text.bytes.data(), message.text.size).c_str());
-            lv_obj_set_width(content, LV_PCT(100));
-            lv_label_set_long_mode(content, LV_LABEL_LONG_WRAP);
-            const char* status = "APRS / RF";
-            if (message.outgoing) switch (message.state)
-                {
-                case ::aprs::MessageState::Queued:
-                    status = "Queued";
-                    break;
-                case ::aprs::MessageState::Sending:
-                    status = "Sending";
-                    break;
-                case ::aprs::MessageState::SubmittedToRadio:
-                    status = "Radio accepted";
-                    break;
-                case ::aprs::MessageState::WaitingAprsAck:
-                    status = "Waiting APRS ACK";
-                    break;
-                case ::aprs::MessageState::AprsAcked:
-                    status = "APRS ACK received";
-                    break;
-                case ::aprs::MessageState::Canceled:
-                    status = "Canceled";
-                    break;
-                case ::aprs::MessageState::Paused:
-                    status = "Paused";
-                    break;
-                case ::aprs::MessageState::OutcomeUnknown:
-                    status = "Outcome unknown";
-                    break;
-                default:
-                    status = "Failed / rejected";
-                    break;
-                }
-            label(bubble, status, true);
-        }
-        if (!count.total) label(state->body, "No messages");
-        auto* menu = lv_obj_create(state->root);
-        lv_obj_set_width(menu, LV_SIZE_CONTENT);
-        auto* older = ::ui::components::bottom_bar::add_button(menu, "Older messages", [](lv_event_t*)
-                                                               { state->message_page_end = state->message_page.older(); later(redraw); });
-        if (!state->message_page.first) lv_obj_add_state(older, LV_STATE_DISABLED);
-        auto* newer = ::ui::components::bottom_bar::add_button(menu, "Newer messages", [](lv_event_t*)
-                                                               { state->message_page_end = state->message_page.newer(); later(redraw); });
-        if (state->message_page.end == count.total) lv_obj_add_state(newer, LV_STATE_DISABLED);
-        ::ui::components::bottom_bar::add_button(menu, "Latest messages", [](lv_event_t*)
-                                                 { state->message_page_end = MessagePage::latest; later(redraw); });
-        ::ui::components::bottom_bar::add_button(menu, "APRS settings", [](lv_event_t*)
-                                                 { go("aprs"); });
-        state->symbol_menu.init(state->root, categories, menu, pageMenuChanged, nullptr, {false, true});
-        if (direct)
-        {
-            auto* compose = button(state->body, "Compose message", [](lv_event_t*)
-                                   {
-                   lv_group_remove_all_objs(state->group);
-                   state->controls.clear();
-                   state->editor = lv_obj_create(state->root);
-                   lv_obj_set_size(state->editor, LV_PCT(96), LV_PCT(80));
-                   lv_obj_center(state->editor);
-                   lv_obj_set_flex_flow(state->editor, LV_FLEX_FLOW_COLUMN);
-                   lv_obj_set_style_pad_all(state->editor, 5, 0);
-                   label(state->editor, "APRS message / maximum 67 bytes");
-                   state->input = lv_textarea_create(state->editor);
-                   lv_obj_set_size(state->input, LV_PCT(100), 30);
-                   lv_textarea_set_one_line(state->input, true);
-                   lv_textarea_set_max_length(state->input, 67);
-                   focusable(state->input);
-                   button(state->editor, "Send", [](lv_event_t*)
-                          {
-                              ::aprs::MessageRequest request;
-                              request.request = ++state->request;
-                              request.recipient = state->selected;
-                              request.request_ack = state->settings.messages.request_ack;
-                              const auto* text = lv_textarea_get_text(state->input);
-                              const auto size = std::strlen(text);
-                              if (size > 67) return;
-                              request.text.size = static_cast<std::uint16_t>(size);
-                              std::copy_n(text, size, request.text.bytes.data());
-                              const auto result = api::service()->requestMessage(request);
-                              const bool rejected = result.admission == radio_link::Admission::Rejected;
-                              state->message_request = rejected ? 0 : request.request;
-                              state->notice = rejected ? "Message request rejected" : "";
-                              state->editor = nullptr;
-                              state->input = nullptr;
-                              later(redraw);
-                          });
-                   button(state->editor, "Cancel", [](lv_event_t*)
-                          { later([](void*) { if (state) back(); }); });
-                   lv_group_focus_obj(state->input); });
-            if (historical)
+            state->selected_contact = current;
+            const auto peer = resolvePeer(current);
+            const auto& actions = peer.capabilities;
+            if (actions.message && !state->edit.pending()) button(state->body, "Message", requestSelectedChat);
+            if (actions.details)
+                button(state->body, "Info", [](lv_event_t*)
+                       { go("node-info"); });
+            if (!state->edit.pending())
             {
-                const auto caption = std::string(::ui::i18n::tr("Compose message")) + " (" + stationName(state->settings.local_station) + ")";
-                ::ui::i18n::set_label_text_raw(lv_obj_get_child(compose, 0), caption.c_str());
+                if (actions.save || actions.remove)
+                    button(state->body, actions.remove ? "Remove from Contacts" : "Add to Contacts",
+                           [](lv_event_t*)
+                           { editContact(ContactEdit::Field::Favorite); });
+                if (actions.ignore)
+                    button(state->body, peer.relationship.ignored ? "Unignore" : "Ignore",
+                           [](lv_event_t*)
+                           { editContact(ContactEdit::Field::Ignored); });
             }
         }
     }
     else if (state->page == "node-info")
     {
+        stationMenu(categories);
         title = "Node info / APRS";
         auto* identity = contentLabel(state->body, stationName(state->selected).c_str());
         lv_obj_set_width(identity, LV_PCT(100));
         lv_obj_set_style_bg_color(identity, lv_color_hex(styles::kAccent), LV_STATE_FOCUSED);
         lv_obj_set_style_bg_opa(identity, LV_OPA_COVER, LV_STATE_FOCUSED);
         focusable(identity);
-        std::array<communication::PositionView, 1> positions{};
-        ::aprs::PageResult result;
-        if (state->has_selected_position)
+        auto reader = std::make_unique<PositionQuery>();
+        communication::PositionView observation;
+        const communication::Address owner{communication::Protocol::Aprs, state->selected};
+        const auto* entity = state->has_selected_position ? &state->selected_position : nullptr;
+        if (reader->resolve(*api::service(), owner, observation, entity) == position::Decision::Available)
         {
-            positions[0] = state->selected_position;
-            result.written = 1;
-        }
-        else api::service()->stations({0, 1}, positions.data(), positions.size(), result);
-        bool found = false;
-        for (std::uint32_t offset = 0; result.written; ++offset)
-        {
-            if (offset)
-            {
-                if (state->has_selected_position || offset >= result.total) break;
-                if (api::service()->stations({offset, 1}, positions.data(), positions.size(), result) != radio_link::Error::None || !result.written) break;
-            }
-            constexpr std::size_t i = 0;
-            const auto* station = std::get_if<communication::AprsStationId>(&positions[i].station.value);
-            if (!station || stationName(*station) != stationName(state->selected)) continue;
-            if (!state->has_selected_position && positions[i].entity_kind != communication::AprsEntityKind::Station) continue;
-            if (positions[i].entity_kind != communication::AprsEntityKind::Station) contentLabel(state->body, std::string(positions[i].entity_name.bytes.data(), positions[i].entity_name.size).c_str());
+            if (observation.entity_kind != communication::AprsEntityKind::Station) contentLabel(state->body, std::string(observation.entity_name.bytes.data(), observation.entity_name.size).c_str());
             weave::protocol::AprsSymbol symbol;
-            weave::protocol::decode_symbol(positions[i].symbol_table, positions[i].symbol_code, symbol);
+            weave::protocol::decode_symbol(observation.symbol_table, observation.symbol_code, symbol);
             image(state->body, symbol);
             label(state->body, std::string(weave::protocol::symbol_name(symbol)).c_str());
             char position[80];
-            std::snprintf(position, sizeof(position), "%.5f, %.5f", positions[i].latitude, positions[i].longitude);
+            std::snprintf(position, sizeof(position), "%.5f, %.5f", observation.latitude, observation.longitude);
             auto detail = [&](const char* text, bool content = false)
             {
                 auto* row = content ? contentLabel(state->body, text, true) : formattedLabel(state->body, text, true);
@@ -960,20 +1396,17 @@ void draw()
             };
             detail(position, true);
             const auto now = static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-            state->received_source = positions[i].source;
+            state->received_source = observation.source;
             state->received_age = detail(localizedReceivedSummary(state->received_source, now, state->settings.presentation.show_age).c_str());
             if (state->settings.presentation.show_path)
             {
-                const auto& path = positions[i].path;
+                const auto& path = observation.path;
                 const std::string text = path.size ? ::ui::i18n::format("Path: %s", std::string(path.bytes.data(), std::min<std::size_t>(path.size, path.bytes.size())).c_str()) : ::ui::i18n::tr("Path: direct");
                 detail(text.c_str());
             }
-            found = true;
-            break;
         }
-        if (!found) label(state->body, "Position unknown");
-        button(state->body, "Message", [](lv_event_t*)
-               { go("conversation"); });
+        else label(state->body, "Position unknown");
+        if (canOpenStationChat()) button(state->body, "Message", requestSelectedChat);
     }
     else if (state->page == "symbols-browser")
     {
@@ -1037,8 +1470,23 @@ void draw()
             if (state->overlay) lv_textarea_set_text(state->input, std::string(1, state->overlay).c_str());
             focusable(state->input);
         }
-        button(state->body, "Save & use", [](lv_event_t*)
-               {char table=state->symbol_table==weave::protocol::SymbolTable::Primary?'/':'\\';if(state->input&&lv_textarea_get_text(state->input)[0])table=lv_textarea_get_text(state->input)[0];auto candidate=state->settings;const char code[]={table,state->symbol_code};state->symbol_field->write(candidate,{code,2});const char* at=std::strchr(state->symbol_field->key,'[');if(at)candidate.selected_symbol=static_cast<std::uint8_t>(std::atoi(at+1));submit(candidate);later([](void*){if(state)back();}); });
+        button(state->body, state->setup.active ? "Save & continue" : "Save & use", [](lv_event_t*)
+               {
+                   char table = state->symbol_table == weave::protocol::SymbolTable::Primary ? '/' : '\\';
+                   if (state->input && lv_textarea_get_text(state->input)[0]) table = lv_textarea_get_text(state->input)[0];
+                   auto candidate = state->settings;
+                   const char code[] = {table, state->symbol_code};
+                   if (!state->symbol_field->write(candidate, {code, 2})) return;
+                   const char* at = std::strchr(state->symbol_field->key, '[');
+                   if (at) candidate.selected_symbol = static_cast<std::uint8_t>(std::atoi(at + 1));
+                   if (state->setup.active)
+                   {
+                       state->settings = candidate;
+                       go("fixed");
+                       return;
+                   }
+                   submit(candidate);
+                   later([](void*) { if (state) back(); }); });
     }
     else
     {
@@ -1048,87 +1496,54 @@ void draw()
             if (state->page == pages[i].id) title = pages[i].title;
         std::size_t count = 0;
         const auto* fields = ::aprs::runtime::settingsFields(count);
+        if (state->page == "aprs" || state->page == "beacon") stationMenu(categories);
+        if (state->page == "beacon")
+        {
+            state->next_beacon = stationRow("Next beacon", "", [](lv_event_t*)
+                                            { go("station"); });
+            updateStation();
+        }
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& field = fields[i];
             if (state->page != field.page) continue;
-            state->rows.push_back(&field);
-            const std::string_view key(field.key);
-            const std::string_view kind(field.kind);
-            bool formatted_value = key == "radio.connect" || key == "radio.clock_policy" ||
-                                   (key == "radio.peer" && !state->radio.peer.selected);
-            auto value = field.target[0] ? std::string("> ") : key.substr(0, 6) == "radio." ? radioValue(key)
-                                                           : field.read                     ? field.read(state->settings)
-                                                                                            : std::string();
-            if (std::string_view(field.kind) == "choice" && !value.empty())
+            drawField(field, restore_focus);
+            if (state->page == "aprs" && std::string_view(field.target) == "identity")
             {
-                const auto selected = std::strtoul(value.c_str(), nullptr, 10);
-                std::string options(field.options);
-                std::size_t at = 0;
-                for (unsigned n = 0; n < selected && at != std::string::npos; ++n)
-                {
-                    at = options.find('\n', at);
-                    if (at != std::string::npos) ++at;
-                }
-                if (at != std::string::npos) value = options.substr(at, options.find('\n', at) - at);
+                button(state->body, "Station status", [](lv_event_t*)
+                       { go("station"); });
+                button(state->body, "Fixed station setup", setupStart);
             }
-            if (std::string_view(field.kind).substr(0, 4) == "mask")
-            {
-                const std::string options(field.options);
-                const auto total = options.empty() ? 0u : 1u + static_cast<unsigned>(std::count(options.begin(), options.end(), '\n'));
-                const auto mask = std::strtoul(value.c_str(), nullptr, 10);
-                unsigned selected = 0;
-                for (unsigned bit = 0; bit < total && bit < 32; ++bit)
-                    if (mask & (1ul << bit)) ++selected;
-                value = selected == 0 ? ::ui::i18n::tr("None") : selected == total ? ::ui::i18n::tr("All")
-                                                                                   : ::ui::i18n::format("%u selected", selected);
-                formatted_value = true;
-            }
-            auto* row = button(
-                state->body, field.label, [](lv_event_t* e)
-                { activate(static_cast<const SettingField*>(lv_event_get_user_data(e))); },
-                const_cast<SettingField*>(&field));
-            if (state->focus_field == &field) restore_focus = row;
-            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-            lv_obj_set_style_pad_column(row, 3, 0);
-            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            auto* name = lv_obj_get_child(row, 0);
-            lv_obj_set_width(name, LV_PCT(53));
-            const bool ui_value = field.target[0] || kind == "choice" || kind == "toggle" || kind == "tx" || kind == "auto" ||
-                                  (key.substr(0, 6) == "radio." && key != "radio.peer.adapter_id" && !(key == "radio.peer" && state->radio.peer.selected)) ||
-                                  key == "internet.enabled" || key == "internet.gateway_rx" || key == "internet.gateway_tx";
-            auto* current = value.empty()     ? label(row, "Not configured", true)
-                            : formatted_value ? formattedLabel(row, value.c_str(), true)
-                            : ui_value        ? label(row, value.c_str(), true)
-                                              : contentLabel(row, value.c_str(), true);
-            if (key == "radio.connect") state->radio_status = current;
-            lv_obj_set_width(current, 0);
-            lv_obj_set_flex_grow(current, 1);
-            lv_obj_set_style_text_align(current, LV_TEXT_ALIGN_RIGHT, 0);
-            if (std::string_view(field.kind) == "symbol")
-            {
-                weave::protocol::AprsSymbol symbol;
-                const auto code = field.read(state->settings);
-                if (code.size() == 2) weave::protocol::decode_symbol(code[0], code[1], symbol);
-                lv_obj_set_height(row, 28);
-                lv_obj_set_style_pad_all(row, 1, 0);
-                lv_obj_set_width(name, LV_PCT(55));
-                lv_obj_set_flex_grow(current, 0);
-                lv_obj_set_width(current, LV_PCT(28));
-                image(row, symbol);
-                if (lv_obj_get_child_count(row) > 2) lv_obj_move_to_index(lv_obj_get_child(row, 2), 0);
-            }
+            if (std::string_view(field.key) == "beacon.ambiguity") stationHint("Anyone in range can receive this position.");
         }
-        if (state->page == "beacon") button(state->body, "Send beacon now", [](lv_event_t*)
-                                            {const auto result=api::service()->requestBeacon(++state->request);state->notice=result.admission==radio_link::Admission::Rejected?"Beacon unavailable: check APRS and RF TX":"Beacon queued; waiting for a fresh position";later(redraw); });
+        if (state->page == "beacon")
+            button(state->body, "Send beacon now", [](lv_event_t*)
+                   {
+                ::aprs::Snapshot snapshot;
+                api::service()->snapshot(snapshot);
+                if (!snapshot.enabled || !snapshot.tx_permitted) state->notice = "Beacon unavailable: check APRS and RF TX";
+                else if (!snapshot.radio_ready) state->notice = "Waiting for radio";
+                else
+                {
+                    const auto request = ++state->request;
+                    const auto result = api::service()->requestBeacon(request);
+                    const bool rejected = result.admission == radio_link::Admission::Rejected;
+                    state->beacon_request = rejected ? 0 : request;
+                    state->notice = rejected ? "Beacon failed" : "Beacon requested";
+                }
+                later(redraw); });
     }
-    const bool content_title = state->page == "contact-actions" || state->page == "conversation";
+    const bool content_title = state->page == "contact-actions";
     ::ui::widgets::top_bar_set_title(state->top, content_title ? title.c_str() : ::ui::i18n::tr(title.c_str()));
     if (state->route_focus >= 0 && state->route_focus < static_cast<int>(state->controls.size()))
         restore_focus = state->controls[state->route_focus];
     state->route_focus = -1;
     if (restore_focus) lv_group_focus_obj(restore_focus);
-    else if (state->controls.size() > 3) lv_group_focus_obj(state->controls[3]);
+    else
+    {
+        const unsigned first = state->page == "fixed" && state->setup.step != SetupStep::Review ? 4 : 3;
+        if (state->controls.size() > first) lv_group_focus_obj(state->controls[first]);
+    }
 }
 void timer(lv_timer_t*)
 {
@@ -1143,38 +1558,60 @@ void timer(lv_timer_t*)
     while (service->pollEvent(event))
     {
         if (const auto* commit = std::get_if<::aprs::SettingsCommitted>(&event.value))
-            if (commit->request == state->pending)
+            if (state->pending && commit->request == state->pending)
             {
                 state->pending = 0;
+                auto& wizard = state->setup;
+                if (wizard.active && wizard.saving_radio)
+                {
+                    wizard.saving_radio = false;
+                    if (commit->error == radio_link::Error::None)
+                    {
+                        state->radio_revision = commit->revision;
+                        wizard.original_reconnect = state->radio.reconnect_selected_peer;
+                        wizard.radio_saved = true;
+                        submit(state->settings);
+                        if (!state->pending) state->notice = "Radio saved; APRS not saved.";
+                    }
+                    else state->notice = "Radio settings rejected";
+                    later(redraw);
+                    continue;
+                }
+                if (wizard.active && commit->error == radio_link::Error::None)
+                {
+                    wizard = {};
+                    state->page = "station";
+                    if (!state->history.empty() && state->history.back().page == "station") state->history.pop_back();
+                    state->notice = "Radio and APRS settings saved";
+                    later(redraw);
+                    continue;
+                }
                 state->notice = commit->error == radio_link::Error::None ? "Saved" : "Save failed / settings unchanged";
+                if (wizard.active && wizard.radio_saved) state->notice = "Radio saved; APRS not saved.";
                 later(redraw);
             }
         const auto* message = std::get_if<::aprs::MessageStateChanged>(&event.value);
-        if (message && state->message_request && message->request == state->message_request)
+        if (message && state->beacon_request && message->request == state->beacon_request)
         {
-            state->message_request = 0;
-            if (message->local_id && state->page == "conversation")
+            state->beacon_request = 0;
+            if (state->page == "beacon" && message->error != radio_link::Error::None)
             {
-                // New replies belong to the active identity. A rejected or
-                // cancelled draft must leave the original history in view.
-                state->has_conversation = false;
-                state->message_page_end = MessagePage::latest;
+                state->notice = "Beacon failed";
+                later(redraw);
             }
-            else if (!message->local_id && message->error != radio_link::Error::None && state->page == "conversation")
-                state->notice = "Message request rejected";
         }
-        if (message || std::holds_alternative<::aprs::ReadModelChanged>(event.value))
-        {
-            if (state->page == "conversation") state->message_redraw = true;
-            else if (!state->editor && state->page == "contact-actions") later(redraw);
-        }
+        if (!state->editor && ((state->page == "contact-actions" && message) ||
+                               ((state->page == "contact-actions" || state->page == "node-info") &&
+                                std::holds_alternative<::aprs::ReadModelChanged>(event.value))))
+            later(redraw);
         if (const auto* contact = std::get_if<::aprs::ContactCommitted>(&event.value))
-            if (state->page == "contact-actions")
+            if (state->edit.finish(*contact) && state->page == "contact-actions")
             {
                 state->notice = contact->error == radio_link::Error::None ? "Saved" : "Contact save failed";
                 later(redraw);
             }
     }
+    if (state->next_beacon && !state->editor && lv_tick_elaps(state->station_updated) >= 1000) updateStation();
     if (state->page == "scan")
     {
         std::array<radio_link::PeerObservation, 32> peers{};
@@ -1200,11 +1637,6 @@ void timer(lv_timer_t*)
                 if (state->controls[i] == focused) state->scan_focus_index = static_cast<int>(i);
             later(redraw);
         }
-    }
-    if (state->message_redraw && state->page == "conversation" && !state->editor && !state->symbol_menu.is_open())
-    {
-        state->message_redraw = false;
-        later(redraw);
     }
     if (state->page == "node-info" && state->received_age && !state->editor)
     {
@@ -1262,8 +1694,6 @@ bool open(lv_obj_t* parent, const char* page)
     lv_obj_set_style_bg_opa(state->root, LV_OPA_COVER, 0);
     lv_obj_remove_flag(state->root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_update_layout(state->root);
-    // The caller installs the station or conversation before the first
-    // draw, which also marks the displayed conversation as read.
     state->timer = lv_timer_create(timer, 100, nullptr);
     return true;
 }
@@ -1290,48 +1720,30 @@ bool openPositionInfo(lv_obj_t* parent, const communication::PositionView& posit
     draw();
     return true;
 }
-bool openContactActions(lv_obj_t* parent, const communication::ContactView& contact,
-                        const communication::ConversationKey* conversation)
+bool openContactActions(lv_obj_t* parent, const communication::ContactView& contact)
 {
     const auto* station = std::get_if<communication::AprsStationId>(&contact.address.value);
-    if (conversation && !::aprs::runtime::sameAddress(contact.address, conversation->peer)) return false;
-    if (!station || !open(parent, "contact-actions")) return false;
+    if (!station || !stationKey(contact.address).isValid() || !open(parent, "contact-actions")) return false;
     state->selected = *station;
     state->selected_contact = contact;
-    if (conversation)
-    {
-        state->conversation = *conversation;
-        state->has_conversation = true;
-    }
     draw();
     return true;
 }
-bool openConversation(lv_obj_t* parent, const communication::AprsStationId& station)
+bool openNodeInfo(lv_obj_t* parent, const communication::AprsStationId& station,
+                  const communication::ConversationKey* conversation)
 {
-    if (!open(parent, "conversation")) return false;
-    state->selected = station;
-    draw();
-    return true;
-}
-bool openConversation(lv_obj_t* parent, const communication::ConversationKey& conversation)
-{
-    if (!open(parent, "conversation")) return false;
-    state->conversation = conversation;
-    state->has_conversation = true;
-    if (const auto* peer = std::get_if<communication::AprsStationId>(&conversation.peer.value)) state->selected = *peer;
-    draw();
-    return true;
-}
-bool openNodeInfo(lv_obj_t* parent, const communication::AprsStationId& station)
-{
+    const auto thread = conversation ? chatId(*conversation) : ::ui::chat::ConversationId{};
+    if (conversation && (!thread.isValid() || !::aprs::runtime::sameAddress({communication::Protocol::Aprs, station}, conversation->peer))) return false;
     if (!open(parent, "node-info")) return false;
     state->selected = station;
+    state->selected_thread = thread;
     draw();
     return true;
 }
 void close()
 {
     if (!state) return;
+    state->enter_chat.cancel();
     state->symbol_menu.reset();
     if (state->timer) lv_timer_delete(state->timer);
     lv_group_remove_all_objs(state->group);

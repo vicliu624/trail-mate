@@ -1,4 +1,5 @@
 #include "chat/linux_mesh_worker.h"
+#include "chat/domain/reticulum_network_policy.h"
 #include "chat/domain/reticulum_network_validation.h"
 #include "chat/infra/lxmf/lxmf_delivery_planner.h"
 #include "chat/infra/meshtastic/mt_protocol_helpers.h"
@@ -96,15 +97,19 @@ Failure sendFailure(chat::MeshOperationFailure failure)
 chat::reticulum::ReticulumNetworkConfig legacyNetwork(const chat::MeshConfig& config)
 {
     chat::reticulum::ReticulumNetworkConfig result;
+    // The no-override path must reflect both configured discovery media.
+    // An explicit interface table (including an empty one) bypasses this path.
+    if (chat::reticulum::integratedLoRaAllowed(config))
+        chat::reticulum::network_config_policy::append_default_interface(
+            &result, chat::reticulum::NetworkInterfaceType::IntegratedLoRa, "integrated-lora");
     if (!config.reticulum_wifi_gateway_enabled || config.reticulum_interface_policy == chat::ReticulumInterfacePolicy::LoRaOnly ||
         !config.reticulum_wifi_gateway_host[0]) return result;
-    auto& endpoint = result.interfaces[0];
+    auto& endpoint = result.interfaces[result.interface_count++];
     endpoint.type = chat::reticulum::NetworkInterfaceType::TcpClient;
     endpoint.enabled = true;
     std::snprintf(endpoint.id, sizeof(endpoint.id), "legacy-gateway");
     std::snprintf(endpoint.target_host, sizeof(endpoint.target_host), "%.*s", int(sizeof(config.reticulum_wifi_gateway_host) - 1), config.reticulum_wifi_gateway_host);
     endpoint.target_port = config.reticulum_wifi_gateway_port;
-    result.interface_count = 1;
     return result;
 }
 LinuxMeshMqttBridge::Config mqttConfig(const LinuxMeshWorker::MqttSettings& settings, chat::MeshProtocol protocol, const chat::MeshConfig& mesh)
@@ -189,6 +194,10 @@ struct LinuxMeshWorker::Impl
         chat::NodeId peer = 0;
         chat::MessageId message = 0;
         uint32_t port = 0, number = 0;
+        // Only keyed operations carry this value. Never re-resolve an old
+        // command into a new short-address owner after it was admitted.
+        std::array<uint8_t, 32> recipient_key{};
+        bool bound_recipient = false;
         uint32_t enqueued_ms = 0;
         bool ack = false, response = false;
         chat::MeshDiscoveryAction action = chat::MeshDiscoveryAction::ScanLocal;
@@ -380,6 +389,17 @@ struct LinuxMeshWorker::Impl
                                     view.ready && view.protocol == desired.protocol && !radio_dirty && !radio_inflight && !power->snapshot().changing;
         const bool control_ready = command.kind == Kind::ReticulumPath && pathControlReady();
         if ((!currentReady() && !metadata_ready && !control_ready) || commands.size() + outcomes.size() >= command_limit) return false;
+        if (command.peer && command.peer != UINT32_MAX &&
+            (command.kind == Kind::Verify || command.kind == Kind::VerificationNumber ||
+             (desired.protocol == chat::MeshProtocol::MeshCore && command.kind == Kind::Text)))
+        {
+            const auto found = std::find_if(view.public_keys.begin(), view.public_keys.end(),
+                                            [&](const auto& item)
+                                            { return item.node_id.value == command.peer; });
+            if (found == view.public_keys.end() || view.protocol != desired.protocol) return false;
+            std::copy_n(found->public_key, command.recipient_key.size(), command.recipient_key.begin());
+            command.bound_recipient = true;
+        }
         command.generation = generation;
         command.protocol = desired.protocol;
         commands.push_back(std::move(command));
@@ -440,6 +460,8 @@ struct LinuxMeshWorker::Impl
     void execute(LinuxRawLoraMeshAdapter& engine, const Command& command)
     {
         bool ok = false;
+        const bool valid = !command.bound_recipient ||
+                           engine.matchesRecipient(command.protocol, command.peer, command.recipient_key);
         switch (command.kind)
         {
         case Kind::ReticulumPath:
@@ -449,6 +471,11 @@ struct LinuxMeshWorker::Impl
             return; // The path owner executes this intent through its own control effect.
         case Kind::Text:
         {
+            if (!valid)
+            {
+                result({command.message, command.protocol, chat::MessageStatus::Failed, Failure::PeerKeyMissing});
+                return;
+            }
             const auto sent = engine.sendTextDetailed(command.channel, command.text, command.message, command.peer);
             if (!sent.ok) result({command.message, command.protocol, chat::MessageStatus::Failed, sendFailure(sent.failure)});
             else
@@ -468,10 +495,10 @@ struct LinuxMeshWorker::Impl
             ok = engine.triggerDiscoveryActionDetailed(command.action).ok;
             break;
         case Kind::Verify:
-            ok = engine.startKeyVerification(command.peer);
+            ok = valid && engine.startKeyVerification(command.peer);
             break;
         case Kind::VerificationNumber:
-            ok = engine.submitKeyVerificationNumber(command.peer, command.nonce, command.number);
+            ok = valid && engine.submitKeyVerificationNumber(command.peer, command.nonce, command.number);
             break;
         }
         if (!ok)
@@ -596,6 +623,7 @@ struct LinuxMeshWorker::Impl
             std::array<uint8_t, 16> propagation_address{};
             auto& peer_directory = ::platform::ui::reticulum_directory::mesh_peer_directory();
             (void)peer_directory.begin();
+            engine->bindPeerDirectory(peer_directory);
             LinuxReticulumPropagation propagation(peer_directory);
             chat::reticulum::LxmfPropagationClientConfig propagation_config;
             bool propagation_allowed = false;

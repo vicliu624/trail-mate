@@ -1,4 +1,5 @@
 #include "chat/infra/mesh_adapter_router_core.h"
+#include "chat/infra/mesh_protocol_utils.h"
 
 #include <cassert>
 #include <cstddef>
@@ -299,6 +300,22 @@ int main()
     assert(discovery.failure == chat::MeshOperationFailure::RadioOffline);
     assert(meshcore->discovery_count == 2);
     assert(meshcore->last_discovery == chat::MeshDiscoveryAction::SendIdBroadcast);
+
+    for (const auto raw : {0, 5, 255})
+    {
+        const auto unknown = static_cast<chat::MeshProtocol>(raw);
+        assert(!chat::infra::isValidMeshProtocol(chat::infra::meshProtocolFromRaw(raw)));
+        assert(!router.installBackend(unknown, std::make_unique<FakeMeshAdapter>(1)));
+        assert(!router.installServiceBackend(unknown, std::make_unique<FakeMeshAdapter>(2)));
+        assert(!router.backendForProtocol(unknown));
+        assert(!router.takeInactiveBackend(unknown));
+        assert(!router.setActiveProtocol(unknown));
+        assert(router.backendProtocol() == chat::MeshProtocol::MeshCore);
+        assert(router.backendForProtocol(chat::MeshProtocol::Meshtastic) == meshtastic);
+    }
+    assert(router.setActiveProtocol(chat::MeshProtocol::RNode));
+    assert(router.backendProtocol() == chat::MeshProtocol::Reticulum);
+    assert(router.backendForProtocol(chat::MeshProtocol::RNode) == reticulum);
 
     return 0;
 }

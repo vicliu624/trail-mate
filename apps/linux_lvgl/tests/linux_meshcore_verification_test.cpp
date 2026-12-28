@@ -226,15 +226,6 @@ void adapterTests(chat::MeshCorePayloadSendProfile profile)
     const auto before = radio.sent.size();
     assert(!adapter.submitKeyVerificationNumber(peer.nodeId(), session, expected + 1000000));
     assert(radio.sent.size() == before);
-    assert(adapter.submitKeyVerificationNumber(peer.nodeId(), session, expected));
-    auto final = take<sys::KeyVerificationFinalEvent>(sys::EventType::KeyVerificationFinal);
-    assert(!final->runtime_failure && final->is_sender && final->nonce == session);
-    wire::DirectIncoming finished;
-    assert(wire::decodeDirect(peer, local.publicKey(), radio.sent.back().bytes.data(), radio.sent.back().size, finished));
-    assert(finished.port == 12 && finished.size == 12 && finished.payload[3] == 3 && nonce(finished.payload.data()) == session);
-    chat::MeshIncomingData incoming;
-    assert(!adapter.pollIncomingData(&incoming));
-
     // Exercise the real presentation source and user acceptance port. Merely
     // completing the carrier never marks a new contact manually verified.
     Memory memory;
@@ -253,6 +244,17 @@ void adapterTests(chat::MeshCorePayloadSendProfile profile)
     ui_key_verification_runtime::KeyVerificationPresentationSource source(ui_session, &contacts, &adapter);
     ui_key_verification_runtime::KeyVerificationActionSink actions(ui_session, &adapter, &contacts);
     assert(!actions.accept(peer.nodeId()).ok);
+    source.onNumberRequest(request->node_id, request->nonce);
+    assert(ui_session.prompt == ui::key_verification::VerificationPromptKind::EnterNumber);
+    assert(actions.submitNumber(peer.nodeId(), expected).ok);
+    auto final = take<sys::KeyVerificationFinalEvent>(sys::EventType::KeyVerificationFinal);
+    assert(!final->runtime_failure && final->is_sender && final->nonce == session);
+    wire::DirectIncoming finished;
+    assert(wire::decodeDirect(peer, local.publicKey(), radio.sent.back().bytes.data(), radio.sent.back().size, finished));
+    assert(finished.port == 12 && finished.size == 12 && finished.payload[3] == 3 && nonce(finished.payload.data()) == session);
+    chat::MeshIncomingData incoming;
+    assert(!adapter.pollIncomingData(&incoming));
+
     source.onFinal(final->node_id, final->nonce, final->is_sender, final->verification_code);
     assert(!contacts.getPeerByNodeId(peer.nodeId())->key_manually_verified);
     assert(actions.accept(peer.nodeId()).ok && contacts.getPeerByNodeId(peer.nodeId())->key_manually_verified);
@@ -268,6 +270,7 @@ void adapterTests(chat::MeshCorePayloadSendProfile profile)
     deliver(control(3, 0x222));
     final = take<sys::KeyVerificationFinalEvent>(sys::EventType::KeyVerificationFinal);
     assert(!final->is_sender && !final->runtime_failure && final->nonce == 0x222);
+    source.onNumberInform(inform->node_id, inform->nonce, inform->security_number);
     source.onFinal(final->node_id, final->nonce, final->is_sender, final->verification_code);
     assert(actions.reject(peer.nodeId()).ok && !contacts.getPeerByNodeId(peer.nodeId())->key_manually_verified);
     assert(!adapter.pollIncomingData(&incoming));

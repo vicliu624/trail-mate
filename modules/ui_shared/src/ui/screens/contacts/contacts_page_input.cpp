@@ -20,44 +20,9 @@ static ::ui::components::page_navigation::Controller s_controller{};
 
 static int mode_to_index(contacts::ui::ContactsMode mode)
 {
-    if (contacts::ui::uses_reticulum_filter_profile())
-    {
-        switch (mode)
-        {
-        case contacts::ui::ContactsMode::Contacts:
-            return 0;
-        case contacts::ui::ContactsMode::Nearby:
-            return 1;
-        case contacts::ui::ContactsMode::Groups:
-            return 2;
-        case contacts::ui::ContactsMode::Ignored:
-            return 3;
-        case contacts::ui::ContactsMode::Broadcast:
-        case contacts::ui::ContactsMode::Public:
-        default:
-            return 0;
-        }
-    }
-
-    switch (mode)
-    {
-    case contacts::ui::ContactsMode::Contacts:
-        return 0;
-    case contacts::ui::ContactsMode::Nearby:
-        return 1;
-    case contacts::ui::ContactsMode::Groups:
-        return 0;
-    case contacts::ui::ContactsMode::Ignored:
-        return 2;
-    case contacts::ui::ContactsMode::Broadcast:
-        return 3;
-    case contacts::ui::ContactsMode::Team:
-        return 4;
-    case contacts::ui::ContactsMode::Discover:
-        return 5;
-    case contacts::ui::ContactsMode::Public:
-        return 0;
-    }
+    using namespace contacts::ui;
+    for (size_t i = 0; i < kFilterCount; ++i)
+        if (kFilters[i].mode == mode) return static_cast<int>(i);
     return 0;
 }
 
@@ -75,50 +40,13 @@ static lv_obj_t* get_top_back_button(void* /*ctx*/)
 
 static size_t get_filter_count(void* /*ctx*/)
 {
-    if (!contacts::ui::g_contacts_state.filter_panel_visible)
-    {
-        return 0;
-    }
-    return contacts::ui::uses_reticulum_filter_profile() ? 4U : 6U;
+    return contacts::ui::g_contacts_state.filter_panel_visible ? contacts::ui::kFilterCount : 0;
 }
 
 static lv_obj_t* get_filter_button(void* /*ctx*/, size_t index)
 {
     using namespace contacts::ui;
-    if (uses_reticulum_filter_profile())
-    {
-        switch (index)
-        {
-        case 0:
-            return g_contacts_state.contacts_btn;
-        case 1:
-            return g_contacts_state.nearby_btn;
-        case 2:
-            return g_contacts_state.groups_btn;
-        case 3:
-            return g_contacts_state.ignored_btn;
-        default:
-            return nullptr;
-        }
-    }
-
-    switch (index)
-    {
-    case 0:
-        return g_contacts_state.contacts_btn;
-    case 1:
-        return g_contacts_state.nearby_btn;
-    case 2:
-        return g_contacts_state.ignored_btn;
-    case 3:
-        return g_contacts_state.broadcast_btn;
-    case 4:
-        return g_contacts_state.team_btn;
-    case 5:
-        return g_contacts_state.discover_btn;
-    default:
-        return nullptr;
-    }
+    return index < kFilterCount ? filterButton(kFilters[index]) : nullptr;
 }
 
 static int get_preferred_filter_index(void* /*ctx*/)

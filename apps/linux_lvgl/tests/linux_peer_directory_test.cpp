@@ -53,6 +53,50 @@ Record record(uint32_t node)
 int main()
 {
     {
+        Blob backing;
+        Directory peers(backing);
+        assert(peers.begin().succeeded());
+        auto observed = record(33);
+        observed.meshtastic.has_public_key = true;
+        observed.meshtastic.public_key[0] = 7;
+        observed.meshtastic.key_manually_verified = true;
+        assert(peers.record(observed).succeeded() && peers.flush().succeeded());
+        Record loaded;
+        assert(peers.find(observed.identity, loaded).succeeded() && !loaded.meshtastic.key_manually_verified);
+        uint8_t stale[32]{1};
+        assert(!peers.verifyKeyIfCurrent(observed.identity, true, stale).succeeded());
+        {
+            std::lock_guard<std::mutex> lock(backing.mutex);
+            backing.fail = true;
+            backing.entered = false;
+            backing.blocked = true;
+        }
+        auto staged = std::async(std::launch::async, [&]
+                                 { return peers.verifyKeyIfCurrent(observed.identity, true, observed.meshtastic.public_key); });
+        {
+            std::unique_lock<std::mutex> lock(backing.mutex);
+            assert(backing.wake.wait_for(lock, 2s, [&]
+                                         { return backing.entered; }));
+        }
+        assert(peers.find(observed.identity, loaded).code == chat::MeshPeerDirectoryStatusCode::Busy);
+        {
+            std::lock_guard<std::mutex> lock(backing.mutex);
+            backing.blocked = false;
+            backing.wake.notify_all();
+        }
+        assert(!staged.get().succeeded());
+        assert(peers.find(observed.identity, loaded).succeeded() && !loaded.meshtastic.key_manually_verified);
+        {
+            std::lock_guard<std::mutex> lock(backing.mutex);
+            backing.fail = false;
+        }
+        assert(peers.verifyKeyIfCurrent(observed.identity, true, observed.meshtastic.public_key).succeeded());
+        peers.shutdown();
+        Directory reopened(backing);
+        assert(reopened.begin().succeeded());
+        assert(reopened.find(observed.identity, loaded).succeeded() && loaded.meshtastic.key_manually_verified);
+    }
+    {
         Blob draining;
         Directory directory(draining);
         assert(directory.begin().succeeded());

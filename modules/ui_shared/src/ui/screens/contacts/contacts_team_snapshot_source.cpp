@@ -1,4 +1,5 @@
 #include "ui/screens/contacts/contacts_team_snapshot_source.h"
+#include "ui/presentation_sources/team_access.h"
 
 namespace contacts::ui
 {
@@ -14,7 +15,7 @@ bool ContactsTeamSnapshotSource::load(ContactsTeamSnapshot& out)
     out = ContactsTeamSnapshot{};
 
     ::team::ui::TeamUiSnapshot snapshot;
-    if (!snapshot_store_.load(snapshot))
+    if (!snapshot_store_.load(snapshot) || !::ui::presentation_sources::canReadTeamChat(snapshot))
     {
         return false;
     }
@@ -23,7 +24,8 @@ bool ContactsTeamSnapshotSource::load(ContactsTeamSnapshot& out)
     out.has_team_id = snapshot.has_team_id;
     out.team_id = snapshot.team_id;
     out.team_name = snapshot.team_name;
-    out.available = snapshot.has_team_id;
+    out.available = true;
+    out.can_send = snapshot.has_team_psk;
     return out.available;
 }
 

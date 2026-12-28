@@ -46,6 +46,7 @@ int network_probe(int);
 int chat_inbox_focus();
 void inbox_test_data(int change);
 void inbox_check(int count, unsigned peer);
+void inbox_page_check(int mode, void (*key)(int));
 lv_obj_t* inbox_pointer();
 int chat_scroll_y();
 void team_fixture(int);
@@ -800,6 +801,12 @@ static void page_input(int route, int mode, const std::string& out, bool wheel)
                 assert(!lv_buttonmatrix_has_button_ctrl(tools, i, LV_BUTTONMATRIX_CTRL_HIDDEN));
             inbox_check(9, mode == 1 ? 4 : mode == 2 ? 0
                                                      : 5);
+            inbox_page_check(mode, [](int code)
+                             {
+                                 native_keyboard_input(code, 1);
+                                 native_tick(48);
+                                 native_keyboard_input(code, 0);
+                                 settle(); });
         }
     }
     else if (route == 4)

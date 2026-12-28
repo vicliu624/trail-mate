@@ -3,12 +3,14 @@
 #if (defined(ESP_PLATFORM) && !defined(ARDUINO)) || defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
 #include "app/app_facade_access.h"
 #include "chat/usecase/chat_service.h"
+#include "chat/usecase/native_conversation.h"
 #include "hostlink/chat_management_codec.h"
 #include "hostlink/chat_submission_journal.h"
 #include "platform/esp/arduino_common/hostlink/hostlink_service.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 #include "platform/esp/common/mbedtls_sha256_compat.h"
 #include "platform/ui/team_ui_store_runtime.h"
+#include "ui/presentation_sources/team_identity.h"
 #include "ui/team_actions/team_chat_command_runtime.h"
 #include "ui/team_actions/team_runtime_adapters.h"
 #include <esp_heap_caps.h>
@@ -94,7 +96,7 @@ class Runtime final : public JournalIo, public SubmissionPort
         if (!decodeTarget(binding, target)) return Status::InvalidField;
         const auto protocol = app::configFacade().readConfig().mesh_protocol;
         if (target.protocol != static_cast<uint8_t>(protocol)) return Status::StaleIdentity;
-        if (target.protocol == 3) return Status::Unsupported;
+        if (!supportsTarget(target)) return Status::Unsupported;
         if (target.kind == 2)
         {
             return team_ready && app::teamFacade().getTeamController() &&
@@ -102,8 +104,6 @@ class Runtime final : public JournalIo, public SubmissionPort
                        ? Status::Ok
                        : Status::Conflict;
         }
-        if (target.protocol == 3 || (target.protocol == 4 && target.kind == 0)) return Status::Unsupported;
-        if (target.channel >= (protocol == chat::MeshProtocol::MeshCore ? 8 : 2)) return Status::InvalidField;
         if (!app::messagingFacade().getChatService().isDataReady()) return Status::Busy;
         return Status::Ok;
     }
@@ -113,7 +113,7 @@ class Runtime final : public JournalIo, public SubmissionPort
     void submit(SubmissionRecord& record, const uint8_t* text, size_t length) override
     {
         TargetView target;
-        if (!decodeTarget(record, target))
+        if (!decodeTarget(record, target) || !supportsTarget(target))
         {
             record.state = SubmissionState::Rejected;
             return;
@@ -130,7 +130,10 @@ class Runtime final : public JournalIo, public SubmissionPort
             ui::team_actions::TeamControllerChatCommandPort port(*controller);
             ui::team_actions::TeamChatCommandRuntime commands(team::ui::team_ui_snapshot_store(),
                                                               team::ui::team_ui_chat_log_store(), &port, target.channel);
-            const auto result = commands.sendText(reinterpret_cast<const char*>(text), length, &message_id);
+            team::TeamId expected{};
+            std::memcpy(expected.data(), target.identity.data, expected.size());
+            const auto selected = ui::presentation_sources::teamConversationId(expected);
+            const auto result = commands.sendText(reinterpret_cast<const char*>(text), length, &message_id, &selected);
             record.state = result.ok ? SubmissionState::Submitted : SubmissionState::Rejected;
             record.failure = result.failure == ui::UiActionFailure::None
                                  ? 0
@@ -151,8 +154,12 @@ class Runtime final : public JournalIo, public SubmissionPort
             for (unsigned i = 0; i < 4; ++i) conversation.peer = (conversation.peer << 8) | target.identity.data[i];
         }
         else if (target.kind == 1) conversation.reticulum_identity = chat::makeReticulumDestinationIdentity(target.identity.data);
-        const auto result = app::messagingFacade().getChatService().sendTextToConversationDetailed(
-            conversation, std::string(reinterpret_cast<const char*>(text), length));
+        auto& messaging = app::messagingFacade();
+        const auto result = chat::native::supportsTextTarget(messaging.getMeshAdapter(), conversation)
+                                ? chat::native::sendText(messaging.getChatService(), messaging.getContactService(),
+                                                         app::configFacade().readConfig(), conversation, {},
+                                                         std::string(reinterpret_cast<const char*>(text), length))
+                                : chat::MeshSendResult::fail(chat::MeshOperationFailure::NotReady);
         record.state = result.ok ? SubmissionState::Submitted : SubmissionState::Rejected;
         record.failure = static_cast<uint16_t>(result.failure);
         record.delivery_state = result.ok ? 1 : 4; // 0 unknown, 1 queued, 2 sent, 3 delivered, 4 failed
@@ -197,14 +204,16 @@ void refreshDelivery(SubmissionRecord& record)
     TargetView target;
     if (!decodeTarget(record, target)) return;
     if (target.kind == 2) return; // Team admission has no remote delivery proof.
+    record.delivery_state = 0;
+    if (!supportsTarget(target)) return;
     uint32_t message_id = 0;
     for (unsigned i = 0; i < 4; ++i) message_id |= uint32_t(record.message[i]) << (i * 8);
     const auto* message = app::messagingFacade().getChatService().getMessageForProtocol(message_id, static_cast<chat::MeshProtocol>(target.protocol));
     // Never bind a colliding protocol message ID from a different conversation.
-    record.delivery_state = 0;
     if (!message || uint8_t(message->channel) != target.channel || message->text.size() != record.text_size) return;
     if (message->from != 0 && message->from != app::messagingFacade().getSelfNodeId()) return;
-    if (target.protocol == 1)
+    if (target.kind == 0 && message->peer != 0) return;
+    if (target.kind == 1 && target.protocol == 1)
     {
         uint32_t peer = 0;
         for (size_t i = 0; i < target.identity.size; ++i) peer = (peer << 8) | target.identity.data[i];
@@ -251,8 +260,10 @@ management::Status process(const management::EnvelopeView& request, uint16_t seq
     if (request.code == uint16_t(management::Operation::ChatCapabilities))
     {
         if (request.body_size != 1 || request.body[0] != 0x90) return Status::InvalidField;
-        if (!state->context()) return Status::Busy;
+        if (!app::hasAppFacade()) return Status::Busy;
         const auto protocol = uint8_t(app::configFacade().readConfig().mesh_protocol);
+        if (!supportsProtocol(protocol)) return Status::Unsupported;
+        if (!state->context()) return Status::Busy;
         // v1 is a deliberately bounded send/receipt API. Queryable message and
         // contact history is not advertised by this feature set.
         const bool ok = writer.array(8) && writer.unsignedInteger(1) && writer.binary({state->store, kIdSize}) &&
@@ -293,7 +304,10 @@ management::Status process(const management::EnvelopeView& request, uint16_t seq
         return ok ? Status::Ok : Status::Internal;
     }
     SendRequestView view;
-    if (!decodeSend({request.body, request.body_size}, view)) return Status::InvalidField;
+    bool unsupported = false;
+    if (!decodeSend({request.body, request.body_size}, view, &unsupported))
+        return unsupported ? Status::Unsupported : Status::InvalidField;
+    if (!supportsTarget(view.target)) return Status::Unsupported;
     auto& record = state->record;
     std::memcpy(record.store, view.store.data, kIdSize);
     std::memcpy(record.owner, request.session, kIdSize);

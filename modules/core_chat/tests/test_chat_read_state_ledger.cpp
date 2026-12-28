@@ -1,3 +1,4 @@
+#include "../../../tests/support/chat_read_contract.h"
 #include "chat/infra/store/ram_store.h"
 #include "chat/read/chat_read_state_ledger.h"
 
@@ -31,12 +32,7 @@ chat::ChatMessage incoming(chat::MessageId id,
 class FailingUnreadStore final : public chat::RamStore
 {
   public:
-    bool setUnread(const chat::ConversationId& conv, int unread) override
-    {
-        (void)conv;
-        (void)unread;
-        return false;
-    }
+    bool markReadThrough(const chat::ConversationId&, uint64_t, int&) override { return false; }
 };
 
 } // namespace
@@ -56,9 +52,18 @@ int main()
     assert(store.getUnread(mt_direct) == 1);
 
     chat::read::ChatReadStateLedger ledger(model, store);
-    assert(ledger.markRead(mt_direct, true));
+    assert(ledger.markReadThrough(mt_direct, store.loadRecent(mt_direct, 1).back().store_sequence, true));
     assert(model.getUnread(mt_direct) == 0);
     assert(store.getUnread(mt_direct) == 0);
+    auto a = incoming(2, mt_direct);
+    model.onIncoming(a);
+    store.append(a);
+    auto visible = store.loadRecent(mt_direct, 1).back();
+    auto b = incoming(3, mt_direct);
+    model.onIncoming(b);
+    store.append(b);
+    assert(ledger.markReadThrough(mt_direct, visible.store_sequence, true));
+    assert(model.getUnread(mt_direct) == 1 && store.getUnread(mt_direct) == 1);
 
     chat::ChatModel failing_model;
     FailingUnreadStore failing_store;
@@ -66,7 +71,8 @@ int main()
     failing_store.append(incoming(2, mt_direct));
     chat::read::ChatReadStateLedger failing_ledger(failing_model,
                                                    failing_store);
-    assert(!failing_ledger.markRead(mt_direct, true));
+    assert(!failing_ledger.markReadThrough(mt_direct, 0, true));
+    assert(!failing_ledger.markReadThrough(mt_direct, failing_store.loadRecent(mt_direct, 1).back().store_sequence, true));
     assert(failing_model.getUnread(mt_direct) == 1);
     assert(failing_store.getUnread(mt_direct) == 1);
 
@@ -81,8 +87,19 @@ int main()
     chat::read::ChatReadStateLedger protocol_ledger(protocol_model,
                                                     protocol_store);
     assert(protocol_ledger.unread(reticulum_broadcast) == 1);
-    assert(protocol_ledger.markRead(reticulum_broadcast, true));
+    const auto cutoff = protocol_store.loadRecent(reticulum_broadcast, 1).back().store_sequence;
+    assert(protocol_ledger.markReadThrough(reticulum_broadcast, cutoff, true));
     assert(protocol_ledger.unread(reticulum_broadcast) == 0);
 
+    chat::RamStore fresh;
+    checkReadContract(fresh);
+    fresh.clearAll();
+    for (size_t i = 0; i < chat::RamStore::MAX_MESSAGES_TOTAL; ++i)
+        fresh.append(incoming(40 + i, mt_direct));
+    const auto tail = fresh.loadRecent(mt_direct, 2);
+    int remaining = 0;
+    assert(fresh.markReadThrough(mt_direct, tail.front().store_sequence, remaining) && remaining == 1);
+    fresh.append(incoming(96, mt_direct));
+    assert(fresh.getUnread(mt_direct) == 2);
     return 0;
 }

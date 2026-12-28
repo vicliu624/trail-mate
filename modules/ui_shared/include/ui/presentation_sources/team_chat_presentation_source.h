@@ -35,6 +35,9 @@ class TeamChatPresentationSource final : public ui::chat::IChatPresentationSourc
     TeamChatPresentationSource(::team::ui::ITeamUiSnapshotStore& snapshot_store,
                                ::team::ui::ITeamUiChatLogStore& chat_log_store);
 
+    // A single scoped summary for the dashboard, without a workspace buffer.
+    bool recentConversation(ui::chat::ConversationRow& out) const;
+
     bool buildChatWorkspaceSnapshot(
         const ui::chat::ChatWorkspaceRequest& request,
         ui::chat::ChatWorkspaceSnapshot& out) const override;

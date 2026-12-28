@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "../../../../../core_communication/include/communication/voice.h"
 #include "chat/infra/voice/vmp_wire.h"
 
 #include <cstddef>
@@ -17,6 +18,8 @@
 
 namespace chat::voice::vmp
 {
+using ::communication::business::VoiceTarget;
+using ::communication::business::voice::VisibleClips;
 
 // T-Deck's VMP integration is playback-only and must leave most of its PSRAM
 // available for the display and map paths.  Retain only the newest two local
@@ -140,11 +143,17 @@ inline bool voiceMessageRead(const VoiceMessageMetadata& metadata)
 inline bool isValidVoicePresentationBinding(VoicePresentationProtocol protocol,
                                             uint8_t channel)
 {
-    return protocol == VoicePresentationProtocol::Meshtastic ||
-                   protocol == VoicePresentationProtocol::MeshCore ||
-                   protocol == VoicePresentationProtocol::Reticulum
-               ? channel <= kVoicePresentationMaxChannel
-               : false;
+    // A durable binding is an opaque key. The active carrier owns send support.
+    return protocol != VoicePresentationProtocol::Unknown &&
+           channel <= kVoicePresentationMaxChannel;
+}
+
+inline bool matchesVoiceTarget(const VoiceMessageMetadata& metadata, const VoiceTarget& target)
+{
+    namespace business = ::communication::business::voice;
+    return business::sameScope(target, business::scopeOf(static_cast<uint8_t>(metadata.presentation_protocol),
+                                                         metadata.presentation_channel, metadata.sender_id, metadata.target_id,
+                                                         metadata.mode == DeliveryMode::Private, voiceMessageOutgoing(metadata)));
 }
 
 struct VoiceMessageView
@@ -200,7 +209,7 @@ class VoiceMessageInbox final
     bool markConversationRead(VoicePresentationProtocol protocol,
                               uint8_t channel,
                               uint32_t peer_id,
-                              bool broadcast);
+                              bool broadcast, const VisibleClips* visible = nullptr);
 
     /** Assigns a safe binding to legacy snapshots that predate this metadata. */
     bool bindUnassignedMessages(VoicePresentationProtocol protocol,
@@ -260,7 +269,7 @@ class VoiceMessageInbox final
         bool occupied = false;
     };
 
-    bool isDuplicate(const ControlFrame& control) const;
+    bool isDuplicate(const ControlFrame& control, VoicePresentationProtocol protocol) const;
     Slot* selectDestination();
     static void clearSlot(Slot* slot);
 

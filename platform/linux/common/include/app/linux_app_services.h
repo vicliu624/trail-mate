@@ -9,10 +9,13 @@
 #include "app/config_persistence_runtime.h"
 #include "app/tms_config_codec.h"
 #include "chat/domain/chat_types.h"
+#include "chat/domain/peer_identity.h"
 #include "chat/domain/reticulum_network_config.h"
 #include "chat/ports/device_identity_restore.h"
 #include "platform/linux/runtime_mode.h"
+#include "ui_presentation/chat/chat_identity.h"
 #include <string>
+#include <string_view>
 
 namespace chat
 {
@@ -30,6 +33,7 @@ class IPacketRadio;
 class IRadioPowerControl;
 class IVoiceSource;
 class LinuxAprsRuntime;
+struct AprsNotification;
 struct IdentityRestoreCommand;
 } // namespace platform::linux_runtime
 
@@ -52,6 +56,35 @@ struct TmsCommitOptions;
 
 using UiEventDispatcher = bool (*)(void* context, ::sys::Event* event);
 
+// A preview of an already committed arrival. The owner of the journal keeps
+// the full body and read state. Reports are independent of chat alerts.
+struct IncomingNotice
+{
+    std::string title;
+    std::string body;
+    int duration_ms = -1;
+    bool report = false;
+    bool popup = true;
+    bool sound = true;
+    bool wake_screen = false;
+    ::ui::chat::ConversationId target{};
+    ::communication::business::PeerKey peer{};
+    bool voice = false;
+    static IncomingNotice fromText(const ::ui::chat::ConversationId&, std::string title, std::string_view body,
+                                   const ::communication::business::PeerKey& peer = {});
+    static IncomingNotice fromMessage(const ::chat::ChatMessage&, const ::communication::business::PeerKey& peer = {});
+#if defined(TRAIL_MATE_LINUX_APRS)
+    static IncomingNotice fromRadio(const ::platform::linux_runtime::AprsNotification&);
+#endif
+};
+
+struct IncomingNoticeSink
+{
+    void* context = nullptr;
+    void (*present)(void*, const IncomingNotice&) = nullptr;
+    void deliver(const IncomingNotice& notice) const;
+};
+
 struct LinuxAppServicesOptions
 {
     const char* default_node_name = "Trail Mate Linux";
@@ -64,6 +97,7 @@ struct LinuxAppServicesOptions
     platform::linux_runtime::IPacketRadio* packet_radio = nullptr;
     platform::linux_runtime::IRadioPowerControl* radio_power = nullptr;
     platform::linux_runtime::IPacketRadio* foreground_radio = nullptr;
+    IncomingNoticeSink incoming_notices{};
 };
 
 // UI-independent Linux application service entrypoint.

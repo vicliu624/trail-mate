@@ -46,7 +46,7 @@ inline bool isFreshLocationFix(const LocationFix& fix, uint32_t now_ms, uint32_t
 
 inline bool isFreshGpsState(const GpsState& state, uint32_t maximum_age_ms)
 {
-    return state.valid && state.age != UINT32_MAX && state.age <= maximum_age_ms &&
+    return state.valid && !state.simulated && state.age != UINT32_MAX && state.age <= maximum_age_ms &&
            validLocationCoordinates(state.lat, state.lng);
 }
 
@@ -58,7 +58,7 @@ inline LocationFix locationFixFromGpsState(const GpsState& state,
                                            float hdop = 0.0f)
 {
     LocationFix fix{};
-    fix.valid = state.valid && state.age != UINT32_MAX && validLocationCoordinates(state.lat, state.lng);
+    fix.valid = isFreshGpsState(state, UINT32_MAX);
     fix.latitude = state.lat;
     fix.longitude = state.lng;
     fix.altitude_m = static_cast<float>(state.alt_m);

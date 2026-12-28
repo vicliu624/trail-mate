@@ -127,9 +127,11 @@ foreach(profile ${phone} ${pcm})
 endforeach()
 
 file(GLOB watch_chat CONFIGURE_DEPENDS "${shared}/screens/chat_watch/*.cpp")
-add_executable(watch watch.cpp ${watch_chat} "${ux}/tests/touch_editor/test_support.cpp")
+add_executable(watch watch.cpp ${watch_chat} "${ux}/tests/touch_editor/test_support.cpp"
+    "${repo}/modules/chat_presentation_adapters/src/chat_conversation_mapper.cpp")
 target_compile_definitions(watch PRIVATE TRAIL_MATE_WATCH_MORSE_PDM_SCK=1 TRAIL_MATE_WATCH_MORSE_PDM_DATA=2)
-target_include_directories(watch PRIVATE "${repo}/tests/chat_compose/watch_fakes" "${repo}/platform/linux/common/include")
+target_include_directories(watch PRIVATE "${repo}/tests/chat_compose/watch_fakes" "${repo}/platform/linux/common/include"
+    "${repo}/modules/chat_presentation_adapters/include")
 target_link_libraries(watch PRIVATE engine_${watch})
 add_dependencies(compact_parity watch launcher pcm_launcher cellular)
 

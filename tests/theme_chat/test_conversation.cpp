@@ -31,12 +31,17 @@ static lv_obj_t* find(lv_obj_t* parent, const char* text)
     return nullptr;
 }
 
-static void add(Screen& screen, const char* body, uint32_t id, bool outgoing, bool unverified = false)
+static void add(Screen& screen, const char* body, uint32_t id, bool outgoing, bool unverified = false,
+                Delivery delivery = Delivery::Queued, bool retry = false)
 {
     ui::chat::MessageRow row{};
+    row.ref.local_id = (UINT64_C(1) << 40) + id;
     row.ref.protocol_id = id;
+    row.ref.protocol = static_cast<uint8_t>(chat::MeshProtocol::Meshtastic);
+    row.ref.origin = outgoing ? ui::chat::MessageOrigin::LocalStored : ui::chat::MessageOrigin::RemoteStored;
     row.outgoing = outgoing;
-    row.delivery = outgoing ? Delivery::Queued : Delivery::Received;
+    row.delivery = outgoing ? delivery : Delivery::Received;
+    row.retry_allowed = retry;
     row.source_unverified = unverified;
     ui::copyText(row.sender_label, outgoing ? "Self" : "Robin");
     ui::copyText(row.time_label, "1768499940");
@@ -132,10 +137,28 @@ static size_t exercise(const ui::skin::ChatStyle& options, bool old_term = false
     screen.setMessageActionCallback([](Screen::MessageActionIntent intent, ui::chat::MessageRef ref, void* user)
                                     {
                                         assert(intent == Screen::MessageActionIntent::Retry && ref.protocol_id == 12);
+                                        assert(ref.local_id == (UINT64_C(1) << 40) + 12);
+                                        assert(ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Meshtastic));
                                         ++*static_cast<unsigned*>(user); },
                                     &retries);
-    assert(screen.updateMessageStatus(12, chat::MessageStatus::Failed));
-    assert(screen.updateMessageStatus(12, chat::MessageStatus::Failed));
+    // Delivery changes are projected from a fresh page. Reacquire the
+    // controls after each redraw so a stale reference cannot affect it.
+    const auto redraw = [&](Delivery delivery, bool retry = false)
+    {
+        screen.clearMessages();
+        add(screen, "Reached the river", 11, false);
+        add(screen, "Bring the map", 12, true, false, delivery, retry);
+        add(screen, "Waiting", 13, false, true);
+        tick();
+        body = find(list, "Bring the map");
+        sender = find(list, "Self");
+        assert(body && sender);
+        bubble = lv_obj_get_parent(body);
+    };
+    redraw(Delivery::Failed);
+    assert(!lv_obj_has_flag(bubble, LV_OBJ_FLAG_CLICKABLE));
+    redraw(Delivery::Failed, true);
+    redraw(Delivery::Failed, true);
     assert(find(bubble, "Failed"));
     if (enabled)
     {
@@ -145,17 +168,25 @@ static size_t exercise(const ui::skin::ChatStyle& options, bool old_term = false
     lv_obj_send_event(bubble, LV_EVENT_CLICKED, nullptr);
     tick();
     assert(retries == 1);
-    assert(screen.updateMessageStatus(12, chat::MessageStatus::Delivered));
+    redraw(Delivery::Delivered);
     assert(find(bubble, "Delivered") && !lv_obj_has_flag(bubble, LV_OBJ_FLAG_CLICKABLE));
     if (enabled) assert(lv_color_eq(lv_obj_get_style_bg_color(bubble, LV_PART_MAIN), pigment(sheet.outgoing.fill)));
 
     ui::chat_voice::MessageSummary summary{};
     summary.local_id = 42;
+    summary.presentation_protocol = static_cast<uint8_t>(chat::MeshProtocol::Meshtastic);
+    summary.presentation_channel = 1;
+    summary.read = false;
     summary.duration_ms = 1500;
     summary.source_unverified = true;
     screen.addVoiceMessage(summary);
     tick();
     assert(find(list, "VMP broadcast (unverified)"));
+    ui::chat_voice::VisibleClips clips;
+    screen.collectVisibleVoice({UINT32_MAX, summary.presentation_protocol, 0}, clips);
+    assert(!clips.count);
+    screen.collectVisibleVoice({UINT32_MAX, summary.presentation_protocol, 1}, clips);
+    assert(clips.count == 1 && clips.contains(42));
     assert(screen.selectPreviousMessage());
     assert(screen.activateSelectedMessage());
     assert(find(list, "Voice 1.5s playing"));
@@ -175,11 +206,14 @@ static size_t exercise(const ui::skin::ChatStyle& options, bool old_term = false
         assert(lv_color_eq(lv_obj_get_style_bg_color(lv_obj_get_parent(voice), LV_PART_MAIN), pigment(sheet.failed.fill)));
         assert(lv_color_eq(lv_obj_get_style_text_color(voice, LV_PART_MAIN), pigment(sheet.failed.ink)));
     }
-    // Retiring a card cannot redirect a status update onto the entire metadata row.
+    // Retiring a card must leave the sender visible on both the existing
+    // page and the next projection without a delivery chip.
     enabled = false;
-    assert(screen.updateMessageStatus(12, chat::MessageStatus::Incoming));
+    tick();
     assert(!lv_obj_has_flag(lv_obj_get_parent(sender), LV_OBJ_FLAG_HIDDEN));
-    assert(screen.updateMessageStatus(12, chat::MessageStatus::Sent));
+    redraw(Delivery::Unknown);
+    assert(!lv_obj_has_flag(lv_obj_get_parent(sender), LV_OBJ_FLAG_HIDDEN));
+    redraw(Delivery::Sent);
     assert(find(bubble, "Sent"));
     screen.clearMessages();
     assert(lv_obj_get_child_count(list) == 0);
@@ -214,13 +248,69 @@ static void narrow_message()
     assert(lv_obj_get_style_text_align(body, LV_PART_MAIN) == LV_TEXT_ALIGN_RIGHT);
     assert(lv_obj_get_width(sender) <= lv_obj_get_content_width(lv_obj_get_parent(sender)));
     assert(lv_obj_get_width(warning) <= lv_obj_get_content_width(lv_obj_get_parent(warning)));
-    assert(!screen.updateMessageStatus(123, chat::MessageStatus::Delivered, true, chat::MeshProtocol::MeshCore));
-    assert(find(list, "Failed"));
-    assert(screen.updateMessageStatus(123, chat::MessageStatus::Delivered, true, chat::MeshProtocol::Reticulum));
+    auto other = row;
+    other.ref.protocol = static_cast<uint8_t>(chat::MeshProtocol::MeshCore);
+    other.delivery = Delivery::Delivered;
+    ui::copyText(other.text, "Same packet number on a different network");
+    screen.addMessage(other);
+    assert(find(lv_obj_get_parent(body), "Failed"));
+    const auto* other_body = find(list, other.text.c_str());
+    assert(other_body && find(lv_obj_get_parent(other_body), "Delivered"));
+    screen.clearMessages();
+    row.delivery = Delivery::Delivered;
+    row.receiver_acknowledgment = true;
+    screen.addMessage(row);
+    tick();
+    body = find(list, row.text.c_str());
+    warning = find(list, "Volatile: lost on restart");
+    assert(body && warning);
     assert(find(list, "Received") && !find(list, "Delivered"));
     assert(lv_color_eq(lv_obj_get_style_bg_color(lv_obj_get_parent(body), LV_PART_MAIN), pigment(sheet.unverified.fill)));
     assert(lv_color_eq(lv_obj_get_style_bg_color(warning, LV_PART_MAIN), pigment(sheet.unverified.fill)));
 }
+
+#if defined(TRAIL_MATE_LINUX_APRS)
+static void aprs_delivery()
+{
+    using namespace ui::skin;
+    for (bool active : {false, true})
+    {
+        enabled = active;
+        Screen screen(lv_screen_active(), {});
+        auto* list = screen.getMsgList();
+        ui::chat::MessageRow row{};
+        row.sender_explicit = true;
+        row.ingress_transport = ui::chat::MessageIngressTransport::AprsRf;
+        row.ref.protocol = static_cast<uint8_t>(ui::chat::ChatProtocolKind::Aprs);
+        row.ref.local_id = UINT64_C(1) << 40;
+        ui::copyText(row.sender_label, "N0CALL-7");
+        ui::copyText(row.text, "APRS text");
+        screen.addMessage(row);
+        assert(find(list, "APRS / RF") && find(list, "N0CALL-7"));
+        row.outgoing = true;
+        const auto display = [&](Delivery status, const char* label)
+        {
+            screen.clearMessages();
+            row.delivery = status;
+            screen.addMessage(row);
+            tick();
+            auto* chip = find(list, label);
+            assert(chip && lv_label_get_long_mode(chip) == LV_LABEL_LONG_WRAP);
+            assert(!lv_obj_has_flag(lv_obj_get_parent(find(list, "APRS text")), LV_OBJ_FLAG_CLICKABLE));
+            if (active && status == Delivery::Failed)
+                assert(lv_color_eq(lv_obj_get_style_bg_color(chip, LV_PART_MAIN), pigment(sheet.failed.fill)));
+        };
+        display(Delivery::RadioAccepted, "Radio accepted");
+        display(Delivery::WaitingAprsAck, "Waiting APRS ACK");
+        display(Delivery::AprsAcked, "APRS ACK received");
+        display(Delivery::Paused, "Paused");
+        display(Delivery::Canceled, "Canceled");
+        display(Delivery::OutcomeUnknown, "Outcome unknown");
+        row.failure = ui::chat::MessageFailureKind::Rejected;
+        display(Delivery::Failed, "Failed / rejected");
+    }
+}
+#endif
 
 int main()
 {
@@ -249,6 +339,9 @@ int main()
     std::printf("Three-row LVGL allocation delta: native=%zu stepped=%zu tail+initial=%zu bytes\n", native, stepped, tail);
     lv_display_set_resolution(display, 240, 135);
     narrow_message();
+#if defined(TRAIL_MATE_LINUX_APRS)
+    aprs_delivery();
+#endif
     lv_display_delete(display);
     lv_deinit();
 }

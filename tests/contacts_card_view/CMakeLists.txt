@@ -17,6 +17,7 @@ add_test(NAME contacts_card_view_contract COMMAND contacts_card_view_contract)
 add_executable(contacts_team_position test_team_position.cpp
     ${REPO}/modules/core_team/src/protocol/team_position.cpp)
 target_include_directories(contacts_team_position PRIVATE ${REPO}/modules/ui_shared/include
+    ${REPO}/modules/ui_presentation/include
     ${REPO}/modules/core_team/include ${REPO}/modules/core_gps/include)
 target_compile_options(contacts_team_position PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
 add_test(NAME contacts_team_position COMMAND contacts_team_position)

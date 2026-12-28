@@ -3,6 +3,7 @@
 #include "app/linux_app_config_blob.h"
 #include "app/linux_tms_store.h"
 #if defined(TRAIL_MATE_LINUX_APRS)
+#include "chat_presentation_adapters/aprs_conversation_mapper.h"
 #include "platform/linux/aprs_live_fix.h"
 #include "platform/linux/aprs_runtime.h"
 #include "platform/linux/aprs_ui_binding.h"
@@ -10,7 +11,10 @@
 #include "platform/ui/aprs_runtime.h"
 #include "platform/ui/screen_runtime.h"
 #endif
+#include "chat/infra/mesh_protocol_utils.h"
 #include "chat/runtime/user_identity_policy.h"
+#include "chat_presentation_adapters/chat_conversation_mapper.h"
+#include "chat_presentation_adapters/chat_notice_target.h"
 #include "hostlink/identity_restore_request.h"
 #include "hostlink/radio_identity_backup.h"
 #include "platform/linux/application_lifecycle.h"
@@ -42,6 +46,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -58,6 +63,7 @@ extern char** environ;
 #include "chat/linux_mesh_worker.h"
 #include "chat/linux_raw_lora_mesh_adapter.h"
 #if defined(TRAIL_MATE_LINUX_HAS_MEDIA)
+#include "chat/usecase/voice_attachments.h"
 #include "platform/linux/runtime_paths.h"
 #include "platform/linux/vmp_radio.h"
 #include "platform/linux/voice_contacts.h"
@@ -68,6 +74,8 @@ extern char** environ;
 #include "chat/linux_sqlite_chat_store.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/node_observations.h"
+#include "chat/usecase/peer_discovery.h"
 #include "platform/linux/node_identity.h"
 #include "platform/linux/radio_power.h"
 #include "platform/linux/resource_pack_tasks.h"
@@ -197,17 +205,9 @@ using PersistedConfigBlob = LinuxAppConfigBlob;
 static_assert(std::is_trivially_copyable_v<::app::AppConfig>,
               "LinuxAppServices persists AppConfig as an opaque blob.");
 
-bool is_supported_protocol(::chat::MeshProtocol protocol)
+bool is_supported_protocol(const ::app::AppConfig& config, ::chat::MeshProtocol protocol)
 {
-    switch (::chat::infra::normalizeMeshProtocol(protocol))
-    {
-    case ::chat::MeshProtocol::Meshtastic:
-    case ::chat::MeshProtocol::MeshCore:
-    case ::chat::MeshProtocol::Reticulum:
-        return true;
-    default:
-        return false;
-    }
+    return ::chat::infra::protocolTraits(protocol) && config.meshConfigFor(protocol);
 }
 
 bool raw_lora_enabled_for_mode(::platform::linux_runtime::LinuxRuntimeMode mode)
@@ -254,51 +254,39 @@ bool desktop_notifications_enabled()
            std::strcmp(value, "YES") == 0;
 }
 
-std::string notification_text(const std::string& text, std::size_t max_len)
+std::string notification_text(std::string_view text)
 {
+    // Leave room in the shared 192-byte feedback queue for the sender and
+    // burst count. A preview cannot inject another line or split a UTF-8 unit.
+    constexpr std::size_t limit = 144;
     std::string out;
-    out.reserve(std::min(text.size(), max_len));
+    out.reserve(std::min(text.size(), limit));
     for (const char ch : text)
     {
-        const auto byte = static_cast<unsigned char>(ch);
         if (ch == '\r' || ch == '\n' || ch == '\t')
         {
-            if (!out.empty() && out.back() != ' ')
-            {
-                out.push_back(' ');
-            }
+            if (!out.empty() && out.back() != ' ') out.push_back(' ');
         }
-        else if (byte >= 0x20U)
-        {
-            out.push_back(ch);
-        }
-        if (out.size() >= max_len)
-        {
-            if (max_len >= 3U)
-            {
-                out.resize(max_len - 3U);
-                out += "...";
-            }
-            break;
-        }
+        else if (static_cast<unsigned char>(ch) >= 0x20U) out.push_back(ch);
+        if (out.size() <= limit) continue;
+        auto end = limit - 3;
+        while (end && (static_cast<unsigned char>(out[end]) & 0xc0) == 0x80) --end;
+        out.resize(end);
+        out += "...";
+        break;
     }
-    return out.empty() ? "Message received" : out;
+    return out;
 }
 
 std::string chat_notification_summary(const ::chat::ChatMessage& msg)
 {
-    const char* scope = msg.peer == 0 ? "Broadcast" : "Direct";
-    if (msg.from == 0)
-    {
-        return std::string("Trail Mate ") + scope;
-    }
-
-    char node[32] = {};
-    std::snprintf(node,
-                  sizeof(node),
-                  "%08lX",
-                  static_cast<unsigned long>(msg.from));
-    return std::string(scope) + " from " + node;
+    char title[32]{};
+    const char* protocol = ::chat::infra::meshProtocolShortName(msg.protocol);
+    if (msg.from)
+        std::snprintf(title, sizeof(title), "[%s] %08lX", protocol, static_cast<unsigned long>(msg.from));
+    else
+        std::snprintf(title, sizeof(title), "[%s]", protocol);
+    return title;
 }
 
 void send_desktop_notification_async(std::string summary, std::string body, int expiry_ms = -1)
@@ -319,6 +307,7 @@ void send_desktop_notification_async(std::string summary, std::string body, int 
             const_cast<char*>(category),
             const_cast<char*>("-t"),
             const_cast<char*>(expiry.c_str()),
+            const_cast<char*>("--"),
             const_cast<char*>(summary.c_str()),
             const_cast<char*>(body.c_str()),
             nullptr,
@@ -340,21 +329,6 @@ void send_desktop_notification_async(std::string summary, std::string body, int 
     (void)body;
     (void)expiry_ms;
 #endif
-}
-
-const ::chat::MeshConfig& mesh_config_for_protocol(
-    const ::app::AppConfig& config)
-{
-    switch (::chat::infra::normalizeMeshProtocol(config.mesh_protocol))
-    {
-    case ::chat::MeshProtocol::MeshCore:
-        return config.meshcore_config;
-    case ::chat::MeshProtocol::Reticulum:
-        return config.reticulumConfig();
-    case ::chat::MeshProtocol::Meshtastic:
-    default:
-        return config.meshtastic_config;
-    }
 }
 
 bool sync_reticulum_group_config(::app::AppConfig& config)
@@ -382,6 +356,8 @@ class LinuxLoopbackMeshAdapter final : public ::chat::IMeshAdapter
 {
   public:
     explicit LinuxLoopbackMeshAdapter(::chat::NodeId self_node_id) : self_node_id_(self_node_id) {}
+
+    ::chat::MeshProtocol backendProtocol() const override { return protocol_; }
 
     ::chat::MeshCapabilities getCapabilities() const override
     {
@@ -427,7 +403,7 @@ class LinuxLoopbackMeshAdapter final : public ::chat::IMeshAdapter
             *out_msg_id = msg_id;
         }
 
-        pending_send_results_.push_back({msg_id, true});
+        pending_send_results_.push_back({msg_id, protocol_});
 
         if (peer != 0 && peer == self_node_id_)
         {
@@ -611,7 +587,20 @@ class LinuxLoopbackMeshAdapter final : public ::chat::IMeshAdapter
         }
     }
 
-    bool takePendingSendResult(::chat::MessageId& out_msg_id, bool& out_ok)
+    void selectProtocol(::chat::MeshProtocol protocol)
+    {
+        if (protocol_ != ::chat::MeshProtocol{} && protocol_ != protocol)
+        {
+            // Synthetic replies are scoped to the demo session. A pending
+            // outbound result, however, still belongs to its original owner.
+            incoming_texts_.clear();
+            incoming_data_.clear();
+            pending_incoming_texts_.clear();
+        }
+        protocol_ = protocol;
+    }
+
+    bool takePendingSendResult(LinuxMeshWorker::Outcome& outcome)
     {
         if (pending_send_results_.empty())
         {
@@ -620,8 +609,7 @@ class LinuxLoopbackMeshAdapter final : public ::chat::IMeshAdapter
 
         const auto result = pending_send_results_.front();
         pending_send_results_.erase(pending_send_results_.begin());
-        out_msg_id = result.first;
-        out_ok = result.second;
+        outcome = {result.first, result.second, ::chat::MessageStatus::Sent, ::chat::delivery::SendFailureKind::None};
         return true;
     }
 
@@ -657,7 +645,8 @@ class LinuxLoopbackMeshAdapter final : public ::chat::IMeshAdapter
     std::string short_name_{};
     std::vector<::chat::MeshIncomingText> incoming_texts_{};
     std::vector<::chat::MeshIncomingData> incoming_data_{};
-    std::vector<std::pair<::chat::MessageId, bool>> pending_send_results_{};
+    ::chat::MeshProtocol protocol_{};
+    std::vector<std::pair<::chat::MessageId, ::chat::MeshProtocol>> pending_send_results_{};
     std::deque<DelayedIncomingText> pending_incoming_texts_{};
 };
 
@@ -704,7 +693,8 @@ class LinuxTeamCrypto final : public ::platform::linux_runtime::TeamProtocolCryp
 class LinuxChatEventBusBridge final : public ::chat::ChatService::IncomingMessageObserver
 {
   public:
-    explicit LinuxChatEventBusBridge(::chat::ChatService& service) : service_(service)
+    LinuxChatEventBusBridge(::chat::ChatService& service, ::chat::contacts::ContactService& contacts, IncomingNoticeSink notices)
+        : service_(service), contacts_(contacts), notices_(notices)
     {
         service_.addIncomingMessageObserver(this);
     }
@@ -714,25 +704,31 @@ class LinuxChatEventBusBridge final : public ::chat::ChatService::IncomingMessag
         service_.removeIncomingMessageObserver(this);
     }
 
-    void onIncomingMessage(const ::chat::ChatMessage& msg, const ::chat::RxMeta* rx_meta) override
+    void onCommittedMessage(const ::chat::ChatMessage& msg, const ::chat::MeshIncomingText& incoming) override
     {
+        if (msg.status != ::chat::MessageStatus::Incoming) return;
         ::sys::EventBus::publish(
             new ::sys::ChatNewMessageEvent(static_cast<uint8_t>(msg.channel),
                                            msg.msg_id,
                                            msg.text.c_str(),
-                                           rx_meta),
+                                           &incoming.rx_meta, static_cast<uint8_t>(msg.protocol)),
             0);
-        ::platform::ui::device::play_message_tone();
-        if (desktop_notifications_enabled())
+        if (msg.channel == ::chat::ChannelId::TEAM) return;
+        ::communication::business::PeerKey peer;
+        if (msg.peer && chat_presentation_adapters::requiresCapturedNoticeKey(
+                            chat_presentation_adapters::mapProtocol(msg.protocol)))
         {
-            send_desktop_notification_async(
-                chat_notification_summary(msg),
-                notification_text(msg.text, 160U));
+            ::chat::contacts::PeerBrowseEntry entry;
+            if (contacts_.findEntry(msg.peer, entry) && entry.protocol == msg.protocol && contacts_.hasUniqueAddress(entry))
+                peer = entry.key();
         }
+        notices_.deliver(IncomingNotice::fromMessage(msg, peer));
     }
 
   private:
     ::chat::ChatService& service_;
+    ::chat::contacts::ContactService& contacts_;
+    IncomingNoticeSink notices_;
 };
 
 class LinuxTeamEventBusSink final : public ::team::ITeamEventSink
@@ -765,29 +761,8 @@ class LinuxTeamEventBusSink final : public ::team::ITeamEventSink
 
     void onTeamPosition(const ::team::TeamPositionEvent& event) override
     {
-        ::team::proto::TeamPositionMessage pos{};
-        if (event.ctx.from != 0 &&
-            ::team::proto::decodeTeamPositionMessage(event.payload.data(),
-                                                     event.payload.size(),
-                                                     &pos))
-        {
-            const uint32_t timestamp = (pos.ts != 0) ? pos.ts : event.ctx.timestamp;
-            ::sys::EventBus::publish(
-                new ::sys::NodePositionUpdateEvent(
-                    event.ctx.from,
-                    pos.lat_e7,
-                    pos.lon_e7,
-                    ::team::proto::teamPositionHasAltitude(pos),
-                    ::team::proto::teamPositionHasAltitude(pos) ? pos.alt_m : 0,
-                    timestamp,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0),
-                0);
-        }
-
+        // A team member ID has no unambiguous mesh protocol or public
+        // address. Only the team-scoped consumer owns this observation.
         ::sys::EventBus::publish(new ::sys::TeamPositionEvent(event), 0);
     }
 
@@ -1142,14 +1117,7 @@ class LinuxGpsTrackSource final : public ::team::ITeamTrackSource
         }
 
         const auto gps = ::platform::ui::gps::get_data();
-        if (!gps.valid)
-        {
-            return false;
-        }
-
-        out_point->lat_e7 = static_cast<int32_t>(std::llround(gps.lat * 10000000.0));
-        out_point->lon_e7 = static_cast<int32_t>(std::llround(gps.lng * 10000000.0));
-        return true;
+        return ::team::position::trackPoint(gps, out_point);
     }
 };
 
@@ -1174,76 +1142,21 @@ bool dispatchCoreEvent(LinuxAppServices& services, ::sys::Event* event)
     case ::sys::EventType::NodeInfoUpdate:
     {
         auto* node_event = static_cast<::sys::NodeInfoUpdateEvent*>(event);
-        ::chat::contacts::NodeUpdate update{};
-        update.short_name = node_event->short_name;
-        update.long_name = node_event->long_name;
-        update.has_last_seen = true;
-        update.last_seen = node_event->event_timestamp != 0 ? node_event->event_timestamp : node_event->timestamp;
-        update.has_snr = !node_event->via_mqtt && std::isfinite(node_event->snr);
-        update.snr = node_event->snr;
-        update.has_rssi = !node_event->via_mqtt && std::isfinite(node_event->rssi);
-        update.rssi = node_event->rssi;
-        update.has_protocol = true;
-        update.protocol = node_event->protocol;
-        update.has_role = true;
-        update.role = node_event->role;
-        update.has_hops_away = true;
-        update.hops_away = node_event->hops_away;
-        update.has_hw_model = true;
-        update.hw_model = node_event->hw_model;
-        update.has_channel = true;
-        update.channel = node_event->channel;
-        update.has_macaddr = node_event->has_macaddr;
-        if (node_event->has_macaddr)
-        {
-            std::memcpy(update.macaddr, node_event->macaddr, sizeof(update.macaddr));
-        }
-        update.has_via_mqtt = true;
-        update.via_mqtt = node_event->via_mqtt;
-        // Radio observations do not own the user's local ignore policy.
-        // Local administration uses ContactService::setNodeIgnored directly.
-        update.has_is_ignored = false;
-        update.has_public_key = node_event->has_public_key_state;
-        update.public_key_present = node_event->has_public_key;
-        update.has_key_manually_verified = node_event->has_key_manually_verified_state;
-        update.key_manually_verified = node_event->key_manually_verified;
-        update.reticulum_identity = node_event->reticulum_identity;
-        update.has_device_metrics = node_event->has_device_metrics;
-        if (node_event->has_device_metrics)
-        {
-            update.device_metrics = node_event->device_metrics;
-        }
-        services.getContactService().applyNodeUpdate(node_event->node_id, update);
+        ::chat::contacts::observations::identity(services.getContactService(), *node_event, node_event->event_timestamp);
         delete event;
         return true;
     }
     case ::sys::EventType::NodeProtocolUpdate:
     {
         auto* protocol_event = static_cast<::sys::NodeProtocolUpdateEvent*>(event);
-        services.getContactService().updateNodeProtocol(protocol_event->node_id,
-                                                        protocol_event->protocol,
-                                                        protocol_event->event_timestamp != 0
-                                                            ? protocol_event->event_timestamp
-                                                            : protocol_event->timestamp);
+        ::chat::contacts::observations::protocol(services.getContactService(), *protocol_event, protocol_event->event_timestamp);
         delete event;
         return true;
     }
     case ::sys::EventType::NodePositionUpdate:
     {
         auto* pos_event = static_cast<::sys::NodePositionUpdateEvent*>(event);
-        ::chat::contacts::NodePosition pos{};
-        pos.valid = true;
-        pos.latitude_i = pos_event->latitude_i;
-        pos.longitude_i = pos_event->longitude_i;
-        pos.has_altitude = pos_event->has_altitude;
-        pos.altitude = pos_event->altitude;
-        pos.timestamp = pos_event->event_timestamp != 0 ? pos_event->event_timestamp : pos_event->timestamp;
-        pos.precision_bits = pos_event->precision_bits;
-        pos.pdop = pos_event->pdop;
-        pos.hdop = pos_event->hdop;
-        pos.vdop = pos_event->vdop;
-        pos.gps_accuracy_mm = pos_event->gps_accuracy_mm;
-        services.getContactService().updateNodePosition(pos_event->node_id, pos);
+        ::chat::contacts::observations::position(services.getContactService(), *pos_event, pos_event->event_timestamp);
         delete event;
         return true;
     }
@@ -1481,6 +1394,70 @@ bool handleLinuxUiEvent(LinuxAppServices& services, ::sys::Event* event)
 
 } // namespace
 
+IncomingNotice IncomingNotice::fromText(const ::ui::chat::ConversationId& id, std::string title, std::string_view body,
+                                        const ::communication::business::PeerKey& peer)
+{
+    IncomingNotice notice;
+    notice.title = std::move(title);
+    notice.body = notification_text(body);
+    notice.target = chat_presentation_adapters::noticeTarget(id, peer, notice.peer);
+    return notice;
+}
+
+IncomingNotice IncomingNotice::fromMessage(const ::chat::ChatMessage& message, const ::communication::business::PeerKey& peer)
+{
+    if (message.status != ::chat::MessageStatus::Incoming || message.channel == ::chat::ChannelId::TEAM)
+    {
+        IncomingNotice muted;
+        muted.popup = muted.sound = false;
+        return muted;
+    }
+    return fromText(chat_presentation_adapters::toUiConversationId(::chat::conversationIdForMessage(message)),
+                    chat_notification_summary(message), message.text, peer);
+}
+
+#if defined(TRAIL_MATE_LINUX_APRS)
+IncomingNotice IncomingNotice::fromRadio(const ::platform::linux_runtime::AprsNotification& radio)
+{
+    const auto* sender = radio.is_report ? &radio.report.station
+                                         : std::get_if<communication::AprsStationId>(&radio.message.sender.value);
+    IncomingNotice out;
+    out.title = "[APRS]";
+    if (sender && sender->callsign.size && sender->callsign.size <= sender->callsign.bytes.size())
+    {
+        out.title += ' ';
+        out.title.append(sender->callsign.bytes.data(), sender->callsign.size);
+        if (sender->ssid) out.title += "-" + std::to_string(sender->ssid);
+    }
+    const auto& text = radio.message.text;
+    out.body = radio.is_report ? ::aprs::reportCategoryName(radio.report.category)
+                               : notification_text({text.bytes.data(), std::min<std::size_t>(text.size, text.bytes.size())});
+    out.report = radio.is_report;
+    if (!radio.is_report) out.target = chat_presentation_adapters::aprs::chatId(radio.message.conversation);
+    out.duration_ms = static_cast<int>(radio.alert_seconds) * 1000;
+    out.popup = radio.popup;
+    out.sound = radio.sound;
+    out.wake_screen = radio.wake_screen;
+    return out;
+}
+#endif
+
+void IncomingNoticeSink::deliver(const IncomingNotice& notice) const
+{
+    if (!notice.popup && !notice.sound) return;
+    if (!notice.report && !::platform::ui::settings_store::get_int("settings", "chat_message_alerts", 1)) return;
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (notice.wake_screen) ::platform::ui::screen::wake_for_modal();
+#endif
+    if (notice.sound) ::platform::ui::device::play_message_tone();
+    if (!notice.popup) return;
+    // Exactly one visual owner. Native clients without an in-app presenter
+    // keep the optional freedesktop delivery path.
+    if (present) present(context, notice);
+    else if (desktop_notifications_enabled())
+        send_desktop_notification_async(notice.title, notice.body.empty() ? "Message received" : notice.body, notice.duration_ms);
+}
+
 struct LinuxAppServices::Implementation
 {
     explicit Implementation(LinuxAppServicesOptions options_in, ::chat::NodeId self_node_id)
@@ -1500,7 +1477,7 @@ struct LinuxAppServices::Implementation
                                  loopback_mesh_adapter)
                            : static_cast<::chat::IMeshAdapter&>(raw_lora_mesh_adapter)),
           chat_service(chat_model, mesh_adapter, chat_store),
-          chat_event_bridge(chat_service),
+          chat_event_bridge(chat_service, contact_service, options.incoming_notices),
           auto_reply_observer(::platform::shared::chat::create_auto_reply_observer(chat_service)),
           team_runtime(),
           team_crypto(),
@@ -1596,7 +1573,8 @@ struct LinuxAppServices::Implementation
             pos.timestamp = now_secs;
             pos.hdop = 85;
             pos.gps_accuracy_mm = 2200;
-            contact_service.updateNodePosition(seed.node_id, pos);
+            ::chat::contacts::observations::position(contact_service, seed.node_id, pos,
+                                                     ::chat::contacts::NodePositionOrigin::meshtastic());
 
             if (seed.nickname && seed.nickname[0] != '\0')
             {
@@ -1657,15 +1635,10 @@ struct LinuxAppServices::Implementation
         raw_lora_mesh_adapter.tick();
     }
 
-    bool takePendingSendResult(::chat::MessageId& out_msg_id, bool& out_ok)
+    bool takePendingSendResult(LinuxMeshWorker::Outcome& outcome)
     {
-        if (demo_world_enabled)
-        {
-            return loopback_mesh_adapter.takePendingSendResult(out_msg_id,
-                                                               out_ok);
-        }
-        // Worker outcomes carry their own protocol and are drained separately.
-        return false;
+        return demo_world_enabled ? loopback_mesh_adapter.takePendingSendResult(outcome)
+                                  : raw_lora_mesh_adapter.takeOutcome(outcome);
     }
 
     LinuxAppServicesOptions options{};
@@ -1704,7 +1677,11 @@ struct LinuxAppServices::Implementation
         for (const auto& key : snapshot.keys)
         {
             ::chat::MeshPeerRecord previous;
-            const bool found = mesh_peer_directory.findByNodeId(protocol, key.node_id.value, previous).succeeded();
+            auto identity = ::chat::makeMeshPeerNodeIdentity(protocol, key.node_id.value);
+            if (protocol == ::chat::MeshProtocol::MeshCore &&
+                !::chat::makeMeshPeerPublicKeyIdentity(protocol, key.public_key, sizeof(key.public_key), identity))
+                continue;
+            const bool found = mesh_peer_directory.find(identity, previous).succeeded();
             const uint8_t* existing = protocol == ::chat::MeshProtocol::Meshtastic ? previous.meshtastic.public_key : previous.meshcore.public_key;
             const bool has_key = protocol == ::chat::MeshProtocol::Meshtastic ? previous.meshtastic.has_public_key : previous.meshcore.has_public_key;
             if (found && has_key && std::equal(key.public_key, key.public_key + 32, existing) &&
@@ -1714,7 +1691,7 @@ struct LinuxAppServices::Implementation
             ::chat::MeshPeerRecord update;
             update.valid = true;
             update.source = ::chat::MeshPeerSource::RuntimeRx;
-            update.identity = found ? previous.identity : ::chat::makeMeshPeerNodeIdentity(protocol, key.node_id.value);
+            update.identity = identity;
             if (protocol == ::chat::MeshProtocol::Meshtastic)
             {
                 update.meshtastic.has_public_key = true;
@@ -1836,8 +1813,8 @@ bool LinuxAppServices::initialize()
                 if (protocol == ::chat::MeshProtocol::MeshCore) return contacts[1]->contains(peer, protocol);
                 return false;
             };
-            voice.changed = [](uint8_t channel, uint64_t id, bool)
-            { ::sys::EventBus::publish(new ::sys::ChatVoiceMessageEvent(channel, id), 0); };
+            voice.changed = [](uint8_t channel, uint64_t id, bool incoming)
+            { ::sys::EventBus::publish(new ::sys::ChatVoiceMessageEvent(channel, id, 0, incoming), 0); };
             impl_->voice = std::make_unique<::platform::linux_runtime::NativeVoiceService>(*foreground, std::move(voice));
             impl_->raw_lora_mesh_adapter.setVoiceControlSink(impl_->voice.get());
         }
@@ -2210,6 +2187,9 @@ bool LinuxAppServices::persistConfigEdit(void* context, ::app::AppConfigChangeSe
 
 void LinuxAppServices::applyMeshConfig()
 {
+    const auto* mesh_config = config_.meshConfigFor(config_.mesh_protocol);
+    if (!mesh_config || !::chat::infra::protocolTraits(config_.mesh_protocol)) return;
+    config_.mesh_protocol = ::chat::infra::normalizeMeshProtocol(config_.mesh_protocol);
     ensureServicesReady();
 #if defined(TRAIL_MATE_LINUX_HAS_MEDIA)
     if (impl_->voice) impl_->voice->invalidateContext();
@@ -2254,7 +2234,7 @@ void LinuxAppServices::applyMeshConfig()
         if (mqtt.root.empty()) mqtt.root = config_.mesh_protocol == chat::MeshProtocol::MeshCore ? app::AppConfig::kDefaultMeshCoreMqttRoot : app::AppConfig::kDefaultMeshtasticMqttRoot;
         if (!mqtt_fields_valid) mqtt.host = "/"; // Invalid enabled settings fail closed; never use a truncated endpoint.
         impl().raw_lora_mesh_adapter.applyProtocolConfig(
-            config_.mesh_protocol, mesh_config_for_protocol(config_), mqtt);
+            config_.mesh_protocol, *mesh_config, mqtt);
         if (has_reticulum_network_config_)
             impl().raw_lora_mesh_adapter.applyReticulumNetworkConfig(reticulum_network_config_);
         else
@@ -2265,7 +2245,8 @@ void LinuxAppServices::applyMeshConfig()
     }
     else
     {
-        impl().mesh_adapter.applyConfig(mesh_config_for_protocol(config_));
+        impl().loopback_mesh_adapter.selectProtocol(config_.mesh_protocol);
+        impl().mesh_adapter.applyConfig(*mesh_config);
     }
     impl().chat_service.setActiveProtocol(config_.mesh_protocol);
     impl().contact_service.setActiveProtocol(config_.mesh_protocol);
@@ -2432,7 +2413,7 @@ bool LinuxAppServices::switchMeshProtocol(::chat::MeshProtocol protocol,
                                           bool persist)
 {
     const auto normalized = ::chat::infra::normalizeMeshProtocol(protocol);
-    if (!is_supported_protocol(normalized))
+    if (!is_supported_protocol(config_, normalized))
     {
         return false;
     }
@@ -2563,7 +2544,8 @@ void LinuxAppServices::setTeamModeActive(bool active)
 void LinuxAppServices::broadcastNodeInfo()
 {
     syncLocalIdentity();
-    (void)impl().mesh_adapter.broadcastSelfIdentity();
+    (void)::chat::peer_discovery::submit(config_.mesh_protocol, config_, &impl().mesh_adapter,
+                                         ::chat::peer_discovery::DiscoveryIntent::BroadcastIdentity);
 }
 
 void LinuxAppServices::clearNodeDb()
@@ -2612,29 +2594,7 @@ void LinuxAppServices::updateCoreServices()
         // UI-thread delivery never consumes settings/message completion events.
         for (unsigned budget = 0; budget < 4 && aprs_->pollNotification(notice); ++budget)
         {
-            if (notice.wake_screen) ::platform::ui::screen::wake_for_modal();
-            if (notice.sound) ::platform::ui::device::play_message_tone();
-            if (notice.is_report)
-            {
-                if (notice.popup) ::platform::ui::aprs::presentReport(notice.report, notice.alert_seconds);
-                if (notice.popup && desktop_notifications_enabled())
-                {
-                    const auto& sender = notice.report.station;
-                    const auto title = "[APRS] " + std::string(sender.callsign.bytes.data(), sender.callsign.size) + "-" + std::to_string(sender.ssid);
-                    send_desktop_notification_async(title, ::aprs::reportCategoryName(notice.report.category), static_cast<int>(notice.alert_seconds) * 1000);
-                }
-                continue;
-            }
-            if (notice.popup) ::platform::ui::aprs::presentNotification(notice.message, notice.alert_seconds);
-            if (notice.popup && desktop_notifications_enabled())
-            {
-                const auto& sender = std::get<communication::AprsStationId>(notice.message.sender.value);
-                std::string title = "[APRS] " + std::string(sender.callsign.bytes.data(), sender.callsign.size);
-                if (sender.ssid) title += "-" + std::to_string(sender.ssid);
-                send_desktop_notification_async(std::move(title),
-                                                notification_text(std::string(notice.message.text.bytes.data(), notice.message.text.size), 67),
-                                                static_cast<int>(notice.alert_seconds) * 1000);
-            }
+            impl_->options.incoming_notices.deliver(IncomingNotice::fromRadio(notice));
         }
     }
     if (aprs_ && !impl_->demo_world_enabled && (aprs_fix_poll_ms_ == 0 || static_cast<std::uint32_t>(fix_poll_now - aprs_fix_poll_ms_) >= 1000))
@@ -2717,6 +2677,48 @@ void LinuxAppServices::tickEventRuntime()
     ::app::publishSystemTick(::sys::millis_now());
 }
 
+#if defined(TRAIL_MATE_LINUX_HAS_MEDIA)
+namespace
+{
+void presentVoiceArrival(::sys::ChatVoiceMessageEvent& event, ::platform::linux_runtime::IVoiceSource& source,
+                         ::chat::contacts::ContactService& contacts, ::chat::MeshProtocol active, const IncomingNoticeSink& notices)
+{
+    namespace vmp = ::chat::voice::vmp;
+    if (!event.incoming || !event.local_id) return;
+    std::array<vmp::VoiceMessageMetadata, vmp::kVoiceInboxCapacity> rows{};
+    const auto count = source.list(rows.data(), rows.size());
+    if (count > rows.size()) return;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto& item = rows[i];
+        if (item.local_id != event.local_id || item.presentation_channel != event.channel ||
+            vmp::voiceMessageOutgoing(item) || vmp::voiceMessageRead(item)) continue;
+        event.source_protocol = static_cast<uint8_t>(item.presentation_protocol);
+        if (event.source_protocol != static_cast<uint8_t>(active)) return;
+        const auto* sender = contacts.getPeerByNodeId(item.sender_id);
+        if (sender && sender->is_ignored) return;
+        ::communication::business::voice::MessageSummary summary;
+        if (!::chat::voice::projectAttachment(item, &contacts, summary)) return;
+        const bool direct = summary.private_message;
+        IncomingNotice notice;
+        notice.voice = true;
+        char title[32]{};
+        std::snprintf(title, sizeof(title), "[%s] %08lX", ::chat::infra::meshProtocolShortName(active),
+                      static_cast<unsigned long>(item.sender_id));
+        notice.title = title;
+        notice.body = "Voice message";
+        // Legacy VMP metadata contains no original MeshCore public key or
+        // Reticulum destination. A short number cannot authorize a jump.
+        if (!direct || active == ::chat::MeshProtocol::Meshtastic)
+            notice.target = chat_presentation_adapters::toUiConversationId(
+                {static_cast<::chat::ChannelId>(event.channel), direct ? summary.sender_id : 0U, active});
+        notices.deliver(notice);
+        return;
+    }
+}
+} // namespace
+#endif
+
 void LinuxAppServices::dispatchPendingEvents(std::size_t max_events)
 {
     if (!impl_ || identity_restore_pending_)
@@ -2728,42 +2730,14 @@ void LinuxAppServices::dispatchPendingEvents(std::size_t max_events)
     impl_->chat_service.processIncoming();
     impl_->team_service.processIncoming();
 
-    if (!impl_->demo_world_enabled)
+    LinuxMeshWorker::Outcome outcome;
+    for (unsigned count = 0; count < 8 && impl_->takePendingSendResult(outcome); ++count)
     {
-        LinuxMeshWorker::Outcome outcome;
-        for (unsigned count = 0; count < 8 && impl_->raw_lora_mesh_adapter.takeOutcome(outcome); ++count)
-        {
-            impl_->chat_service.handleSendResultForProtocol(outcome.message, outcome.protocol,
-                                                            outcome.status, 0, outcome.failure);
-            ::sys::EventBus::publish(new ::sys::ChatSendResultEvent(outcome.message, outcome.status,
-                                                                    outcome.protocol, outcome.failure),
-                                     0);
-        }
-    }
-
-    while (true)
-    {
-        ::chat::MessageId msg_id = 0;
-        bool ok = false;
-        if (!impl_->takePendingSendResult(msg_id, ok))
-        {
-            break;
-        }
-        const auto protocol = impl_->chat_service.getActiveProtocol();
-        const auto status = ok ? ::chat::MessageStatus::Sent
-                               : ::chat::MessageStatus::Failed;
-        const auto failure =
-            ok ? ::chat::delivery::SendFailureKind::None
-               : ::chat::delivery::SendFailureKind::RadioSendFailed;
-        impl_->chat_service.handleSendResultForProtocol(
-            msg_id,
-            protocol,
-            status,
-            0,
-            failure);
-        ::sys::EventBus::publish(
-            new ::sys::ChatSendResultEvent(msg_id, status, protocol, failure),
-            0);
+        impl_->chat_service.handleSendResultForProtocol(outcome.message, outcome.protocol,
+                                                        outcome.status, 0, outcome.failure);
+        ::sys::EventBus::publish(new ::sys::ChatSendResultEvent(outcome.message, outcome.status,
+                                                                outcome.protocol, outcome.failure),
+                                 0);
     }
 
     std::size_t processed = 0;
@@ -2776,6 +2750,11 @@ void LinuxAppServices::dispatchPendingEvents(std::size_t max_events)
         }
         ++processed;
 
+#if defined(TRAIL_MATE_LINUX_HAS_MEDIA)
+        if (impl_->voice && event->type == ::sys::EventType::ChatNewMessage)
+            if (auto* voice = dynamic_cast<::sys::ChatVoiceMessageEvent*>(event))
+                presentVoiceArrival(*voice, *impl_->voice, impl_->contact_service, config_.mesh_protocol, impl_->options.incoming_notices);
+#endif
         if (dispatchCoreEvent(*this, event))
         {
             continue;
@@ -2810,7 +2789,7 @@ bool LinuxAppServices::loadPersistedConfig()
         return false;
     }
     if (blob.magic != kConfigBlobMagic || (blob.version != 2U && blob.version != kConfigBlobVersion) ||
-        !is_supported_protocol(blob.config.mesh_protocol))
+        !is_supported_protocol(blob.config, blob.config.mesh_protocol))
     {
         std::fprintf(stderr, "[Config] Unsupported application configuration header; initialization stopped\n");
         return false;
@@ -2859,10 +2838,10 @@ void LinuxAppServices::syncLocalIdentity()
                                           sys::epoch_seconds_now(),
                                           static_cast<uint8_t>(
                                               ::chat::infra::normalizeMeshProtocol(config_.mesh_protocol)));
-    ::chat::contacts::NodeUpdate self_update{};
-    self_update.has_is_ignored = true;
-    self_update.is_ignored = true;
-    impl().contact_service.applyNodeUpdate(getSelfNodeId(), self_update);
+    // MC and Reticulum local identities cannot be resolved from a projected
+    // node number alone. Never ignore a colliding remote contact.
+    if (config_.mesh_protocol == ::chat::MeshProtocol::Meshtastic)
+        (void)impl().contact_service.setNodeIgnored(getSelfNodeId(), true);
 }
 
 void LinuxAppServices::ensureServicesReady()

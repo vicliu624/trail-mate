@@ -41,15 +41,13 @@ and UI presentation identity types.
 - `ChatWorkspaceRequest` carries UI selection and list offsets into the
   presentation source. Its offsets are UI window offsets, not database cursors
   or `ChatService` cursors.
-- `ChatWorkspaceModel` may own only UI selection state and cursor offsets. It
-  must delegate snapshot construction to `IChatPresentationSource` and user
+- `ChatWorkspaceModel` retains UI selection, offsets and correlation tickets.
+  It delegates snapshot construction to `IChatPresentationSource` and user
   actions to `IChatActionSink`.
-- `ChatWorkspaceModel::selectConversation` uses optimistic UI selection:
-  it validates the presentation id, updates local selected state immediately,
-  resets the message offset, and then notifies `IChatActionSink`. A sink
-  failure does not roll back the UI selection because selection is presentation
-  state, while the sink is a synchronization hook for app-side side effects
-  such as read cursors and mark-read behavior.
+- `ChatWorkspaceModel::open` validates the requested owner and binds any
+  selected credential. Selection changes and the message offset resets only
+  after the sink accepts the target. A rejected selection leaves the prior
+  conversation active. A separate read command requires a displayed page.
 - A selected conversation whose protocol differs from the active runtime
   protocol is still a valid readable conversation. It is not a valid send
   target. Renderers may show it and allow message inspection, but compose,
@@ -132,9 +130,9 @@ ChatWorkspaceModel::snapshot()
 Its action path is:
 
 ```text
-ChatWorkspaceModel::selectConversation(...)
+ChatWorkspaceModel::open(request)
 ChatWorkspaceModel::sendMessage(...)
-ChatWorkspaceModel::markRead(...)
+ChatWorkspaceModel::markVisibleRead(displayed_page)
     -> IChatActionSink
 ```
 
@@ -147,7 +145,7 @@ Dropping the protocol and sending only by channel/peer is invalid because it
 turns a readable cross-protocol conversation into a send target for the active
 protocol.
 
-The same rule applies to `markRead` and retry actions. A presentation
+The same rule applies to `markReadThrough` and retry actions. A presentation
 `MessageRef` or `ConversationId` must be mapped back to a protocol-aware
 business reference before a runtime command is issued. Bare `msg_id`, peer id,
 or channel id is not a valid cross-protocol command key.
@@ -157,7 +155,7 @@ or channel id is not a valid cross-protocol command key.
 Chat presentation adapters are the first layer allowed to touch real chat
 services. A Source may read `ChatService`, `ContactService`, `TeamService`, and
 mapper adapters to build `ChatWorkspaceSnapshot`. An ActionSink may translate
-`SendMessageView`, `selectConversation`, and `markRead` into app service
+`SendMessageView`, `selectConversation`, and `markReadThrough` into app service
 commands.
 
 The read and write sides stay separate:
@@ -176,9 +174,10 @@ Source adapters must not send messages or mutate renderer state. ActionSink
 adapters must not build snapshots or format row labels. Renderer code must not
 call these services directly.
 
-The initial legacy sink supports `DirectPeer` and `Channel` conversations.
-`Team`, `Broadcast`, and `System` return `Unsupported` until their semantics are
-explicitly mapped in later phases.
+The Mesh sink supports representable `DirectPeer` and `Channel` targets.
+Team and APRS use their own providers. An unsupported destination must stay
+unavailable. A short address or a display label cannot authorize a fallback
+broadcast.
 
 The current Phase 5.6-c compatibility adapter lives in
 `modules/ui_shared/src/ui/presentation_sources/chat_presentation_source.cpp`

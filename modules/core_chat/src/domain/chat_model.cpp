@@ -123,10 +123,12 @@ int ChatModel::getUnread(const ConversationId& conv) const
     return data.unread_count;
 }
 
-void ChatModel::markRead(const ConversationId& conv)
+void ChatModel::reconcileUnread(const ConversationId& conv, int remaining)
 {
-    ConversationData& data = getConvData(conv);
-    data.unread_count = 0;
+    auto it = conversations_.find(conv);
+    if (it == conversations_.end()) return;
+    auto& data = it->second;
+    data.unread_count = std::min(data.unread_count, remaining);
 }
 
 std::vector<ChatMessage> ChatModel::getRecent(const ConversationId& conv, size_t limit) const
@@ -325,7 +327,10 @@ void ChatModel::evictOldestMessage()
     data.messages.erase(data.messages.begin() + static_cast<long>(oldest_index));
     if (removed.status == MessageStatus::Incoming && data.unread_count > 0)
     {
-        data.unread_count--;
+        const auto retained = std::count_if(data.messages.begin(), data.messages.end(),
+                                            [](const auto& entry)
+                                            { return entry.message.status == MessageStatus::Incoming; });
+        data.unread_count = std::min(data.unread_count, static_cast<int>(retained));
     }
     refreshConversationMeta(data);
     if (data.messages.empty())
