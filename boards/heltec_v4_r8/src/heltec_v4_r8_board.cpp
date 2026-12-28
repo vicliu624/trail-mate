@@ -248,10 +248,6 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
     delay(10);
     digitalWrite(PIN_VEXT_EN, PIN_VEXT_EN_ACTIVE);
     delay(10);
-    Serial.printf("[BOARD][POWER] vext pin=%d active=%d gpio=%d\n",
-                  PIN_VEXT_EN,
-                  PIN_VEXT_EN_ACTIVE,
-                  digitalRead(PIN_VEXT_EN));
 
     pinMode(PIN_BUZZER, OUTPUT);
     digitalWrite(PIN_BUZZER, LOW);
@@ -282,8 +278,6 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
     if (display_ready_)
     {
         s_display_sd_spi.setFrequency(kDisplaySpiHz);
-        Serial.printf("[DISPLAY][SPI] host=HSPI hz=%lu shared_sd_cs=%d\n",
-                      static_cast<unsigned long>(kDisplaySpiHz), SD_CS);
         LilyGoDispArduinoSPI::setRotation(0);
         rotation_ = LilyGoDispArduinoSPI::getRotation();
         setBrightness(brightness_);
@@ -324,12 +318,9 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
             radio_rc = radio_.begin(868.0F, 125.0F, 9, 7,
                                     RADIOLIB_SX126X_SYNC_WORD_PRIVATE,
                                     10, 8, 1.8F, false);
-            Serial.printf("[RADIO][INIT] radiolib_begin_rc=%d\n", radio_rc);
             if (radio_rc == RADIOLIB_ERR_NONE)
             {
                 const int16_t rf_switch_rc = radio_.setDio2AsRfSwitch(true);
-                Serial.printf("[RADIO][INIT] dio2_rf_switch=true rc=%d\n",
-                              rf_switch_rc);
                 if (rf_switch_rc == RADIOLIB_ERR_NONE)
                 {
                     radio_ready_ = true;
@@ -347,9 +338,6 @@ uint32_t HeltecV4R8Board::begin(uint32_t disable_hw_init)
             }
         }
     }
-    Serial.printf("[RADIO][INIT] ready=%d probe=0x%08lX\n",
-                  radio_ready_ ? 1 : 0,
-                  static_cast<unsigned long>(devices_probe_));
 
     return devices_probe_;
 }
@@ -390,7 +378,6 @@ void HeltecV4R8Board::handlePowerButton()
     if (::platform::ui::screen::is_sleeping() ||
         ::platform::ui::screen::is_saver_active())
     {
-        Serial.println("[ScreenPower][BUTTON] resume request");
         ::platform::ui::screen::request_resume();
     }
     else
@@ -557,10 +544,6 @@ bool HeltecV4R8Board::installSD()
     const bool mounted =
         ::platform::esp::arduino_common::storage::mount_sd_card(
             SD_CS, spi_bus, kSharedSpiSdHz, "/sd", 8);
-    Serial.printf("[SD] shared HSPI mount cs=%d requested_hz=%lu result=%d\n",
-                  SD_CS,
-                  static_cast<unsigned long>(kSharedSpiSdHz),
-                  mounted ? 1 : 0);
     return mounted;
 }
 
@@ -888,13 +871,6 @@ bool HeltecV4R8Board::initGPS()
     }
     gps_ready_ = true;
     devices_probe_ |= HW_GPS_ONLINE;
-    Serial.printf(
-        "[V4R8][GPS] UART ready baud=%lu rx=%d tx=%d vgnss=%d level=LOW protocol=%s\n",
-        static_cast<unsigned long>(baud),
-        GPS_RX,
-        GPS_TX,
-        GPS_POWER_EN,
-        gps::gpsReceiverProtocolName(gps_receiver_protocol_));
     return true;
 }
 
