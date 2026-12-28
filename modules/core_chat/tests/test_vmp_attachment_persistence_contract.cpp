@@ -212,32 +212,37 @@ int main(int argc, char** argv)
     assert(chat_page_runtime.find("openComposeForConversation(requested)") !=
            std::string::npos);
 
-    // The textarea stays registered for hardware keyboard commits. Controls
-    // follow their visible order: IME, Symbols, Emoji, Send, optional
-    // Voice/Position, Cancel, Back. Zero moves Send immediately after text.
-    // The hidden IME proxy is intentionally excluded.
-    assert(chat_compose.find("void ChatComposeScreen::syncFocusOrder") !=
-           std::string::npos);
-    const std::size_t ime_focus = chat_compose.find("add_visible(ime_toggle)");
-    const std::size_t sym_focus = chat_compose.find("add_visible(impl_->sym_btn)");
-    const std::size_t emoji_focus = chat_compose.find("add_visible(impl_->emoji_btn)");
-    const std::size_t zero_focus_branch = chat_compose.find("#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)",
-                                                            chat_compose.find("void ChatComposeScreen::syncFocusOrder"));
-    const std::size_t zero_text_focus = chat_compose.find("add_visible(impl_->w.textarea)");
-    const std::size_t zero_send_focus = chat_compose.find("add_visible(impl_->w.send_btn)", zero_focus_branch);
-    const std::size_t zero_focus_end = chat_compose.find("#endif", zero_focus_branch);
-    assert(zero_text_focus < zero_focus_branch && zero_focus_branch < zero_send_focus && zero_send_focus < zero_focus_end);
-    const std::size_t rotary_focus_branch = chat_compose.find("#if !defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)", emoji_focus);
-    const std::size_t send_focus = chat_compose.find("add_visible(impl_->w.send_btn)", rotary_focus_branch);
-    const std::size_t auxiliary_focus =
-        chat_compose.find("add_visible(impl_->w.position_btn)");
-    const std::size_t cancel_focus =
-        chat_compose.find("add_visible(impl_->w.cancel_btn)");
-    const std::size_t back_focus =
-        chat_compose.find("add_visible(impl_->w.top_bar.back_btn)");
-    assert(ime_focus < sym_focus && sym_focus < emoji_focus &&
-           emoji_focus < send_focus && send_focus < auxiliary_focus &&
-           auxiliary_focus < cancel_focus && cancel_focus < back_focus);
+    // Check only this method. Missing registrations must fail, even for Back.
+    const auto focus_start = positionOf(chat_compose, "void ChatComposeScreen::syncFocusOrder(");
+    const auto focus_end = positionOfAfter(chat_compose, "\n}", focus_start);
+    const auto focus = chat_compose.substr(focus_start, focus_end - focus_start);
+    assert(focus.find("add_visible(focus_proxy)") == std::string::npos);
+    // Zero puts Send directly after the textarea only in the standard editor.
+    // Interactive editors put the control after the IME tools. Send and Cancel
+    // follow the layout on either side of the optional Position/Voice action.
+    std::size_t cursor = 0;
+    for (const std::string step : {
+             "control = plan.interaction() ? lv_obj_get_parent(impl_->w.len_label) : nullptr",
+             "add_visible(impl_->w.textarea)",
+             "#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)",
+             "if (!control) add_visible(impl_->w.send_btn)",
+             "#endif",
+             "add_visible(ime_toggle)",
+             "add_visible(impl_->sym_btn)",
+             "add_visible(impl_->emoji_btn)",
+             "add_visible(control)",
+             "if (!lv_obj_has_flag(impl_->w.action_bar, LV_OBJ_FLAG_HIDDEN))",
+             "swap = control && plan.rank(2) > plan.rank(3)",
+             "#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)",
+             "if (control)",
+             "#endif",
+             "add_visible(swap ? impl_->w.cancel_btn : impl_->w.send_btn)",
+             "add_visible(impl_->w.position_btn)",
+             "add_visible(swap ? impl_->w.send_btn : impl_->w.cancel_btn)",
+             "add_visible(impl_->w.top_bar.back_btn)"})
+    {
+        cursor = positionOfAfter(focus, step, cursor) + step.size();
+    }
 
     assert(attachment.find("/data/v2/attachments/voice/inbox.v1") !=
            std::string::npos);
