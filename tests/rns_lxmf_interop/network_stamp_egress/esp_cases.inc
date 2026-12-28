@@ -395,6 +395,7 @@ int main(int argc, char** argv)
         adapter.pumpNetworkLinkPreparation();
         check(!adapter.network_link_.live && !call::snapshot().preparing && adapter.interfaces_.frames.empty());
     }
+    configurationSwitchControls();
     if (!source_only) lifecycleControls();
     if (frame_output)
     {
