@@ -1,4 +1,4 @@
-"""Production map capture with synthetic remote RX on an owned private bus."""
+"""Production map or inbox capture with synthetic RX on an owned private bus."""
 import argparse
 import json
 import os
@@ -16,7 +16,11 @@ parser.add_argument('--seed', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--open-marker', action='store_true')
 parser.add_argument('--keyboard-marker', action='store_true')
-parser.add_argument('--report-notice', action='store_true')
+notice = parser.add_mutually_exclusive_group()
+notice.add_argument('--report-notice', action='store_true')
+notice.add_argument('--message-notice', action='store_true')
+notice.add_argument('--live-chat', choices=('thread', 'list'))
+notice.add_argument('--chat-from-marker', action='store_true')
 parser.add_argument('--release-ui', action='store_true')
 args = parser.parse_args()
 args.output = args.output.resolve()
@@ -34,9 +38,14 @@ try:
             if not address.startswith('unix:path=' + private + '/bus'):
                 raise RuntimeError('Private bus startup failed')
             events = args.output / 'events.json'
-            peer = subprocess.Popen(['/usr/bin/python3', str(Path(__file__).with_name('fake_bluez.py')),
-                '--bus-address', address, '--events', str(events), '--position', '--position-delay-ms',
-                '7000' if args.report_notice else '70'], stdout=peer_log, stderr=subprocess.STDOUT)
+            peer_args = ['/usr/bin/python3', str(Path(__file__).with_name('fake_bluez.py')),
+                         '--bus-address', address, '--events', str(events)]
+            ready = Path(private) / 'chat-ready'
+            if args.live_chat:
+                peer_args.extend(['--live-chat-ready', str(ready)])
+            else:
+                peer_args.extend(['--position', '--position-delay-ms', '7000' if args.report_notice else '70'])
+            peer = subprocess.Popen(peer_args, stdout=peer_log, stderr=subprocess.STDOUT)
             children.append(peer)
             deadline = time.monotonic() + 5
             while not events.exists() and time.monotonic() < deadline:
@@ -56,25 +65,44 @@ try:
                 TRAIL_MATE_CACHE_ROOT=str(args.output / 'cache'),
                 TRAIL_MATE_DESKTOP_NOTIFICATIONS='0', TRAIL_MATE_LORA_DISABLE='1')
             env['TRAIL_MATE_CAPTURE_RELEASE_CHECK'] = '1' if args.release_ui else '0'
-            seed = subprocess.run([str(args.seed.resolve()), '--private-report' if args.report_notice else '--private-radio', str(args.output / 'state' / 'aprs')],
+            if args.live_chat:
+                env['TRAIL_MATE_TEST_CHAT_READY'] = str(ready)
+            mode = '--private-message' if args.message_notice or args.live_chat else '--private-report' if args.report_notice else '--private-radio'
+            seed = subprocess.run([str(args.seed.resolve()), mode, str(args.output / 'state' / 'aprs')],
                 env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
             (args.output / 'seed.log').write_text(seed.stdout)
             if seed.returncode:
                 raise RuntimeError('Private state seeding failed')
+            page = 'chat' if args.live_chat else 'dashboard' if args.message_notice else 'map'
             with (args.output / 'capture.log').open('w') as log:
                 action = 'aprs-map-report' if args.report_notice else 'aprs-map-keyboard' if args.keyboard_marker else 'aprs-map-open' if args.open_marker else 'aprs-map-wait'
-                capture = subprocess.run([str(args.capture.resolve()), str(args.output / 'renders'), 'map', action, 'en'],
+                if args.message_notice:
+                    action = 'aprs-inbox-receive'
+                if args.live_chat:
+                    action = 'aprs-live-' + args.live_chat
+                if args.chat_from_marker:
+                    action = 'aprs-map-keyboard,aprs-node-chat'
+                capture = subprocess.run([str(args.capture.resolve()), str(args.output / 'renders'), page, action, 'en'],
                     env=env, stdout=log, stderr=subprocess.STDOUT, timeout=60)
             if capture.returncode:
-                raise RuntimeError('Native map capture failed; inspect capture.log')
+                raise RuntimeError('Native capture failed; inspect capture.log')
             recorded = json.loads(events.read_text())
             commands = [event['type'] for event in recorded if event['event'] == 'command']
             if commands != ['0x2bc', '0x323']:
                 raise RuntimeError('Unexpected command or RF transmit attempt')
-            if not (args.output / 'renders' / 'map.png').is_file():
-                raise RuntimeError('Missing native map render')
+            if not (args.output / 'renders' / (page + '.png')).is_file():
+                raise RuntimeError('Missing native render')
+            if args.message_notice or args.live_chat:
+                journal = (args.output / 'state' / 'aprs' / 'messages.bin').read_bytes()
+                if journal.count(b'PRIVATE DBUS RX TEST') != 1:
+                    raise RuntimeError('Expected exactly one durable private message')
+                if args.live_chat and (journal.count(b'pinq') != 3 or journal.count(b'pinq1') != 2):
+                    raise RuntimeError('Expected all three independently numbered follow-up messages')
             receipt = {'private_peer_pid_verified': True, 'capture_exit': 0,
-                'normalized_position_seen': True, 'real_bluetooth_controller_used': False, 'rf_tx_commands': 0,
+                'normalized_position_seen': page == 'map', 'durable_message_and_preview': bool(args.message_notice or args.live_chat),
+                'live_chat': args.live_chat,
+                'opened_from_marker': args.chat_from_marker,
+                'real_bluetooth_controller_used': False, 'rf_tx_commands': 0,
                 'visual_inspection_required': True}
             (args.output / 'receipt.json').write_text(json.dumps(receipt, indent=2))
             print(json.dumps(receipt), flush=True)

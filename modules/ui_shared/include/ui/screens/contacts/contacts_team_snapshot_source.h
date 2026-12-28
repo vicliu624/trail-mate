@@ -10,6 +10,7 @@ namespace contacts::ui
 struct ContactsTeamSnapshot
 {
     bool available = false;
+    bool can_send = false;
     bool in_team = false;
     bool has_team_id = false;
     ::team::TeamId team_id{};

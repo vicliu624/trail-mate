@@ -48,6 +48,7 @@ class ShellSession
     bool begin();
     // Call before an externally owned LVGL instance is destroyed.
     void releaseUiBindings();
+    ::trailmate::linux_app::IncomingNoticeSink incomingNotices() noexcept;
 
     /// Drive one frame worth of app-layer work: update core services, tick
     /// the event runtime, dispatch pending events.

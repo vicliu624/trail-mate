@@ -46,17 +46,35 @@ def luminance(rgb):
     return sum(channel(c) * w for c, w in zip(rgb, (0.2126, 0.7152, 0.0722)))
 
 
-def compile_profile(profile, term, data, *, external=False):
+def compile_profile(profile, term, data, *, external=False, hero=None):
     paper = profile.startswith("tdeck_pro_")
-    if (set(data) != FIELDS or data["profile"] != profile or
-            (not (external and term) and (data["theme"] != SOURCES[term].split("/")[1]
-                                          or data["version"] != layout.VERSION)) or
+    removable = external and term
+    if (type(data) is not dict or set(data) - {"appearance", "design"} != FIELDS or
+            data["profile"] != profile or
+            (not removable and (data["theme"] != SOURCES[term].split("/")[1]
+                                or data["version"] != layout.VERSION or "design" in data
+                                or data.get("appearance") != ("console" if term else "native")
+                                or hero is not None)) or
             data["display"] != ("paper" if paper else "rgb") or
             (not term and data["alternate"] != {})):
         raise ValueError(f"invalid identity or layout for {profile}")
     colors = validate_colors(data["palette"], paper)
-    return layout.binary(PROFILES.index(profile) + 1, term, paper, colors,
-                         data["layouts"], data["alternate"])
+    appearance = data.get("appearance", "custom" if "design" in data else "console")
+    record = layout.binary(PROFILES.index(profile) + 1, term, paper, colors,
+                           data["layouts"], data["alternate"], custom=removable and appearance == "custom")
+    if not removable:
+        return record
+    if appearance == "console" and "design" not in data and hero is None:
+        return record
+    if __package__:
+        from . import theme_design
+    else:
+        import theme_design
+    if appearance == "native" and "design" not in data and hero is None:
+        return theme_design.upgrade(record)
+    if appearance == "custom" and "design" in data:
+        return theme_design.encode(record, data["design"], hero)
+    raise ValueError("Native and console exclude design and hero. Custom requires design.")
 
 
 def validate_colors(palette, paper):

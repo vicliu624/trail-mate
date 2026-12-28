@@ -22,11 +22,7 @@ class AprsNotificationQueue
     void observeReport(const aprs::ReportReceived& report, const aprs::Settings& config,
                        const communication::ContactView* contacts, std::size_t contact_count)
     {
-        if (!config.enabled || report.category > 6 || report.station.callsign.size > 6) return;
-        for (std::size_t i = 0; i < contact_count; ++i)
-            if (const auto* peer = std::get_if<communication::AprsStationId>(&contacts[i].address.value))
-                if (contacts[i].ignored && peer->ssid == report.station.ssid && peer->callsign.size == report.station.callsign.size &&
-                    std::equal(peer->callsign.bytes.begin(), peer->callsign.bytes.begin() + peer->callsign.size, report.station.callsign.bytes.begin())) return;
+        if (!config.enabled || report.category > 6 || ignored(report.station, contacts, contact_count)) return;
         AprsNotification notice;
         notice.is_report = true;
         notice.report = report;
@@ -34,60 +30,29 @@ class AprsNotificationQueue
         notice.sound = config.notifications.report_sound_mask & (1u << report.category);
         notice.wake_screen = config.notifications.wake_screen;
         notice.alert_seconds = config.notifications.alert_seconds;
-        if (!notice.popup && !notice.sound) return;
-        if (count_ == slots_.size())
-        {
-            ++dropped_;
-            return;
-        }
-        slots_[(head_ + count_) % slots_.size()] = notice;
-        ++count_;
+        push(notice);
     }
-    void observe(const aprs::MessageView* messages, std::size_t count,
-                 const aprs::Settings& config, const communication::ContactView* contacts,
-                 std::size_t contact_count)
+    // The service supplies live committed arrivals only. Reading a journal
+    // page, changing settings or acknowledging a thread cannot enqueue one.
+    void observe(const aprs::MessageView& message, const aprs::Settings& config,
+                 const communication::ContactView* contacts, std::size_t contact_count)
     {
-        auto newest = seen_;
-        for (std::size_t i = 0; i < count; ++i) newest = std::max(newest, messages[i].local_id);
-        if (!initialized_)
-        {
-            seen_ = newest;
-            initialized_ = true;
-            return;
-        }
-        for (std::size_t i = 0; i < count; ++i)
-        {
-            const auto& message = messages[i];
-            if (message.local_id <= seen_ || message.outgoing || !message.unread || message.state != aprs::MessageState::Incoming || !config.enabled) continue;
-            const auto* sender = std::get_if<communication::AprsStationId>(&message.sender.value);
-            if (!sender || sender->callsign.size > 6) continue;
-            bool ignored = false;
-            for (std::size_t c = 0; c < contact_count; ++c)
-            {
-                const auto* peer = std::get_if<communication::AprsStationId>(&contacts[c].address.value);
-                if (peer && peer->ssid == sender->ssid && peer->callsign.size == sender->callsign.size &&
-                    std::equal(sender->callsign.bytes.begin(), sender->callsign.bytes.begin() + sender->callsign.size, peer->callsign.bytes.begin()))
-                    ignored = contacts[c].ignored;
-            }
-            if (ignored) continue;
-            unsigned category = 0;
-            if (const auto* group = std::get_if<communication::AprsGroupAddress>(&message.conversation.peer.value))
-                category = group->addressee.size >= 3 && group->addressee.bytes[0] == 'B' && group->addressee.bytes[1] == 'L' && group->addressee.bytes[2] == 'N' ? 2 : 1;
-            const auto& policy = config.notifications;
-            AprsNotification notice{message,
-                                    category == 0 ? policy.private_messages : category == 1 ? policy.groups
-                                                                                            : policy.bulletins,
-                                    bool(policy.sound_mask & (1u << category)), policy.wake_screen, policy.alert_seconds};
-            if (!notice.popup && !notice.sound) continue;
-            if (count_ == slots_.size())
-            {
-                ++dropped_;
-                continue;
-            }
-            slots_[(head_ + count_) % slots_.size()] = notice;
-            ++count_;
-        }
-        seen_ = newest;
+        if (!message.local_id || message.outgoing || message.state != aprs::MessageState::Incoming || !config.enabled) return;
+        const auto* sender = std::get_if<communication::AprsStationId>(&message.sender.value);
+        if (!sender || ignored(*sender, contacts, contact_count)) return;
+        unsigned category = 0;
+        if (const auto* group = std::get_if<communication::AprsGroupAddress>(&message.conversation.peer.value))
+            category = group->addressee.size >= 3 && group->addressee.bytes[0] == 'B' && group->addressee.bytes[1] == 'L' && group->addressee.bytes[2] == 'N' ? 2 : 1;
+        const auto& policy = config.notifications;
+        AprsNotification notice;
+        notice.popup = category == 0 ? policy.private_messages : category == 1 ? policy.groups
+                                                                               : policy.bulletins;
+        notice.sound = policy.sound_mask & (1u << category);
+        if (!notice.popup && !notice.sound) return;
+        notice.message = message;
+        notice.wake_screen = policy.wake_screen;
+        notice.alert_seconds = policy.alert_seconds;
+        push(notice);
     }
     bool poll(AprsNotification& out)
     {
@@ -100,10 +65,31 @@ class AprsNotificationQueue
     std::uint64_t dropped() const { return dropped_; }
 
   private:
+    static bool ignored(const communication::AprsStationId& sender, const communication::ContactView* contacts, std::size_t count)
+    {
+        if (!sender.callsign.size || sender.callsign.size > sender.callsign.bytes.size()) return true;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!contacts[i].ignored || contacts[i].address.protocol != communication::Protocol::Aprs) continue;
+            const auto* peer = std::get_if<communication::AprsStationId>(&contacts[i].address.value);
+            if (peer && peer->ssid == sender.ssid && peer->callsign.size == sender.callsign.size &&
+                std::equal(sender.callsign.bytes.begin(), sender.callsign.bytes.begin() + sender.callsign.size, peer->callsign.bytes.begin())) return true;
+        }
+        return false;
+    }
+    void push(const AprsNotification& notice)
+    {
+        if (!notice.popup && !notice.sound) return;
+        if (count_ == slots_.size())
+        {
+            ++dropped_;
+            return;
+        }
+        slots_[(head_ + count_) % slots_.size()] = notice;
+        ++count_;
+    }
     std::array<AprsNotification, 32> slots_{};
     std::size_t head_ = 0, count_ = 0;
-    aprs::LocalMessageId seen_ = 0;
     std::uint64_t dropped_ = 0;
-    bool initialized_ = false;
 };
 } // namespace platform::linux_runtime

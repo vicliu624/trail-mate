@@ -53,9 +53,9 @@ def main():
         root = pair / profile
         write_factory_reference(root)
 
-        def start(case):
+        def start(case, directory=root):
             # Fresh process models a reboot. Only the generated card and FFat persist.
-            subprocess.run([str(build / "theme_integration"), case], cwd=root, check=True)
+            subprocess.run([str(build / "theme_integration"), case], cwd=directory, check=True)
 
         if args.signed:
             start("flush-first")
@@ -87,6 +87,8 @@ def main():
         start("bad-term")
         asset.write_bytes(original)
         if args.signed:
+            from offer_transactions import exercise_offers
+            exercise_offers(pair / "offers", profile, key, public, start)
             independent_releases(root, profile, key, public, start)
             assert header == theme_firmware.build(pair, target, public)
         packed = root / "ffat" / theme_assets.FACTORY_THEME / "assets.bin"

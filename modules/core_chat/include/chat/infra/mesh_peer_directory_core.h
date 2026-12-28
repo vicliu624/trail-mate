@@ -65,6 +65,7 @@ class MeshPeerDirectoryCore final : public IMeshPeerDirectory
     MeshPeerDirectoryStatus setKeyManuallyVerified(
         const MeshPeerIdentity& identity,
         bool verified) override;
+    MeshPeerDirectoryStatus verifyKeyIfCurrent(const MeshPeerIdentity&, bool, const uint8_t*) override;
     MeshPeerDirectoryStatus remove(const MeshPeerIdentity& identity) override;
     MeshPeerDirectoryStatus clearProtocol(MeshProtocol protocol) override;
     MeshPeerDirectoryCapacity capacityFor(MeshProtocol protocol) const override;

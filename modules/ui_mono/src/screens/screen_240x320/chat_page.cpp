@@ -1,4 +1,7 @@
+#include "chat/usecase/channel_policy.h"
+#include "chat/usecase/native_conversation.h"
 #include "screen_app_internal.h"
+#include "ui/presentation_sources/runtime_peer_source.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -22,11 +25,28 @@ struct ChatRuntime
         ::chat::ChatService& service;
         ::chat::contacts::ContactService* contacts;
         const ::chat::IMeshAdapter* adapter;
-        ::ui::presentation_sources::ChatPresentationSource source{service, contacts, nullptr, adapter};
-        ::ui::presentation_sources::RuntimeChatActionSink sink{service};
+        ::ui::presentation_sources::ChatPresentationSource source{service, contacts, nullptr, ::ui::presentation_sources::selfNodeId};
+        ::ui::presentation_sources::RuntimeChatActionSink sink{service, contacts};
         ::ui::chat::ChatWorkspaceModel model{source, sink};
     };
     std::unique_ptr<Binding> binding;
+    ::ui::chat::ConversationRequest pending{};
+
+    bool queue(const ::ui::chat::ConversationRequest& request)
+    {
+        if (!request.isValid() || request.mode != ::ui::chat::ConversationMode::History)
+            return false;
+        pending = request;
+        return true;
+    }
+
+    bool openPending()
+    {
+        const auto request = pending;
+        pending = {};
+        if (!binding || !request.isValid()) return false;
+        return binding->model.open(request).ok;
+    }
 
     ::ui::chat::ChatWorkspaceModel* ensure()
     {
@@ -48,17 +68,22 @@ struct ChatRuntime
     }
 };
 
-struct PendingChatRoute
-{
-    ::ui::chat::ConversationId conversation{};
-    bool pending = false;
-};
-
 ChatRuntime s_chat_runtime;
+
+bool canReply(::ui::chat::ChatWorkspaceModel* model)
+{
+    if (!model || !s_chat_runtime.binding || !app::hasAppFacade()) return false;
+    const auto selected = model->selectedConversation();
+    ::chat::ConversationId native;
+    return ::chat_presentation_adapters::toCoreConversationId(selected, native) &&
+           ::chat::native::supportsTextTarget(s_chat_runtime.binding->adapter, native) &&
+           ::chat::channels::checkTextTarget(native, app::configFacade().readConfig()) == ::chat::channels::Status::Ready &&
+           s_chat_runtime.binding->sink.stillAddresses(selected);
+}
+
 ChatFlowState* s_direct_chat_flow = nullptr;
 ChatFlowState* s_team_chat_flow = nullptr;
 bool s_chat_flow_allocation_failed_logged = false;
-PendingChatRoute s_pending_chat_route;
 
 ChatFlowState* allocate_chat_flow()
 {
@@ -210,12 +235,13 @@ bool open_selected_chat_conversation(ChatFlowState& flow, ::ui::chat::ChatWorksp
     }
 
     const ::ui::chat::ConversationId conversation = flow.snapshot.conversations[flow.selected_index].id;
-    if (!model->selectConversation(conversation).ok)
+    if (!model->open({conversation}).ok)
     {
         set_notice("CONVERSATION UNAVAILABLE");
         return false;
     }
-    (void)model->markRead(conversation);
+    if (flow.snapshot.selected_conversation != conversation) leave_chat_compose_page(flow, false);
+    flow.last_read_sequence = 0;
     flow.route = ChatRoute::Conversation;
 #if TRAIL_MATE_PHONE_UI
     set_notice("");
@@ -277,13 +303,12 @@ void render_chat()
     }
     ChatFlowState& flow = direct_chat_flow();
     ::ui::chat::ChatWorkspaceModel* const model = s_chat_runtime.ensure();
-    if (model != nullptr && s_pending_chat_route.pending)
+    if (model && s_chat_runtime.pending.isValid())
     {
-        const ::ui::chat::ConversationId route = s_pending_chat_route.conversation;
-        s_pending_chat_route = PendingChatRoute{};
-        if (model->selectConversation(route).ok)
+        if (s_chat_runtime.openPending())
         {
-            (void)model->markRead(route);
+            leave_chat_compose_page(flow, false);
+            flow.last_read_sequence = 0;
             flow.route = ChatRoute::Conversation;
 #if TRAIL_MATE_PHONE_UI
             set_notice("");
@@ -293,6 +318,7 @@ void render_chat()
         }
         else
         {
+            flow.route = ChatRoute::ConversationList;
             set_notice("CONVERSATION UNAVAILABLE");
         }
     }
@@ -309,13 +335,15 @@ void render_chat()
         render_chat_message_list_page(flow);
         break;
     case ChatRoute::Conversation:
+        if (!canReply(model))
+            flow.snapshot.composer_enabled = false;
 #if TRAIL_MATE_PHONE_UI
-        render_chat_conversation_page(flow, "Messages");
+        render_chat_conversation_page(flow, "Messages", *model);
         break;
     case ChatRoute::Compose:
         render_chat_compose_page(flow, "Messages");
 #else
-        render_chat_conversation_page(flow, "CHAT");
+        render_chat_conversation_page(flow, "CHAT", *model);
         break;
     case ChatRoute::Compose:
         render_chat_compose_page(flow, "CHAT");
@@ -358,6 +386,7 @@ void configure_chat_actions()
     {
         set_action_visible(index, true);
     }
+    if (flow.route == ChatRoute::Conversation) configure_history_actions(flow);
 }
 
 void add_chat_actions()
@@ -369,20 +398,14 @@ void add_chat_actions()
     add_action("BACK", Action::Back, kMargin, kActionTop + 22, 48);
 }
 
-bool queue_chat_conversation(const ::ui::chat::ConversationId& conversation)
+bool queue_chat_conversation(const ::ui::chat::ConversationRequest& request)
 {
-    if (!conversation.isValid())
-    {
-        return false;
-    }
-    s_pending_chat_route.conversation = conversation;
-    s_pending_chat_route.pending = true;
-    return true;
+    return s_chat_runtime.queue(request);
 }
 
 void cancel_queued_chat_conversation()
 {
-    s_pending_chat_route = PendingChatRoute{};
+    s_chat_runtime.pending = {};
 }
 
 bool handle_chat_action(Action action)
@@ -396,6 +419,11 @@ bool handle_chat_action(Action action)
     ::ui::chat::ChatWorkspaceModel* const model = s_chat_runtime.ensure();
     if (flow.route == ChatRoute::Compose)
     {
+        if (action == Action::ChatSend && !canReply(model))
+        {
+            set_notice("SEND REJECTED");
+            return true;
+        }
         return handle_chat_compose_action(action, flow, model, "MESSAGE QUEUED");
     }
 
@@ -422,12 +450,7 @@ bool handle_chat_action(Action action)
         }
         if (flow.route == ChatRoute::Conversation)
         {
-            const uint16_t offset = model->messageOffset();
-            const uint16_t next = action == Action::ChatPrevious
-                                      ? (offset < 10U ? 0U : static_cast<uint16_t>(offset - 10U))
-                                      : static_cast<uint16_t>(offset + 10U);
-            model->setMessageOffset(next);
-            set_notice(action == Action::ChatPrevious ? "OLDER MESSAGES" : "NEWER MESSAGES");
+            step_chat_history(flow, *model, action);
             return true;
         }
         if (flow.snapshot.conversation_count == 0)
@@ -445,7 +468,7 @@ bool handle_chat_action(Action action)
     case Action::ChatOpen:
         return open_selected_chat_conversation(flow, model) || true;
     case Action::ChatType:
-        if (flow.route != ChatRoute::Conversation || !flow.snapshot.composer_enabled)
+        if (flow.route != ChatRoute::Conversation || !flow.snapshot.composer_enabled || !canReply(model))
         {
             set_notice("COMPOSER UNAVAILABLE");
             return true;

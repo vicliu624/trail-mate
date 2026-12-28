@@ -275,6 +275,14 @@ int main()
     assert(deferred_conversations.size() == 1);
     assert(deferred_conversations.front().id == deferred_conversation);
     assert(deferred_conversations.front().preview == "ledger");
+    const auto all_deferred = deferred_ledger.loadConversationPage(
+        chat::MeshProtocol::Meshtastic, 0, 0, &deferred_total);
+    assert(deferred_total == 1 && all_deferred.size() == 1);
+    assert(all_deferred.front().id == deferred_conversation && all_deferred.front().preview == "ledger");
+    assert(deferred_ledger.loadConversationPage(
+                              chat::MeshProtocol::Meshtastic, 1, 0, &deferred_total)
+               .empty());
+    assert(deferred_total == 1);
     assert(deferred_ledger.applyOutboundStatusForProtocol(
         600,
         chat::MeshProtocol::Meshtastic,

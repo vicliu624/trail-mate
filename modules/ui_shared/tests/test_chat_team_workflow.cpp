@@ -35,6 +35,8 @@ class FakeTeamSource final : public ui::chat::IChatPresentationSource
         {
             out.message_count = 1;
             out.messages[0].conversation = out.conversations[0].id;
+            out.messages[0].ref.origin = ui::chat::MessageOrigin::RemoteStored;
+            out.messages[0].ref.local_id = 17;
             ui::copyText(out.messages[0].text, "ready");
         }
         return true;
@@ -58,8 +60,11 @@ class FakeTeamChatSink final : public ui::chat::IChatActionSink
         return send_result;
     }
 
-    ui::UiActionResult markRead(ui::chat::ConversationId id) override
+    ui::UiActionResult markReadThrough(ui::chat::ConversationId id, const ui::chat::MessageRef& row,
+                                       uint64_t& ticket) override
     {
+        ticket = 0;
+        assert(row.local_id == 17);
         marked = id;
         return ui::UiActionResult::success();
     }
@@ -95,27 +100,29 @@ int main()
     FakeTeamChatSink chat_sink;
     ui::chat::ChatWorkspaceModel model(source, chat_sink);
     FakeTeamActionSink action_sink;
-    chat::ui::ChatTeamWorkflow workflow(model, &action_sink);
+    using Workflow = chat::ui::ChatTeamWorkflow;
 
     ui::chat::ChatWorkspaceSnapshot snapshot;
-    assert(workflow.buildSelectedSnapshot(snapshot));
+    assert(model.buildConversationPage(ui::chat::ChatProtocolKind::TrailMate, 0, snapshot));
+    assert(model.selectConversation(snapshot.conversations[0].id).ok);
+    assert(model.buildSnapshot(snapshot));
     assert(snapshot.conversation_count == 1);
     assert(snapshot.message_count == 1);
     assert(chat_sink.selected == teamConversation());
 
-    const auto text_result = workflow.sendText("hello team");
+    const auto text_result = model.sendMessage("hello team");
     assert(text_result.ok);
     assert(chat_sink.send_count == 1);
     assert(std::strcmp(chat_sink.last_sent, "hello team") == 0);
 
     chat_sink.send_result =
         ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
-    const auto failed_text = workflow.sendText("not ready");
+    const auto failed_text = model.sendMessage("not ready");
     assert(!failed_text.ok);
-    assert(std::strcmp(workflow.textSendFailureMessage(failed_text),
+    assert(std::strcmp(Workflow::textSendFailureMessage(failed_text),
                        "Team keys not ready") == 0);
 
-    const auto marker_result = workflow.sendCurrentLocationMarker(1);
+    const auto marker_result = Workflow::sendCurrentLocationMarker(&action_sink, model.selectedConversation(), 1);
     assert(marker_result.ok);
     assert(action_sink.send_count == 1);
     assert(action_sink.last_request.kind ==
@@ -124,18 +131,17 @@ int main()
     assert(action_sink.last_request.location.marker_icon == 1);
     assert(action_sink.last_request.location.label != nullptr);
 
-    const auto invalid_marker = workflow.sendCurrentLocationMarker(99);
+    const auto invalid_marker = Workflow::sendCurrentLocationMarker(&action_sink, model.selectedConversation(), 99);
     assert(!invalid_marker.ok);
     assert(invalid_marker.failure == ui::UiActionFailure::InvalidInput);
-    assert(std::strcmp(workflow.locationSendFailureMessage(invalid_marker),
+    assert(std::strcmp(Workflow::locationSendFailureMessage(invalid_marker),
                        "Invalid marker") == 0);
 
-    chat::ui::ChatTeamWorkflow no_action_sink(model, nullptr);
-    const auto missing_sink = no_action_sink.sendCurrentLocationMarker(1);
+    const auto missing_sink = Workflow::sendCurrentLocationMarker(nullptr, model.selectedConversation(), 1);
     assert(!missing_sink.ok);
     assert(missing_sink.failure == ui::UiActionFailure::NotReady);
 
-    assert(workflow.markRead(teamConversation()).ok);
+    assert(model.markVisibleRead(snapshot).ok);
     assert(chat_sink.marked == teamConversation());
 
     return 0;

@@ -5,12 +5,14 @@
  */
 
 #include "ui/screens/chat/chat_message_list_layout.h"
+#include "chat_interaction.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/components/info_card.h"
 #include "ui/components/page_layout.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/screens/chat/chat_message_list_styles.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
@@ -84,7 +86,9 @@ std::string truncate_preview(const std::string& text)
         }
     }
 
-    const size_t kMaxPreviewBytes = ::ui::page_profile::current().large_touch_hitbox ? 42U : 24U;
+    const size_t kMaxPreviewBytes = interaction::inbox() == interaction::Inbox::Preview
+                                        ? 64U
+                                        : (::ui::page_profile::current().large_touch_hitbox ? 42U : 24U);
     if (one_line.size() <= kMaxPreviewBytes)
     {
         return one_line;
@@ -261,6 +265,45 @@ lv_obj_t* create_filter_panel(lv_obj_t* parent,
     return panel;
 }
 
+void settle_tile_page(lv_event_t* event)
+{
+    auto* panel = lv_event_get_current_target_obj(event);
+    if (lv_event_get_target_obj(event) != panel || lv_obj_get_child_count(panel) < 5) return;
+    const auto* device = lv_indev_active();
+    if (device && lv_indev_get_type(device) != LV_INDEV_TYPE_POINTER) return;
+
+    // Align a drag with the nearest two-row page, including a short last page.
+    // LV_SCROLL_SNAP_START snaps every focused row and splits a keyboard page.
+    const auto height = lv_obj_get_height(lv_obj_get_child(panel, 0)) * 2;
+    const auto current = lv_obj_get_scroll_y(panel);
+    const auto remaining = lv_obj_get_scroll_bottom(panel);
+    if (height <= 0 || current <= 0 || remaining <= 0) return;
+    const auto previous = current % height;
+    const auto next = std::min(height - previous, remaining);
+    if (previous) lv_obj_scroll_to_y(panel, current + (previous < next ? -previous : next), LV_ANIM_OFF);
+}
+
+int ledger_row_height(lv_obj_t* panel)
+{
+    const int minimum = ::ui::page_profile::current().large_touch_hitbox ? 44 : 27;
+    const int available = lv_obj_get_content_height(panel);
+    return std::max(minimum, available / std::max(1, available / minimum));
+}
+
+void fit_ledger_rows(lv_event_t* event)
+{
+    auto* panel = lv_event_get_current_target_obj(event);
+    if (lv_event_get_target_obj(event) != panel) return;
+    const auto height = ledger_row_height(panel);
+    const auto count = lv_obj_get_child_count(panel);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        auto* item = lv_obj_get_child(panel, i);
+        if (lv_obj_check_type(item, &lv_obj_class) && lv_obj_has_flag(item, LV_OBJ_FLAG_CLICKABLE))
+            lv_obj_set_style_min_height(item, height, 0);
+    }
+}
+
 lv_obj_t* create_list_panel(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
@@ -271,7 +314,23 @@ lv_obj_t* create_list_panel(lv_obj_t* parent)
     panel_spec.pad_left = profile.list_panel_pad_left;
     panel_spec.pad_right = profile.list_panel_pad_right;
     panel_spec.scrollbar_mode = LV_SCROLLBAR_MODE_AUTO;
-    return ::ui::components::page_layout::create_main_panel(parent, panel_spec);
+    auto* panel = ::ui::components::page_layout::create_main_panel(parent, panel_spec);
+    const auto mode = interaction::inbox();
+    if (mode != interaction::Inbox::Default) ::ui::skin::mark_input_panel(panel);
+    if (mode == interaction::Inbox::Preview) lv_obj_set_style_pad_row(panel, 2, 0);
+    if (mode == interaction::Inbox::Tiles)
+    {
+        lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_column(panel, 0, 0);
+        lv_obj_set_scroll_dir(panel, LV_DIR_VER);
+        lv_obj_add_event_cb(panel, settle_tile_page, LV_EVENT_SCROLL_END, nullptr);
+    }
+    if (mode == interaction::Inbox::Tiles || mode == interaction::Inbox::Ledger)
+        lv_obj_set_style_pad_row(panel, 0, 0);
+    if (mode == interaction::Inbox::Ledger)
+        lv_obj_add_event_cb(panel, fit_ledger_rows, LV_EVENT_SIZE_CHANGED, nullptr);
+    return panel;
 }
 
 } // namespace
@@ -293,7 +352,48 @@ MessageItemWidgets create_message_item(lv_obj_t* parent)
     MessageItemWidgets w{};
     w.btn = lv_obj_create(parent);
     lv_obj_add_flag(w.btn, LV_OBJ_FLAG_CLICKABLE);
-    if (::ui::components::info_card::use_tdeck_layout())
+    const auto mode = interaction::inbox();
+    if (mode != interaction::Inbox::Default)
+    {
+        const bool tiles = mode == interaction::Inbox::Tiles;
+        const bool ledger = mode == interaction::Inbox::Ledger;
+        ::ui::components::page_layout::make_non_scrollable(w.btn);
+        ::ui::skin::mark_card(w.btn);
+        lv_obj_set_size(w.btn, tiles ? LV_PCT(50) : LV_PCT(100), tiles ? LV_PCT(50) : LV_SIZE_CONTENT);
+        if (!tiles)
+        {
+            const auto height = ledger ? ledger_row_height(parent)
+                                       : (::ui::page_profile::current().large_touch_hitbox ? 44 : 30);
+            lv_obj_set_style_min_height(w.btn, height, 0);
+        }
+        lv_obj_set_style_pad_hor(w.btn, tiles ? 4 : 6, 0);
+        lv_obj_set_style_pad_ver(w.btn, ledger ? 1 : 4, 0);
+        lv_obj_set_style_pad_row(w.btn, tiles ? 5 : 2, 0);
+        lv_obj_set_style_pad_column(w.btn, 4, 0);
+        lv_obj_set_flex_flow(w.btn, ledger ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(w.btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        w.name_label = lv_label_create(w.btn);
+        w.preview_label = lv_label_create(w.btn);
+        w.time_label = lv_label_create(w.btn);
+        w.unread_label = lv_label_create(w.btn);
+        for (auto* label : {w.name_label, w.preview_label, w.time_label, w.unread_label})
+            lv_obj_add_flag(label, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_add_flag(w.time_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_width(w.name_label, ledger ? LV_PCT(32) : LV_PCT(100));
+        lv_obj_set_width(w.preview_label, ledger ? 0 : LV_PCT(100));
+        if (ledger)
+        {
+            lv_obj_set_flex_grow(w.preview_label, 1);
+        }
+        else
+        {
+            lv_obj_add_flag(w.unread_label, LV_OBJ_FLAG_IGNORE_LAYOUT);
+            lv_obj_align(w.unread_label, LV_ALIGN_TOP_RIGHT, 0, 0);
+        }
+        if (mode == interaction::Inbox::Preview) lv_obj_add_flag(w.preview_label, LV_OBJ_FLAG_HIDDEN);
+        ::ui::skin::mark_data_color(w.unread_label);
+    }
+    else if (::ui::components::info_card::use_tdeck_layout())
     {
         ::ui::components::info_card::ContentOptions options{};
         options.header_meta = true;
@@ -375,7 +475,13 @@ void populate_message_item(const MessageItemWidgets& widgets,
     const std::string preview = truncate_preview(conv.preview);
     lv_label_set_text(widgets.preview_label, preview.c_str());
     ::ui::fonts::apply_chat_content_font(widgets.preview_label, preview.c_str());
-    if (use_info_card)
+    const auto mode = interaction::inbox();
+    if (mode == interaction::Inbox::Preview)
+    {
+        lv_label_set_long_mode(widgets.preview_label, LV_LABEL_LONG_WRAP);
+        lv_obj_set_height(widgets.preview_label, LV_SIZE_CONTENT);
+    }
+    else if (use_info_card)
     {
         ::ui::components::info_card::apply_single_line_label(widgets.preview_label);
     }
@@ -392,6 +498,15 @@ void populate_message_item(const MessageItemWidgets& widgets,
 
     if (conv.unread > 0)
     {
+        if (mode != interaction::Inbox::Default)
+        {
+            if (const auto* design = ::ui::skin::design())
+            {
+                // Use the package's contrast-checked alert pair on any card state.
+                lv_obj_set_style_bg_color(widgets.unread_label, ::ui::skin::pigment(design->failed.fill), 0);
+                lv_obj_set_style_text_color(widgets.unread_label, ::ui::skin::pigment(design->failed.ink), 0);
+            }
+        }
         char unread_str[16];
         std::snprintf(unread_str, sizeof(unread_str), "%d", conv.unread);
         lv_label_set_text(widgets.unread_label, unread_str);
@@ -405,6 +520,28 @@ void populate_message_item(const MessageItemWidgets& widgets,
     ::ui::fonts::apply_localized_font(
         widgets.unread_label, lv_label_get_text(widgets.unread_label), ::ui::fonts::ui_chrome_font());
     lv_label_set_long_mode(widgets.unread_label, LV_LABEL_LONG_CLIP);
+    if (mode == interaction::Inbox::Preview || mode == interaction::Inbox::Tiles)
+    {
+        // Reserve the badge's measured width even for multi-digit unread counts.
+        const auto* font = lv_obj_get_style_text_font(widgets.unread_label, LV_PART_MAIN);
+        lv_point_t badge{};
+        if (conv.unread > 0)
+            lv_text_get_size(&badge, lv_label_get_text(widgets.unread_label), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        const auto reserve = conv.unread > 0 ? badge.x + 16 : 0;
+        if (mode == interaction::Inbox::Tiles)
+        {
+            // The title and its count share a baseline. The vertical stack
+            // is centered, so the preview height determines the title offset.
+            const auto* preview = lv_obj_get_style_text_font(widgets.preview_label, LV_PART_MAIN);
+            const auto gap = lv_obj_get_style_pad_row(widgets.btn, LV_PART_MAIN);
+            lv_obj_align(widgets.unread_label, LV_ALIGN_LEFT_MID, 0, -(lv_font_get_line_height(preview) + gap) / 2);
+            lv_obj_set_style_pad_left(widgets.name_label, reserve, 0);
+        }
+        else
+        {
+            lv_obj_set_style_pad_right(widgets.name_label, reserve, 0);
+        }
+    }
 }
 
 lv_obj_t* create_placeholder(lv_obj_t* parent)

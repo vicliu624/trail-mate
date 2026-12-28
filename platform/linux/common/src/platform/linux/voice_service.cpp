@@ -56,6 +56,7 @@ struct NativeVoiceService::Impl
         uint8_t protocol = 0, channel = 0;
         uint32_t peer = 0;
         bool broadcast = false;
+        vmp::VisibleClips visible{};
     };
     struct MqttFrame
     {
@@ -424,7 +425,8 @@ struct NativeVoiceService::Impl
                 }
                 if (have_read && opened)
                 {
-                    if (store.markRead(static_cast<vmp::VoicePresentationProtocol>(read.protocol), read.channel, read.peer, read.broadcast) == Result::Ready) publish(store);
+                    if (store.markRead(static_cast<vmp::VoicePresentationProtocol>(read.protocol), read.channel, read.peer,
+                                       read.broadcast, &read.visible) == Result::Ready) publish(store);
                     else failure("Voice read state could not be committed");
                 }
             }
@@ -474,6 +476,7 @@ void NativeVoiceService::setContext(uint32_t self, Protocol protocol, bool ready
         ++impl_->epoch;
         impl_->cancel = true;
         impl_->verified.clear();
+        impl_->mqtt_send_ready = false;
         impl_->mqtt_receive_ready = false;
         impl_->mqtt_count = impl_->mqtt_head = 0;
         impl_->mqtt_frames = {};
@@ -506,6 +509,17 @@ IVoiceSource::Snapshot NativeVoiceService::snapshot() const
 #endif
     return view;
 }
+bool NativeVoiceService::supportsRecording(uint32_t peer, uint8_t protocol, uint8_t channel) const
+{
+#if !defined(TRAIL_MATE_HAS_OPENSSL)
+    return false;
+#endif
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return !impl_->stopping && impl_->self && peer && peer != impl_->self &&
+           protocol == static_cast<uint8_t>(impl_->protocol) &&
+           vmp::isValidVoicePresentationBinding(static_cast<vmp::VoicePresentationProtocol>(protocol), channel) &&
+           impl_->capture_ready && (impl_->mqtt_selected ? impl_->protocol == Protocol::Meshtastic && bool(impl_->options.mqtt_publish) : impl_->radio_ready);
+}
 size_t NativeVoiceService::list(Metadata* out, size_t capacity) const
 {
     if (!out) return 0;
@@ -523,8 +537,9 @@ IVoiceSource::Admission NativeVoiceService::record(uint32_t peer, uint8_t protoc
     if (impl_->stopping || !impl_->view.available || !impl_->capture_ready ||
         !(impl_->mqtt_selected ? impl_->mqtt_send_ready : impl_->radio_ready) || !impl_->self) return Admission::Unavailable;
     if (impl_->view.busy) return Admission::Busy;
-    if (protocol != static_cast<uint8_t>(impl_->protocol) || !vmp::isValidVoicePresentationBinding(static_cast<vmp::VoicePresentationProtocol>(protocol), channel)) return Admission::Unsupported;
-    if (peer && peer != vmp::kBroadcastTargetId)
+    if (!peer || peer == impl_->self || protocol != static_cast<uint8_t>(impl_->protocol) ||
+        !vmp::isValidVoicePresentationBinding(static_cast<vmp::VoicePresentationProtocol>(protocol), channel)) return Admission::Unsupported;
+    if (peer != vmp::kBroadcastTargetId)
     {
         const bool verified = impl_->options.is_verified ? impl_->options.is_verified(peer, impl_->protocol) : std::find(impl_->verified.begin(), impl_->verified.end(), peer) != impl_->verified.end();
         if (!verified) return Admission::Unverified;
@@ -550,12 +565,12 @@ bool NativeVoiceService::stopRecording()
     impl_->stop_recording = true;
     return true;
 }
-bool NativeVoiceService::play(uint64_t id)
+bool NativeVoiceService::play(uint64_t id, const vmp::VoiceTarget* expected)
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (impl_->stopping || !impl_->view.available || impl_->view.busy || !id) return false;
-    if (std::none_of(impl_->rows.begin(), impl_->rows.begin() + impl_->row_count, [id](const auto& row)
-                     { return row.local_id == id; })) return false;
+    if (std::none_of(impl_->rows.begin(), impl_->rows.begin() + impl_->row_count, [id, expected](const auto& row)
+                     { return row.local_id == id && (!expected || vmp::matchesVoiceTarget(row, *expected)); })) return false;
     impl_->pending_job = {};
     auto& job = impl_->pending_job;
     job.kind = Impl::Kind::Play;
@@ -568,17 +583,32 @@ bool NativeVoiceService::play(uint64_t id)
     impl_->wake.notify_all();
     return true;
 }
-bool NativeVoiceService::markRead(uint8_t protocol, uint8_t channel, uint32_t peer, bool broadcast)
+bool NativeVoiceService::markRead(uint8_t protocol, uint8_t channel, uint32_t peer, bool broadcast, const vmp::VisibleClips* visible)
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    if (impl_->stopping || !impl_->view.available || !vmp::isValidVoicePresentationBinding(static_cast<vmp::VoicePresentationProtocol>(protocol), channel)) return false;
+    if (impl_->stopping || !impl_->view.available || broadcast != (peer == 0U) || peer == UINT32_MAX ||
+        !vmp::isValidVoicePresentationBinding(static_cast<vmp::VoicePresentationProtocol>(protocol), channel)) return false;
+    const vmp::VoiceTarget target{broadcast ? UINT32_MAX : peer, protocol, channel};
+    Impl::Read pending{protocol, channel, peer, broadcast};
+    // Capture the current attachment IDs before returning to the UI. The
+    // worker may commit a newer object before it services this read.
+    for (size_t i = 0; i < impl_->row_count; ++i)
+    {
+        const auto& row = impl_->rows[i];
+        if (!vmp::voiceMessageOutgoing(row) && !vmp::voiceMessageRead(row) && vmp::matchesVoiceTarget(row, target) &&
+            (!visible || visible->contains(row.local_id)))
+            pending.visible.ids[pending.visible.count++] = row.local_id;
+    }
+    if (!pending.visible.count) return false;
     for (size_t i = 0; i < impl_->read_count; ++i)
     {
         const auto& read = impl_->reads[(impl_->read_head + i) % impl_->reads.size()];
-        if (read.protocol == protocol && read.channel == channel && read.peer == peer && read.broadcast == broadcast) return true;
+        if (read.protocol == protocol && read.channel == channel && read.peer == peer && read.broadcast == broadcast &&
+            read.visible.count == pending.visible.count &&
+            std::equal(read.visible.ids, read.visible.ids + read.visible.count, pending.visible.ids)) return true;
     }
     if (impl_->read_count == impl_->reads.size()) return false;
-    impl_->reads[(impl_->read_head + impl_->read_count++) % impl_->reads.size()] = {protocol, channel, peer, broadcast};
+    impl_->reads[(impl_->read_head + impl_->read_count++) % impl_->reads.size()] = pending;
     impl_->wake.notify_all();
     return true;
 }

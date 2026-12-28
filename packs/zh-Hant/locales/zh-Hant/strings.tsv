@@ -237,6 +237,7 @@ Screen Timeout	螢幕關閉時間
 SEARCH	搜尋中
 Secondary	次通道
 Select a route	請選擇路線
+Select	選擇
 Select a track	請選擇軌跡
 Select marker	選擇標記
 Select Track	選擇軌跡
@@ -501,6 +502,8 @@ Leader online	隊長線上
 Leave	離開
 Leave team?	離開隊伍?
 Manage	管理
+Me	我
+Member	成員
 Member: %s	成員:%s
 Members	成員
 Members: %u	成員數:%u
@@ -1359,6 +1362,11 @@ Recheck	重新檢查
 Use Term	使用 Term
 SD unavailable	SD 卡無法使用
 No compatible themes	沒有相容的主題
+Manage themes in Menu > Theme.	請在「選單 > 佈景主題」中管理佈景主題。
+Install theme?	安裝此佈景主題？
+Uninstall theme? Files stay on card.	解除安裝此佈景主題？檔案會保留在記憶卡上。
+To uninstall, use Default and restart.	若要解除安裝，請先還原預設佈景主題並重新啟動。
+%s | Native layout | %u routes	%s | 原生版面配置 | %u 個頁面
 Verification failed	驗證失敗
 Verified. Select Use theme.	已驗證。請選擇「使用主題」。
 Check theme files and SD	請檢查主題檔案和 SD 卡
@@ -1374,5 +1382,224 @@ Active theme: %s	目前主題：%s
 Next boot: %s  |  Menu: layout	下次啟動：%s  |  選單：版面配置
 %s\nNext: %s	%s\n下次啟動：%s
 Verified	已驗證
+Unverified	未驗證
+Local trust	本機信任
+Key known	已知公鑰
+MC Key	MC 公鑰
+RT Dest	RT 目的地
+Ping	探測
+Call	呼叫
+Saving contact...	正在儲存聯絡人...
+Saving local contact	正在本機儲存聯絡人
+Updating SD address book	正在更新 SD 卡通訊錄
 %s | %ux%u | %u routes	%s | %ux%u | %u 個頁面
 Theme unavailable	主題無法使用
+
+# APRS fixed station and beacon status
+Station status	電台狀態
+Fixed station setup	固定台設定
+1/4 Identity	1/4 電台識別
+2/4 Fixed position	2/4 固定位置
+3/4 Beacon & radio	3/4 信標與電台
+4/4 Review	4/4 核對設定
+Review	核對
+Apply settings	套用設定
+Timed interval	定時間隔
+Minimum gap	最短間隔
+Slow interval	低速間隔
+Fast interval	高速間隔
+Min turn gap	轉向最短間隔
+Max fix age	定位有效期限
+Seconds	秒
+Minutes	分鐘
+Hours	小時
+%s s	%s 秒
+%s min	%s 分鐘
+%s h	%s 小時
+Next beacon	下次信標
+Last beacon	上次信標
+Packets received	已收封包
+Beacons accepted	電台已接受的信標
+Automatic beacon off	自動信標已關閉
+RF transmit off	射頻發射已關閉
+APRS off	APRS 已關閉
+Waiting for radio	等待電台就緒
+Waiting for position	等待有效位置
+Waiting for motion	等待移動
+Due now	已到傳送時間
+On air confirmed	已確認無線發射
+No beacons yet	尚無信標
+Beacon failed	信標傳送失敗
+Precise	精確
+~185 m	約 185 公尺
+~1.85 km	約 1.85 公里
+~18.5 km	約 18.5 公里
+~111 km	約 111 公里
+Area height, not a privacy guarantee.	僅表示區域南北跨度，無法保證隱私。
+Anyone in range can receive this position.	接收範圍內的任何人都能收到此位置。
+Enter both coordinates.	請同時輸入經度和緯度。
+Interval: 30 s to 1 h	間隔：30 秒至 1 小時
+Timed beacons use the manual position.	定時信標使用手動設定的位置。
+Radio saved; APRS not saved.	電台設定已儲存，APRS 設定未儲存。
+Radio unavailable	電台無法使用
+Check callsign and SSID	請檢查呼號和 SSID
+Edit symbol	編輯符號
+Save & continue	儲存並繼續
+Automatic beacon ready	自動信標已就緒
+Beacon requested	已要求傳送信標
+Radio and APRS settings saved	電台與 APRS 設定已儲存
+Channel key missing	缺少頻道金鑰
+Peer key missing	缺少對方金鑰
+Peer unresolved; retry Send	尚未找到對方，請重試傳送
+TX disabled	已停用發射
+Radio offline	電台離線
+TX rate limited	發射速率受限
+Radio TX failed	電台發射失敗
+Identity missing	缺少身分資訊
+Radio busy	電台忙碌
+Conversation unsupported	不支援此對話
+Message unavailable	訊息無法使用
+Radio not ready	電台尚未就緒
+Retry unavailable	暫時無法重試
+Message not retryable	此訊息無法重試
+Retry failed	重試失敗
+Retry queued	已排入重試佇列
+Chat destination unavailable	對話對象無法使用
+Chat deleted	已刪除對話
+No more messages	沒有更多訊息
+Team chat unsupported	不支援團隊聊天
+Team location not ready	團隊位置尚未就緒
+Team location unsupported	不支援團隊位置
+Team location send failed	團隊位置傳送失敗
+Key verification unavailable	暫時無法驗證金鑰
+Key verification unsupported	不支援金鑰驗證
+Key verification failed	金鑰驗證失敗
+Anonymous Peer	匿名節點
+Path requested	已請求路徑
+Path pending	等待路徑
+Ping unavailable	暫時無法偵測
+Ping unsupported	不支援偵測
+Peer identity missing	缺少對方身分資訊
+Ping setup failed	偵測初始化失敗
+Ping send failed	偵測請求傳送失敗
+Ping failed	偵測失敗
+Display Name	顯示名稱
+LXMF Address	LXMF 位址
+Identity Hash	身分雜湊
+Node ID	節點 ID
+Hops	跳數
+Peer	對方
+RX %d%% C:cancel	接收 %d%% C:取消
+Incoming message cancelled	已取消接收訊息
+Unable to cancel incoming message	無法取消接收訊息
+Received	已接收
+Volatile: lost on restart	暫存，重新啟動後遺失
+Loading messages...	正在載入訊息...
+Search chats	搜尋對話
+Cannot send here	無法在此傳送
+Previous page	上一頁
+Next page	下一頁
+Switch symbol table	切換符號表
+Show all symbols	顯示所有符號
+Assigned symbols only	僅顯示已指派符號
+Remove from Contacts	從聯絡人移除
+Add to Contacts	加入聯絡人
+Unsupported	不支援
+Text	文字
+Chat runtime unavailable	聊天服務無法使用
+Group address already in use	群組位址已被使用
+Announced	已宣告
+Pinging	正在偵測
+Timeout after 30 s	30 秒未回應
+Waiting for response	等待回應
+Unable to send	無法傳送
+Latency: %lu ms | Hops: %u	延遲 %lu 毫秒，%u 跳
+Reachable	可連線
+Timeout after %lu s	%lu 秒未回應
+Call unavailable	無法呼叫
+Invalid peer	無效節點
+Call unsupported	不支援呼叫
+Wi-Fi gateway unavailable	Wi-Fi 閘道無法使用
+Call setup failed	呼叫初始化失敗
+Gateway send failed	閘道傳送失敗
+Call already active	正在通話
+Call failed	呼叫失敗
+Calling	正在呼叫
+Answer	接聽
+Hang up	掛斷
+Decline	拒接
+Mic	麥克風
+Speaker	喇叭
+Reticulum call	Reticulum 通話
+Preparing call screen	正在準備通話畫面
+Identifying caller	正在識別來電
+Incoming call	來電
+Closing call	正在結束通話
+Network gateway unavailable	網路閘道無法使用
+Audio hardware unavailable	音訊裝置無法使用
+Connecting to peer	正在連線至對方
+Hanging up	正在掛斷
+Establishing audio	正在建立音訊連線
+Secure call over Reticulum	Reticulum 安全通話
+Mic off	麥克風關
+Mic on	麥克風開
+Spk off	靜音
+Spk on	外放
+TX on	發射中
+Call could not start	無法發起呼叫
++/- Volume %u%%	+/- 音量 %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu 收 %lu/%luB 發 %lu/%luB 丟 %lu/%lu
+Dest	目標
+Configure	設定
+Local	本機
+Group %u	群組 %u
+Address pending	位址待儲存
+Address save unsupported	不支援儲存位址
+Address save failed	位址儲存失敗
+Search current contacts list	搜尋目前的聯絡人清單
+Search contacts	搜尋聯絡人
+Invalid LXMF address	LXMF 位址無效
+Contact saved	已儲存聯絡人
+Contact added; SD pending	已加入聯絡人，等待寫入 SD 卡
+Contact added; wait announce	已加入聯絡人，等待宣告
+LXMF address is Reticulum only	LXMF 位址僅適用於 Reticulum
+Add LXMF Address	加入 LXMF 位址
+Search names	依名稱搜尋
+Add LXMF address	加入 LXMF 位址
+Show or hide filters	顯示或隱藏篩選條件
+Open selected item	開啟所選項目
+Return or close	返回或關閉
+Close help	關閉說明
+Add opens group config	選擇加入以設定群組
+Contacts Help	聯絡人說明
+Contact	聯絡人
+%u hops	%u 跳
+Mesh not ready	Mesh 尚未就緒
+Packet build failed	封包建立失敗
+Signature failed	簽章失敗
+Invalid action	無效操作
+ID local sent	已在本機傳送 ID
+ID bcast sent	已廣播 ID
+ID local fail	本機 ID 傳送失敗
+ID bcast fail	ID 廣播失敗
+SD card required	需要 SD 卡
+Destination required	請輸入目標位址
+Destination must be 32 hex chars	目標位址須為 32 位十六進位數
+Destination contains non-hex chars	目標位址含有非十六進位字元
+5s	5秒
+Add Group	新增群組
+Group not found	找不到群組
+Blank keeps an existing key	留空保留原金鑰
+Invalid destination	目標位址無效
+Reticulum required	請先啟用 Reticulum
+Configuration busy	正在更新設定
+Group recovery pending; check storage	群組待復原，請檢查儲存裝置
+Group list full	群組清單已滿
+Name needs valid UTF-8, max 31 bytes	名稱須為有效 UTF-8，最多 31 位元組
+Key needs 64 or 128 hex digits	金鑰須為 64 或 128 位十六進位數
+Shared key required	請輸入共用金鑰
+Cannot save Reticulum group	無法儲存 Reticulum 群組
+Cannot remove Reticulum group	無法刪除 Reticulum 群組
+Reticulum group saved	已儲存 Reticulum 群組
+Stored in working configuration	已儲存至目前設定
+Team message	團隊訊息

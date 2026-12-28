@@ -1,7 +1,9 @@
+#include "../support/team_chat_recovery.h"
 #include "platform/linux/team_chat_log_store.h"
 #include "platform/linux/team_snapshot_store.h"
 #include "platform/ui/team_ui_store_runtime.h"
 #include "sys/feedback_runtime.h"
+#include "ui/presentation_sources/draft_submission.h"
 #include "ui/presentation_sources/team_chat_action_sink.h"
 #include "ui/presentation_sources/team_chat_presentation_source.h"
 #include "ui/screens/chat/chat_team_workflow.h"
@@ -65,8 +67,8 @@ struct TemporaryDirectory
     fs::path path;
     TemporaryDirectory()
     {
-        char pattern[] = "/tmp/trailmate-team-history-XXXXXX";
-        const char* result = ::mkdtemp(pattern);
+        std::string pattern = (fs::temp_directory_path() / "trailmate-team-history-XXXXXX").string();
+        const char* result = ::mkdtemp(pattern.data());
         assert(result);
         path = result;
     }
@@ -83,33 +85,20 @@ struct Command final : ui::presentation_sources::ITeamChatCommandPort
         return send_ok;
     }
 };
-struct ChatComposeScreen
+ui::chat::ConversationActions writableTeam(const ui::chat::ConversationId& id)
 {
-    enum class ActionIntent
-    {
-        Send,
-        Position
-    };
-    std::string value = "synthetic UI outgoing";
-    std::string getText() const { return value; }
-};
-struct ControllerFixture
+    ui::chat::ConversationActions actions;
+    actions.compose = id.kind == ui::chat::ConversationKind::Team;
+    actions.send_failure = ui::UiActionFailure::None;
+    return actions;
+}
+
+bool openTeam(ui::chat::ChatWorkspaceModel& model, ui::chat::ChatWorkspaceSnapshot& snapshot)
 {
-    explicit ControllerFixture(chat::ui::ChatTeamWorkflow& workflow) : team_workflow_(workflow) {}
-    void send(const std::string& text);
-    void compose(ChatComposeScreen::ActionIntent intent);
-    void handleComposeSendDone(bool ok, bool timeout) { done_ok = ok && !timeout; }
-    void openTeamPositionPicker() {}
-    void switchToConversation(int) {}
-    bool team_conv_active_ = true;
-    chat::ui::ChatTeamWorkflow& team_workflow_;
-    ChatComposeScreen screen;
-    ChatComposeScreen* compose_ = &screen;
-    int current_conv_ = 0;
-    bool done_ok = false;
-};
-// Generated from the exact two production Team branches, with source/body hashes.
-#include "team_ui_branches.inc"
+    return model.buildConversationPage(ui::chat::ChatProtocolKind::TrailMate, 0, snapshot) &&
+           snapshot.conversation_count == 1 && model.selectConversation(snapshot.conversations[0].id).ok &&
+           model.buildSnapshot(snapshot);
+}
 
 void expectDrainedNotice(const char* expected)
 {
@@ -158,20 +147,22 @@ void project(SnapshotStore& snapshots, Store& store, size_t count)
     ui::presentation_sources::TeamChatPresentationSource source(snapshots, store);
     Command command;
     ui::presentation_sources::TeamChatActionSink actions(snapshots, store, &command);
-    ui::chat::ChatWorkspaceModel model(source, actions);
-    chat::ui::ChatTeamWorkflow workflow(model, nullptr);
+    const auto route = chat::ui::ChatTeamWorkflow::provider(source, actions, writableTeam);
+    ui::chat::ChatWorkspaceModel model(ui::chat::ConversationBindings{&route, 1});
     // This is the production selection workflow, including its initial unselected projection.
     auto projected = std::make_unique<ui::chat::ChatWorkspaceSnapshot>();
-    assert(workflow.buildSelectedSnapshot(*projected));
+    assert(openTeam(model, *projected));
     assert(projected->conversation_count == 1);
     assert(projected->conversations[0].unread_count == 6);
     assert(projected->message_count == count);
     if (count == 6)
     {
         assert(projected->messages[0].sender_node_id == 100);
-        assert(projected->messages[0].team_rich_payload.kind == ui::chat::TeamMessageRichPayloadKind::Text);
-        assert(projected->messages[4].team_rich_payload.kind == ui::chat::TeamMessageRichPayloadKind::Location);
-        assert(projected->messages[5].team_rich_payload.kind == ui::chat::TeamMessageRichPayloadKind::Command);
+        assert(projected->messages[0].ref.kind == ui::chat::MessageKind::Text);
+        assert(projected->messages[4].ref.kind == ui::chat::MessageKind::SharedLocation);
+        assert(projected->messages[5].ref.kind == ui::chat::MessageKind::Command);
+        assert(!projected->messages[4].text.empty() && !projected->messages[4].content_badge.empty());
+        assert(!projected->messages[5].text.empty() && !projected->messages[5].content_badge.empty());
         assert(projected->messages[5].outgoing);
     }
 }
@@ -320,7 +311,7 @@ void failures(const fs::path& directory)
 }
 struct Position final : team::ui::ITeamPagePositionLog
 {
-    bool appendPosition(const team::TeamId&, uint32_t, int32_t, int32_t, int16_t, uint16_t, uint32_t) override { return true; }
+    bool appendPosition(const team::TeamId&, uint32_t, int32_t, int32_t, int16_t, uint16_t, uint32_t, team::PositionKind) override { return true; }
     bool appendMemberTrack(const team::TeamId&, uint32_t, const team::proto::TeamTrackMessage&) override { return true; }
     bool memberTrackPath(const team::TeamId&, uint32_t, std::string&) override { return false; }
 };
@@ -343,6 +334,113 @@ struct Unread final : team::ui::ITeamPageUnreadPublisher
         store.save(value);
     }
 };
+void retryAccounting(const fs::path& directory)
+{
+    const auto path = directory / "retry.sqlite3";
+    const auto file = directory / "retry.snapshot";
+    const auto block = directory / "retry.snapshot.new";
+    team::ui::TeamPageActivityStoreAdapter chats;
+    Position positions;
+    Gps gps;
+    team::ui::TeamPageActivityContext context;
+    context.self_node_id = 99;
+    context.commit_chat = [](const team::ui::TeamPageActivityState& activity)
+    {
+        auto& snapshots = team::ui::team_ui_snapshot_store();
+        team::ui::TeamUiSnapshot current;
+        if (!snapshots.load(current) || current.team_id != activity.team_id) return false;
+        current.team_chat_unread = activity.team_chat_unread;
+        current.team_chat_received = activity.team_chat_received;
+        return snapshots.trySave(current);
+    };
+    team::ui::TeamPageActivityState state;
+    state.has_team_id = true;
+    state.team_id = id();
+    state.team_chat_unread = 6;
+    team::TeamChatEvent event;
+    event.ctx.team_id = id();
+    event.ctx.key_id = 4;
+    event.msg.header.from = 100;
+    event.msg.header.msg_id = 40;
+    event.msg.header.ts = 10;
+    event.msg.payload = {'r', 'x'};
+    unsigned alerts = 0;
+    team::ui::bindTeamChatArrival([](void* p, const team::TeamChatEvent&)
+                                  { ++*static_cast<unsigned*>(p); },
+                                  &alerts);
+    {
+        Store history(path);
+        SnapshotStore snapshots(file);
+        team::ui::team_ui_set_snapshot_store(&snapshots);
+        team::ui::team_ui_set_chat_log_store(&history);
+        assert(snapshots.trySave(snapshot()));
+        Unread unread(snapshots);
+        team::ui::TeamPageActivitySink sink(positions, chats, gps, unread, context);
+        assert(fs::create_directory(block));
+        sink.consumeChat(state, event);
+        assert(!alerts && !unread.publishes && state.team_chat_unread == 6 && rows(history).size() == 1);
+        assert(fs::remove(block));
+        sink.consumeChat(state, event);
+        assert(!alerts && unread.publishes == 1 && state.team_chat_unread == 7 && rows(history).size() == 1);
+        sink.consumeChat(state, event);
+        assert(unread.publishes == 1 && rows(history).size() == 1);
+        event.msg.header.msg_id++;
+        sink.consumeChat(state, event);
+        sink.consumeChat(state, event);
+        assert(alerts == 1 && unread.publishes == 2 && state.team_chat_unread == 8 && rows(history).size() == 2);
+        ++event.ctx.key_id;
+        assert(fs::create_directory(block));
+        sink.consumeChat(state, event);
+        assert(rows(history).size() == 3 && alerts == 1 && state.team_chat_unread == 8);
+        team::ui::team_ui_set_snapshot_store(nullptr);
+        team::ui::team_ui_set_chat_log_store(nullptr);
+    }
+    {
+        assert(fs::remove(block));
+        Store history(path);
+        SnapshotStore snapshots(file);
+        team::ui::team_ui_set_snapshot_store(&snapshots);
+        team::ui::team_ui_set_chat_log_store(&history);
+        team::ui::TeamUiSnapshot recovered;
+        assert(snapshots.load(recovered) && recovered.team_chat_unread == 9 && recovered.team_chat_received == 3);
+        assert(snapshots.load(recovered) && recovered.team_chat_unread == 9 && alerts == 1);
+        state.team_chat_received = recovered.team_chat_received;
+        state.team_chat_unread = recovered.team_chat_unread;
+        Unread unread(snapshots);
+        team::ui::TeamPageActivitySink sink(positions, chats, gps, unread, context);
+        sink.consumeChat(state, event);
+        assert(rows(history).size() == 3 && !unread.publishes && alerts == 1);
+        assert(snapshots.commitChatRead(recovered, 0));
+        assert(snapshots.load(recovered) && recovered.team_chat_received == 3 && !recovered.team_chat_unread);
+        snapshots.clear();
+        assert(!snapshots.load(recovered));
+        team::ui::team_ui_set_snapshot_store(nullptr);
+        team::ui::team_ui_set_chat_log_store(nullptr);
+    }
+    team::ui::bindTeamChatArrival(nullptr, nullptr);
+    const auto legacy = directory / "receipts.sqlite3";
+    {
+        Database old(legacy);
+        old.exec("CREATE TABLE team_chat_meta(version INTEGER NOT NULL);INSERT INTO team_chat_meta VALUES(1);"
+                 "CREATE TABLE team_chat_entries(sequence INTEGER PRIMARY KEY AUTOINCREMENT, team BLOB NOT NULL,"
+                 "peer INTEGER NOT NULL,incoming INTEGER NOT NULL,ts INTEGER NOT NULL,type INTEGER NOT NULL,payload BLOB NOT NULL);"
+                 "INSERT INTO team_chat_entries(team,peer,incoming,ts,type,payload) VALUES(X'0102030405060701',9,1,1,1,X'6f6c64');");
+    }
+    Store sqlite(legacy);
+    assert(rows(sqlite).size() == 1 && text(rows(sqlite).front()) == "old" && !sqlite.latestReceived(id()));
+    checkTeamChatRecovery(sqlite, id(9));
+    checkTeamChatRecovery(team::ui::team_ui_chat_log_store(), id(9));
+    auto& memory = team::ui::team_ui_snapshot_store();
+    auto pending = snapshot();
+    pending.team_id = id(9);
+    pending.team_chat_received = 7;
+    memory.save(pending);
+    assert(memory.load(pending) && pending.team_chat_unread == 8 && pending.team_chat_received == 9);
+    assert(memory.commitChatRead(pending, 0));
+    assert(memory.load(pending) && !pending.team_chat_unread && pending.team_chat_received == 9);
+    memory.clear();
+}
+
 void producers(const fs::path& directory)
 {
     const auto path = directory / "producer.sqlite3";
@@ -365,6 +463,7 @@ void producers(const fs::path& directory)
     state.team_id = id();
     state.team_chat_unread = 6;
     team::TeamChatEvent event;
+    event.ctx.team_id = state.team_id;
     event.msg.header.from = 100;
     event.msg.header.ts = 20;
     event.msg.payload = {'r', 'x'};
@@ -382,11 +481,11 @@ void producers(const fs::path& directory)
     Command command;
     ui::presentation_sources::TeamChatPresentationSource source(snapshots, store);
     ui::presentation_sources::TeamChatActionSink outbound(snapshots, store, &command);
-    ui::chat::ChatWorkspaceModel model(source, outbound);
-    chat::ui::ChatTeamWorkflow workflow(model, nullptr);
+    const auto route = chat::ui::ChatTeamWorkflow::provider(source, outbound, writableTeam);
+    ui::chat::ChatWorkspaceModel model(ui::chat::ConversationBindings{&route, 1});
     auto projection = std::make_unique<ui::chat::ChatWorkspaceSnapshot>();
-    assert(workflow.buildSelectedSnapshot(*projection));
-    const auto result = workflow.sendText("synthetic outgoing");
+    assert(openTeam(model, *projection));
+    const auto result = model.sendMessage("synthetic outgoing");
     assert(result.ok && result.failure == ui::UiActionFailure::StorageError && command.sends == 1);
     assert(rows(store).size() == 1);
     assert(test::feedback::notices().back().text == "Sent, but history was not saved");
@@ -397,9 +496,19 @@ void producers(const fs::path& directory)
     assert(state.team_chat_unread == 7 && unread.publishes == 1);
     assert(rows(store).size() == 2 && rows(store)[1].peer_id == 100);
     assert(snapshots.load(persisted) && persisted.team_chat_unread == 7);
+    assert(openTeam(model, *projection));
+    const auto blocked = directory / "producer.snapshot.new";
+    assert(fs::create_directory(blocked));
+    const auto failed = model.markVisibleRead(*projection);
+    assert(!failed.ok && failed.failure == ui::UiActionFailure::StorageError);
+    assert(snapshots.load(persisted) && persisted.team_chat_unread == 7);
+    assert(fs::remove(blocked));
+    assert(model.markVisibleRead(*projection).ok);
+    SnapshotStore reopened(directory / "producer.snapshot");
+    assert(reopened.load(persisted) && persisted.team_chat_unread == 0);
     assert(command.sends == 1); // Reading, recovery and projection never resend.
     command.send_ok = false;
-    assert(!workflow.sendText("transport rejected").ok && command.sends == 2);
+    assert(!model.sendMessage("transport rejected").ok && command.sends == 2);
     assert(rows(store).size() == 2);
     Store empty(directory / "empty.sqlite3");
     snapshots.save(snapshot());
@@ -407,6 +516,108 @@ void producers(const fs::path& directory)
     assert(snapshots.load(persisted) && persisted.team_chat_unread == 6);
     team::ui::team_ui_set_chat_log_store(nullptr);
 }
+void preciseReads(const fs::path& directory)
+{
+    const auto history_path = directory / "read-boundary.sqlite3";
+    const auto snapshot_path = directory / "read-boundary.snapshot";
+    Store::Limits limits;
+    limits.entries_per_team = 4;
+    Store history(history_path, limits);
+    SnapshotStore snapshots(snapshot_path);
+    auto current = snapshot();
+    current.team_chat_unread = 1;
+    assert(snapshots.trySave(current));
+    assert(history.appendText(id(), 99, true, 10, "same"));
+    ui::presentation_sources::TeamChatPresentationSource source(snapshots, history);
+    Command command;
+    ui::presentation_sources::TeamChatActionSink actions(snapshots, history, &command);
+    const auto route = chat::ui::ChatTeamWorkflow::provider(source, actions, writableTeam);
+    ui::chat::ChatWorkspaceModel model(ui::chat::ConversationBindings{&route, 1});
+    auto page = std::make_unique<ui::chat::ChatWorkspaceSnapshot>();
+    assert(openTeam(model, *page) && page->message_count == 1);
+    const auto first = page->messages[0].ref;
+    assert(first.local_id);
+    // Same sender, timestamp and payload. Only the earlier record was seen.
+    assert(history.appendText(id(), 0, false, 10, "same"));
+    assert(history.appendText(id(), 99, true, 10, "same"));
+    assert(history.appendText(id(2), 99, true, 10, "same"));
+    current.team_chat_unread = 2;
+    assert(snapshots.trySave(current));
+    assert(model.markVisibleRead(*page).ok);
+    SnapshotStore reopened(snapshot_path);
+    assert(reopened.load(current) && current.team_chat_unread == 1);
+    assert(model.markVisibleRead(*page).ok);
+    assert(snapshots.readGeneration() == 1);
+    uint32_t after = 99;
+    Store reopened_history(history_path, limits);
+    assert(reopened_history.countIncomingAfter(id(), first.local_id, after) && after == 1);
+    assert(!history.countIncomingAfter(id(2), first.local_id, after));
+    assert(!history.countIncomingAfter(id(), 0, after));
+    assert(!history.countIncomingAfter(id(), UINT64_MAX, after));
+    assert(openTeam(model, *page) && page->message_count == 3);
+    const auto later = page->messages[2].ref;
+    assert(later.local_id && later.local_id != first.local_id);
+    assert(page->messages[0].ref.local_id == first.local_id);
+    assert(!history.countIncomingAfter(id(), page->messages[1].ref.local_id, after));
+    uint64_t ticket = 42;
+    const auto selected = page->selected_conversation;
+    assert(!actions.markReadThrough(selected, page->messages[1].ref, ticket).ok && !ticket);
+    assert(!actions.markReadThrough(selected, {}, ticket).ok);
+    current.team_id = id(2);
+    assert(snapshots.trySave(current));
+    assert(!actions.markReadThrough(selected, later, ticket).ok);
+    assert(reopened.load(current) && current.team_id == id(2) && current.team_chat_unread == 1);
+    current.team_id = id();
+    assert(snapshots.trySave(current));
+    assert(model.markVisibleRead(*page).ok);
+    assert(reopened.load(current) && current.team_chat_unread == 0);
+    assert(actions.markReadThrough(selected, first, ticket).ok);
+    assert(reopened.load(current) && current.team_chat_unread == 0);
+    assert(history.appendText(id(), 99, true, 10, "same"));
+    assert(history.appendText(id(), 99, true, 10, "same"));
+    current.team_chat_unread = 2;
+    assert(snapshots.trySave(current));
+    assert(!actions.markReadThrough(selected, first, ticket).ok); // Retention evicted the row.
+    assert(reopened.load(current) && current.team_chat_unread == 2);
+    assert(openTeam(model, *page) && page->message_count == 4);
+    assert(page->messages[1].ref.local_id == later.local_id);
+    assert(model.markVisibleRead(*page).ok);
+    assert(reopened.load(current) && current.team_chat_unread == 0 && !command.sends);
+}
+
+void historyPages(const fs::path& directory)
+{
+    Store history(directory / "pages.sqlite3");
+    SnapshotStore snapshots(directory / "pages.snapshot");
+    auto current = snapshot();
+    constexpr auto page_size = ui::chat::ChatWorkspaceSnapshot::kMaxMessages;
+    current.team_chat_unread = page_size + 1;
+    assert(snapshots.trySave(current));
+    for (std::size_t i = 0; i < page_size + 1; ++i) assert(history.appendText(id(), 99, true, 10, "same"));
+    assert(history.appendText(id(), 0, false, 10, "outgoing"));
+    ui::presentation_sources::TeamChatPresentationSource source(snapshots, history);
+    Command command;
+    ui::presentation_sources::TeamChatActionSink actions(snapshots, history, &command);
+    const auto route = chat::ui::ChatTeamWorkflow::provider(source, actions, writableTeam);
+    ui::chat::ChatWorkspaceModel model(ui::chat::ConversationBindings{&route, 1});
+    auto page = std::make_unique<ui::chat::ChatWorkspaceSnapshot>();
+    assert(openTeam(model, *page) && page->message_count == page_size);
+    assert(page->has_older_messages && !page->has_newer_messages && page->message_total_count == page_size + 2);
+    const auto latest = page->messages[page_size - 2].ref.local_id;
+    model.setMessageOffset(page_size);
+    assert(model.buildSnapshot(*page) && page->message_count == 2);
+    assert(page->message_offset == page_size && !page->has_older_messages && page->has_newer_messages);
+    assert(page->messages[1].ref.local_id < latest);
+    assert(std::string(page->conversations[0].subtitle.c_str()) == "outgoing");
+    (void)model.markVisibleRead(*page);
+    assert(snapshots.load(current) && current.team_chat_unread == page_size + 1);
+    model.setMessageOffset(0);
+    assert(model.buildSnapshot(*page) && page->messages[page_size - 2].ref.local_id == latest);
+    assert(page->messages[page_size - 1].outgoing);
+    assert(model.markVisibleRead(*page).ok);
+    assert(snapshots.load(current) && !current.team_chat_unread && !command.sends);
+}
+
 void controllerNotices(const fs::path& directory)
 {
     const auto path = directory / "ui-notices.sqlite3";
@@ -419,26 +630,24 @@ void controllerNotices(const fs::path& directory)
     Command command;
     ui::presentation_sources::TeamChatPresentationSource source(snapshots, store);
     ui::presentation_sources::TeamChatActionSink actions(snapshots, store, &command);
-    ui::chat::ChatWorkspaceModel model(source, actions);
-    chat::ui::ChatTeamWorkflow workflow(model, nullptr);
+    const auto route = chat::ui::ChatTeamWorkflow::provider(source, actions, writableTeam);
+    ui::chat::ChatWorkspaceModel model(ui::chat::ConversationBindings{&route, 1});
     auto projection = std::make_unique<ui::chat::ChatWorkspaceSnapshot>();
-    assert(workflow.buildSelectedSnapshot(*projection));
-    ControllerFixture controller(workflow);
+    assert(openTeam(model, *projection));
+    using ui::presentation_sources::DraftOutcome;
     for (unsigned branch = 0; branch < 2; ++branch)
     {
         test::feedback::notices().clear();
-        if (branch == 0) controller.send("synthetic UI outgoing");
-        else controller.compose(ChatComposeScreen::ActionIntent::Send);
-        assert(command.sends == branch + 1 && controller.done_ok && rows(store).size() == 1);
+        assert(ui::presentation_sources::submitDraft(model, "synthetic UI outgoing") == DraftOutcome::Accepted);
+        assert(command.sends == branch + 1 && rows(store).size() == 1);
         expectDrainedNotice("Sent, but history was not saved");
     }
     db.exec("DROP TRIGGER fail_insert;");
     for (unsigned branch = 0; branch < 2; ++branch)
     {
         test::feedback::notices().clear();
-        if (branch == 0) controller.send("synthetic saved UI outgoing");
-        else controller.compose(ChatComposeScreen::ActionIntent::Send);
-        assert(command.sends == branch + 3 && controller.done_ok && rows(store).size() == branch + 2);
+        assert(ui::presentation_sources::submitDraft(model, "synthetic saved UI outgoing") == DraftOutcome::Accepted);
+        assert(command.sends == branch + 3 && rows(store).size() == branch + 2);
         expectDrainedNotice("Sent");
     }
 }
@@ -455,8 +664,11 @@ int main(int argc, char** argv)
         rollback(scratch.path);
         failures(scratch.path);
         producers(scratch.path);
+        retryAccounting(scratch.path);
+        preciseReads(scratch.path);
+        historyPages(scratch.path);
         controllerNotices(scratch.path);
-        std::cout << "Team history: retention, Team/profile isolation, insert/trim/commit/begin failure, recovery, capacity, corruption, actual producers and both exact Team UI branch notice drains passed\n";
+        std::cout << "Team history: retention, Team/profile isolation, insert/trim/commit/begin failure, recovery, capacity, corruption, actual producers and shared composer notice drains passed\n";
         return 0;
     }
     assert(argc == 3);

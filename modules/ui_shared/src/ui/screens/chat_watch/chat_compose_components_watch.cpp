@@ -23,8 +23,8 @@ constexpr lv_coord_t kButtonHeight = 46;
 namespace chat::ui
 {
 
-ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv)
-    : conv_(conv)
+ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv, ::ui::chat::ConversationKind kind)
+    : conv_{compose::editor_kind(conv, kind), conv.peer}
 {
     guard_ = new LifetimeGuard();
     guard_->alive = true;

@@ -2,6 +2,7 @@
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/usecase/chat_service.h"
 
+#include "../../../tests/support/chat_read_contract.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -179,7 +180,8 @@ int main()
         assert(conversations.front().unread == 1);
         assert(conversations.front().preview == "persisted test");
 
-        store.setUnread(broadcast, 0);
+        int remaining = -1;
+        assert(store.markReadThrough(broadcast, messages.back().store_sequence, remaining) && !remaining);
     }
 
     {
@@ -264,7 +266,18 @@ int main()
             conversations.front().id.reticulum_identity,
             reticulum_identity);
 
-        store.setUnread(reticulum_conversation, 0);
+        int remaining = -1;
+        assert(store.markReadThrough(reticulum_conversation, messages.front().store_sequence, remaining));
+        assert(remaining == 1 && store.getUnread(reticulum_conversation) == 1);
+    }
+
+    {
+        trailmate::linux_app::LinuxSqliteChatStore store;
+        const auto tail = store.loadRecent(reticulum_conversation, 1);
+        assert(tail.size() == 1 && tail.front().msg_id == 0x501U);
+        assert(store.getUnread(reticulum_conversation) == 1);
+        int remaining = -1;
+        assert(store.markReadThrough(reticulum_conversation, tail.front().store_sequence, remaining) && !remaining);
     }
 
     {
@@ -278,6 +291,18 @@ int main()
         assert(conversations.empty());
     }
 
+    {
+        trailmate::linux_app::LinuxSqliteChatStore store;
+        checkReadContract(store);
+        trailmate::linux_app::LinuxSqliteChatStore other_handle;
+        auto seen = store.loadRecent(broadcast, 1).back();
+        auto next = seen;
+        next.msg_id += 100;
+        assert(other_handle.appendIncomingDurably(next));
+        int remaining = 0;
+        assert(store.markReadThrough(broadcast, seen.store_sequence, remaining) && remaining == 1);
+        assert(other_handle.getUnread(broadcast) == 1);
+    }
     std::filesystem::remove_all(root, ec);
     return 0;
 }

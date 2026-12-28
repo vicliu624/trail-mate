@@ -25,7 +25,16 @@ bool TeamPageStateStore::loadOnce(ITeamUiSnapshotStore& store,
 {
     if (loaded_)
     {
-        return false;
+        if (read_generation_ == store.readGeneration()) return false;
+        if (!state.has_team_id || !store.readSince(state.team_id, read_generation_, state.team_chat_unread))
+        {
+            // Another Team now owns the snapshot. Do not let a delayed
+            // event for the previous Team restore its membership or unread.
+            return refresh(store, state, color_context);
+        }
+        state.team_chat_received = store.lastReadReceived();
+        read_generation_ = store.readGeneration();
+        return true;
     }
 
     // Storage can become ready after the first UI tick during deferred boot.
@@ -45,11 +54,12 @@ bool TeamPageStateStore::refresh(ITeamUiSnapshotStore& store,
     }
 
     applySnapshot(state, snapshot, color_context);
+    read_generation_ = store.readGeneration();
     return true;
 }
 
-void TeamPageStateStore::save(ITeamUiSnapshotStore& store,
-                              const TeamPagePersistentState& state)
+bool TeamPageStateStore::save(ITeamUiSnapshotStore& store,
+                              const TeamPagePersistentState& state, bool require_commit)
 {
     // An early, ignored Team event can reach this path before storage is ready.
     // Only an explicit join or a complete new Team may initialize unread state;
@@ -58,11 +68,27 @@ void TeamPageStateStore::save(ITeamUiSnapshotStore& store,
         state.in_team && state.has_team_id && state.has_team_psk;
     if (!loaded_ && !state.pending_join && !complete_team)
     {
-        return;
+        return false;
     }
-    store.save(snapshotFromState(state));
+    auto snapshot = snapshotFromState(state);
+    if (loaded_ && snapshot.has_team_id && read_generation_ != store.readGeneration() &&
+        !store.readSince(snapshot.team_id, read_generation_, snapshot.team_chat_unread)) return false;
+    if (loaded_ && snapshot.has_team_id && read_generation_ != store.readGeneration())
+        snapshot.team_chat_received = store.lastReadReceived();
+    if (require_commit)
+    {
+        if (loaded_)
+        {
+            TeamUiSnapshot current;
+            if (!store.load(current) || !current.has_team_id || !current.in_team || current.pending_join ||
+                current.kicked_out || current.team_id != state.team_id) return false;
+        }
+        if (!store.trySave(snapshot)) return false;
+    }
+    else store.save(snapshot);
     // A newly created Team can be left or a join canceled before the next tick.
     loaded_ = true;
+    return true;
 }
 
 void TeamPageStateStore::resetLoaded()
@@ -81,6 +107,7 @@ TeamUiSnapshot TeamPageStateStore::snapshotFromState(
     snapshot.self_is_leader = state.self_is_leader;
     snapshot.last_event_seq = state.last_event_seq;
     snapshot.team_chat_unread = state.team_chat_unread;
+    snapshot.team_chat_received = state.team_chat_received;
     snapshot.team_id = state.team_id;
     snapshot.has_team_id = state.has_team_id;
     snapshot.team_name = state.team_name;
@@ -103,6 +130,7 @@ void TeamPageStateStore::applySnapshot(TeamPagePersistentState& state,
     state.self_is_leader = snapshot.self_is_leader;
     state.last_event_seq = snapshot.last_event_seq;
     state.team_chat_unread = snapshot.team_chat_unread;
+    state.team_chat_received = snapshot.team_chat_received;
     state.team_id = snapshot.team_id;
     state.has_team_id = snapshot.has_team_id;
     state.team_name = snapshot.team_name;

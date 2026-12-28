@@ -107,13 +107,13 @@ int main(int argc, char** argv)
     {
         wait([&]
              { return voice.snapshot().can_record; });
-        for (uint32_t peer : {0u, 200u})
+        for (uint32_t peer : {vmp::kBroadcastTargetId, 200u})
         {
             assert(voice.record(peer, 1, 3) == IVoiceSource::Admission::Queued);
             wait([&]
                  { return !voice.snapshot().busy; });
             const auto count = voice.list(rows, 8);
-            assert(count == (peer ? 2 : 1));
+            assert(count == (peer == vmp::kBroadcastTargetId ? 1 : 2));
             for (size_t i = 0; i < count; ++i) assert(rows[i].delivery == vmp::VoiceDeliveryState::Sent && vmp::voiceMessageOutgoing(rows[i]));
         }
         std::this_thread::sleep_for(400ms);

@@ -16,6 +16,7 @@ struct PositionSample
     int16_t alt_m = 0;
     uint16_t speed_dmps = 0;
     uint32_t ts = 0;
+    team::PositionKind kind = team::PositionKind::Legacy;
 };
 
 struct ChatSample
@@ -37,7 +38,8 @@ class FakePositionLog final : public team::ui::ITeamPagePositionLog
                         int32_t lon_e7,
                         int16_t alt_m,
                         uint16_t speed_dmps,
-                        uint32_t ts) override
+                        uint32_t ts,
+                        team::PositionKind kind) override
     {
         positions.push_back({team_id,
                              member_id,
@@ -45,7 +47,8 @@ class FakePositionLog final : public team::ui::ITeamPagePositionLog
                              lon_e7,
                              alt_m,
                              speed_dmps,
-                             ts});
+                             ts,
+                             kind});
         return true;
     }
 
@@ -87,15 +90,16 @@ class FakePositionLog final : public team::ui::ITeamPagePositionLog
 class FakeChatLog final : public team::ui::ITeamPageChatLog
 {
   public:
-    bool appendStructuredChat(const team::TeamId& team_id,
-                              uint32_t peer_id,
-                              bool incoming,
-                              uint32_t ts,
-                              team::proto::TeamChatType type,
-                              const std::vector<uint8_t>& payload) override
+    team::TeamChatWrite appendStructuredChat(const team::TeamId& team_id,
+                                             uint32_t peer_id,
+                                             bool incoming,
+                                             uint32_t ts,
+                                             team::proto::TeamChatType type,
+                                             const std::vector<uint8_t>& payload,
+                                             const team::TeamChatSource&, uint32_t received) override
     {
         chats.push_back({team_id, peer_id, incoming, ts, type, payload});
-        return true;
+        return {true, true, received + (incoming ? 1U : 0U)};
     }
 
     std::vector<ChatSample> chats;
@@ -236,6 +240,7 @@ void testPositionPayloadAppendsSample()
     sink.consumePosition(state, event);
 
     assert(positions.positions.size() == 1);
+    assert(positions.positions[0].kind == team::PositionKind::Member);
     assert(positions.positions[0].team_id == testTeamId());
     assert(positions.positions[0].member_id == 0x22222222);
     assert(positions.positions[0].lat_e7 == 123456789);
@@ -264,6 +269,7 @@ void testWaypointWithLocationAppendsSample()
 
     assert(positions.positions.size() == 1);
     assert(positions.positions[0].lat_e7 == 111);
+    assert(positions.positions[0].kind == team::PositionKind::Waypoint);
     assert(positions.positions[0].lon_e7 == 222);
     assert(positions.positions[0].ts == 777);
 }
@@ -285,6 +291,8 @@ void testTrackAppendsValidPointsAndReloadsSelectedMember()
     sink.consumeTrack(state, event);
 
     assert(positions.positions.size() == 2);
+    assert(positions.positions[0].kind == team::PositionKind::Track);
+    assert(positions.positions[1].kind == team::PositionKind::Track);
     assert(positions.positions[0].lat_e7 == 100000001);
     assert(positions.positions[0].ts == 500);
     assert(positions.positions[1].lat_e7 == 100000003);
@@ -349,9 +357,80 @@ void testVisibleChatResetsUnread()
 
     sink.consumeChat(state, event);
 
-    assert(state.team_chat_unread == 0);
+    // A visible timeline alone cannot acknowledge a committed message.
+    assert(state.team_chat_unread == 4);
     assert(unread.published.size() == 1);
-    assert(unread.published[0] == 0);
+    assert(unread.published[0] == 4);
+}
+
+void testOnlyCommittedTeamTextAlerts()
+{
+    FakePositionLog positions;
+    FakeChatLog chats;
+    FakeGpsLoader gps;
+    FakeUnreadPublisher unread;
+    auto state = activityState(3);
+    team::TeamChatEvent event;
+    event.ctx = eventContext(0x22222222, 901);
+    event.msg.header.type = team::proto::TeamChatType::Text;
+    event.msg.payload = {'o', 'k'};
+    unsigned arrivals = 0;
+    team::ui::bindTeamChatArrival([](void* opaque, const team::TeamChatEvent& arrival)
+                                  {
+                                      assert(arrival.ctx.team_id == testTeamId());
+                                      ++*static_cast<unsigned*>(opaque); },
+                                  &arrivals);
+    team::ui::TeamPageActivityContext context;
+    context.self_node_id = 0x11111111;
+    context.commit_chat = [](const auto&)
+    { return false; };
+    team::ui::TeamPageActivitySink failed(positions, chats, gps, unread, context);
+    failed.consumeChat(state, event);
+    assert(unread.published.empty() && !arrivals && state.team_chat_unread == 3 && !state.team_chat_received);
+    context.commit_chat = [](const auto&)
+    { return true; };
+    team::ui::TeamPageActivitySink committed(positions, chats, gps, unread, context);
+    const auto rows_before = chats.chats.size();
+    event.ctx.team_id[7] ^= 1;
+    committed.consumeChat(state, event);
+    assert(!arrivals && unread.published.empty() && chats.chats.size() == rows_before);
+    event.ctx.team_id[7] ^= 1;
+    committed.consumeChat(state, event);
+    assert(arrivals == 1 && unread.published.size() == 1);
+    context.team_chat_visible = true;
+    team::ui::TeamPageActivitySink visible(positions, chats, gps, unread, context);
+    visible.consumeChat(state, event);
+    assert(arrivals == 1 && unread.published.size() == 2);
+    event.msg.header.type = team::proto::TeamChatType::Command;
+    committed.consumeChat(state, event);
+    assert(arrivals == 1);
+    // The ESP presenter also accepts rich messages, through the same commit
+    // gate. No raw event should create a second alert or notify on failure.
+    bool receipt = true;
+    team::ui::bindTeamChatArrival([](void* opaque, const team::TeamChatEvent&)
+                                  { ++*static_cast<unsigned*>(opaque); },
+                                  &arrivals, true, &receipt);
+    failed.consumeChat(state, event);
+    assert(!receipt);
+    visible.consumeChat(state, event);
+    assert(receipt && arrivals == 1);
+    receipt = false;
+    committed.consumeChat(state, event);
+    assert(receipt && arrivals == 2);
+    receipt = false;
+    event.msg.header.type = team::proto::TeamChatType::Text;
+    event.msg.header.from = context.self_node_id;
+    committed.consumeChat(state, event);
+    assert(!receipt && arrivals == 2 && !chats.chats.back().incoming);
+    // Native IDF consumes the synchronous receipt directly. The UI owner
+    // checks the full visible target and settings after event dispatch.
+    event.msg.header.from = 0x22222222;
+    team::ui::bindTeamChatArrival(nullptr, nullptr, false, &receipt);
+    failed.consumeChat(state, event);
+    assert(!receipt);
+    committed.consumeChat(state, event);
+    assert(receipt && arrivals == 2);
+    team::ui::bindTeamChatArrival(nullptr, nullptr);
 }
 
 void testLocationChatAppendsPositionSample()
@@ -377,6 +456,7 @@ void testLocationChatAppendsPositionSample()
     assert(positions.positions.size() == 1);
     assert(positions.positions[0].member_id == 0x22222222);
     assert(positions.positions[0].lat_e7 == 333000000);
+    assert(positions.positions[0].kind == team::PositionKind::ChatLocation);
     assert(positions.positions[0].lon_e7 == 444000000);
     assert(positions.positions[0].alt_m == 66);
     assert(positions.positions[0].ts == 601);
@@ -391,6 +471,7 @@ int main()
     testTrackAppendsValidPointsAndReloadsSelectedMember();
     testChatAppendsLogAndUpdatesUnread();
     testVisibleChatResetsUnread();
+    testOnlyCommittedTeamTextAlerts();
     testLocationChatAppendsPositionSample();
     return 0;
 }

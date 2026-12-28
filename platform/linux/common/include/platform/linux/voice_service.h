@@ -33,11 +33,12 @@ class NativeVoiceService final : public IVoiceSource, public ::trailmate::linux_
     void setMqttReceiveReady(bool);
     void setMqttSendReady(bool selected, bool ready);
     Snapshot snapshot() const override;
+    bool supportsRecording(uint32_t peer, uint8_t protocol, uint8_t channel) const override;
     size_t list(::chat::voice::vmp::VoiceMessageMetadata*, size_t) const override;
     Admission record(uint32_t, uint8_t, uint8_t) override;
     bool stopRecording() override;
-    bool play(uint64_t) override;
-    bool markRead(uint8_t, uint8_t, uint32_t, bool) override;
+    bool play(uint64_t, const ::chat::voice::vmp::VoiceTarget* expected = nullptr) override;
+    bool markRead(uint8_t, uint8_t, uint32_t, bool, const ::chat::voice::vmp::VisibleClips* visible = nullptr) override;
     bool enqueueVoiceControl(const uint8_t*, size_t, const ::chat::voice::vmp::ControlRxMetadata&,
                              ::chat::NodeId, ::chat::MeshProtocol) override;
     bool enqueueVoiceMqttEnvelope(const uint8_t*, size_t, ::chat::NodeId, ::chat::MeshProtocol) override;

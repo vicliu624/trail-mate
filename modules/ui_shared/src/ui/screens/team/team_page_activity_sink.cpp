@@ -5,12 +5,28 @@
 #include "ui/runtime/ui_feedback.h"
 
 #include <cstddef>
-#include <limits>
 
 namespace team
 {
 namespace ui
 {
+namespace
+{
+TeamChatArrival chat_arrival = nullptr;
+void* chat_arrival_context = nullptr;
+bool chat_arrival_rich = false;
+bool* chat_commit_receipt = nullptr;
+} // namespace
+
+void bindTeamChatArrival(TeamChatArrival arrival, void* context, bool include_rich_messages,
+                         bool* committed_incoming)
+{
+    chat_arrival = arrival;
+    chat_arrival_context = arrival ? context : nullptr;
+    chat_arrival_rich = arrival && include_rich_messages;
+    chat_commit_receipt = committed_incoming;
+    if (chat_commit_receipt) *chat_commit_receipt = false;
+}
 
 TeamPageActivitySink::TeamPageActivitySink(
     ITeamPagePositionLog& position_log,
@@ -53,7 +69,7 @@ void TeamPageActivitySink::consumePosition(
                          position.lon_e7,
                          alt_m,
                          speed_dmps,
-                         fallbackTimestamp(position.ts, event.ctx.timestamp));
+                         fallbackTimestamp(position.ts, event.ctx.timestamp), PositionKind::Member);
 }
 
 void TeamPageActivitySink::consumeWaypoint(
@@ -72,7 +88,7 @@ void TeamPageActivitySink::consumeWaypoint(
                          event.msg.lon_e7,
                          0,
                          0,
-                         fallbackTimestamp(0, event.ctx.timestamp));
+                         fallbackTimestamp(0, event.ctx.timestamp), PositionKind::Waypoint);
 }
 
 void TeamPageActivitySink::consumeTrack(
@@ -112,7 +128,7 @@ void TeamPageActivitySink::consumeTrack(
                              point.lon_e7,
                              0,
                              0,
-                             ts);
+                             ts, PositionKind::Track);
     }
 
     position_log_.appendMemberTrack(state.team_id, event.ctx.from, track);
@@ -134,7 +150,7 @@ void TeamPageActivitySink::consumeChat(
     TeamPageActivityState& state,
     const team::TeamChatEvent& event) const
 {
-    if (!state.has_team_id)
+    if (!state.has_team_id || event.ctx.team_id != state.team_id)
     {
         return;
     }
@@ -144,33 +160,39 @@ void TeamPageActivitySink::consumeChat(
     const uint32_t ts =
         fallbackTimestamp(event.msg.header.ts, event.ctx.timestamp);
 
-    const bool saved = chat_log_.appendStructuredChat(state.team_id,
-                                                      from_id,
-                                                      true,
-                                                      ts,
-                                                      event.msg.header.type,
-                                                      event.msg.payload);
-
-    if (!saved)
+    const bool incoming = from_id != 0 && from_id != context_.self_node_id;
+    const TeamChatSource source{event.ctx.key_id, event.msg.header.msg_id, event.msg.header.ts != 0};
+    const auto write = chat_log_.appendStructuredChat(state.team_id, from_id, incoming, ts,
+                                                      event.msg.header.type, event.msg.payload, source,
+                                                      state.team_chat_received);
+    if (!write.saved)
     {
         (void)::ui::feedback::show_notice({"Team message history was not saved", 5000,
                                            ::ui::feedback::Severity::Warning});
     }
-    const uint32_t previous_unread = state.team_chat_unread;
-    const bool incoming =
-        from_id != 0 && from_id != context_.self_node_id;
-    if (saved && incoming && !context_.team_chat_visible)
+    else
     {
-        if (state.team_chat_unread < std::numeric_limits<uint32_t>::max())
+        if (!write.inserted && write.received <= state.team_chat_received) return;
+        const uint32_t previous_unread = state.team_chat_unread;
+        auto candidate = state;
+        if (incoming) accountTeamChat(write.received, candidate.team_chat_received, candidate.team_chat_unread);
+        if (context_.commit_chat && !context_.commit_chat(candidate))
         {
-            state.team_chat_unread += 1;
+            (void)::ui::feedback::show_notice("Save failed", 2000);
         }
+        else
+        {
+            state = candidate;
+            publishUnreadIfChanged(previous_unread, state.team_chat_unread);
+            // Recover accounting on replay without redisplaying a historical alert.
+            if (!write.inserted) return;
+            if (incoming && chat_commit_receipt) *chat_commit_receipt = true;
+            if (chat_arrival && incoming && !context_.team_chat_visible && !event.msg.payload.empty() &&
+                (event.msg.header.type == team::proto::TeamChatType::Text || chat_arrival_rich))
+                chat_arrival(chat_arrival_context, event);
+        }
+        if (!write.inserted) return;
     }
-    else if (saved && context_.team_chat_visible)
-    {
-        state.team_chat_unread = 0;
-    }
-    publishUnreadIfChanged(previous_unread, state.team_chat_unread);
 
     if (event.msg.header.type != team::proto::TeamChatType::Location)
     {
@@ -191,7 +213,7 @@ void TeamPageActivitySink::consumeChat(
                          location.lon_e7,
                          location.alt_m,
                          0,
-                         fallbackTimestamp(location.ts, ts));
+                         fallbackTimestamp(location.ts, ts), PositionKind::ChatLocation);
 }
 
 uint32_t TeamPageActivitySink::fallbackTimestamp(uint32_t preferred_ts,
@@ -215,7 +237,8 @@ bool TeamPageActivitySink::appendPositionSample(
     int32_t lon_e7,
     int16_t alt_m,
     uint16_t speed_dmps,
-    uint32_t ts) const
+    uint32_t ts,
+    PositionKind kind) const
 {
     if (!state.has_team_id)
     {
@@ -227,7 +250,8 @@ bool TeamPageActivitySink::appendPositionSample(
                                         lon_e7,
                                         alt_m,
                                         speed_dmps,
-                                        ts);
+                                        ts,
+                                        kind);
 }
 
 void TeamPageActivitySink::publishUnreadIfChanged(uint32_t previous,

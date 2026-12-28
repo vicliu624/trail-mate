@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "../../../../core_communication/include/communication/position.h"
 #include "meshtastic/mesh.pb.h"
 
 namespace chat::runtime
@@ -22,6 +23,27 @@ struct MeshtasticPositionInput
     uint32_t satellites = 0;
     uint32_t timestamp_s = 0;
 };
+
+// A reply may disclose only a live device measurement. The time supplied
+// by the platform describes the read, not the original measurement.
+template <typename Fix>
+inline MeshtasticPositionInput currentPositionInput(const Fix& fix, uint32_t now)
+{
+    MeshtasticPositionInput input{};
+    if (!::communication::position::currentDevice(fix)) return input;
+    input.valid = true;
+    input.latitude_deg = fix.lat;
+    input.longitude_deg = fix.lng;
+    input.has_altitude = fix.has_alt;
+    input.altitude_m = fix.alt_m;
+    input.has_speed = fix.has_speed;
+    input.speed_mps = fix.speed_mps;
+    input.has_course = fix.has_course;
+    input.course_deg = fix.course_deg;
+    input.satellites = fix.satellites;
+    input.timestamp_s = ::communication::position::measurementEpoch(now, fix.age);
+    return input;
+}
 
 enum class MeshtasticPositionAvailabilityReason : uint8_t
 {

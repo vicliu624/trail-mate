@@ -75,6 +75,9 @@ bool initialize(uint32_t self_node_id, bool durable_attachment_store);
  */
 bool canRecordAndSend();
 
+/** Capture and configured carrier support, independent of inbox restoration. */
+bool supportsRecording(uint32_t target_id, uint8_t protocol, uint8_t channel);
+
 /** Marks the shared chat-storage hydration complete and starts VMP restore. */
 void onPersistentStorageReady();
 
@@ -118,7 +121,7 @@ bool playInboxMessage(uint64_t local_id, uint8_t volume_percent = 100U);
  * Playback reads exclusively from the local-only inbox and cannot transmit or
  * relay the object. It is rejected while voice capture/transmit is active.
  */
-bool requestPlayback(uint64_t local_id);
+bool requestPlayback(uint64_t local_id, const ::chat::voice::vmp::VoiceTarget* expected = nullptr);
 
 /**
  * @brief Dequeues one bounded VMP MQTT envelope for the MT MQTT bridge.
@@ -207,7 +210,7 @@ StartSendResult requestRecordAndSend(uint32_t target_id,
 bool markConversationRead(uint8_t presentation_protocol,
                           uint8_t presentation_channel,
                           uint32_t peer_id,
-                          bool broadcast);
+                          bool broadcast, const ::chat::voice::vmp::VisibleClips* visible = nullptr);
 
 /**
  * @brief Stops an in-progress press-to-talk capture after its current frame.

@@ -6,11 +6,13 @@
 #include "ui/screens/agenda/agenda_editor_runtime.h"
 #include "ui/screens/agenda/agenda_page_input.h"
 #include "ui/screens/agenda/agenda_page_runtime.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/top_bar_power_presenter.h"
 
 #include "ui_presentation/agenda/agenda_countdown.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -77,6 +79,8 @@ void date_text(int64_t seconds, char* text, std::size_t size, bool time_only)
     else std::snprintf(text, size, "%04u-%02u-%02u", civil.year, civil.month, civil.day);
 }
 
+#include "agenda_interaction.inc"
+
 void home(lv_coord_t width, lv_coord_t height)
 {
     auto& s = *state();
@@ -89,12 +93,17 @@ void home(lv_coord_t width, lv_coord_t height)
     int y = 0;
     int64_t previous_day = -1;
     uint8_t shown = 0;
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Agenda).interaction();
+    bool next_date = false;
     const char* message = !s.snapshot.storage_ready                        ? "Agenda storage unavailable"
                           : !s.snapshot.clock_valid                        ? "Set the device time first"
                           : s.snapshot.result != ::agenda::StoreResult::Ok ? "Could not read events"
                           : s.snapshot.page.count == 0                     ? "No upcoming events"
                                                                            : nullptr;
-    if (message)
+    const bool custom = mode && s.snapshot.storage_ready && s.snapshot.clock_valid &&
+                        s.snapshot.result == ::agenda::StoreResult::Ok;
+    if (custom) shown = agenda_home(width, content_height, mode, next_date);
+    else if (message)
     {
         auto* text = label(s.body, message);
         lv_obj_set_width(text, width - 8);
@@ -144,7 +153,7 @@ void home(lv_coord_t width, lv_coord_t height)
             y += row_height;
             ++shown;
         }
-    if (!message && shown < s.snapshot.page.count)
+    if (!message && !next_date && shown < s.snapshot.page.count)
     {
         // Pagination resumes after the last row actually rendered, not after
         // hidden rows whose section headings no longer fit the framebuffer.
@@ -156,16 +165,18 @@ void home(lv_coord_t width, lv_coord_t height)
     lv_obj_set_size(create, segment - 3, footer_height);
     lv_obj_set_pos(create, 1, height - footer_height);
     if (!s.snapshot.clock_valid || !s.snapshot.storage_ready) lv_obj_add_state(create, LV_STATE_DISABLED);
-    auto* today = button(s.body, "Today", Action::Today);
+    auto* today = button(s.body, custom ? "T  Today" : "Today", Action::Today);
     lv_obj_set_size(today, segment - 3, footer_height);
     lv_obj_set_pos(today, segment + 1, height - footer_height);
-    auto* date = button(s.body, "Date", Action::JumpToDate);
+    auto* date = button(s.body, custom ? "D  Date" : "Date", Action::JumpToDate);
     lv_obj_set_size(date, segment - 3, footer_height);
     lv_obj_set_pos(date, segment * 2 + 1, height - footer_height);
-    auto* next = button(s.body, "More", Action::NextPage);
+    auto* next = next_date ? button(s.body, "Next", Action::NextScheduled, shown)
+                           : button(s.body, "More", Action::NextPage);
     lv_obj_set_size(next, segment - 3, footer_height);
     lv_obj_set_pos(next, segment * 3 + 1, height - footer_height);
-    if (!s.snapshot.page.has_more) lv_obj_add_state(next, LV_STATE_DISABLED);
+    if (!next_date && !s.snapshot.page.has_more) lv_obj_add_state(next, LV_STATE_DISABLED);
+    if (custom && !s.editor_widgets.focus) s.editor_widgets.focus = next_date ? next : today;
 }
 
 void scroll_detail(lv_event_t* event)

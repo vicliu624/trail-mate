@@ -4,12 +4,12 @@
   "known_legacy_composition_surfaces": [
     {
       "id": "esp-pio-app-context",
-      "path": "legacy/app_implementations/esp_pio/src/app_context.cpp",
+      "path": "platform/esp/arduino_common/src/app_context.cpp",
       "allowed_tokens": [
         "AppContext",
-        "ChatService",
-        "ContactService",
-        "TeamService",
+        "create_chat_services",
+        "create_contact_services",
+        "create_team_services",
         "IMeshAdapter"
       ],
       "reason": "ESP Arduino app services still live behind the documented AppContext legacy bridge.",
@@ -17,7 +17,7 @@
     },
     {
       "id": "esp-pio-runtime-access",
-      "path": "legacy/app_implementations/esp_pio/src/app_runtime_access.cpp",
+      "path": "apps/esp32_lvgl/src/esp32_lvgl_arduino_app_runtime_access.cpp",
       "allowed_tokens": [
         "AppContext::getInstance",
         "bootstrapAppContext",
@@ -28,9 +28,9 @@
     },
     {
       "id": "esp-idf-app-facade-runtime",
-      "path": "legacy/app_implementations/esp_idf/src/app_facade_runtime.cpp",
+      "path": "apps/esp32_lvgl/src/esp32_lvgl_idf_app_facade_runtime.cpp",
       "allowed_tokens": [
-        "MinimalAppFacade",
+        "IdfAppFacadeRuntime",
         "bindAppFacade",
         "AppContextInitHandles"
       ],
@@ -76,22 +76,11 @@
       "id": "dashboard-status-widget-bridge",
       "path": "modules/ui_shared/src/ui/menu/dashboard/dashboard_gps_widget.cpp",
       "allowed_tokens": [
-        "RuntimeGpsStatusSource",
+        "runtime_gps_status_source",
         "GpsStatusModel"
       ],
       "reason": "Dashboard GPS widget is hardened through snapshots but still owns local bridge construction.",
       "future_phase": "dashboard-composition-binding"
-    },
-    {
-      "id": "gtk-uconsole-app-state-legacy",
-      "path": "legacy/app_implementations/linux_uconsole/src/platform/gtk/gtk_uconsole_app_state.h",
-      "allowed_tokens": [
-        "LinuxAppServices",
-        "UConsoleChatWorkspaceModel",
-        "UConsoleMapWorkspaceModel"
-      ],
-      "reason": "Existing GTK app state still owns uConsole app models until the GTK shell consumes UConsoleCompositionRoot.",
-      "future_phase": "uconsole-gtk-shell-composition-root"
     },
     {
       "id": "uconsole-desktop-shell-legacy",

@@ -28,7 +28,9 @@ class SystemNotification
      * @param text Message text (short ASCII text may be truncated)
      * @param duration_ms Display duration in milliseconds (default 3000ms)
      */
-    static void show(const char* text, uint32_t duration_ms = 3000);
+    static void show(const char* text, uint32_t duration_ms = 3000, bool incoming = false, uint32_t incoming_id = 0);
+    using IncomingAction = void (*)(void* context, uint32_t id);
+    static void setIncomingAction(IncomingAction action, void* context);
 
     /**
      * @brief Hide the current notification
@@ -39,6 +41,9 @@ class SystemNotification
      * @brief Check if notification is currently visible
      */
     static bool isVisible();
+    static bool isIncomingVisible();
+    static bool activateIncoming();
+    static bool dismissIncoming();
 
   private:
     static bool has_container();

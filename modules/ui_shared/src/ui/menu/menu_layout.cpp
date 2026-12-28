@@ -18,6 +18,9 @@
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
 #include "ui/menu/menu_dashboard.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/menu/launcher_design.h"
+#endif
 #include "ui/menu/menu_profile.h"
 #include "ui/menu/menu_runtime.h"
 #include "ui/support/app_panel.h"
@@ -402,6 +405,9 @@ void menuButtonFocusCallback(lv_event_t* e)
     }
 
     auto* data = static_cast<MenuAppUi*>(lv_event_get_user_data(e));
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    appearance::focus_changed(lv_event_get_target_obj(e));
+#endif
     if (data != nullptr && data->label != nullptr)
     {
         const auto& profile = ui::menu_profile::current();
@@ -500,7 +506,19 @@ void menuButtonKeyCallback(lv_event_t* e)
 
     lv_obj_t* current = lv_event_get_target_obj(e);
     lv_obj_t* next = nullptr;
-    if (!profile.wrap_grid && !profile.vertical_scroll)
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
+    const bool page_list = plan.list() && (nav_key == LV_KEY_LEFT || nav_key == LV_KEY_RIGHT);
+    const int previous_top = page_list ? lv_obj_get_scroll_y(lv_obj_get_parent(current)) : 0;
+    if (plan.rail() || plan.list() || plan.pages())
+    {
+        const auto step = appearance::key_step(plan, current, nav_key, visibleMenuButtonCount());
+        if (step == 0 && nav_key == LV_KEY_LEFT && ui::menu::dashboard::handleKey(nav_key, true)) return;
+        next = cyclicMenuButtonByOffset(current, step == 0 && nav_key == LV_KEY_LEFT ? -1 : step);
+    }
+    else
+#endif
+        if (!profile.wrap_grid && !profile.vertical_scroll)
     {
         const int delta = (nav_key == LV_KEY_LEFT || nav_key == LV_KEY_UP) ? -1 : 1;
         next = cyclicMenuButtonByOffset(current, delta);
@@ -526,6 +544,17 @@ void menuButtonKeyCallback(lv_event_t* e)
     if (next != nullptr)
     {
         focusMenuButton(next, LV_ANIM_OFF);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (page_list)
+        {
+            const int span = plan.rows() * (lv_obj_get_height(next) + plan.gap());
+            const int y = lv_obj_get_y(next);
+            const int target = previous_top + (nav_key == LV_KEY_LEFT ? -span : span);
+            // At a wrap the focus callback already brought the opposite end into view.
+            if (y >= target && y < target + span)
+                lv_obj_scroll_to_y(lv_obj_get_parent(next), target, LV_ANIM_OFF);
+        }
+#endif
     }
 }
 
@@ -661,6 +690,20 @@ GridTracks gridTracks(const ui::menu_profile::MenuLayoutProfile& profile, lv_coo
     if (!plan.native())
     {
         const int columns = std::max<int>(1, plan.columns());
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (const auto* design = ui::skin::design())
+        {
+            const auto& settings = design->launcher;
+            const int available = width - profile.grid_pad_left - profile.grid_pad_right -
+                                  (columns - 1) * appearance::gap(plan, settings);
+            const int space = appearance::reserve(settings, available, columns);
+            const int usable = available - space;
+            const int spare = usable % columns;
+            return {usable / columns,
+                    profile.grid_pad_left + spare / 2 + (settings.panel == 1 ? space : 0),
+                    profile.grid_pad_right + spare - spare / 2 + (settings.panel == 2 ? space : 0)};
+        }
+#endif
         const auto usable = width - profile.grid_pad_left - profile.grid_pad_right - (columns - 1) * plan.gap();
         const auto remainder = usable % columns;
         return {usable / columns, profile.grid_pad_left + remainder / 2,
@@ -684,14 +727,51 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
 {
     const auto& profile = ui::menu_profile::current();
     const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
-    const bool horizontal = !plan.native() && plan.columns() <= 2;
+    bool stock_card = plan.native();
+    bool show_title = profile.show_card_label;
+    bool horizontal = !plan.native() && plan.columns() <= 2;
     const char* name = app ? app->name() : "";
     const lv_image_dsc_t* image = app ? app->icon() : nullptr;
 
     lv_obj_t* btn = lv_btn_create(parent);
     const lv_coord_t width = gridTracks(profile, lv_obj_get_width(parent), plan).card_width;
-    const lv_coord_t height = plan.native() ? profile.card_height
-                                            : (lv_obj_get_height(parent) - (plan.rows() - 1) * plan.gap()) / plan.rows();
+    lv_coord_t height = plan.native() ? profile.card_height
+                                      : (lv_obj_get_height(parent) - (plan.rows() - 1) * plan.gap()) / plan.rows();
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto* appearance_plan = ui::skin::design();
+    int padding = 0;
+    int gutter = 0;
+    if (appearance_plan)
+    {
+        // Custom tracks keep the existing focus group and hit targets.
+        stock_card = false;
+        const auto& settings = appearance_plan->launcher;
+        if (settings.orientation) horizontal = settings.orientation == 1;
+        if (plan.rail() || plan.list() || plan.pages())
+        {
+            lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+            if (plan.rail())
+            {
+                height = std::min<lv_coord_t>(height - 16, 112);
+                if (!settings.orientation) horizontal = false;
+                if (settings.panel >= 3 && image)
+                {
+                    show_title = false;
+                    horizontal = false;
+                    height = std::min<lv_coord_t>(height, width);
+                }
+            }
+            if (plan.pages() && idx % (plan.columns() * plan.rows()))
+                lv_obj_remove_flag(btn, LV_OBJ_FLAG_SNAPPABLE);
+        }
+        // Allow a short cell to fall back to a row before dropping its label.
+        const int caption = lv_font_get_line_height(profile.card_label_font);
+        if (height < caption + 20) horizontal = true;
+        else if (width < 84) horizontal = false;
+        padding = std::clamp<int>((height - caption - (horizontal ? 0 : 16)) / 2, 0, settings.padding);
+        gutter = settings.decoration == 3 ? 10 : 0;
+    }
+#endif
 
     lv_obj_set_size(btn, width, height);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -722,7 +802,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
             lv_obj_set_style_pad_row(btn, profile.card_pad_row, 0);
     }
 
-    if (profile.transparent_cards && plan.native())
+    if (profile.transparent_cards && stock_card)
     {
         lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(btn, 0, 0);
@@ -742,6 +822,21 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
         lv_obj_set_style_border_width(btn, 1, 0);
         lv_obj_set_style_radius(btn, 0, 0);
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (appearance_plan)
+    {
+        ui::skin::mark_card(btn);
+        lv_obj_set_style_pad_all(btn, padding, 0);
+        lv_obj_set_style_pad_left(btn, padding + gutter, 0);
+        if (plan.list() && appearance_plan->launcher.meter)
+            lv_obj_set_style_pad_right(btn, padding + 62, 0);
+        if (horizontal)
+            lv_obj_set_style_pad_column(btn, 3, 0);
+        else
+            lv_obj_set_style_pad_row(btn, 2, 0);
+        lv_obj_set_style_border_width(btn, 0, 0);
+    }
+#endif
 
     lv_obj_t* icon = nullptr;
     if (image != nullptr)
@@ -759,7 +854,21 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
                          static_cast<int>(lv_image_get_src_width(icon)),
                          static_cast<int>(lv_image_get_src_height(icon)));
 
-        if (!plan.native())
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (appearance_plan)
+        {
+            const int requested = appearance_plan->launcher.icon;
+            const int cap = requested ? requested : horizontal ? 40
+                                                               : 64;
+            const int caption = horizontal || !show_title ? 0 : lv_font_get_line_height(profile.card_label_font) + 2;
+            const int available = width - padding * 2 - gutter;
+            const int side = std::max(1, std::min<int>({cap, horizontal ? available / 3 : available, height - caption - padding * 2}));
+            lv_obj_set_size(icon, side, side);
+            lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CONTAIN);
+        }
+        else
+#endif
+            if (!plan.native())
         {
             const auto caption = horizontal ? 0 : lv_font_get_line_height(profile.card_label_font) + profile.card_pad_row;
             const lv_coord_t max_side = horizontal ? std::min<lv_coord_t>(width / 5, 40) : width - 6;
@@ -788,7 +897,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
 
         if (profile.show_card_label)
         {
-            if (plan.native() && profile.variant != ui::menu_profile::LayoutVariant::LargeTouchGrid)
+            if (stock_card && profile.variant != ui::menu_profile::LayoutVariant::LargeTouchGrid)
             {
                 lv_obj_set_flex_grow(icon, 1);
             }
@@ -806,7 +915,7 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
                          btn);
     }
 
-    if (profile.show_card_label && name && name[0] != '\0')
+    if (show_title && name && name[0] != '\0')
     {
         lv_obj_t* label = lv_label_create(btn);
         const lv_coord_t label_width = width -
@@ -825,6 +934,17 @@ void createAppButton(lv_obj_t* parent, AppScreen* app, size_t idx)
         lv_obj_set_style_text_font(label, profile.card_label_font, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x6B4A1E), 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x6B4A1E), LV_STATE_FOCUSED);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (appearance_plan)
+        {
+            ui::skin::mark_card(label);
+            if (!horizontal)
+            {
+                const int meter = plan.list() && appearance_plan->launcher.meter ? 62 : 0;
+                lv_obj_set_width(label, width - padding * 2 - gutter - meter - 2);
+            }
+        }
+#endif
         lv_obj_set_style_pad_all(label, 0, 0);
         lv_label_set_long_mode(
             label,
@@ -1160,6 +1280,17 @@ std::string renderBottomHelpText(const char* text)
         return safe_text;
     }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    // Inline LVGL recolor spans bypass the theme's label ink.
+    if (ui::skin::design())
+    {
+        std::string plain = safe_text;
+#if defined(ARDUINO_T_LORA_PAGER)
+        plain += ui::menu::dashboard::isFeedOpen() ? "  V Menu" : "  V Widgets";
+#endif
+        return plain;
+    }
+#endif
     std::string rendered = kBottomHelpRichPrefix;
     rendered += safe_text + prefix_len;
 #if defined(ARDUINO_T_LORA_PAGER)
@@ -1297,6 +1428,17 @@ void createAppGrid()
             (profile.grid_pad_column * (profile.max_columns - 1)));
     }
     lv_coord_t grid_top = profile.grid_top_offset;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto* appearance_plan = ui::skin::design();
+    const auto band = appearance::rail_band(appearance_plan);
+    if (appearance_plan && profile.max_columns)
+    {
+        const auto dock = appearance_plan->launcher.dashboard;
+        const auto screen = lv_display_get_horizontal_resolution(nullptr);
+        const bool right = dock == 2 || (dock == 0 && std::strcmp(profile.name, "t_display_p4") == 0);
+        if (!right || screen - panel_width < 304) panel_width = lv_pct(100);
+    }
+#endif
     lv_coord_t grid_pad_vertical = 0;
     lv_coord_t bottom_extra = 0;
     lv_obj_set_size(panel, panel_width, LV_PCT(profile.grid_height_pct));
@@ -1308,6 +1450,13 @@ void createAppGrid()
         const auto bottom = profile.show_node_id ? profile.top_bar_height : 0;
         const auto viewport = lv_display_get_vertical_resolution(nullptr) - grid_top - bottom;
         lv_obj_set_height(panel, viewport);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        if (band.height)
+        {
+            grid_top = band.top;
+            lv_obj_set_height(panel, band.height);
+        }
+#endif
         const auto remainder = (viewport - (plan.rows() - 1) * plan.gap()) % plan.rows();
         grid_pad_vertical = remainder / 2;
         bottom_extra = remainder % 2;
@@ -1329,6 +1478,10 @@ void createAppGrid()
     }
     lv_obj_set_style_pad_row(panel, plan.native() ? profile.grid_pad_row : plan.gap(), 0);
     lv_obj_set_style_pad_column(panel, plan.native() ? profile.grid_pad_column : plan.gap(), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (appearance_plan && !plan.native())
+        lv_obj_set_style_pad_column(panel, appearance::gap(plan, appearance_plan->launcher), 0);
+#endif
     lv_obj_set_style_pad_top(panel, grid_pad_vertical, 0);
     lv_obj_set_style_pad_bottom(panel, grid_pad_vertical + bottom_extra, 0);
     lv_obj_set_style_pad_left(panel, profile.grid_pad_left, 0);
@@ -1354,6 +1507,19 @@ void createAppGrid()
         lv_obj_set_scroll_snap_x(panel, LV_SCROLL_SNAP_CENTER);
     }
     lv_obj_set_flex_flow(panel, profile.wrap_grid ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (plan.rail())
+    {
+        lv_obj_set_scroll_dir(panel, LV_DIR_HOR);
+        lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
+    else if (plan.pages())
+    {
+        lv_obj_set_scroll_snap_y(panel, LV_SCROLL_SNAP_START);
+        lv_obj_add_flag(panel, LV_OBJ_FLAG_SCROLL_ONE);
+    }
+#endif
     if (profile.grid_anchor_top_left)
     {
         lv_obj_align(panel, LV_ALIGN_TOP_LEFT, 0, grid_top);
@@ -1369,7 +1535,20 @@ void createAppGrid()
     lv_obj_set_style_pad_left(panel, tracks.pad_left, 0);
     lv_obj_set_style_pad_right(panel, tracks.pad_right, 0);
 
-    if (!plan.native() && plan.columns() <= 2)
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (appearance_plan && !plan.native())
+    {
+        lv_obj_add_event_cb(
+            panel, [](lv_event_t* event)
+            {
+                const auto code = lv_event_get_code(event);
+                if (code == LV_EVENT_DRAW_POST) appearance::draw(event, s_menu_apps, menu_g, s_desc_label);
+                else if (code == LV_EVENT_SCROLL_END) appearance::settle(lv_event_get_current_target_obj(event), menu_g); },
+            plan.rail() || plan.list() || plan.pages() ? LV_EVENT_ALL : LV_EVENT_DRAW_POST, nullptr);
+    }
+    else
+#endif
+        if (!plan.native() && plan.columns() <= 2)
     {
         // One cursor per grid. Draw at the live focused button so scrolling,
         // localization and a changed app catalogue need no per-item prompt.
@@ -1412,6 +1591,21 @@ void createAppGrid()
     lv_obj_set_style_text_align(s_desc_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(s_desc_label, ui::theme::text(), 0);
     lv_obj_set_style_text_font(s_desc_label, profile.desc_font, 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (band.height)
+    {
+        lv_obj_remove_flag(s_desc_label, LV_OBJ_FLAG_HIDDEN);
+        ui::skin::style_surface(s_desc_label, appearance_plan->panel);
+        lv_obj_set_style_pad_hor(s_desc_label, 20, 0);
+        lv_obj_set_style_pad_ver(s_desc_label, 4, 0);
+        lv_obj_align(s_desc_label, LV_ALIGN_TOP_MID, 0, band.title);
+        lv_obj_add_event_cb(s_desc_label, appearance::title_arrows, LV_EVENT_DRAW_POST, panel);
+        lv_obj_add_event_cb(
+            panel, [](lv_event_t* event)
+            { lv_obj_invalidate(static_cast<lv_obj_t*>(lv_event_get_user_data(event))); },
+            LV_EVENT_SCROLL_END, s_desc_label);
+    }
+#endif
 
 #if !defined(ARDUINO_T_WATCH_S3)
     s_bottom_bar = lv_obj_create(s_menu_panel);
@@ -1431,6 +1625,9 @@ void createAppGrid()
     lv_obj_align(s_bottom_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_clear_flag(s_bottom_bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(s_bottom_bar, LV_OBJ_FLAG_CLICKABLE);
+#if (defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)) && !defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    if (band.height) lv_obj_add_flag(s_bottom_bar, LV_OBJ_FLAG_HIDDEN);
+#endif
     if (!profile.show_node_id)
     {
         lv_obj_add_flag(s_bottom_bar, LV_OBJ_FLAG_HIDDEN);
@@ -1572,6 +1769,12 @@ void init(const InitOptions& options)
 #endif
 
     s_init_options = options;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    // The panel enumerates the visible catalogue. Clear any stale tail
+    // when the launcher is rebuilt with fewer apps.
+    for (auto& item : s_menu_apps) item = {};
+    s_desc_label = nullptr;
+#endif
 
 #if defined(ARDUINO_T_DECK) || defined(ARDUINO_T_LORA_PAGER) || defined(ARDUINO_WIO_TRACKER_L2) || defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
     // The unified grid's additional labels belong to external memory too.
@@ -1701,6 +1904,9 @@ void refresh_localized_text()
             if (locale_changed || label_changed)
             {
                 ::ui::i18n::set_label_text(s_desc_label, desc);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+                appearance::focus_changed(focused);
+#endif
                 any_changed = true;
             }
         }

@@ -10,6 +10,7 @@ class TeamSnapshotStore final : public team::ui::ITeamUiSnapshotStore
     explicit TeamSnapshotStore(std::filesystem::path path);
     bool load(team::ui::TeamUiSnapshot& out) override;
     void save(const team::ui::TeamUiSnapshot& value) override;
+    bool trySave(const team::ui::TeamUiSnapshot& value) override;
     void clear() override;
 
   private:

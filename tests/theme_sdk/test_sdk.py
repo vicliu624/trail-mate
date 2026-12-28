@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,117 @@ class SdkTests(unittest.TestCase):
         self.assertEqual((logo["sd"]["width"], logo["sd"]["height"]), (90, 59))
         self.assertNotEqual(logo["factory"], logo["sd"])
 
+    def test_dashboard_extension_is_profile_and_version_specific(self):
+        caps = self.tables["capabilities"]
+        self.assertEqual(caps["supported_theme_apis"], ["3.0", "3.1", "3.2"])
+        self.assertEqual(caps["theme_api"], "3.0")
+        self.assertEqual(caps["appearance"]["custom"]["theme_api"], "3.1")
+        self.assertEqual(caps["design"]["magic"], "TMD1")
+        self.assertEqual(caps["design"]["fixed_bytes"], 110)
+        descriptor = caps["layout"]["dashboard"]
+        self.assertEqual(descriptor["route"], "shell.dashboard")
+        self.assertEqual(descriptor["flags"], {"grid": 8, "rail": 16, "list": 24, "pages": 32})
+        self.assertEqual(descriptor["firmware_input_modes"], ["rail", "list", "pages"])
+        extension = descriptor["extension"]
+        self.assertEqual(extension["appearance"], "custom")
+        self.assertEqual(extension["supported_profile_ids"], [1, 3, 4, 7, 8, 9])
+        self.assertEqual(caps["design"]["launcher"]["panel"]["enum"], ["none", "left", "right", "top", "bottom"])
+        self.assertEqual(extension["panel"], {"rail": ["none", "top", "bottom"],
+                                              "list": ["none"], "pages": ["none"]})
+        self.assertEqual(extension["rail_band"], {
+            "panels": ["top", "bottom"], "art": "none", "meter": False,
+            "focused_title_relative_to_icons": {"top": "above", "bottom": "below"},
+            "percent": {"min": 24, "max": 48, "default": 36}, "percent_target": "upper_clock_area_height",
+            "clock_area": ["date", "time"], "status_position": "top",
+        })
+        self.assertEqual(extension["forbid_book"], ["rail", "list"])
+        self.assertEqual((extension["theme_api"], extension["tmtb_version"],
+                          extension["receipt_version"], extension["index_minor"]), ("3.2", 4, 3, 2))
+        for target in self.tables["targets"]:
+            limits = extension["limits_by_profile"].get(target["profile"])
+            if target["id"] not in extension["supported_profile_ids"]:
+                self.assertIsNone(limits)
+                continue
+            rows = [2, target["grid"]["max_rows"]]
+            cols = [1, target["grid"]["max_columns"]]
+            rail_cols = [1, 8] if target["id"] in (3, 4) else cols
+            self.assertEqual(limits, {"rail": {"columns": rail_cols, "rows": [1, 1]},
+                                      "list": {"columns": [1, 1], "rows": rows},
+                                      "pages": {"columns": cols, "rows": rows}})
+
+    def test_interaction_guide_matches_export(self):
+        expected = self.tables["capabilities"]["layout"]["interaction"]["routes"]
+        guide, = (ROOT / "docs/locales/zh-Hans/ui-theme-extension").glob("21-*.md")
+        for doc in (ROOT / "themes/DESIGN.md", guide):
+            with self.subTest(guide=doc.name):
+                rows = {}
+                for line in doc.read_text(encoding="utf-8").splitlines():
+                    cells = re.findall(r"\|\s*`([\w.]+)`", line)
+                    if len(cells) != 4 or cells[0] not in expected:
+                        continue
+                    self.assertNotIn(cells[0], rows)
+                    rows[cells[0]] = cells[1:]
+                self.assertEqual(rows, expected)
+
+    def test_interaction_routes_are_opt_in_and_ordered(self):
+        spec = self.tables["capabilities"]["layout"]["interaction"]
+        self.assertEqual(spec["routes"], {
+            "gps.sky_plot": ["inspect", "scope", "signals"],
+            "map.workspace": ["floating", "palette", "rail"],
+            "chat.inbox": ["preview", "tiles", "ledger"],
+            "chat.conversation": ["thread", "cards", "log"],
+            "settings.option_list": ["inspect", "tiles", "ledger"],
+            "settings.filters": ["switcher", "tabs", "commands"],
+            "contacts.list": ["preview", "tiles", "ledger"],
+            "contacts.detail": ["inspect", "pages", "commands"],
+            "team.status": ["preview", "tiles", "ledger"],
+            "team.members": ["preview", "tiles", "ledger"],
+            "team.member_detail": ["inspect", "pages", "commands"],
+            "network.status": ["preview", "tiles", "ledger"],
+            "network.detail": ["reading", "pages", "commands"],
+            "extensions.list": ["preview", "tiles", "ledger"],
+            "extensions.detail": ["inspect", "pages", "commands"],
+            "chat.compose": ["focus", "review", "commands"],
+            "team.compose": ["focus", "review", "commands"],
+            "input.ime": ["inline", "palette", "shortcuts"],
+            "input.candidates": ["ribbon", "matrix", "numbered"],
+            "map.route_detail": ["inline", "atlas", "layers"],
+            "gps.status": ["inspect", "instruments", "console"],
+            "tracker.status": ["inspect", "shelf", "commands"],
+            "calculator.main": ["preview", "banks", "recall"],
+            "agenda.list": ["day", "week", "timeline"],
+            "node_info.summary": ["inspect", "pages", "numbered"],
+            "music.player": ["transport", "shelf", "jump"],
+            "geocaching.list": ["inspect", "pages", "commands"],
+            "themes.activate": ["inspect", "pages", "numbered"],
+            "protocol_probe.overview": ["inspect", "pages", "numbered"],
+            "protocol_probe.detail": ["inspect", "pages", "numbered"],
+            "settings.option_detail": ["inspect", "pages", "numbered"],
+            "settings.wifi_scan": ["inspect", "pages", "numbered"],
+            "themes.preview": ["inspect", "pages", "numbered"],
+            "themes.revert_builtin": ["inspect", "pages", "numbered"],
+            "input.secret": ["inline", "review", "commands"],
+            "settings.editor": ["inline", "review", "commands"],
+            "settings.wifi_connect": ["inline", "review", "commands"],
+            "usb_storage.status": ["inspect", "pages", "numbered"],
+            "walkie.status": ["inspect", "pages", "numbered"],
+            "sstv.status": ["inspect", "pages", "numbered"],
+        })
+        self.assertFalse(spec["required"])
+        views = self.tables["capabilities"]["layout"]["choice_layout"]
+        self.assertEqual(views["field"], "choice_layout")
+        self.assertEqual(views["requires"], "interaction")
+        self.assertFalse(views["required"])
+        self.assertEqual(views["routes"], {route: ["reference", "tiles", "list"]
+                                           for route in ("settings.option_detail", "settings.wifi_scan")})
+        self.assertEqual(spec["field"], "interaction")
+        self.assertEqual(spec["kinds"], ["Row", "Column", "Editor", "Actions"])
+        self.assertEqual(spec["variants"], ["layouts", "alternate"])
+        self.assertEqual(spec["appearance"], "custom")
+        self.assertEqual(spec["supported_profile_ids"], [1, 3, 4, 7, 8, 9])
+        self.assertEqual((spec["theme_api"], spec["tmtb_version"],
+                          spec["receipt_version"], spec["index_minor"]), ("3.2", 4, 3, 2))
+
     def test_wire(self):
         caps = self.tables["capabilities"]
         self.assertEqual(caps["formats"], {"TMTB": 2, "TMIX": 2, "TMTS": 2, "TMRA": 1,
@@ -73,6 +185,16 @@ class SdkTests(unittest.TestCase):
             self.assertEqual(item["id"], i)
             self.assertEqual(item["contract_sha256"], sdk.bundle.contract(profile).hex())
             self.assertEqual(item["required_routes"], [r["id"] for r in sdk.layout.registry(i)])
+            options = item["interaction_routes"]
+            self.assertEqual(len(options), {1: 40, 3: 40, 4: 40, 7: 37, 8: 40, 9: 40}.get(i, 0))
+            enabled = {r["route"] for r in sdk.layout.registry(i)}
+            modes = caps["layout"]["interaction"]
+            expected = {name: values for name, values in modes["routes"].items()
+                        if i in modes["supported_profile_ids"] and name in enabled}
+            self.assertEqual(options, expected)
+            if profile == "tab5_touch":
+                self.assertTrue(options.keys().isdisjoint({"music.player", "geocaching.list", "calculator.main"}))
+                self.assertIn("node_info.summary", options)
             capacity = 8 if i < 7 else 16
             self.assertEqual(item["installed_theme_record_capacity"], capacity)
             self.assertEqual(item["index_bytes"], 32 + 256 * capacity)

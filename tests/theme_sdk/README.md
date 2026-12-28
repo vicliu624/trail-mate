@@ -1,4 +1,6 @@
-# Offline SDK 3.0
+# Offline SDK with API 3.0 and 3.1 presentations
+
+Start with the [author workflow](../../themes/README.md#create-a-theme-with-an-ai-assistant) and [field reference](../../themes/DESIGN.md). The shared 3.0 layout registry remains stable. Inspect `capabilities.json` for the appearance-specific API, supported profile IDs, design fields, native logo geometry and available versus installed flags.
 
 Generate the SDK from a trusted checkout and compare every byte with the current source. Use Python 3.10 or newer and a dedicated output directory. The reader test uses a C++17 compiler named `c++`.
 

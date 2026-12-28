@@ -61,7 +61,7 @@ struct Store final : aprs::IAprsSettingsStore
 };
 struct Journal final : aprs::runtime::IJournal
 {
-    Error append(aprs::MessageView&) override { return Error::Unsupported; }
+    Error append(aprs::MessageView&, bool) override { return Error::Unsupported; }
     Error replace(const aprs::MessageView&) override { return Error::Unsupported; }
     Error sizes(std::size_t& messages, std::size_t& contacts) const override
     {
@@ -108,7 +108,7 @@ struct LoadedJournal final : aprs::runtime::IJournal
             row.unread = true;
         }
     }
-    Error append(aprs::MessageView&) override { return Error::Unsupported; }
+    Error append(aprs::MessageView&, bool) override { return Error::Unsupported; }
     Error replace(const aprs::MessageView&) override { return Error::Unsupported; }
     Error sizes(std::size_t& messages, std::size_t& contacts) const override
     {

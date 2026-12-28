@@ -1,5 +1,6 @@
 #include "ui/components/bottom_bar.h"
 #include "ui/support/item_caption.h"
+#include "ui/theme/design_style.h"
 
 #include "ui/input/cardputer_softkeys.h"
 #if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
@@ -93,6 +94,7 @@ void help_clicked(lv_event_t* event)
 lv_obj_t* create(lv_obj_t* parent)
 {
     auto* bar = lv_obj_create(parent);
+    ::ui::skin::mark_bar(bar);
     plain(bar);
     lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(bar, LV_PCT(100), kHeight);

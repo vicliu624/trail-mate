@@ -150,6 +150,11 @@ struct AprsSleepMonitor::Impl
     ~Impl()
     {
         clear();
+        // Both handlers using this instance are disconnected. GIO defers
+        // disposal of proxy subscriptions to this private context. Dispatch
+        // only ready work with the same nonblocking budget as poll().
+        for (unsigned budget = 0; budget < 32 && g_main_context_pending(context); ++budget)
+            g_main_context_iteration(context, false);
         g_main_context_unref(context);
     }
 #endif

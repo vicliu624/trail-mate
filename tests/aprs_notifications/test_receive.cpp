@@ -4,6 +4,7 @@
 #include "weave/protocol.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -96,10 +97,13 @@ int main(int argc, char** argv)
         check(store.compareExchange(revision, config, revision) == Error::None, "Settings setup failed");
         Clock clock;
         Radio radio;
-        aprs::runtime::Service service(radio, clock, store, store);
-        check(service.initialize() == Error::None, "Service initialization failed");
         AprsNotificationQueue queue;
-        queue.observe(nullptr, 0, config, nullptr, 0);
+        aprs::runtime::Service service(radio, clock, store, store);
+        service.setIncomingObserver([](void* context, const aprs::MessageView& message, const aprs::Settings& settings,
+                                       const communication::ContactView* contacts, std::size_t count)
+                                    { static_cast<AprsNotificationQueue*>(context)->observe(message, settings, contacts, count); },
+                                    &queue);
+        check(service.initialize() == Error::None, "Service initialization failed");
         std::array<communication::ContactView, 8> contacts{};
         std::array<communication::PositionView, 8> positions{};
         std::array<aprs::MessageView, 8> messages{};
@@ -116,7 +120,6 @@ int main(int argc, char** argv)
                 if (const auto* report = std::get_if<aprs::ReportReceived>(&event.value))
                     queue.observeReport(*report, config, contacts.data(), people.written);
             check(store.recent(messages.data(), messages.size(), count) == Error::None, "Journal read failed");
-            queue.observe(messages.data(), count, config, contacts.data(), people.written);
         };
         AprsNotification notice;
         radio.receive("BI8TCX-15", "TEST-1", "!4903.50N/07201.75W>Integration fixture");
@@ -156,6 +159,22 @@ int main(int argc, char** argv)
         publish();
         check(!queue.poll(notice), "Malformed position notified");
         check(radio.releases == 8 && radio.submissions == 0, "Frame ownership or disabled RF invariant failed");
+        // A busy frequency must not turn a persisted ignore into a transient
+        // peer just because the bounded heard list reached its capacity.
+        for (unsigned i = 0; i < 257; ++i)
+        {
+            char sender[7]{};
+            std::snprintf(sender, sizeof(sender), "T%05u", i);
+            radio.receive(sender, "APRS", ":OTHER    :ignored destination");
+            publish();
+        }
+        radio.receive("BI8TCX-15", "APRS", ":BI8TCX   :Still muted{43");
+        publish();
+        check(count == 3 && !queue.poll(notice), "Contact churn lost the ignored sender policy");
+        radio.receive("BI8TCX-14", "APRS", ":BI8TCX   :Still visible{44");
+        service.tick(); // No read-model publication is needed for live arrivals.
+        check(queue.poll(notice) && !notice.is_report && notice.message.local_id == 4, "Arrival depended on projection refresh");
+        check(!queue.poll(notice) && radio.submissions == 0, "Unexpected duplicate or RF transmission");
         std::cout << "PASS AX.25 decode -> service -> durable contacts/messages -> notification policy; RF submissions=0\n";
         return 0;
     }

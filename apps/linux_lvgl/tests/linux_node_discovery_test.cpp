@@ -154,6 +154,54 @@ void announcement(const std::filesystem::path& root, chat::MeshProtocol protocol
     drain();
 }
 
+void pinnedCredential(const std::filesystem::path& root)
+{
+    useRoot(root);
+    Blob blob;
+    chat::MeshPeerDirectoryCore directory(blob);
+    chat::contacts::ContactService contacts(directory);
+    contacts.begin();
+    constexpr auto protocol = chat::MeshProtocol::Meshtastic;
+    constexpr uint32_t node = 0x54321234;
+    chat::MeshPeerRecord peer{};
+    peer.valid = true;
+    peer.identity = chat::makeMeshPeerNodeIdentity(protocol, node);
+    peer.meshtastic.has_public_key = true;
+    std::fill_n(peer.meshtastic.public_key, 32, 0x31);
+    assert(contacts.recordPeer(peer) && contacts.setNodeKeyManuallyVerified(node, true));
+
+    // An older transport cache may contain bytes from before the user pinned
+    // the contact. Cold start and later announcements must honor that pin.
+    port::mesh::LinuxSqlitePeerKeyStore store;
+    mesh::PeerPublicKey cached{};
+    cached.node_id = mesh::NodeId{node};
+    std::fill_n(cached.public_key, 32, 0x22);
+    assert(store.put(cached).ok);
+    Radio radio, remote;
+    Adapter receiver(radio, 0x11112222, clock_now);
+    receiver.bindPeerDirectory(directory);
+    receiver.applyProtocolConfig(protocol, chat::MeshConfig{});
+    const auto pinned = [&]
+    {
+        const auto keys = receiver.peerPublicKeys();
+        const auto found = std::find_if(keys.begin(), keys.end(), [](const auto& key)
+                                        { return key.node_id.value == node; });
+        return found != keys.end() && std::equal(peer.meshtastic.public_key,
+                                                 peer.meshtastic.public_key + 32, found->public_key);
+    };
+    assert(pinned());
+    useRoot(root / "other");
+    Adapter other(remote, node, clock_now);
+    other.applyProtocolConfig(protocol, chat::MeshConfig{});
+    other.setUserInfo("Conflicting node", "PEER");
+    assert(other.requestNodeInfo(0, false) && !remote.sent.empty());
+    useRoot(root);
+    radio.incoming.push_back(remote.sent.back());
+    receiver.tick();
+    assert(pinned());
+    drain();
+}
+
 void directoryPromotion()
 {
     Blob blob;
@@ -356,6 +404,7 @@ int main()
     sys::EventBus::init();
     samePrefixDiscovery();
     directoryPromotion();
+    pinnedCredential(root / "pinned");
     announcement(root / "announce-mt", chat::MeshProtocol::Meshtastic);
     announcement(root / "announce-mc", chat::MeshProtocol::MeshCore);
     exchange(root / "exchange-mt", chat::MeshProtocol::Meshtastic);

@@ -1,4 +1,5 @@
 #include "chat_presentation_adapters/chat_conversation_mapper.h"
+#include "chat/infra/mesh_protocol_traits.h"
 
 namespace chat_presentation_adapters
 {
@@ -8,7 +9,7 @@ static_assert(ui::chat::kReticulumDestinationHashSize ==
 
 bool hasReticulumConversationKey(const chat::ConversationId& id)
 {
-    return id.protocol == chat::MeshProtocol::Reticulum &&
+    return chat::infra::canonicalMeshProtocol(id.protocol) == chat::MeshProtocol::Reticulum &&
            chat::hasReticulumDestinationIdentity(id.reticulum_identity);
 }
 
@@ -26,7 +27,7 @@ void copyReticulumDestinationHash(
     const ui::chat::ConversationId& id)
 {
     if (out.protocol != chat::MeshProtocol::Reticulum ||
-        !id.hasReticulumDestinationHash())
+        !id.has_reticulum_destination_hash)
     {
         return;
     }
@@ -37,38 +38,18 @@ void copyReticulumDestinationHash(
 
 ui::chat::ChatProtocolKind mapProtocol(chat::MeshProtocol protocol)
 {
-    switch (protocol)
-    {
-    case chat::MeshProtocol::Meshtastic:
-        return ui::chat::ChatProtocolKind::Meshtastic;
-    case chat::MeshProtocol::MeshCore:
-        return ui::chat::ChatProtocolKind::MeshCore;
-    case chat::MeshProtocol::RNode:
-    case chat::MeshProtocol::Reticulum:
-        return ui::chat::ChatProtocolKind::Reticulum;
-    }
-    return ui::chat::ChatProtocolKind::None;
+    const auto* traits = chat::infra::protocolTraits(protocol);
+    return traits ? traits->owner : ui::chat::ChatProtocolKind::None;
 }
 
-bool tryMapProtocol(ui::chat::ChatProtocolKind protocol,
-                    chat::MeshProtocol& out)
+bool tryMapProtocol(ui::chat::ChatProtocolKind protocol, chat::MeshProtocol& out)
 {
-    switch (protocol)
+    if (protocol == ui::chat::ChatProtocolKind::RNode) protocol = ui::chat::ChatProtocolKind::Reticulum;
+    for (const auto& traits : chat::infra::kProtocolTraits)
     {
-    case ui::chat::ChatProtocolKind::Meshtastic:
-        out = chat::MeshProtocol::Meshtastic;
+        if (traits.owner != protocol) continue;
+        out = traits.protocol;
         return true;
-    case ui::chat::ChatProtocolKind::MeshCore:
-        out = chat::MeshProtocol::MeshCore;
-        return true;
-    case ui::chat::ChatProtocolKind::RNode:
-    case ui::chat::ChatProtocolKind::Reticulum:
-        out = chat::MeshProtocol::Reticulum;
-        return true;
-    case ui::chat::ChatProtocolKind::None:
-    case ui::chat::ChatProtocolKind::TrailMate:
-    case ui::chat::ChatProtocolKind::Mixed:
-        break;
     }
     return false;
 }
@@ -76,6 +57,10 @@ bool tryMapProtocol(ui::chat::ChatProtocolKind protocol,
 ui::chat::ConversationId toUiConversationId(const chat::ConversationId& id)
 {
     ui::chat::ConversationId out;
+    if (id.channel != chat::ChannelId::TEAM && !chat::infra::validMeshChannel(id.protocol, id.channel))
+    {
+        return out;
+    }
     out.protocol = mapProtocol(id.protocol);
     const uint32_t channel = static_cast<uint32_t>(id.channel);
     const bool has_reticulum_key = hasReticulumConversationKey(id);
@@ -111,19 +96,29 @@ bool toCoreConversationId(const ui::chat::ConversationId& id,
     {
         return false;
     }
+    const auto raw_channel = id.kind == ui::chat::ConversationKind::DirectPeer ? id.secondary : id.primary;
+    const auto* traits = chat::infra::protocolTraits(protocol);
+    if (!traits || (raw_channel >= traits->channels && raw_channel != static_cast<uint32_t>(chat::ChannelId::TEAM)))
+    {
+        return false;
+    }
+    if (id.has_reticulum_destination_hash &&
+        (protocol != chat::MeshProtocol::Reticulum || id.kind != ui::chat::ConversationKind::DirectPeer))
+    {
+        return false;
+    }
 
     if (id.kind == ui::chat::ConversationKind::DirectPeer)
     {
+        if (id.primary == 0 && !id.has_reticulum_destination_hash) return false;
         out = chat::ConversationId(static_cast<chat::ChannelId>(id.secondary),
                                    id.primary,
                                    protocol);
         copyReticulumDestinationHash(out, id);
-        return id.primary != 0 ||
-               (protocol == chat::MeshProtocol::Reticulum &&
-                id.hasReticulumDestinationHash());
+        return true;
     }
 
-    if (id.kind == ui::chat::ConversationKind::Channel)
+    if (id.kind == ui::chat::ConversationKind::Channel && id.secondary == 0)
     {
         out = chat::ConversationId(static_cast<chat::ChannelId>(id.primary),
                                    0,

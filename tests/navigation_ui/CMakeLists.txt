@@ -22,6 +22,7 @@ add_executable(navigation_dialog_contract test_dialog.cpp host_ui_ports.cpp
     dialog_fixture.cpp
     ${REPO}/modules/ui_shared/src/ui/components/widget_styles.cpp)
 target_include_directories(navigation_dialog_contract PRIVATE
+    ${REPO}/modules/ui_presentation/include
     ${REPO}/modules/ui_shared/include ${REPO}/modules/core_sys/include ${REPO}/modules/core_gps/include)
 # Select the device port declarations while exercising UI with host port fakes.
 target_compile_definitions(navigation_dialog_contract PRIVATE ARDUINO_ARCH_ESP32)
@@ -81,6 +82,24 @@ add_executable(native_navigation_controls test_controls.cpp host_ui_ports.cpp
 set(GPS_SOURCE "${REPO}/modules/ui_shared/src/ui/screens/gps/gps_page_runtime.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GPS_SOURCE}")
 file(READ "${GPS_SOURCE}" GPS_CONTENT)
+# Use the product's visibility and folding policy when rebuilding the
+# focus group. The control fixture supplies the selected layout.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gps_tools.inc" "")
+foreach(RANGE "enum class MapTools|const Host* s_host"
+              "bool map_control_visible(|MapTools map_tools()"
+              "bool map_tools_foldable(|bool map_team_visible(")
+    string(REPLACE "|" ";" MARKERS "${RANGE}")
+    list(GET MARKERS 0 BEGIN_MARK)
+    list(GET MARKERS 1 END_MARK)
+    string(FIND "${GPS_CONTENT}" "${BEGIN_MARK}" FIRST)
+    string(FIND "${GPS_CONTENT}" "${END_MARK}" LAST)
+    if(FIRST LESS 0 OR LAST LESS_EQUAL FIRST)
+        message(FATAL_ERROR "Missing map controls: ${BEGIN_MARK}")
+    endif()
+    math(EXPR LENGTH "${LAST} - ${FIRST}")
+    string(SUBSTRING "${GPS_CONTENT}" ${FIRST} ${LENGTH} SLICE)
+    file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/gps_tools.inc" "${SLICE}\n")
+endforeach()
 string(FIND "${GPS_CONTENT}" "void close_map_help_modal()\n{" HELP_FIRST)
 string(FIND "${GPS_CONTENT}" "void close_tracker_modal()\n{" HELP_LAST)
 if(HELP_FIRST LESS 0 OR HELP_LAST LESS_EQUAL HELP_FIRST)
@@ -251,3 +270,22 @@ else()
     target_compile_options(menu_icon_regression PRIVATE -UNDEBUG)
 endif()
 add_test(NAME menu_icon_regression COMMAND menu_icon_regression)
+
+# Run the same card creator and focus callback as the launcher. The draw
+# wrappers need the same linker support as the opt-in firmware.
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW) AND NOT BUILD_SHARED_LIBS)
+    menu_slice("void menuNameLabelEventCallback(" "void menuButtonKeyCallback(" MENU_FOCUS)
+    menu_slice("bool labelNeedsScroll(" "int findMenuButtonIndex(" MENU_LABEL)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/menu_focus_actual.inc" "${MENU_LABEL}\n${MENU_FOCUS}")
+    add_executable(menu_design_regression test_menu_design.cpp "${REPO}/modules/ui_shared/src/ui/menu/menu_profile.cpp")
+    target_include_directories(menu_design_regression PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${REPO}/modules/ui_shared/include")
+    target_compile_definitions(menu_design_regression PRIVATE TRAIL_MATE_LAYOUT_TEST=1 TRAIL_MATE_DESIGN_TEST=1)
+    target_compile_options(menu_design_regression PRIVATE -UNDEBUG)
+    foreach(shape rect label line arc)
+        target_link_options(menu_design_regression PRIVATE "-Wl,--wrap=lv_obj_init_draw_${shape}_dsc")
+    endforeach()
+    target_link_libraries(menu_design_regression PRIVATE lvgl)
+    add_test(NAME deck_design_regression COMMAND menu_design_regression 320 240)
+    add_test(NAME pager_design_regression COMMAND menu_design_regression 480 222)
+    add_test(NAME tab5_design_regression COMMAND menu_design_regression 1280 720)
+endif()

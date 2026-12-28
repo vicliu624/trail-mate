@@ -1,11 +1,22 @@
 # Linux radio/APRS implementation status
 
-Status: implementation in progress after interface and Cardputer Zero visual
-design approval. This is not a release or hardware acceptance report.
+## Current integration
 
-Closeout checkpoint: functionality/resource optimization is frozen. The installed
-candidate is `1.3.0-rc.1` (`1.3.0~rc.1` for Debian), including the current released
-Chinese resources. Normal installed-launcher startup, version/hash and package
+The 1.3.0-rc.2 development line includes APRS in the shared communication
+workflows. See [the build and ownership matrix](../specification/COMMUNICATION_ENTRY_POINTS.md)
+and [the notification and persistence contract](../specification/TEAM_AND_NOTIFICATION_ENTRIES.md).
+A theme can change the controls used to open, review or cancel a draft.
+It cannot change the stored local SSID, select a different recipient or
+authorize transmission. Run the SSID history and contact scenarios with
+both the native and signed layouts.
+
+Hardware acceptance, publishing and installing a build are separate steps.
+The historical results below apply to the revisions named in each entry.
+
+## Earlier release candidate
+
+The earlier installed candidate was `1.3.0-rc.1` (`1.3.0~rc.1` for Debian).
+It included the Chinese resources available at the time. Normal installed-launcher startup, version/hash and package
 verification pass; see [deployment evidence](linux-aprs-1.3.0-rc.1-deployment-evidence.json).
 The stable target is 1.3.0, following the published stable baseline 1.2.3. Remaining
 closeout work focuses on installed-resource interaction and real production-profile
@@ -435,41 +446,39 @@ The APRS core now emits typed `ReportReceived` observations independently of
 messages. Mic-E, position, weather, object, item, status and other categories
 use the seven-bit popup/sound masks. Complete unsupported report payloads use
 Other; malformed or encapsulation-invalid reports do not produce notices.
-The runtime routes these to the bounded notification queue and applies exact
-callsign/SSID ignore policy. They never append messages, create conversations
-or change unread state. Linux desktop/audio/wake and the in-app renderer have
-separate report delivery, with a category caption and plain Dismiss action.
-
-Policy checks exercise all seven mask bits and ignore behavior. Core tests
-verify status/unsupported report events, no malformed alert and no journal
-append or RF send. The existing core and Linux runtime suites pass. A native
-private-GIO position report reaches the production screen in
-`native-report-notice-2`; its inspected image shows `Position report` and
-Dismiss. The first capture landed on the menu because the notice arrived
-during scripted navigation; it is not accepted evidence. The corrected test
-delays the position and requires the notice to be visible. Other report types,
-real RF delivery and audible hardware remain separate validation items.
+The runtime applies the exact callsign/SSID ignore policy and forwards eligible
+reports to the same incoming notification presenter as chat. A report shows
+its localized category and leaves the message journal and read state unchanged.
+The private GIO report test exercises this path with RF transmission disabled.
 
 ### Message notification details
 
-Linux keeps a separate bounded queue for new durable incoming messages. The
-initial journal snapshot establishes a baseline, so historical unread messages
-do not produce startup alerts. Repeated publication and duplicate packet replay
-do not repeat alerts. Exact callsign/SSID ignore policy suppresses alerts.
-Private messages, groups and BLN bulletins independently select popup and sound
-behavior. Disabled APRS suppresses new notices. The queue holds 32 copied
-notices, drops new notices when full, and exposes a drop counter without
-altering the durable journal or consuming UI completion events.
+Linux MT, MC and Reticulum text goes through the message ledger and SQLite.
+Only a newly inserted incoming record triggers the chat observer. Replaying a
+stored message can complete the transport receipt without generating a second
+observer event, unread increment or automatic response. A transient write
+failure keeps the existing bounded retry path.
 
-The application consumes at most four notices per update. Sound and wake use
-existing device paths. Desktop popups follow the existing opt-in
-`TRAIL_MATE_DESKTOP_NOTIFICATIONS` policy with an `[APRS] CALLSIGN-SSID` title
-and requested expiration from APRS settings (zero requests no expiration).
-Delivery does not mark messages read. Audible output and desktop server
-presentation remain unverified. The in-application Cardputer message notice is
-implemented and has native offscreen render, Enter-dismiss and timed-expiry
-evidence; interruption/focus and radio-to-modal acceptance remain open. Station
-report notifications now have the separate typed path described below.
+APRS preserves both station identities, the original APRS message number and
+the read bit in its own journal. A successful new append invokes a synchronous
+observer. Hydrating the journal or publishing a snapshot cannot trigger the
+observer. A numbered duplicate in the retained history can be acknowledged
+again without repeating the alert. An append failure skips both the alert
+and the ACK. Unnumbered messages do not have a guaranteed replay identity.
+
+Private messages, groups and bulletins keep independent popup and sound
+settings. The APRS queue holds 32 notices, drops new ones when full and
+records the drop count. The application consumes at most four per update.
+The shared Message Alerts preference gates incoming chat alerts, including
+wake and sound. Report masks remain independent.
+
+A Linux shell with an in-app presenter uses the common Feedback queue and
+SystemNotification. Other Linux clients retain optional freedesktop delivery.
+The compact shell shows the sender and a raw, width-limited preview. A new
+arrival replaces the preview and shows an additional count. APRS duration
+zero stays visible until dismissal or replacement. A notification owns no
+focus group. Dismissal never marks a message read. Earlier modal screenshots
+describe a superseded UI.
 
 The policy test passed with assertions enabled. The private GIO
 `notifications-owner-recovery-1` test received four frames across service-owner

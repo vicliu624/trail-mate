@@ -15,68 +15,6 @@ namespace
 {
 constexpr lv_coord_t kActionBarHeight = 36;
 constexpr lv_coord_t kActionButtonHeight = 26;
-constexpr size_t kMaxPrefixedSenderLen = 20;
-
-::ui::chat::MessageDeliveryState delivery_from_message_status(
-    chat::MessageStatus status)
-{
-    switch (status)
-    {
-    case chat::MessageStatus::Incoming:
-        return ::ui::chat::MessageDeliveryState::Received;
-    case chat::MessageStatus::Queued:
-        return ::ui::chat::MessageDeliveryState::Queued;
-    case chat::MessageStatus::Sent:
-        return ::ui::chat::MessageDeliveryState::Sent;
-    case chat::MessageStatus::Failed:
-        return ::ui::chat::MessageDeliveryState::Failed;
-    case chat::MessageStatus::Delivered:
-        return ::ui::chat::MessageDeliveryState::Delivered;
-    }
-    return ::ui::chat::MessageDeliveryState::Unknown;
-}
-
-bool message_ref_matches_id(const ::ui::chat::MessageRef& ref,
-                            chat::MessageId msg_id,
-                            bool has_protocol,
-                            chat::MeshProtocol protocol)
-{
-    if (has_protocol && ref.protocol != 0 &&
-        ref.protocol != static_cast<uint8_t>(protocol))
-    {
-        return false;
-    }
-    if (ref.protocol_id != 0)
-    {
-        return ref.protocol_id == msg_id;
-    }
-    return ref.local_id == static_cast<uint64_t>(msg_id);
-}
-
-std::string format_team_rich_payload_text(
-    const ::ui::chat::TeamMessageRichPayload& payload)
-{
-    std::string out;
-    if (!payload.badge.empty() &&
-        payload.kind != ::ui::chat::TeamMessageRichPayloadKind::Text)
-    {
-        out += payload.badge.c_str();
-        out += ": ";
-    }
-    if (!payload.summary.empty())
-    {
-        out += payload.summary.c_str();
-    }
-    else if (!payload.title.empty())
-    {
-        out += payload.title.c_str();
-    }
-    else
-    {
-        out += "Team";
-    }
-    return out;
-}
 
 const char* message_ingress_label(::ui::chat::MessageIngressTransport transport)
 {
@@ -88,68 +26,13 @@ const char* message_ingress_label(::ui::chat::MessageIngressTransport transport)
         return "MQTT";
     case ::ui::chat::MessageIngressTransport::WiFi:
         return "Wi-Fi";
+    case ::ui::chat::MessageIngressTransport::AprsRf:
     case ::ui::chat::MessageIngressTransport::Unknown:
         break;
     }
     return nullptr;
 }
 
-bool sender_token_is_valid(const std::string& sender)
-{
-    if (sender.empty() || sender.size() > kMaxPrefixedSenderLen)
-    {
-        return false;
-    }
-    for (char c : sender)
-    {
-        const unsigned char uc = static_cast<unsigned char>(c);
-        if (!(std::isalnum(uc) || c == '_' || c == '-' || c == '.'))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool split_prefixed_sender_text(const std::string& text,
-                                std::string* out_sender,
-                                std::string* out_body)
-{
-    if (!out_sender || !out_body || text.empty())
-    {
-        return false;
-    }
-
-    const size_t sep = text.find(':');
-    if (sep == std::string::npos || sep == 0 || sep > kMaxPrefixedSenderLen)
-    {
-        return false;
-    }
-
-    std::string sender = text.substr(0, sep);
-    while (!sender.empty() && sender.back() == ' ')
-    {
-        sender.pop_back();
-    }
-    if (!sender_token_is_valid(sender))
-    {
-        return false;
-    }
-
-    size_t body_start = sep + 1;
-    while (body_start < text.size() && text[body_start] == ' ')
-    {
-        ++body_start;
-    }
-    if (body_start >= text.size())
-    {
-        return false;
-    }
-
-    *out_sender = sender;
-    *out_body = text.substr(body_start);
-    return true;
-}
 } // namespace
 
 namespace chat::ui
@@ -281,34 +164,17 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
                           LV_FLEX_ALIGN_START);
 
     std::string display_text;
-    std::string body_text =
-        row.has_team_rich_payload
-            ? format_team_rich_payload_text(row.team_rich_payload)
-            : std::string(row.text.c_str());
-    std::string sender_label = row.sender_label.c_str();
-    if (!row.outgoing &&
-        conv_.protocol == chat::MeshProtocol::MeshCore &&
-        conv_.peer == 0 &&
-        row.sender_node_id == 0)
+    if (!row.outgoing && !row.sender_label.empty())
     {
-        std::string parsed_sender;
-        std::string parsed_body;
-        if (split_prefixed_sender_text(body_text, &parsed_sender, &parsed_body))
-        {
-            sender_label = parsed_sender;
-            body_text = parsed_body;
-        }
-    }
-    if (!row.outgoing && !sender_label.empty())
-    {
-        display_text = sender_label;
+        display_text = row.sender_label.c_str();
         display_text += ": ";
-        display_text += body_text;
     }
-    else
+    if (!row.content_badge.empty())
     {
-        display_text = body_text;
+        display_text += row.content_badge.c_str();
+        display_text += ": ";
     }
+    display_text += row.text.c_str();
     const char* ingress_label =
         !row.outgoing ? message_ingress_label(row.ingress_transport) : nullptr;
     if (ingress_label && ingress_label[0] != '\0')
@@ -317,11 +183,9 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
         display_text += ingress_label;
         display_text += "]";
     }
-    if (row.local_storage_volatile) display_text += " [Volatile: lost on restart]";
-    item.receiver_acknowledgment = row.outgoing && row.delivery == ::ui::chat::MessageDeliveryState::Delivered &&
-                                   (row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
-                                    row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
-    if (item.receiver_acknowledgment) display_text += " [Received]";
+    if (row.local_storage_volatile) display_text += std::string(" [") + ::ui::i18n::tr("Volatile: lost on restart") + "]";
+    item.receiver_acknowledgment = row.receiver_acknowledgment && row.delivery == ::ui::chat::MessageDeliveryState::Delivered;
+    if (item.receiver_acknowledgment) display_text += std::string(" [") + ::ui::i18n::tr("Received") + "]";
 
     item.text_label = lv_label_create(item.container);
     lv_label_set_long_mode(item.text_label, LV_LABEL_LONG_WRAP);
@@ -367,44 +231,6 @@ void ChatConversationScreen::scrollToBottom()
         return;
     }
     lv_obj_scroll_to_view(messages_.back().container, LV_ANIM_OFF);
-}
-
-bool ChatConversationScreen::updateMessageStatus(const chat::MessageId msg_id,
-                                                 const chat::MessageStatus status,
-                                                 bool has_protocol,
-                                                 chat::MeshProtocol protocol)
-{
-    if (!guard_ || !guard_->alive || msg_id == 0)
-    {
-        return false;
-    }
-
-    for (auto& item : messages_)
-    {
-        if (!message_ref_matches_id(item.ref, msg_id, has_protocol, protocol))
-        {
-            continue;
-        }
-        item.delivery = delivery_from_message_status(status);
-        const bool receiver_acknowledgment = item.outgoing &&
-                                             item.delivery == ::ui::chat::MessageDeliveryState::Delivered &&
-                                             (item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
-                                              item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
-        if (item.text_label && receiver_acknowledgment != item.receiver_acknowledgment)
-        {
-            constexpr char suffix[] = " [Received]";
-            constexpr size_t suffix_len = sizeof(suffix) - 1;
-            std::string text = lv_label_get_text(item.text_label);
-            if (item.receiver_acknowledgment && text.size() >= suffix_len)
-                text.resize(text.size() - suffix_len);
-            if (receiver_acknowledgment) text += suffix;
-            lv_label_set_text(item.text_label, text.c_str());
-            item.receiver_acknowledgment = receiver_acknowledgment;
-        }
-        return true;
-    }
-
-    return false;
 }
 
 void ChatConversationScreen::setActionCallback(void (*cb)(ActionIntent intent, void*), void* user_data)

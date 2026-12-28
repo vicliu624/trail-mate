@@ -30,6 +30,11 @@ int main()
     assert(voice_event.channel == 7U);
     assert(voice_event.msg_id == 0U);
     assert(voice_event.local_id == 0x1020304050607080ULL);
+    assert(voice_event.incoming);
+    sys::ChatVoiceMessageEvent outgoing(7U, 0x1020304050607080ULL, 2, false);
+    assert(!outgoing.incoming && outgoing.content_kind == sys::ChatMessageContentKind::Voice);
+    assert(outgoing.source_protocol == 2);
+    assert(outgoing.local_id == voice_event.local_id);
 
     return 0;
 }

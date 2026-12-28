@@ -4,6 +4,8 @@
  */
 
 #include "chat/usecase/contact_service.h"
+#include "chat/infra/mesh_protocol_traits.h"
+#include "chat/usecase/node_observations.h"
 #include "sys/clock.h"
 
 #include <algorithm>
@@ -149,7 +151,9 @@ void copy_peer_item(PeerDirectoryItem& out, const MeshPeerRecord& record)
     out.has_rssi = record.observations.has_rssi;
     out.snr = record.observations.has_snr ? record.observations.snr : 0.0F;
     out.rssi = record.observations.has_rssi ? record.observations.rssi : 0.0F;
-    out.is_contact = meshPeerIsContact(record);
+    out.is_contact = meshPeerIsContact(record) ||
+                     (meshPeerIsReticulumProtocol(record.identity.protocol) &&
+                      (record.source == MeshPeerSource::Manual || record.source == MeshPeerSource::Import));
     out.is_ignored = record.flags.ignored;
     out.has_device_metrics = record.observations.has_device_metrics;
     if (out.has_device_metrics)
@@ -166,19 +170,19 @@ void copy_peer_item(PeerDirectoryItem& out, const MeshPeerRecord& record)
         out.next_hop = record.meshtastic.has_next_hop
                            ? record.meshtastic.next_hop
                            : 0;
-        out.has_public_key = record.meshtastic.has_public_key;
+        out.has_public_key = meshPeerVerificationKey(record) != nullptr;
         out.key_manually_verified =
-            record.meshtastic.key_manually_verified;
+            out.has_public_key && record.meshtastic.key_manually_verified;
     }
     else if (protocol == MeshProtocol::MeshCore)
     {
         out.next_hop = record.meshcore.has_next_hop
                            ? record.meshcore.next_hop
                            : 0;
-        out.has_public_key =
-            record.meshcore.has_public_key ||
-            record.identity.kind == MeshPeerIdentityKind::PublicKey;
-        out.key_manually_verified = record.meshcore.public_key_verified;
+        const auto* key = meshPeerVerificationKey(record);
+        if (key) std::copy_n(key, out.meshcore_public_key.size(), out.meshcore_public_key.begin());
+        out.has_public_key = key != nullptr;
+        out.key_manually_verified = key && record.meshcore.public_key_verified;
     }
     else if (protocol == MeshProtocol::Reticulum)
     {
@@ -273,41 +277,36 @@ void ContactService::applyNodeUpdate(uint32_t node_id,
     MeshProtocol protocol = active_protocol_;
     if (update.has_protocol)
     {
-        const MeshProtocol requested =
-            normalize_protocol(static_cast<MeshProtocol>(update.protocol));
-        if (requested == MeshProtocol::Meshtastic ||
-            requested == MeshProtocol::MeshCore ||
-            requested == MeshProtocol::Reticulum)
-        {
-            protocol = requested;
-        }
+        const auto* traits = infra::protocolTraits(static_cast<MeshProtocol>(update.protocol));
+        if (!traits) return;
+        protocol = traits->protocol;
     }
 
     const bool full_reticulum_identity = protocol == MeshProtocol::Reticulum && hasReticulumDestinationIdentity(update.reticulum_identity);
     if (!node_id && !full_reticulum_identity) return;
-    const auto find_record = [&](MeshPeerRecord& out)
-    {
-        return full_reticulum_identity ? directory_.find(makeMeshPeerReticulumIdentity(update.reticulum_identity), out)
-                                       : directory_.findByNodeId(protocol, node_id, out);
-    };
-    const bool found = find_record(lookup_scratch_).succeeded();
+    const bool keyed = protocol == MeshProtocol::MeshCore && update.meshcore_public_key;
     update_scratch_ = {};
+    if (keyed)
+    {
+        const auto& key = *update.meshcore_public_key;
+        if (!makeMeshPeerPublicKeyIdentity(protocol, key.data(), key.size(), update_scratch_.identity)) return;
+        update_scratch_.meshcore.has_public_key = true;
+        std::memcpy(update_scratch_.meshcore.public_key, key.data(), key.size());
+    }
     update_scratch_.valid = true;
     update_scratch_.source = MeshPeerSource::RuntimeRx;
-    if (protocol == MeshProtocol::Reticulum &&
-        hasReticulumDestinationIdentity(update.reticulum_identity))
+    if (full_reticulum_identity)
     {
         update_scratch_.identity =
             makeMeshPeerReticulumIdentity(update.reticulum_identity);
         update_scratch_.reticulum.identity = update.reticulum_identity;
     }
-    else if (found)
+    else if (!keyed)
     {
-        update_scratch_.identity = lookup_scratch_.identity;
-    }
-    else
-    {
-        update_scratch_.identity = makeMeshPeerNodeIdentity(protocol, node_id);
+        const auto status = directory_.findByNodeId(protocol, node_id, lookup_scratch_);
+        if (status.succeeded()) update_scratch_.identity = lookup_scratch_.identity;
+        else if (status.code == MeshPeerDirectoryStatusCode::InvalidArgument) return;
+        else update_scratch_.identity = makeMeshPeerNodeIdentity(protocol, node_id);
     }
     update_scratch_.identity.protocol = protocol;
     if (update.has_last_seen)
@@ -342,7 +341,8 @@ void ContactService::applyNodeUpdate(uint32_t node_id,
         update_scratch_.observations.has_device_metrics = true;
         update_scratch_.observations.device_metrics = update.device_metrics;
     }
-    if (update.has_position)
+    if (update.has_position && update.has_protocol && observations::validReport(update.position) &&
+        ((protocol == MeshProtocol::Meshtastic && node_id != UINT32_MAX) || keyed || full_reticulum_identity))
     {
         update_scratch_.observations.has_position = true;
         update_scratch_.observations.position = update.position;
@@ -407,21 +407,7 @@ void ContactService::applyNodeUpdate(uint32_t node_id,
     {
         return;
     }
-    if (find_record(lookup_scratch_).succeeded())
-    {
-        if (update.has_is_ignored)
-        {
-            MeshPeerUserFlags flags = lookup_scratch_.flags;
-            flags.ignored = update.is_ignored;
-            (void)directory_.setUserFlags(lookup_scratch_.identity, flags);
-        }
-        if (update.has_key_manually_verified)
-        {
-            (void)directory_.setKeyManuallyVerified(
-                lookup_scratch_.identity,
-                update.key_manually_verified);
-        }
-    }
+    // Observations never change a user's ignore or key verification policy.
     invalidateCache();
 }
 
@@ -483,15 +469,6 @@ void ContactService::updateNodeProtocol(uint32_t node_id,
     applyNodeUpdate(node_id, update);
 }
 
-void ContactService::updateNodePosition(uint32_t node_id,
-                                        const NodePosition& position)
-{
-    NodeUpdate update{};
-    update.has_position = true;
-    update.position = position;
-    applyNodeUpdate(node_id, update);
-}
-
 bool ContactService::setNextHop(uint32_t node_id, uint8_t next_hop)
 {
     NodeUpdate update{};
@@ -539,7 +516,7 @@ std::vector<PeerDirectoryItem> ContactService::getContacts() const
     std::vector<PeerDirectoryItem> result;
     for (const PeerDirectoryItem& peer : cached_nodes_)
     {
-        if (peer.is_contact)
+        if (peer.is_contact && !peer.is_ignored)
         {
             result.push_back(peer);
         }
@@ -568,8 +545,7 @@ std::vector<PeerDirectoryItem> ContactService::getIgnoredNodes() const
     std::vector<PeerDirectoryItem> result;
     for (const PeerDirectoryItem& peer : cached_nodes_)
     {
-        if (!peer.is_contact && peer.is_ignored &&
-            isNodeVisible(peer.last_seen))
+        if (peer.is_ignored)
         {
             result.push_back(peer);
         }
@@ -595,12 +571,7 @@ MeshPeerDirectoryStatus ContactService::browsePeers(
         bool visit(const MeshPeerRecord& record) override
         {
             const auto* facts = node_facts(record);
-            if (meshPeerIsReticulumProtocol(record.identity.protocol) && view_ != MeshPeerDirectoryView::All)
-            {
-                const bool contact = meshPeerIsContact(record) || record.source == MeshPeerSource::Manual ||
-                                     record.source == MeshPeerSource::Import;
-                if (view_ == MeshPeerDirectoryView::Ignored ? !record.flags.ignored : record.flags.ignored || (view_ == MeshPeerDirectoryView::Contacts ? !contact : contact)) return true;
-            }
+            if (!meshPeerMatchesView(record, view_)) return true;
             const uint32_t now = sys::epoch_seconds_now();
             if (view_ == MeshPeerDirectoryView::Nearby && record.identity.protocol != MeshProtocol::Reticulum &&
                 now > record.last_seen_s && now - record.last_seen_s >= 6U * 86400U) return true;
@@ -640,7 +611,7 @@ MeshPeerDirectoryStatus ContactService::browsePeers(
     };
     output.clear();
     BrowseVisitor visitor(output, query, view);
-    const auto status = directory_.visit(active_protocol_, meshPeerIsReticulumProtocol(active_protocol_) ? MeshPeerDirectoryView::All : view, visitor);
+    const auto status = directory_.visit(active_protocol_, MeshPeerDirectoryView::All, visitor);
     if (!status.succeeded())
     {
         output.clear();
@@ -658,16 +629,16 @@ MeshPeerDirectoryStatus ContactService::browsePeers(
 MeshPeerDirectoryStatus ContactService::readPeer(
     const PeerBrowseEntry& entry, PeerDirectoryItem& output) const
 {
-    if (normalize_protocol(entry.protocol) != active_protocol_)
+    if (normalize_protocol(entry.protocol) != active_protocol_ || !entry.key().isValid())
+    {
+        output = {};
         return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
+    }
     const auto identity = entry.identity();
     const auto status = directory_.find(identity, lookup_scratch_);
     if (status.succeeded())
     {
         copy_peer_item(output, lookup_scratch_);
-        if (meshPeerIsReticulumProtocol(entry.protocol))
-            output.is_contact = output.is_contact || lookup_scratch_.source == MeshPeerSource::Manual ||
-                                lookup_scratch_.source == MeshPeerSource::Import;
     }
     else output = {};
     return status;
@@ -678,91 +649,122 @@ bool ContactService::addContact(uint32_t node_id, const char* nickname)
     return editContact(node_id, nickname);
 }
 
-bool ContactService::editContact(uint32_t node_id, const char* nickname)
+bool ContactService::lookup(const PeerBrowseEntry& entry, bool require_stable) const
 {
-    if (!nickname || nickname[0] == '\0' ||
-        !ensureNodeExistsForContact(node_id) ||
-        !directory_.setUserAlias(lookup_scratch_.identity, nickname).succeeded())
+    if (normalize_protocol(entry.protocol) != active_protocol_ || !entry.key().isValid()) return false;
+    const auto identity = entry.identity();
+    return (!require_stable || meshPeerIsStableContactIdentity(identity)) &&
+           directory_.find(identity, lookup_scratch_).succeeded() &&
+           sameMeshPeerIdentity(lookup_scratch_.identity, identity);
+}
+
+bool ContactService::hasUniqueAddress(const PeerBrowseEntry& entry) const
+{
+    if (normalize_protocol(entry.protocol) != active_protocol_ || !entry.key().isValid()) return false;
+    if (active_protocol_ == MeshProtocol::Reticulum) return lookup(entry);
+    return meshPeerIsStableContactIdentity(entry.identity()) &&
+           hasNodeEntry(entry.node_id) &&
+           sameMeshPeerIdentity(entry.identity(), lookup_scratch_.identity) &&
+           (active_protocol_ != MeshProtocol::MeshCore || meshPeerVerificationKey(lookup_scratch_));
+}
+
+bool ContactService::readVerificationKey(const PeerBrowseEntry& entry, uint8_t* out_key32) const
+{
+    if (!out_key32) return false;
+    const auto* key = lookup(entry) ? meshPeerVerificationKey(lookup_scratch_) : nullptr;
+    if (!key)
     {
+        std::memset(out_key32, 0, 32);
         return false;
     }
+    std::memcpy(out_key32, key, 32);
+    return true;
+}
+
+bool ContactService::editContact(uint32_t node_id, const char* nickname)
+{
+    PeerBrowseEntry entry;
+    return findEntry(node_id, entry) && editContact(entry, nickname);
+}
+
+bool ContactService::editContact(const PeerBrowseEntry& entry, const char* nickname)
+{
+    if (!has_text(nickname) || !lookup(entry) ||
+        !directory_.setUserAlias(lookup_scratch_.identity, nickname).succeeded()) return false;
     invalidateCache();
     return true;
 }
 
 bool ContactService::removeContact(uint32_t node_id)
 {
-    if (!hasNodeEntry(node_id) ||
-        !directory_.setUserAlias(lookup_scratch_.identity, "").succeeded())
-    {
-        return false;
-    }
+    PeerBrowseEntry entry;
+    return findEntry(node_id, entry) && removeContact(entry);
+}
+
+bool ContactService::removeContact(const PeerBrowseEntry& entry)
+{
+    if (!lookup(entry) || !directory_.setUserAlias(lookup_scratch_.identity, "").succeeded()) return false;
     invalidateCache();
     return true;
 }
 
 bool ContactService::removeNode(uint32_t node_id)
 {
-    if (!hasNodeEntry(node_id))
-    {
-        return false;
-    }
-    const MeshPeerIdentity identity = lookup_scratch_.identity;
-    (void)directory_.setUserAlias(identity, "");
-    (void)directory_.setUserFlags(identity, MeshPeerUserFlags{});
-    const bool removed = directory_.remove(identity).succeeded();
-    if (removed)
-    {
-        invalidateCache();
-    }
-    return removed;
+    PeerBrowseEntry entry;
+    return findEntry(node_id, entry) && removeNode(entry);
+}
+
+bool ContactService::removeNode(const PeerBrowseEntry& entry)
+{
+    // A protected record must retain its alias and policy if removal fails.
+    if (!lookup(entry, false) || !directory_.remove(lookup_scratch_.identity).succeeded()) return false;
+    invalidateCache();
+    return true;
 }
 
 bool ContactService::setNodeIgnored(uint32_t node_id, bool ignored)
 {
-    if (!hasNodeEntry(node_id))
-    {
-        return false;
-    }
-    MeshPeerUserFlags flags = lookup_scratch_.flags;
+    PeerBrowseEntry entry;
+    return findEntry(node_id, entry) && setNodeIgnored(entry, ignored);
+}
+
+bool ContactService::setNodeIgnored(const PeerBrowseEntry& entry, bool ignored)
+{
+    if (!lookup(entry)) return false;
+    auto flags = lookup_scratch_.flags;
     flags.ignored = ignored;
-    const bool updated =
-        directory_.setUserFlags(lookup_scratch_.identity, flags).succeeded();
-    if (updated)
-    {
-        invalidateCache();
-    }
-    return updated;
+    if (!directory_.setUserFlags(lookup_scratch_.identity, flags).succeeded()) return false;
+    invalidateCache();
+    return true;
 }
 
-bool ContactService::setNodeKeyManuallyVerified(uint32_t node_id,
-                                                bool verified)
+bool ContactService::setNodeKeyManuallyVerified(uint32_t node_id, bool verified)
 {
-    if (!hasNodeEntry(node_id))
-    {
-        return false;
-    }
-    const bool updated = directory_.setKeyManuallyVerified(
-                                       lookup_scratch_.identity,
-                                       verified)
-                             .succeeded();
-    if (updated)
-    {
-        invalidateCache();
-    }
-    return updated;
+    PeerBrowseEntry entry;
+    return findEntry(node_id, entry) && setNodeKeyManuallyVerified(entry, verified);
 }
 
-const PeerDirectoryItem* ContactService::getPeerByNodeId(
-    uint32_t node_id) const
+bool ContactService::setNodeKeyManuallyVerified(const PeerBrowseEntry& entry, bool verified, const uint8_t* expected_key)
 {
+    if (!lookup(entry)) return false;
+    const auto* key = meshPeerVerificationKey(lookup_scratch_);
+    if (!key || (expected_key && std::memcmp(key, expected_key, 32))) return false;
+    const auto status = expected_key ? directory_.verifyKeyIfCurrent(lookup_scratch_.identity, verified, expected_key)
+                                     : directory_.setKeyManuallyVerified(lookup_scratch_.identity, verified);
+    if (!status.succeeded()) return false;
+    invalidateCache();
+    return true;
+}
+
+const PeerDirectoryItem* ContactService::getPeerByNodeId(uint32_t node_id) const
+{
+    PeerBrowseEntry entry;
+    if (!findEntry(node_id, entry)) return nullptr;
+    const auto key = entry.key();
     buildCache();
-    for (const PeerDirectoryItem& peer : cached_nodes_)
+    for (const auto& peer : cached_nodes_)
     {
-        if (peer.node_id == node_id)
-        {
-            return &peer;
-        }
+        if (peer.node_id == node_id && peerKey(peer) == key) return &peer;
     }
     return nullptr;
 }
@@ -819,15 +821,31 @@ void ContactService::buildCache() const
     cache_timestamp_ = now_ms;
 }
 
-bool ContactService::ensureNodeExistsForContact(uint32_t node_id)
+bool ContactService::permitsReply(const ConversationId& target) const
 {
-    return hasNodeEntry(node_id) &&
-           meshPeerIsStableContactIdentity(lookup_scratch_.identity);
+    if (normalize_protocol(target.protocol) != active_protocol_ ||
+        !infra::validMeshChannel(active_protocol_, target.channel)) return false;
+    MeshPeerIdentity identity{};
+    if (active_protocol_ == MeshProtocol::Reticulum && hasReticulumDestinationIdentity(target.reticulum_identity))
+        identity = makeMeshPeerReticulumIdentity(target.reticulum_identity);
+    else if (active_protocol_ == MeshProtocol::Meshtastic && target.peer && target.peer != UINT32_MAX)
+        identity = makeMeshPeerNodeIdentity(active_protocol_, target.peer);
+    else return false;
+
+    const auto status = directory_.find(identity, lookup_scratch_);
+    if (status.code == MeshPeerDirectoryStatusCode::NotFound) return true;
+    return status.succeeded() && sameMeshPeerIdentity(identity, lookup_scratch_.identity) && !lookup_scratch_.flags.ignored;
+}
+
+bool ContactService::findEntry(uint32_t node_id, PeerBrowseEntry& entry) const
+{
+    entry = {};
+    return hasNodeEntry(node_id) && PeerBrowseEntry::fromRecord(lookup_scratch_, entry) && entry.key().isValid();
 }
 
 bool ContactService::hasNodeEntry(uint32_t node_id) const
 {
-    return node_id != 0 &&
+    return node_id != 0 && node_id != UINT32_MAX &&
            directory_
                .findByNodeId(active_protocol_, node_id, lookup_scratch_)
                .succeeded();

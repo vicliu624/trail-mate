@@ -1,3 +1,4 @@
+#include "gps/domain/location_fix.h"
 #include "platform/ui/tracker_access_gate.h"
 #include <algorithm>
 #include <cassert>
@@ -9,12 +10,9 @@ static bool available = true, fail_open = false;
 static unsigned headers = 0, footers = 0, samples = 0, removals = 0;
 namespace platform::ui::gps
 {
-struct GpsState
-{
-    bool valid = true;
-    double lat = 30, lng = 120;
-};
-GpsState get_data() { return {}; }
+using GpsState = ::gps::GpsState;
+static GpsState fix;
+GpsState get_data() { return fix; }
 } // namespace platform::ui::gps
 namespace platform::esp::idf_common::bsp_runtime
 {
@@ -74,7 +72,21 @@ void poll();
 int main()
 {
     using namespace platform::ui::tracker;
+    auto& fix = platform::ui::gps::fix;
+    fix.valid = true;
+    fix.lat = 30;
+    fix.lng = 120;
     assert(start_recording() && runtime.recording && headers == 1 && samples == 1);
+    fix.simulated = true;
+    poll();
+    fix.simulated = false;
+    fix.age = 1000;
+    poll();
+    fix.age = 0;
+    fix.lat = 91;
+    poll();
+    fix.lat = 30;
+    assert(samples == 1);
     assert(!try_acquire_snapshot_read());
     stop_recording();
     assert(!runtime.recording && footers == 1);

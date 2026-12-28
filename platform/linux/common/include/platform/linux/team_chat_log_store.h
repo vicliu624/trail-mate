@@ -24,13 +24,23 @@ class TeamChatLogStore final : public team::ui::ITeamUiChatLogStore
     ~TeamChatLogStore() override;
     TeamChatLogStore(const TeamChatLogStore&) = delete;
     TeamChatLogStore& operator=(const TeamChatLogStore&) = delete;
+    uint32_t latestReceived(const team::TeamId&) override;
+    team::TeamChatWrite recordIncoming(const team::TeamId&, uint32_t peer, uint32_t ts,
+                                       team::proto::TeamChatType, const std::vector<uint8_t>& payload,
+                                       const team::TeamChatSource&, uint32_t accounted) override;
     bool appendText(const team::TeamId&, uint32_t peer, bool incoming, uint32_t ts,
                     const std::string& text) override;
     bool appendStructured(const team::TeamId&, uint32_t peer, bool incoming, uint32_t ts,
                           team::proto::TeamChatType, const std::vector<uint8_t>& payload) override;
     bool loadRecent(const team::TeamId&, size_t count, std::vector<team::ui::TeamChatLogEntry>& out) override;
+    bool loadPage(const team::TeamId&, size_t offset, size_t limit,
+                  std::vector<team::ui::TeamChatLogEntry>& out, size_t& total) override;
+    bool countIncomingAfter(const team::TeamId&, uint64_t through, uint32_t& remaining) override;
 
   private:
+    bool persist(const team::TeamId&, uint32_t peer, bool incoming, uint32_t ts,
+                 team::proto::TeamChatType type, const std::vector<uint8_t>& payload,
+                 const team::TeamChatSource& source, team::TeamChatWrite* receipt);
     bool open();
     bool fail();
     std::filesystem::path path_;

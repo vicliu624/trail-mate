@@ -237,6 +237,7 @@ Screen Timeout	Tempo limite da tela
 SEARCH	PESQUISA
 Secondary	Secundário
 Select a route	Selecione uma rota
+Select	Selecionar
 Select a track	Selecione uma faixa
 Select marker	Selecionar marcador
 Select Track	Selecionar trilha
@@ -501,6 +502,8 @@ Leader online	Líder on-line
 Leave	Sair
 Leave team?	Sair da equipe?
 Manage	Gerenciar
+Me	Eu
+Member	Membro
 Member: %s	Membro: %s
 Members	Membros
 Members: %u	Membros: %u
@@ -1359,6 +1362,11 @@ Recheck	Verificar de novo
 Use Term	Usar Term
 SD unavailable	Cartão SD indisponível
 No compatible themes	Sem temas compatíveis
+Manage themes in Menu > Theme.	Faça a gestão de temas em Menu > Tema.
+Install theme?	Instalar tema?
+Uninstall theme? Files stay on card.	Desinstalar tema? Os ficheiros ficarão no cartão.
+To uninstall, use Default and restart.	Para desinstalar, reponha o tema predefinido e reinicie.
+%s | Native layout | %u routes	%s | Disposição nativa | %u páginas
 Verification failed	Falha na verificação
 Verified. Select Use theme.	Verificado. Selecione «Usar tema».
 Check theme files and SD	Verifique os ficheiros do tema e o cartão SD
@@ -1374,5 +1382,224 @@ Active theme: %s	Tema ativo: %s
 Next boot: %s  |  Menu: layout	Ao reiniciar: %s  |  Menu: disposição
 %s\nNext: %s	%s\nAo reiniciar: %s
 Verified	Verificado
+Unverified	Não verificado
+Local trust	Confiança local
+Key known	Chave conhecida
+MC Key	Chave MC
+RT Dest	Destino RT
+Ping	Ping
+Call	Ligar
+Saving contact...	A guardar contacto...
+Saving local contact	A guardar contacto local
+Updating SD address book	A atualizar contactos no cartão SD
 %s | %ux%u | %u routes	%s | %ux%u | %u ecrãs
 Theme unavailable	Tema indisponível
+
+# APRS fixed station and beacon status
+Station status	Estado da estação
+Fixed station setup	Configurar estação fixa
+1/4 Identity	1/4 Identidade
+2/4 Fixed position	2/4 Posição fixa
+3/4 Beacon & radio	3/4 Baliza e rádio
+4/4 Review	4/4 Revisão
+Review	Rever
+Apply settings	Aplicar definições
+Timed interval	Intervalo de envio
+Minimum gap	Intervalo mínimo
+Slow interval	Intervalo a baixa velocidade
+Fast interval	Intervalo a alta velocidade
+Min turn gap	Pausa mín. em curva
+Max fix age	Idade máx. da posição
+Seconds	Segundos
+Minutes	Minutos
+Hours	Horas
+%s s	%s s
+%s min	%s min
+%s h	%s h
+Next beacon	Próxima baliza
+Last beacon	Última baliza
+Packets received	Pacotes recebidos
+Beacons accepted	Balizas aceites
+Automatic beacon off	Baliza auto. desligada
+RF transmit off	Emissão RF desligada
+APRS off	APRS desligado
+Waiting for radio	A aguardar rádio
+Waiting for position	A aguardar posição
+Waiting for motion	A aguardar movimento
+Due now	Envio previsto agora
+On air confirmed	Emissão RF confirmada
+No beacons yet	Ainda sem balizas
+Beacon failed	Falha ao enviar baliza
+Precise	Exata
+~185 m	aprox. 185 m
+~1.85 km	aprox. 1,85 km
+~18.5 km	aprox. 18,5 km
+~111 km	aprox. 111 km
+Area height, not a privacy guarantee.	Altura da área. Não garante privacidade.
+Anyone in range can receive this position.	Qualquer pessoa ao alcance pode receber a posição.
+Enter both coordinates.	Introduza as duas coordenadas.
+Interval: 30 s to 1 h	Intervalo: 30 s a 1 h
+Timed beacons use the manual position.	As balizas periódicas usam a posição manual.
+Radio saved; APRS not saved.	Rádio guardado. APRS por guardar.
+Radio unavailable	Rádio indisponível
+Check callsign and SSID	Verifique o indicativo e o SSID
+Edit symbol	Editar símbolo
+Save & continue	Guardar e continuar
+Automatic beacon ready	Baliza automática pronta
+Beacon requested	Baliza pedida
+Radio and APRS settings saved	Definições de rádio e APRS guardadas
+Channel key missing	Falta a chave do canal
+Peer key missing	Falta a chave do par
+Peer unresolved; retry Send	Par não encontrado, tente enviar de novo
+TX disabled	Transmissão desativada
+Radio offline	Rádio desligado
+TX rate limited	Taxa de envio limitada
+Radio TX failed	Falha na transmissão de rádio
+Identity missing	Falta a identidade
+Radio busy	Rádio ocupado
+Conversation unsupported	Conversa não suportada
+Message unavailable	Mensagem indisponível
+Radio not ready	Rádio não preparado
+Retry unavailable	Nova tentativa indisponível
+Message not retryable	Não é possível reenviar a mensagem
+Retry failed	Falha na nova tentativa
+Retry queued	Nova tentativa em fila
+Chat destination unavailable	Destinatário indisponível
+Chat deleted	Conversa eliminada
+No more messages	Não há mais mensagens
+Team chat unsupported	Conversa de equipa não suportada
+Team location not ready	Localização da equipa ainda não disponível
+Team location unsupported	Localização da equipa não suportada
+Team location send failed	Falha ao enviar a localização da equipa
+Key verification unavailable	Verificação de chave indisponível
+Key verification unsupported	Verificação de chave não suportada
+Key verification failed	Falha na verificação da chave
+Anonymous Peer	Par anónimo
+Path requested	Rota solicitada
+Path pending	A aguardar rota
+Ping unavailable	Ping indisponível
+Ping unsupported	Ping não suportado
+Peer identity missing	Falta a identidade do par
+Ping setup failed	Falha ao preparar o ping
+Ping send failed	Falha ao enviar o ping
+Ping failed	Falha no ping
+Display Name	Nome a apresentar
+LXMF Address	Endereço LXMF
+Identity Hash	Hash da identidade
+Node ID	ID do nó
+Hops	Saltos
+Peer	Par
+RX %d%% C:cancel	Receção %d%% C:cancelar
+Incoming message cancelled	Receção da mensagem cancelada
+Unable to cancel incoming message	Não foi possível cancelar a receção
+Received	Recebida
+Volatile: lost on restart	Temporário, perde-se ao reiniciar
+Loading messages...	A carregar mensagens...
+Search chats	Pesquisar conversas
+Cannot send here	Não é possível enviar aqui
+Previous page	Página anterior
+Next page	Página seguinte
+Switch symbol table	Mudar tabela de símbolos
+Show all symbols	Mostrar todos os símbolos
+Assigned symbols only	Só símbolos atribuídos
+Remove from Contacts	Remover dos contactos
+Add to Contacts	Adicionar aos contactos
+Unsupported	Não suportado
+Text	Texto
+Chat runtime unavailable	Serviço de conversa indisponível
+Group address already in use	Endereço de grupo já utilizado
+Announced	Anunciados
+Pinging	A enviar ping
+Timeout after 30 s	Sem resposta após 30 s
+Waiting for response	A aguardar resposta
+Unable to send	Não é possível enviar
+Latency: %lu ms | Hops: %u	Latência %lu ms, saltos %u
+Reachable	Acessível
+Timeout after %lu s	Sem resposta após %lu s
+Call unavailable	Chamada indisponível
+Invalid peer	Par inválido
+Call unsupported	Chamada não suportada
+Wi-Fi gateway unavailable	Gateway Wi-Fi indisponível
+Call setup failed	Falha ao iniciar chamada
+Gateway send failed	Falha ao enviar pelo gateway
+Call already active	Chamada já em curso
+Call failed	A chamada falhou
+Calling	A chamar
+Answer	Atender
+Hang up	Desligar
+Decline	Recusar
+Mic	Micro
+Speaker	Áudio
+Reticulum call	Chamada Reticulum
+Preparing call screen	A preparar ecrã de chamada
+Identifying caller	A identificar o autor da chamada
+Incoming call	Chamada recebida
+Closing call	A terminar chamada
+Network gateway unavailable	Gateway de rede indisponível
+Audio hardware unavailable	Dispositivo de áudio indisponível
+Connecting to peer	A ligar ao par
+Hanging up	A desligar
+Establishing audio	A ligar o áudio
+Secure call over Reticulum	Chamada segura via Reticulum
+Mic off	Micro -
+Mic on	Micro +
+Spk off	Silêncio
+Spk on	Som
+TX on	Em TX
+Call could not start	Não foi possível iniciar a chamada
++/- Volume %u%%	+/- Vol. %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu RX %lu/%luB TX %lu/%luB perd. %lu/%lu
+Dest	Destino
+Configure	Configurar
+Local	Só local
+Group %u	Grupo %u
+Address pending	Endereço pendente
+Address save unsupported	Guardar endereço não suportado
+Address save failed	Falha ao guardar endereço
+Search current contacts list	Pesquisar na lista atual de contactos
+Search contacts	Pesquisar contactos
+Invalid LXMF address	Endereço LXMF inválido
+Contact saved	Contacto guardado
+Contact added; SD pending	Contacto adicionado, gravação no SD pendente
+Contact added; wait announce	Contacto adicionado, a aguardar anúncio
+LXMF address is Reticulum only	Endereço LXMF só para Reticulum
+Add LXMF Address	Adicionar endereço LXMF
+Search names	Pesquisar nomes
+Add LXMF address	Adicionar endereço LXMF
+Show or hide filters	Mostrar ou ocultar filtros
+Open selected item	Abrir item selecionado
+Return or close	Voltar ou fechar
+Close help	Fechar ajuda
+Add opens group config	Adicionar abre as definições do grupo
+Contacts Help	Ajuda dos contactos
+Contact	Contacto
+%u hops	%u saltos
+Mesh not ready	Rede mesh não preparada
+Packet build failed	Falha ao criar pacote
+Signature failed	Falha na assinatura
+Invalid action	Ação inválida
+ID local sent	ID enviado localmente
+ID bcast sent	ID difundido
+ID local fail	Falha no envio local do ID
+ID bcast fail	Falha na difusão do ID
+SD card required	Cartão SD necessário
+Destination required	Destino obrigatório
+Destination must be 32 hex chars	O destino tem de ter 32 dígitos hexadecimais
+Destination contains non-hex chars	O destino contém caracteres não hexadecimais
+5s	5 s
+Add Group	Adicionar grupo
+Group not found	Grupo não encontrado
+Blank keeps an existing key	Deixe em branco para manter a chave
+Invalid destination	Destino inválido
+Reticulum required	É necessário o Reticulum
+Configuration busy	Configuração em curso
+Group recovery pending; check storage	Recuperação pendente, verifique o armazenamento
+Group list full	Lista de grupos cheia
+Name needs valid UTF-8, max 31 bytes	Nome em UTF-8 válido, até 31 bytes
+Key needs 64 or 128 hex digits	Chave de 64 ou 128 dígitos hexadecimais
+Shared key required	É necessária uma chave partilhada
+Cannot save Reticulum group	Não foi possível guardar o grupo Reticulum
+Cannot remove Reticulum group	Não foi possível eliminar o grupo Reticulum
+Reticulum group saved	Grupo Reticulum guardado
+Stored in working configuration	Guardado na configuração atual
+Team message	Mensagem de equipa

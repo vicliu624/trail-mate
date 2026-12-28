@@ -22,7 +22,7 @@ void MeshtasticBleObserverBridge::registerObservers()
         return;
     }
 
-    app_.getChatService().addIncomingTextObserver(this);
+    app_.getChatService().addIncomingMessageObserver(this);
     app_.getChatService().addOutgoingTextObserver(this);
     if (auto* team = app_.getTeamService())
     {
@@ -38,7 +38,7 @@ void MeshtasticBleObserverBridge::unregisterObservers()
         return;
     }
 
-    app_.getChatService().removeIncomingTextObserver(this);
+    app_.getChatService().removeIncomingMessageObserver(this);
     app_.getChatService().removeOutgoingTextObserver(this);
     if (auto* team = app_.getTeamService())
     {
@@ -47,8 +47,12 @@ void MeshtasticBleObserverBridge::unregisterObservers()
     registered_ = false;
 }
 
-void MeshtasticBleObserverBridge::onIncomingText(const chat::MeshIncomingText& msg)
+void MeshtasticBleObserverBridge::onCommittedMessage(const chat::ChatMessage& owner, const chat::MeshIncomingText& msg)
 {
+    if (owner.protocol != chat::MeshProtocol::Meshtastic)
+    {
+        return;
+    }
     service_.handleIncomingTextFromApp(msg);
 }
 

@@ -188,10 +188,25 @@ class Hash
     bool started_;
 };
 } // namespace media
+} // namespace ui::skin
 
+#include "theme_logo.h"
+
+namespace ui::skin
+{
 class AssetFile : public media::File
 {
   public:
+    bool open_logo(uint32_t session, const char* prefix)
+    {
+        close();
+        cursor_.reset(new (std::nothrow) logo::Cursor);
+        if (!cursor_) return false;
+        cursor_->session = session;
+        cursor_->prefix = prefix;
+        return cursor_->select(*this, 0);
+    }
+
     // Validate the fixed RGB565A8 header even after initial bundle verification.
     // No style, decoder or buffer dimensions come from the removable medium.
     bool open(Root root, unsigned id, uint32_t session, const char* sd_prefix = nullptr)
@@ -230,20 +245,31 @@ class AssetFile : public media::File
 
     void close()
     {
+        cursor_.reset();
         packed_ = {};
         media::File::close();
     }
-    unsigned size() const { return packed_.active() ? packed_.size() : media::File::size(); }
-    unsigned position() const { return packed_.active() ? packed_.position() : media::File::position(); }
-    bool seek(unsigned offset) { return packed_.active() ? packed_.seek(offset) : media::File::seek(offset); }
+    unsigned size() const { return cursor_ ? logo::size : packed_.active() ? packed_.size()
+                                                                           : media::File::size(); }
+    unsigned position() const { return cursor_ ? cursor_->position : packed_.active() ? packed_.position()
+                                                                                      : media::File::position(); }
+    bool seek(unsigned offset)
+    {
+        if (!cursor_) return packed_.active() ? packed_.seek(offset) : media::File::seek(offset);
+        if (offset > logo::size) return false;
+        cursor_->position = offset;
+        return true;
+    }
     unsigned read(void* dest, unsigned count)
     {
+        if (cursor_) return cursor_->read(*this, dest, count);
         return packed_.active() ? packed_.read(static_cast<media::File&>(*this), dest, count)
                                 : media::File::read(dest, count);
     }
 
   private:
     packed::Image packed_;
+    std::unique_ptr<logo::Cursor> cursor_;
 };
 
 class ThemeIO
@@ -264,6 +290,24 @@ class ThemeIO
     bool openSd(media::File& file, const char* path, unsigned bytes)
     {
         return !busy_ && file.openExact(Root::SD, path, session_, bytes, &busy_);
+    }
+
+    bool verifyLogo(char* path, unsigned capacity, const char* prefix, const Digest& expected)
+    {
+        media::Hash hash;
+        for (unsigned i = 0; i < logo::tiles; ++i)
+        {
+            media::File file;
+            if (!logo::path(path, capacity, prefix, i) || !openSd(file, path, logo::bytes)) return false;
+            while (file.position() < file.size())
+            {
+                const bool first = !file.position();
+                const auto n = file.read(chunk_, sizeof(chunk_));
+                if (!n || (first && (n < sizeof(logo::strip) || std::memcmp(chunk_, logo::strip, sizeof(logo::strip)))) ||
+                    !hash.add(chunk_, n)) return false;
+            }
+        }
+        return hash.finish(expected);
     }
 
     Read read(Root root, const char* path, void* out, std::size_t bytes)
@@ -310,6 +354,34 @@ class ThemeIO
         file.close();
         return ok && current();
     }
+
+#if TM_SIGNED_LIBRARY
+    // Only the two profile-local catalog paths are writable here. Stream
+    // exactly one fixed-size snapshot or retire the failed inactive slot.
+    template <class NextRow>
+    bool writeCatalog(unsigned slot, const void* header, NextRow next)
+    {
+        if (slot > 1 || !current() || busy_) return false;
+        media::sd::SdRuntimeFile file;
+        if (!file.open(kCatalogFiles[slot], "wb", session_))
+        {
+            if (file.read_busy() || !file.has_backing_storage()) busy_ = true;
+            return false;
+        }
+        constexpr unsigned slots = kPins.profile >= 7 ? 16 : 8;
+        const uint8_t invalid = 0;
+        bool ok = header ? file.write(header, 32) == 32 : file.write(&invalid, 1) == 1;
+        for (unsigned i = 0; ok && header && i < slots; ++i)
+        {
+            const auto* row = next(i);
+            ok = row && !busy_ && current() && file.write(row, 256) == 256;
+        }
+        ok = ok && file.flush();
+        if (!ok && file.read_busy()) busy_ = true;
+        file.close();
+        return ok && current();
+    }
+#endif
 
     bool readTheme(Root root, const FilePin& pin, unsigned profile, Record& out,
                    LayoutDirectory* layouts, bool alternate)

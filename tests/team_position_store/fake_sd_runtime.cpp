@@ -12,6 +12,7 @@ namespace team_store_test
 {
 bool fail_seek = false;
 bool fail_flush = false;
+uint32_t media_session = 1;
 bool fail_record_read = false;
 bool short_record_write = false;
 bool fail_update_open = false;
@@ -109,6 +110,7 @@ std::size_t SdRuntimeFile::write_byte(uint8_t value) { return write(&value, 1); 
 std::size_t SdRuntimeFile::print(const char* text) { return write(text, std::strlen(text)); }
 bool SdRuntimeFile::flush() { return !team_store_test::fail_flush && std::fflush(impl_->file) == 0; }
 bool sd_card_ready() { return true; }
+uint32_t sd_media_session() { return team_store_test::media_session; }
 SdFileReadResult sd_read_file(const char* path, uint8_t* buffer, std::size_t capacity)
 {
     SdFileReadResult result{};

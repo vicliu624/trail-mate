@@ -8,17 +8,11 @@ ChatReadStateLedger::ChatReadStateLedger(ChatModel& model, IChatStore& store)
 {
 }
 
-bool ChatReadStateLedger::markRead(const ConversationId& conversation,
-                                   bool model_enabled)
+bool ChatReadStateLedger::markReadThrough(const ConversationId& conversation, uint64_t sequence, bool model_enabled)
 {
-    if (!store_.setUnread(conversation, 0))
-    {
-        return false;
-    }
-    if (model_enabled)
-    {
-        model_.markRead(conversation);
-    }
+    int remaining = 0;
+    if (!sequence || !store_.markReadThrough(conversation, sequence, remaining)) return false;
+    if (model_enabled) model_.reconcileUnread(conversation, remaining);
     return true;
 }
 

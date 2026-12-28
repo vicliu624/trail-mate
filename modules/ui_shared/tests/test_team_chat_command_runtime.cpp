@@ -1,6 +1,7 @@
 #include "platform/ui/team_ui_chat_log_store.h"
 #include "platform/ui/team_ui_snapshot_store.h"
 #include "ui/presentation_sources/team_chat_action_sink.h"
+#include "ui/presentation_sources/team_identity.h"
 #include "ui/team_actions/team_action_runtime_sink.h"
 #include "ui/team_actions/team_chat_command_runtime.h"
 #include "ui_feedback_capture.h"
@@ -17,9 +18,10 @@ namespace
 struct Snapshots final : team::ui::ITeamUiSnapshotStore
 {
     team::ui::TeamUiSnapshot value;
+    bool writable = true;
     Snapshots()
     {
-        value.has_team_id = value.has_team_psk = true;
+        value.in_team = value.has_team_id = value.has_team_psk = true;
         value.team_id[0] = 42;
     }
     bool load(team::ui::TeamUiSnapshot& out) override
@@ -27,7 +29,10 @@ struct Snapshots final : team::ui::ITeamUiSnapshotStore
         out = value;
         return true;
     }
-    void save(const team::ui::TeamUiSnapshot& in) override { value = in; }
+    void save(const team::ui::TeamUiSnapshot& in) override
+    {
+        if (writable) value = in;
+    }
     void clear() override { value = {}; }
 };
 
@@ -43,6 +48,11 @@ struct History final : team::ui::ITeamUiChatLogStore
         return saved;
     }
     bool loadRecent(const team::TeamId&, size_t, std::vector<team::ui::TeamChatLogEntry>&) override { return true; }
+    bool countIncomingAfter(const team::TeamId&, uint64_t through, uint32_t& remaining) override
+    {
+        remaining = 0;
+        return through == 42;
+    }
 };
 
 struct Port final : ui::presentation_sources::ITeamChatCommandPort
@@ -64,9 +74,7 @@ struct Port final : ui::presentation_sources::ITeamChatCommandPort
 ui::chat::SendMessageView textView(const char* text, size_t length)
 {
     ui::chat::SendMessageView view;
-    view.conversation.kind = ui::chat::ConversationKind::Team;
-    view.conversation.protocol = ui::chat::ChatProtocolKind::TrailMate;
-    view.conversation.primary = 1;
+    view.conversation = ui::presentation_sources::teamConversationId(::team::TeamId{42});
     view.text = text;
     view.text_len = length;
     return view;
@@ -173,6 +181,24 @@ void concurrentTemporarySenders()
 
 int main()
 {
+    {
+        Snapshots snapshots;
+        History history;
+        Port port;
+        ui::team_actions::TeamChatCommandRuntime commands(snapshots, history, &port);
+        auto selected = ui::presentation_sources::teamConversationId(snapshots.value.team_id);
+        snapshots.value.team_chat_unread = 5;
+        snapshots.writable = false;
+        assert(commands.markReadThrough(selected, 42).failure == ui::UiActionFailure::StorageError);
+        assert(snapshots.value.team_chat_unread == 5 && snapshots.readGeneration() == 0);
+        snapshots.writable = true;
+        selected.secondary ^= 0x100U;
+        assert(!commands.markReadThrough(selected, 42).ok && snapshots.value.team_chat_unread == 5);
+        selected.secondary ^= 0x100U;
+        assert(!commands.markReadThrough(selected, 41).ok && snapshots.value.team_chat_unread == 5);
+        assert(commands.markReadThrough(selected, 42).ok && !snapshots.value.team_chat_unread);
+        assert(snapshots.readGeneration() == 1);
+    }
     static_assert(sizeof(ui::presentation_sources::TeamChatActionSink) <= 5 * sizeof(void*));
     static_assert(sizeof(ui::team_actions::TeamActionRuntimeSink) <= 6 * sizeof(void*));
     sharedSequenceAndOutcomes();

@@ -266,21 +266,7 @@ using chat::meshtastic::toHex;
 
 static chat::runtime::MeshtasticPositionInput build_self_position_input()
 {
-    gps::GpsState gps_state = gps::gps_get_data();
-
-    chat::runtime::MeshtasticPositionInput input{};
-    input.valid = gps_state.valid;
-    input.latitude_deg = gps_state.lat;
-    input.longitude_deg = gps_state.lng;
-    input.has_altitude = gps_state.has_alt;
-    input.altitude_m = gps_state.alt_m;
-    input.has_speed = gps_state.has_speed;
-    input.speed_mps = gps_state.speed_mps;
-    input.has_course = gps_state.has_course;
-    input.course_deg = gps_state.course_deg;
-    input.satellites = gps_state.satellites;
-    input.timestamp_s = static_cast<uint32_t>(time(nullptr));
-    return input;
+    return chat::runtime::currentPositionInput(gps::gps_get_data(), chat::now_epoch_seconds());
 }
 
 static void publishPositionEvent(uint32_t node_id,
@@ -302,7 +288,8 @@ static void publishPositionEvent(uint32_t node_id,
                                          pos.pdop,
                                          pos.hdop,
                                          pos.vdop,
-                                         pos.gps_accuracy_mm),
+                                         pos.gps_accuracy_mm,
+                                         ::chat::contacts::NodePositionOrigin::meshtastic()),
         0);
 }
 
@@ -4169,7 +4156,7 @@ MtAdapter::PkiNodeKeyEntry* MtAdapter::upsertPkiNodeKey(uint32_t node_id,
     {
         *out_evicted = false;
     }
-    if (node_id == 0 || !key)
+    if (node_id == 0 || !key || (peer_directory_ && !peer_directory_->acceptsMeshtasticKey(node_id, key)))
     {
         return nullptr;
     }

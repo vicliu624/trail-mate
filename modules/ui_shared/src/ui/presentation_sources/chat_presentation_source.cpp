@@ -5,8 +5,10 @@
 #include "chat_presentation_adapters/chat_conversation_mapper.h"
 #include "chat_presentation_adapters/chat_message_mapper.h"
 #include "ui_presentation/common/fixed_text.h"
+#include "ui_presentation/position/position_policy.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -25,6 +27,63 @@
 
 namespace ui::presentation_sources
 {
+constexpr size_t kMaxPrefixedSenderLen = 20;
+static bool sender_token_is_valid(const std::string& sender)
+{
+    if (sender.empty() || sender.size() > kMaxPrefixedSenderLen)
+    {
+        return false;
+    }
+    for (char c : sender)
+    {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (!(std::isalnum(uc) || c == '_' || c == '-' || c == '.'))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool split_prefixed_sender_text(const std::string& text,
+                                       std::string* out_sender,
+                                       std::string* out_body)
+{
+    if (!out_sender || !out_body || text.empty())
+    {
+        return false;
+    }
+
+    const size_t sep = text.find(':');
+    if (sep == std::string::npos || sep == 0 || sep > kMaxPrefixedSenderLen)
+    {
+        return false;
+    }
+
+    std::string sender = text.substr(0, sep);
+    while (!sender.empty() && sender.back() == ' ')
+    {
+        sender.pop_back();
+    }
+    if (!sender_token_is_valid(sender))
+    {
+        return false;
+    }
+
+    size_t body_start = sep + 1;
+    while (body_start < text.size() && text[body_start] == ' ')
+    {
+        ++body_start;
+    }
+    if (body_start >= text.size())
+    {
+        return false;
+    }
+
+    *out_sender = sender;
+    *out_body = text.substr(body_start);
+    return true;
+}
 namespace
 {
 
@@ -97,7 +156,8 @@ std::string contactDisplayName(const ::chat::contacts::ContactService* contacts,
 std::string conversationTitle(const ::chat::ConversationMeta& meta,
                               const ::chat::contacts::ContactService* contacts)
 {
-    if (meta.id.peer != 0)
+    if (meta.id.peer != 0 && !::chat::hasReticulumDestinationIdentity(meta.id.reticulum_identity) &&
+        !::chat::hasReticulumDestinationIdentity(meta.reticulum_identity))
     {
         return contactDisplayName(contacts, meta.id.peer);
     }
@@ -128,9 +188,8 @@ std::string conversationTitle(const ::chat::ConversationMeta& meta,
 
 bool isValidCoordinate(double lat, double lon)
 {
-    return std::isfinite(lat) && std::isfinite(lon) &&
-           lat >= -90.0 && lat <= 90.0 &&
-           lon >= -180.0 && lon <= 180.0;
+    return position::evaluate(position::Basis::Report, position::Purpose::Participant, lat, lon, true) ==
+           position::Decision::Available;
 }
 
 void copyParticipantLabel(ui::FixedText<32>& out,
@@ -240,6 +299,7 @@ void appendLocationParticipant(::ui::chat::ChatWorkspaceSnapshot& snapshot,
 
     if (auto* existing = findLocationParticipant(snapshot, node_id))
     {
+        if (existing->timestamp && (!timestamp || timestamp < existing->timestamp)) return;
         existing->lat = lat;
         existing->lon = lon;
         existing->timestamp = timestamp;
@@ -294,7 +354,7 @@ void appendMessageLocationParticipant(
 {
     const bool outgoing = message.status != ::chat::MessageStatus::Incoming;
     const ::chat::NodeId node_id = outgoing ? self_node : message.from;
-    if (node_id == 0 || findLocationParticipant(snapshot, node_id) != nullptr)
+    if (node_id == 0)
     {
         return;
     }
@@ -380,12 +440,50 @@ ChatPresentationSource::ChatPresentationSource(
     ::chat::ChatService& chat_service,
     ::chat::contacts::ContactService* contact_service,
     const ::chat::delivery::ChatDeliveryReadModel* delivery_read_model,
-    const ::chat::IMeshAdapter* mesh_adapter)
+    SelfNode self_node)
     : chat_service_(chat_service),
       contact_service_(contact_service),
       delivery_read_model_(delivery_read_model),
-      mesh_adapter_(mesh_adapter)
+      self_node_(self_node)
 {
+}
+
+namespace
+{
+void projectConversation(const ::chat::ConversationMeta& meta,
+                         const ::chat::contacts::ContactService* contacts,
+                         const ui::chat::ConversationId& selected,
+                         ui::chat::ConversationRow& row)
+{
+    auto id = meta.id;
+    if (!::chat::hasReticulumDestinationIdentity(id.reticulum_identity) &&
+        ::chat::hasReticulumDestinationIdentity(meta.reticulum_identity)) id.reticulum_identity = meta.reticulum_identity;
+    row.id = chat_presentation_adapters::toUiConversationId(id);
+    row.kind = row.id.kind;
+    row.protocol = row.id.protocol;
+    row.unread_count = meta.unread < 0 ? 0U : static_cast<uint16_t>(meta.unread);
+    row.last_timestamp = meta.last_timestamp;
+    row.selected = row.id == selected;
+    copyString(row.title, conversationTitle(meta, contacts));
+    copyString(row.subtitle, meta.preview);
+}
+} // namespace
+
+bool ChatPresentationSource::visitConversations(ui::chat::ChatProtocolKind protocol,
+                                                ui::chat::ChatWorkspaceSnapshot& scratch,
+                                                ui::chat::IConversationVisitor& visitor) const
+{
+    if (!chat_service_.isDataReady() ||
+        protocol != chat_presentation_adapters::mapProtocol(chat_service_.getActiveProtocol())) return false;
+    const auto rows = chat_service_.getConversations(0, 0, nullptr);
+    auto& out = scratch.conversations[0];
+    for (const auto& meta : rows)
+    {
+        ui::chat::resetConversationRow(out);
+        projectConversation(meta, contact_service_, {}, out);
+        if (!visitor.accept(out)) return false;
+    }
+    return true;
 }
 
 bool ChatPresentationSource::buildChatWorkspaceSnapshot(
@@ -439,16 +537,7 @@ bool ChatPresentationSource::buildChatWorkspaceSnapshot(
                                  : kMaxConversationRows;
     for (std::size_t i = 0; i < out.conversation_count; ++i)
     {
-        const ::chat::ConversationMeta& meta = conversations[i];
-        ui::chat::ConversationRow& row = out.conversations[i];
-        row.id = chat_presentation_adapters::toUiConversationId(meta.id);
-        row.kind = row.id.kind;
-        row.protocol = row.id.protocol;
-        row.unread_count = meta.unread < 0 ? 0U : static_cast<uint16_t>(meta.unread);
-        row.last_timestamp = meta.last_timestamp;
-        row.selected = row.id == request.selected;
-        copyString(row.title, conversationTitle(meta, contact_service_));
-        copyString(row.subtitle, meta.preview);
+        projectConversation(conversations[i], contact_service_, request.selected, out.conversations[i]);
     }
     CHAT_SNAPSHOT_TRACE("[ChatUiTrace] stage=snapshot_source conversation_rows done count=%u elapsed_ms=%lld\n",
                         static_cast<unsigned>(out.conversation_count),
@@ -492,7 +581,7 @@ bool ChatPresentationSource::buildChatWorkspaceSnapshot(
                                     std::chrono::steady_clock::now() - started)
                                     .count()));
         const ::chat::NodeId self_node =
-            mesh_adapter_ != nullptr ? mesh_adapter_->getNodeId() : 0;
+            self_node_ ? self_node_() : 0;
         if (self_node != 0)
         {
             appendNodePositionParticipant(
@@ -516,12 +605,8 @@ bool ChatPresentationSource::buildChatWorkspaceSnapshot(
         {
             const ::chat::ChatMessage& message = messages[i];
             ui::chat::MessageRow& row = out.messages[i];
-            const ::chat::ConversationId core_conversation(
-                message.channel,
-                message.peer,
-                message.protocol);
-            row.conversation =
-                chat_presentation_adapters::toUiConversationId(core_conversation);
+            row.conversation = chat_presentation_adapters::toUiConversationId(
+                ::chat::conversationIdForMessage(message));
             row.ref = chat_presentation_adapters::toUiMessageRef(message);
             row.delivery =
                 chat_presentation_adapters::mapMessageStatus(message.status);
@@ -548,6 +633,9 @@ bool ChatPresentationSource::buildChatWorkspaceSnapshot(
             row.local_storage_volatile =
                 (message.protocol == ::chat::MeshProtocol::Reticulum || message.protocol == ::chat::MeshProtocol::RNode) &&
                 chat_service_.getStorePersistence() == ::chat::ChatStorePersistence::Volatile;
+            row.receiver_acknowledgment = row.outgoing && message.protocol == ::chat::MeshProtocol::Reticulum;
+            row.retry_allowed = row.outgoing && row.delivery == ui::chat::MessageDeliveryState::Failed &&
+                                message.protocol == chat_service_.getActiveProtocol() && row.conversation == request.selected;
             row.sender_node_id = row.outgoing ? 0 : message.from;
             copyString(row.text, message.text);
             copyTimeLabel(row.time_label, message.timestamp);
@@ -565,6 +653,19 @@ bool ChatPresentationSource::buildChatWorkspaceSnapshot(
             else
             {
                 copyNodeLabel(row.sender_label, message.from);
+            }
+            // Older public MeshCore bodies may include a display-only prefix.
+            // Never promote it into a contact, sender key or reply address.
+            if (!row.outgoing && message.protocol == ::chat::MeshProtocol::MeshCore &&
+                !message.peer && !message.from)
+            {
+                std::string sender, body;
+                if (split_prefixed_sender_text(message.text, &sender, &body))
+                {
+                    copyString(row.sender_label, sender);
+                    copyString(row.text, body);
+                    row.sender_explicit = true;
+                }
             }
             appendMessageLocationParticipant(
                 out, contact_service_, message, self_node);

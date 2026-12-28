@@ -9,12 +9,15 @@
 #include "chat/domain/peer_browse_entry.h"
 #include "lvgl.h"
 #include "platform/ui/map_search_runtime.h"
+#include "team/domain/team_types.h"
 #include "ui/components/floating_search_box.h"
 #include "ui/widgets/top_bar.h"
+#include "ui_presentation/contacts/directory.h"
 #include <vector>
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "radio_aprs/aprs_settings.h"
 #include "radio_aprs/communication_types.h"
+#include "ui_aprs_runtime/contact_adapter.h"
 #include <memory>
 #endif
 
@@ -25,10 +28,6 @@ namespace contacts
 {
 class ContactService;
 } // namespace contacts
-namespace ui
-{
-class ChatConversationScreen;
-} // namespace ui
 class ChatService;
 } // namespace chat
 
@@ -37,17 +36,7 @@ namespace contacts
 namespace ui
 {
 
-enum class ContactsMode
-{
-    Contacts,  // Show contacts (nodes with nicknames)
-    Nearby,    // Show nearby nodes (nodes without nicknames)
-    Groups,    // Show Reticulum group destinations
-    Ignored,   // Show ignored nodes so they can be managed/unignored
-    Broadcast, // Show broadcast channels
-    Team,      // Show team (if joined)
-    Discover,  // Show MeshCore discover actions
-    Public     // Show Reticulum plain/public destinations
-};
+using ContactsMode = ::ui::directory::Section;
 
 struct ContactsPageState
 {
@@ -60,6 +49,7 @@ struct ContactsPageState
     lv_obj_t* filter_panel = nullptr;
     lv_obj_t* contacts_btn = nullptr;
     lv_obj_t* nearby_btn = nullptr;
+    lv_obj_t* nearby_label = nullptr;
     lv_obj_t* groups_btn = nullptr;
     lv_obj_t* ignored_btn = nullptr;
     lv_obj_t* broadcast_btn = nullptr;
@@ -81,8 +71,9 @@ struct ContactsPageState
     ContactsMode current_mode = ContactsMode::Contacts;
     ContactsMode last_action_mode = ContactsMode::Contacts;
     int selected_index = -1; // Selected item in list
-    int current_page = 0;    // Current page (0-based)
-    size_t total_items = 0;  // Total items in current mode
+    ::ui::directory::Sections sections{};
+    chat::MeshProtocol list_protocol{};
+    size_t total_items = 0; // Total items in current mode
     bool rendered_mode_valid = false;
     ContactsMode rendered_mode = ContactsMode::Contacts;
     char rendered_search_query[32] = {};
@@ -104,7 +95,7 @@ struct ContactsPageState
 #if defined(TRAIL_MATE_LINUX_APRS)
     std::vector<communication::ContactView> aprs_entries;
     std::unique_ptr<::aprs::Settings> aprs_display_settings;
-    communication::PositionView aprs_position_scratch;
+    ::ui::aprs_runtime::ContactAdapter aprs_cards;
     bool card_aprs_valid = false;
     lv_obj_t* aprs_icon = nullptr;
     lv_obj_t* aprs_overlay = nullptr;
@@ -114,6 +105,7 @@ struct ContactsPageState
     size_t card_index = 0;
     bool card_peer_valid = false;
     bool card_context_valid = false;
+    chat::MeshProtocol card_protocol{};
     ContactsMode card_mode = ContactsMode::Contacts;
     char card_query[32]{};
     lv_obj_t* node_card = nullptr;
@@ -148,7 +140,15 @@ struct ContactsPageState
     lv_obj_t* discover_modal = nullptr;
     lv_group_t* modal_group = nullptr;
     lv_group_t* prev_group = nullptr;
-    uint32_t modal_node_id = 0;
+    // Keep the complete subject until confirmation, including across a
+    // directory refresh or a change of the active radio.
+    chat::contacts::PeerBrowseEntry modal_peer{};
+    ContactsMode modal_mode = ContactsMode::Contacts;
+    chat::MeshProtocol modal_protocol{};
+    chat::ChannelId modal_channel{};
+    bool modal_ignored = false;
+    ::team::TeamId displayed_team{};
+    ::team::TeamId modal_team{};
     chat::ReticulumPeerIdentity modal_reticulum_group{};
     bool modal_is_edit = false;
     bool reticulum_group_storage_supported = false;
@@ -158,11 +158,6 @@ struct ContactsPageState
     char reticulum_group_storage_detail[128] = {};
     lv_timer_t* discover_scan_timer = nullptr;
     size_t discover_scan_start_nearby = 0;
-
-    // Contacts has its own team conversation preview. Compose itself is always
-    // routed to the single Chat app-owned implementation.
-    chat::ui::ChatConversationScreen* conversation_screen = nullptr;
-    lv_timer_t* conversation_timer = nullptr;
 
     // Node info screen
     lv_obj_t* node_info_root = nullptr;

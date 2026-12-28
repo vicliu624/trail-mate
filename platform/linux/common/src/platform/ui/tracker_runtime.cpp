@@ -1,4 +1,5 @@
 #include "platform/ui/tracker_runtime.h"
+#include "gps/domain/location_fix.h"
 #include "gps/gpx/ostream_sink.h"
 #include "gps/gpx/track_writer.h"
 #include "platform/linux/hostlink_upload_io.h"
@@ -89,6 +90,12 @@ std::string make_track_file_name()
     return name.str();
 }
 
+uint32_t sample_interval_ms()
+{
+    const auto requested = std::max<uint64_t>(1, s_interval_seconds) * 1000;
+    return uint32_t(std::min<uint64_t>(requested, UINT32_MAX / 2));
+}
+
 bool should_sample_now(uint32_t now_ms)
 {
     if (!s_recording || s_current_path.empty())
@@ -99,9 +106,7 @@ bool should_sample_now(uint32_t now_ms)
     {
         return true;
     }
-    const auto requested = std::max<uint64_t>(1, s_interval_seconds) * 1000;
-    const auto interval_ms = uint32_t(std::min<uint64_t>(requested, UINT32_MAX / 2));
-    return uint32_t(now_ms - s_last_sample_ms) >= interval_ms;
+    return uint32_t(now_ms - s_last_sample_ms) >= sample_interval_ms();
 }
 
 bool distance_gate_allows(const platform::ui::gps::GpsState& state)
@@ -193,7 +198,7 @@ void append_binary_point(std::ostream& stream,
 
 bool append_track_point(const platform::ui::gps::GpsState& state)
 {
-    if (!state.valid || !std::isfinite(state.lat) || !std::isfinite(state.lng) || std::abs(state.lat) > 90 || std::abs(state.lng) > 180 ||
+    if (!::gps::isFreshGpsState(state, sample_interval_ms() - 1) ||
         s_current_path.empty() || !s_recording_io)
     {
         return false;

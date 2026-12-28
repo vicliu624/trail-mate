@@ -23,6 +23,7 @@ class ChatModel;
 class ChatService;
 class IChatStore;
 class IMeshAdapter;
+class MeshAdapterRouterCore;
 class IMeshPeerDirectory;
 class IMeshPeerDirectoryBlobStore;
 namespace contacts
@@ -51,9 +52,6 @@ class AppFacadeRuntime final : public app::IAppBleFacade
 
     bool initialize();
     bool isInitialized() const;
-
-    bool installMeshBackend(chat::MeshProtocol protocol,
-                            std::unique_ptr<chat::IMeshAdapter> backend);
 
   protected:
     const app::AppConfig& getConfig() const override;
@@ -129,7 +127,6 @@ class AppFacadeRuntime final : public app::IAppBleFacade
     void initializeStores();
     void initializeChatRuntime();
     void refreshEffectiveIdentity();
-    void syncSelfPositionFromGps();
     bool consumePostSaveApplySkip(uint8_t bit, const char* label);
     void markPostSaveApplySkips(uint8_t mask);
     void clearPostSaveApplySkips();
@@ -147,7 +144,7 @@ class AppFacadeRuntime final : public app::IAppBleFacade
     std::unique_ptr<chat::contacts::ContactService> contact_service_;
     std::unique_ptr<chat::ChatModel> chat_model_;
     std::unique_ptr<chat::IChatStore> chat_store_;
-    std::unique_ptr<chat::IMeshAdapter> mesh_router_;
+    std::unique_ptr<chat::MeshAdapterRouterCore> mesh_router_;
     std::unique_ptr<chat::ChatService> chat_service_;
 #if !TRAILMATE_NRF52_BLE_DISABLED
     std::unique_ptr<ble::BleManager> ble_manager_;

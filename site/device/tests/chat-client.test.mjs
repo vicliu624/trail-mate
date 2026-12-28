@@ -6,14 +6,14 @@ import {OPERATION} from '../src/management-protocol.js';
 
 const id = byte => new Uint8Array(16).fill(byte);
 const target = [1, 0, 0, new Uint8Array()];
-function fixture({sendError, persistError} = {}) {
+function fixture({sendError, persistError, protocol = 1} = {}) {
   let listener;
   const calls = [], persisted = [], store = id(1), context = id(2), owner = id(3);
   const connection = {subscribe: fn => {listener = fn; return () => {listener = null;};}};
   const session = {id: owner, async request(code, body) {
     calls.push({code, body});
     if (code === OPERATION.CAPABILITIES) return [1, 512, 320, 1, [0, 112, 113, 114], 7];
-    if (code === OPERATION.CHAT_CAPABILITIES) return [1, store, context, 1, 256, 16, 15, [new Uint8Array(8).fill(6), 1, 2]];
+    if (code === OPERATION.CHAT_CAPABILITIES) return [1, store, context, protocol, 256, 16, 15, [new Uint8Array(8).fill(6), 1, 2]];
     const intent = persisted.at(-1);
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(intent.text)));
     const receipt = [intent.operation, intent.owner, hash, 1, id(9), 1, 1, 0];
@@ -66,8 +66,28 @@ test('byte limits, full target identity and unpaired UTF-16 are enforced', async
   await assert.rejects(f.client.prepare(target, '中'.repeat(86)), /text/);
   await assert.rejects(f.client.prepare(target, '\ud800'), /text/);
   await assert.rejects(f.client.prepare([1, 0, 1, new Uint8Array(4)], 'hello'), /target/);
+  await assert.rejects(f.client.prepare([1, 0, 1, new Uint8Array(4).fill(255)], 'hello'), /target/);
   await assert.rejects(f.client.prepare([2, 0, 1, new Uint8Array(4)], 'hello'), /target/);
   assert.equal(f.persisted.length, 0); f.client.close();
+});
+test('v1 rejects unknown addresses without storing intents, accepts MC slot 7 and a complete RT hash', async () => {
+  for (const protocol of [3, 5]) {
+    const f = fixture({protocol});
+    await assert.rejects(f.client.prepare([protocol, 0, 0, new Uint8Array()], 'test'), {code: 'UNSUPPORTED'});
+    assert.equal(f.persisted.length, 0);
+    f.client.close();
+  }
+  const mc = fixture({protocol: 2});
+  await assert.rejects(mc.client.prepare([2, 7, 1, new Uint8Array(4).fill(1)], 'test'), /target/);
+  await mc.client.prepare([2, 7, 0, new Uint8Array()], 'test');
+  assert.equal(mc.persisted.length, 1);
+  mc.client.close();
+  const rt = fixture({protocol: 4});
+  await assert.rejects(rt.client.prepare([4, 0, 0, new Uint8Array()], 'test'), /target/);
+  await assert.rejects(rt.client.prepare([4, 0, 1, new Uint8Array(4).fill(1)], 'test'), /target/);
+  await rt.client.prepare([4, 0, 1, id(7)], 'test');
+  assert.equal(rt.persisted.length, 1);
+  rt.client.close();
 });
 test('RX text and legacy result parse strictly without claiming remote delivery', () => {
   const bytes = new Uint8Array(24), view = new DataView(bytes.buffer);

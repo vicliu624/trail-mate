@@ -981,7 +981,8 @@ void MeshtasticRadioAdapter::publishPositionEvent(chat::NodeId node_id,
                                          pos.pdop,
                                          pos.hdop,
                                          pos.vdop,
-                                         pos.gps_accuracy_mm),
+                                         pos.gps_accuracy_mm,
+                                         ::chat::contacts::NodePositionOrigin::meshtastic()),
         0);
 }
 

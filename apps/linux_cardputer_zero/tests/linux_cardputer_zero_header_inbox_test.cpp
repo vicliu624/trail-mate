@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 static lv_obj_t* find_label(lv_obj_t* object, const char* text)
 {
@@ -109,6 +110,66 @@ int main()
             assert(inbox.getItemCount() == 1);
             lv_obj_send_event(inbox.getDirectButton(), LV_EVENT_CLICKED, nullptr);
             assert(inbox.getItemCount() == 2);
+
+            // Paging bounds LVGL rows, not the set of searchable identities.
+            std::vector<chat::ConversationMeta> rows;
+            for (unsigned index = 0; index < 35; ++index)
+            {
+                auto row = direct;
+                row.id.peer = 1000 + index;
+                row.name = "Peer " + std::to_string(index);
+                row.last_timestamp = 2000 - index;
+                rows.push_back(row);
+            }
+            broadcast.unread = 0;
+            rows.push_back(broadcast);
+            inbox.setConversations(rows);
+            inbox.setSelectedConversation(rows.front().id);
+            auto tick = [&]
+            {
+                for (int i = 0; i < 6; ++i)
+                {
+                    host.tick();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
+            };
+            assert(inbox.getItemCount() == 16 && inbox.getNavigationCount() == 17);
+            assert(!inbox.getItemButton(16));
+            auto* next = inbox.getNavigationButton(16);
+            assert(find_label(next, "Next"));
+            lv_group_focus_obj(next);
+            lv_obj_send_event(next, LV_EVENT_CLICKED, nullptr);
+            tick();
+            assert(inbox.getItemCount() == 16 && inbox.getNavigationCount() == 18);
+            assert(find_label(inbox.getItemButton(0), "Peer 16"));
+            assert(find_label(inbox.getNavigationButton(17), "Previous"));
+            inbox.setSelectedConversation(rows[20].id);
+            auto* group = lv_obj_get_group(inbox.getItemButton(4));
+            assert(group && lv_group_get_focused(group) == inbox.getItemButton(4));
+            // Move the selected row across a page boundary with a live update.
+            rows[20].unread = 1;
+            inbox.setConversations(rows);
+            assert(inbox.getSelectedConversation().primary == 1020);
+            assert(lv_group_get_focused(group) == inbox.getItemButton(0));
+            rows[20].unread = 0;
+            inbox.setConversations(rows);
+            assert(lv_group_get_focused(group) == inbox.getItemButton(4));
+            inbox.setSelectedConversation(rows[34].id);
+            assert(inbox.getItemCount() == 4 && inbox.getNavigationCount() == 5);
+            assert(lv_group_get_focused(group) == inbox.getItemButton(2));
+            auto* previous = inbox.getNavigationButton(4);
+            assert(find_label(previous, "Previous"));
+            lv_obj_send_event(previous, LV_EVENT_CLICKED, nullptr);
+            tick();
+            assert(find_label(inbox.getItemButton(0), "Peer 16"));
+            lv_obj_send_event(inbox.getBroadcastButton(), LV_EVENT_CLICKED, nullptr);
+            assert(inbox.getItemCount() == 1 && inbox.getNavigationCount() == 1);
+            assert(find_label(inbox.getObj(), "new broadcast while open"));
+            lv_obj_send_event(inbox.getDirectButton(), LV_EVENT_CLICKED, nullptr);
+            assert(inbox.getItemCount() == 16 && find_label(inbox.getItemButton(0), "Peer 0"));
+            rows.resize(2);
+            inbox.setConversations(rows);
+            assert(inbox.getItemCount() == 2 && inbox.getNavigationCount() == 2);
         }
     }
     std::filesystem::remove_all(root);

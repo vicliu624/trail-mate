@@ -215,7 +215,8 @@ ESP_APP_CONFIG_STORE = Path(
 
 PRODUCT_RETICULUM_CONFIG_FILES = [
     Path("apps/esp32_lvgl/src/esp32_lvgl_idf_app_facade_runtime.cpp"),
-    Path("apps/linux_uconsole_gtk/src/platform/gtk/gtk_uconsole_settings_logic.cpp"),
+    Path("platform/linux/uconsole/src/uconsole_desktop_shell.cpp"),
+    Path("platform/linux/uconsole/src/uconsole_chat_workspace_model.cpp"),
     Path("modules/ui_shared/src/ui/presentation_sources/runtime_device_status_source.cpp"),
     Path("modules/ui_shared/src/ui/screens/contacts/contacts_page_components.cpp"),
     Path("modules/ui_shared/src/ui/screens/contacts/contacts_page_runtime.cpp"),

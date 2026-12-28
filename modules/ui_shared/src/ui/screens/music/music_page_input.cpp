@@ -1,5 +1,7 @@
 #include "music_state.h"
 #include "ui/app_runtime.h"
+#include "ui/runtime/ui_feedback.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include <algorithm>
 #include <cstdio>
@@ -77,6 +79,7 @@ void back(void*)
     {
     case View::Lyrics:
     case View::Details:
+    case View::Shelf:
         navigate(View::Playing);
         return;
     case View::NewPlaylist:
@@ -113,6 +116,67 @@ void editor_ready(lv_event_t*)
     self.view = View::Library;
     browse(::music::Browse::Playlists);
 }
+namespace
+{
+void music_seek(intptr_t action)
+{
+    auto& self = *state();
+    const auto& snapshot = self.snapshot;
+    // Keyboard and pointer actions leave the encoder on the same control.
+    // Reuse the buttons' user data instead of retaining another lookup table.
+    auto* panel = lv_obj_get_parent(self.progress);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i)
+    {
+        auto* control = lv_obj_get_child(panel, i);
+        if (!lv_obj_check_type(control, &lv_button_class) ||
+            reinterpret_cast<intptr_t>(lv_obj_get_user_data(control)) != action) continue;
+        lv_group_focus_obj(control);
+        break;
+    }
+    const int64_t duration = snapshot.current.duration_ms;
+    if (!duration || !snapshot.current.id)
+    {
+        ui::feedback::show_notice("Track duration unavailable", 1600);
+        return;
+    }
+    // Request::value is signed, even though the service reports unsigned
+    // millisecond positions. Clamp before conversion, including near zero.
+    int64_t position = snapshot.position_ms;
+    if (action == SeekBack10 || action == SeekAhead10) position += action == SeekBack10 ? -10000 : 10000;
+    else position = duration * (action - JumpStart) / 4;
+    command(::music::Action::Seek, 0,
+            static_cast<int32_t>(std::clamp<int64_t>(position, 0, std::min<int64_t>(duration, INT32_MAX))));
+}
+
+void open_shelf()
+{
+    auto& self = *state();
+    const auto& snap = self.snapshot;
+    // Preserve a playlist or filtered track page. Artist/album headers are
+    // not track IDs, so request the ordinary songs page for those cases.
+    if (snap.browse != ::music::Browse::Songs && snap.browse < ::music::Browse::PlaylistTracks)
+    {
+        self.view = View::Shelf;
+        browse(::music::Browse::Songs);
+        if (!self.waiting_for_library && snap.browse != ::music::Browse::Songs) navigate(View::Playing);
+        return;
+    }
+    self.selected = snap.current.id;
+    navigate(View::Shelf);
+}
+
+void music_page_step(bool next)
+{
+    auto& self = *state();
+    const auto& snap = self.snapshot;
+    if (self.view == View::Shelf && self.waiting_for_library) return;
+    const int32_t offset = std::clamp<int32_t>(static_cast<int32_t>(snap.offset) + (next ? self.visible_rows : -self.visible_rows),
+                                               0, snap.total ? ((snap.total - 1) / self.visible_rows) * self.visible_rows : 0);
+    if (self.view == View::Shelf && static_cast<uint32_t>(offset) == snap.offset) return;
+    browse(snap.browse, snap.category, snap.playlist_id, offset);
+}
+} // namespace
+
 void action_event(lv_event_t* event)
 {
     auto* self = state();
@@ -126,6 +190,17 @@ void action_event(lv_event_t* event)
     }
     switch (action)
     {
+    case SeekBack10:
+    case SeekAhead10:
+    case JumpStart:
+    case JumpQuarter:
+    case JumpHalf:
+    case JumpThreeQuarters:
+        music_seek(action);
+        break;
+    case OpenShelf:
+        open_shelf();
+        break;
     case PlayMode:
         command(::music::Action::SetPlayMode, 0, (static_cast<unsigned>(self->snapshot.mode) + 1) % 3);
         break;
@@ -202,9 +277,7 @@ void action_event(lv_event_t* event)
             command(::music::Action::MetadataPage, self->snapshot.current.id, offset);
             return;
         }
-        const int32_t offset = std::clamp<int32_t>(static_cast<int32_t>(self->snapshot.offset) + (action == PageNext ? self->visible_rows : -self->visible_rows), 0,
-                                                   self->snapshot.total ? ((self->snapshot.total - 1) / self->visible_rows) * self->visible_rows : 0);
-        browse(self->snapshot.browse, self->snapshot.category, self->snapshot.playlist_id, offset);
+        music_page_step(action == PageNext);
         break;
     }
     case CreatePlaylist:
@@ -293,11 +366,17 @@ void key_event(lv_event_t* event)
     }
     if (self->view == View::Playing)
     {
-        if (key == 'a' || key == LV_KEY_LEFT) command(::music::Action::Previous);
+        const auto mode = ::ui::skin::layout(::ui::skin::Route::Music).interaction();
+        if (mode == 1 && (key == '[' || key == ']')) music_seek(key == '[' ? SeekBack10 : SeekAhead10);
+        else if (mode == 2 && (key == 'q' || key == 'Q')) open_shelf();
+        else if (mode == 3 && key >= '0' && key <= '3') music_seek(JumpStart + key - '0');
+        else if (key == 'a' || key == LV_KEY_LEFT) command(::music::Action::Previous);
         else if (key == 'd' || key == LV_KEY_RIGHT) command(::music::Action::Next);
         else if (key == 'w' || key == LV_KEY_UP) command(::music::Action::Volume, 0, std::min(100, static_cast<int>(self->snapshot.volume) + 5));
         else if (key == 's' || key == LV_KEY_DOWN) command(::music::Action::Volume, 0, std::max(0, static_cast<int>(self->snapshot.volume) - 5));
     }
+    else if (self->view == View::Shelf && (key == LV_KEY_LEFT || key == LV_KEY_RIGHT))
+        music_page_step(key == LV_KEY_RIGHT);
     else if (self->view == View::Details && (key == 'w' || key == LV_KEY_UP || key == 's' || key == LV_KEY_DOWN))
         lv_obj_scroll_by(lv_event_get_target_obj(event), 0, (key == 'w' || key == LV_KEY_UP) ? 40 : -40, LV_ANIM_OFF);
     else if (self->view == View::Lyrics && !self->snapshot.synchronized_lyrics && (key == 'w' || key == LV_KEY_UP || key == 's' || key == LV_KEY_DOWN))

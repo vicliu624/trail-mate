@@ -3,6 +3,7 @@
 #include "app/linux_app_services.h"
 #include "chat/infra/lxmf/lxmf_wire.h"
 #include "chat/infra/reticulum/link_handshake_wire.h"
+#include "chat/infra/reticulum/network_stamps.h"
 #include "chat/infra/reticulum/path_request_wire.h"
 #include "chat/infra/rnode/rnode_packet_wire.h"
 #include "chat/linux_mesh_worker.h"
@@ -911,6 +912,26 @@ int main(int argc, char** argv)
     chat::reticulum::ParsedPacket remote_announce;
     assert(chat::reticulum::parsePacket(announced.data.data(), announced.size, &remote_announce));
     chat::IMeshAdapter& adapter_port = worker;
+    std::array<uint8_t, chat::reticulum::kPathRequestTagSize> first_tag{};
+    const auto pathRequest = [&](const chat::reticulum::ParsedPacket& packet, const uint8_t* destination)
+    {
+        namespace rt = chat::reticulum;
+        uint8_t control[rt::kTruncatedHashSize];
+        rt::computePathRequestDestinationHash(control);
+        assert(packet.packet_type == rt::PacketType::Data && packet.destination_type == rt::DestinationType::Plain);
+        assert(packet.context == static_cast<uint8_t>(rt::PacketContext::None));
+        assert(!std::memcmp(packet.destination_hash, control, sizeof(control)));
+        // The production network path includes the requesting transport ID
+        // between the destination and the tag, even without an extension.
+        rt::NetworkPathRequestView request;
+        assert(rt::parseNetworkPathRequest(packet.payload, packet.payload_len, request));
+        assert(packet.payload_len == 48 && request.transport_id && !request.extension);
+        assert(!std::memcmp(request.destination, destination, rt::kTruncatedHashSize));
+        assert(!std::memcmp(request.transport_id, reticulum.identity_hash, rt::kTruncatedHashSize));
+        assert(request.tag && std::any_of(request.tag, request.tag + rt::kPathRequestTagSize, [](uint8_t byte)
+                                          { return byte != 0; }));
+        return request;
+    };
     {
         std::lock_guard<std::mutex> lock(state.mutex);
         state.block_tx = true;
@@ -925,8 +946,8 @@ int main(int argc, char** argv)
         chat::rnode::ParsedAirPacket air;
         assert(chat::rnode::parseAirPacket(state.last_transmission.data(), state.last_transmission.size(), &air) && !air.split);
         assert(chat::reticulum::parsePacket(air.payload, air.payload_len, &request));
-        assert(request.packet_type == chat::reticulum::PacketType::Data && request.destination_type == chat::reticulum::DestinationType::Plain &&
-               request.payload_len == 32 && !std::memcmp(request.payload, remote_announce.destination_hash, 16));
+        const auto sent = pathRequest(request, remote_announce.destination_hash);
+        std::copy_n(sent.tag, first_tag.size(), first_tag.begin());
     }
     const auto control_read = std::chrono::steady_clock::now();
     assert(worker.getReticulumLocalIdentityInfo(&reticulum) && worker.isReady());
@@ -976,14 +997,27 @@ int main(int argc, char** argv)
         chat::reticulum::ParsedPacket retry_packet, failed_packet;
         assert(chat::reticulum::parsePacket(retry_air.payload, retry_air.payload_len, &retry_packet));
         assert(chat::reticulum::parsePacket(failed_air.payload, failed_air.payload_len, &failed_packet));
-        assert(retry_packet.payload_len == 32 && failed_packet.payload_len == 32);
-        assert(std::memcmp(retry_packet.payload + 16, failed_packet.payload + 16, 16));
+        const auto retried = pathRequest(retry_packet, retry_target.data());
+        const auto failed = pathRequest(failed_packet, retry_target.data());
+        // The second destination starts a fresh request. A local TX failure
+        // leaves that same request pending until its frame is accepted.
+        assert(std::memcmp(first_tag.data(), failed.tag, first_tag.size()));
+        assert(!std::memcmp(retried.tag, failed.tag, first_tag.size()));
     }
     config.tx_enabled = false;
     worker.applyProtocolConfig(chat::MeshProtocol::Reticulum, config);
     eventually([&]
                { return worker.getReticulumLocalIdentityInfo(&reticulum); });
+    unsigned before_disabled_request;
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        before_disabled_request = state.transmissions;
+    }
     assert(!adapter_port.requestDirectoryPath(retry_target.data()));
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        assert(state.transmissions == before_disabled_request);
+    }
     config.tx_enabled = true;
     config.reticulum_lora_enabled = false;
     worker.applyProtocolConfig(chat::MeshProtocol::Reticulum, config);

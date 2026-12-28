@@ -6,6 +6,7 @@
 
 #include "chat/domain/chat_types.h"
 #include "lvgl.h"
+#include "ui/screens/chat/chat_compose_route.h"
 #include "ui/widgets/top_bar.h"
 #include <string>
 
@@ -32,13 +33,16 @@ class ChatComposeScreen
         Cancel
     };
 
-    ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv);
+    ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv,
+                      ::ui::chat::ConversationKind kind = ::ui::chat::ConversationKind::None);
     ~ChatComposeScreen();
 
     void setHeaderText(const char* title, const char* status = nullptr);
     void setActionLabels(const char* send_label, const char* cancel_label);
     void setPositionButton(const char* label, bool visible);
     void setVoiceButton(const char* label, bool visible);
+    // A zero limit restores the standard chat budget.
+    void setMaxInputBytes(size_t bytes);
     std::string getText() const;
     void clearText();
 
@@ -53,7 +57,7 @@ class ChatComposeScreen
     lv_obj_t* getObj() const;
 
   private:
-    chat::ConversationId conv_;
+    compose::EditorContext conv_;
 
     void (*action_cb_)(ActionIntent intent, void*) = nullptr;
     void* action_cb_user_data_ = nullptr;
@@ -79,6 +83,10 @@ class ChatComposeScreen
     Impl* impl_ = nullptr;
 
     void init_topbar();
+    void prepare_editor();
+    void show_editor_tools(bool open);
+    static void on_editor_control(lv_event_t* e);
+    bool editor_key(lv_obj_t* target, uint32_t key);
     void refresh_len();
     void syncFocusOrder(bool focus_ime = false);
     void schedule_action_async(ActionIntent intent);

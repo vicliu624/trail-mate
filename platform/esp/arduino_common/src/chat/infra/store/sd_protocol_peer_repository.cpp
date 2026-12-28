@@ -78,11 +78,6 @@ constexpr uint8_t kMaintenanceJournalCount = 4U;
 constexpr TickType_t kPersistenceLeaseWaitTicks = pdMS_TO_TICKS(50U);
 using ScopedRepositoryLock = storage_runtime::ScopedRecursiveStateLock;
 
-bool hasText(const char* text)
-{
-    return text && text[0] != '\0';
-}
-
 bool textContains(const char* text, const char* query)
 {
     return text && query && std::strstr(text, query) != nullptr;
@@ -471,7 +466,7 @@ SdProtocolPeerRepository::stepHydration(
             std::memset(protocol_reset_revision_,
                         0,
                         sizeof(protocol_reset_revision_));
-            std::memset(partitions_, 0, sizeof(partitions_));
+            for (auto& partition : partitions_) partition = {};
             persistence_pending_.store(false,
                                        std::memory_order_release);
             compaction_pending_.store(false,
@@ -1551,6 +1546,10 @@ void SdProtocolPeerRepository::reconcileStableIdentities(MeshProtocol protocol)
         {
             continue;
         }
+        if (std::any_of(peers_.begin(), peers_.end(), [&](const MeshPeerRecord& other)
+                        { return &other != &stable && other.identity.kind != MeshPeerIdentityKind::NodeId &&
+                                 meshPeerSameProtocol(other.identity.protocol, protocol) && projectedNodeId(other) == node_id; }))
+            continue;
         for (std::size_t unresolved_index = 0U;
              unresolved_index < peers_.size(); ++unresolved_index)
         {
@@ -1559,14 +1558,16 @@ void SdProtocolPeerRepository::reconcileStableIdentities(MeshProtocol protocol)
                 continue;
             }
             const MeshPeerRecord& unresolved = peers_[unresolved_index];
-            if (!meshPeerSameProtocol(unresolved.identity.protocol, protocol) ||
-                unresolved.identity.kind != MeshPeerIdentityKind::NodeId ||
+            if (!meshPeerCanPromote(unresolved, stable.identity) ||
                 unresolved.identity.node_id != node_id)
             {
                 continue;
             }
             MeshPeerRecord merged = mergeMeshPeerRecordFacts(unresolved, stable);
             merged.identity = stable.identity;
+            merged.meshcore.public_key_verified = stable.meshcore.public_key_verified;
+            merged.flags = stable.flags;
+            copyMeshPeerText(merged.user_alias, sizeof(merged.user_alias), stable.user_alias);
             peers_[stable_index] = merged;
             peers_.erase(peers_.begin() +
                          static_cast<std::ptrdiff_t>(unresolved_index));
@@ -1622,7 +1623,7 @@ void SdProtocolPeerRepository::drainDeferredObservationsLocked()
 MeshPeerDirectoryStatus SdProtocolPeerRepository::record(
     const MeshPeerRecord& input)
 {
-    if (!meshPeerRecordIsValid(input))
+    if (!meshPeerIsObservation(input))
     {
         return MeshPeerDirectoryStatus::fail(
             MeshPeerDirectoryStatusCode::InvalidArgument);
@@ -1651,7 +1652,17 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::recordLocked(
     MeshPeerRecord incoming = input;
     incoming.user_alias[0] = '\0';
     incoming.flags = {};
+    incoming.meshtastic.key_manually_verified = false;
+    incoming.meshcore.public_key_verified = false;
     incoming.identity.protocol = normalizeProtocol(incoming.identity.protocol);
+    if (incoming.identity.protocol == MeshProtocol::MeshCore &&
+        incoming.identity.kind == MeshPeerIdentityKind::NodeId && incoming.meshcore.has_public_key)
+    {
+        incoming.meshcore.node_id_hint = incoming.identity.node_id;
+        if (!makeMeshPeerPublicKeyIdentity(MeshProtocol::MeshCore, incoming.meshcore.public_key,
+                                           kMeshPeerMeshCorePublicKeyLen, incoming.identity))
+            return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
+    }
     if (incoming.identity.protocol == MeshProtocol::Reticulum &&
         incoming.identity.kind == MeshPeerIdentityKind::ReticulumDestination)
     {
@@ -1659,14 +1670,20 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::recordLocked(
     }
     const std::size_t exact_index = findPeerIndex(incoming.identity);
     std::size_t merge_index = exact_index;
-    if (merge_index >= peers_.size() &&
-        incoming.identity.kind != MeshPeerIdentityKind::NodeId)
+    if (merge_index >= peers_.size() && incoming.identity.protocol != MeshProtocol::Meshtastic)
     {
         const NodeId node_id = projectedNodeId(incoming);
         if (node_id != 0U)
         {
-            merge_index = findPeerIndexByNodeId(incoming.identity.protocol,
-                                                node_id);
+            bool ambiguous = false;
+            const auto found = findPeerIndexByNodeId(incoming.identity.protocol, node_id, &ambiguous);
+            if (ambiguous && incoming.identity.kind == MeshPeerIdentityKind::NodeId)
+                return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
+            // Only a provisional node may be promoted. A different stable
+            // peer sharing a short number is a distinct address.
+            if (found < peers_.size() && (incoming.identity.kind == MeshPeerIdentityKind::NodeId ||
+                                          meshPeerCanPromote(peers_[found], incoming.identity)))
+                merge_index = found;
         }
     }
 
@@ -1689,6 +1706,7 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::recordLocked(
             incoming.identity.kind != MeshPeerIdentityKind::NodeId)
         {
             next.identity = incoming.identity;
+            next.meshcore.public_key_verified = false;
             identity_upgrade = true;
         }
     }
@@ -1758,7 +1776,9 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::findByNodeId(
     {
         return stateLockStatus(lock.result());
     }
-    const std::size_t index = findPeerIndexByNodeId(protocol, node_id);
+    bool ambiguous = false;
+    const std::size_t index = findPeerIndexByNodeId(protocol, node_id, &ambiguous);
+    if (ambiguous) return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
     if (index >= peers_.size())
     {
         return MeshPeerDirectoryStatus::fail(
@@ -1921,15 +1941,7 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::visit(
         {
             continue;
         }
-        const bool contact = meshPeerIsContact(peer);
-        const bool matches =
-            view == MeshPeerDirectoryView::All ||
-            (view == MeshPeerDirectoryView::Contacts && contact) ||
-            (view == MeshPeerDirectoryView::Nearby && !contact &&
-             !peer.flags.ignored) ||
-            (view == MeshPeerDirectoryView::Ignored && !contact &&
-             peer.flags.ignored);
-        if (matches && !visitor.visit(peer))
+        if (meshPeerMatchesView(peer, view) && !visitor.visit(peer))
         {
             break;
         }
@@ -1967,15 +1979,27 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::setUserAlias(
     flags.favorite = alias[0] != '\0';
     const bool remove_projection = alias[0] == '\0' && !flags.ignored &&
                                    !flags.trusted;
-    return persistContactFacts(stable, flags, alias, remove_projection)
-               ? MeshPeerDirectoryStatus::success()
-               : MeshPeerDirectoryStatus::fail(
-                     MeshPeerDirectoryStatusCode::IoError);
+    if (!persistContactFacts(stable, flags, alias, remove_projection))
+        return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::IoError);
+    auto& peer = peers_[peer_index];
+    if (!alias[0] && meshPeerIsReticulumProtocol(stable.protocol) &&
+        (peer.source == MeshPeerSource::Manual || peer.source == MeshPeerSource::Import))
+    {
+        peer.source = MeshPeerSource::RuntimeRx;
+        (void)queuePeerDelta(storage_v2::PeerProjection{peer, false});
+    }
+    return MeshPeerDirectoryStatus::success();
 }
 
 MeshPeerDirectoryStatus SdProtocolPeerRepository::setKeyManuallyVerified(
     const MeshPeerIdentity& identity,
     bool verified)
+{
+    return verifyKeyIfCurrent(identity, verified, nullptr);
+}
+
+MeshPeerDirectoryStatus SdProtocolPeerRepository::verifyKeyIfCurrent(
+    const MeshPeerIdentity& identity, bool verified, const uint8_t* expected_key)
 {
     ScopedRepositoryLock lock(mutex_);
     if (!lock.locked())
@@ -1989,6 +2013,9 @@ MeshPeerDirectoryStatus SdProtocolPeerRepository::setKeyManuallyVerified(
             MeshPeerDirectoryStatusCode::NotFound);
     }
     MeshPeerRecord next = peers_[index];
+    const auto* current = meshPeerVerificationKey(next);
+    if (!current || (expected_key && std::memcmp(current, expected_key, 32)))
+        return MeshPeerDirectoryStatus::fail(MeshPeerDirectoryStatusCode::InvalidArgument);
     if (next.identity.protocol == MeshProtocol::Meshtastic &&
         next.meshtastic.has_public_key)
     {
@@ -2309,19 +2336,26 @@ std::size_t SdProtocolPeerRepository::findPeerIndex(
 
 std::size_t SdProtocolPeerRepository::findPeerIndexByNodeId(
     MeshProtocol protocol,
-    NodeId node_id) const
+    NodeId node_id, bool* ambiguous) const
 {
+    if (ambiguous) *ambiguous = false;
     protocol = normalizeProtocol(protocol);
+    std::size_t match = peers_.size();
     for (std::size_t index = 0U; index < peers_.size(); ++index)
     {
         const MeshPeerRecord& peer = peers_[index];
         if (meshPeerSameProtocol(peer.identity.protocol, protocol) &&
             projectedNodeId(peer) == node_id)
         {
-            return index;
+            if (match != peers_.size())
+            {
+                if (ambiguous) *ambiguous = true;
+                return peers_.size();
+            }
+            match = index;
         }
     }
-    return peers_.size();
+    return match;
 }
 
 std::size_t SdProtocolPeerRepository::findContactIndex(
@@ -2466,7 +2500,7 @@ bool SdProtocolPeerRepository::evictOldestEphemeral(MeshProtocol protocol)
             stableContactIdentity(peer, stable) &&
             findContactIndex(stable) < contacts_.size();
         if (!meshPeerSameProtocol(peer.identity.protocol, protocol) ||
-            is_contact ||
+            is_contact || peer.meshtastic.key_manually_verified || peer.meshcore.public_key_verified ||
             peerReferencedByConversations(peer, conversations))
         {
             continue;

@@ -21,7 +21,7 @@ class AprsFileStore final : public aprs::IAprsSettingsStore, public aprs::IRadio
     radio_link::Error load(radio_link::RadioLinkSettings&, std::uint64_t&) const override;
     radio_link::Error compareExchange(std::uint64_t, const aprs::Settings&, std::uint64_t&) override;
     radio_link::Error compareExchange(std::uint64_t, const radio_link::RadioLinkSettings&, std::uint64_t&) override;
-    radio_link::Error append(aprs::MessageView&) override;
+    radio_link::Error append(aprs::MessageView&, bool allocate_aprs_id = false) override;
     radio_link::Error replace(const aprs::MessageView&) override;
     radio_link::Error sizes(std::size_t& messages, std::size_t& contacts) const override;
     radio_link::Error recent(aprs::MessageView*, std::size_t, std::size_t&) const override;

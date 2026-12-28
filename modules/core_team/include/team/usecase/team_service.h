@@ -7,6 +7,7 @@
 #include "../ports/i_team_runtime.h"
 #include "../protocol/team_chat.h"
 #include "../protocol/team_waypoint.h"
+#include <atomic>
 #include <vector>
 
 namespace team
@@ -95,8 +96,27 @@ class TeamService
     bool submitPkiNumber(chat::NodeId dest, uint64_t nonce, uint32_t number);
     SendError getLastSendError() const { return last_send_error_; }
     bool hasKeys() const { return keys_.valid; }
+    // Queue producers can read this token without accessing mutable team
+    // state. Only the service owner reads the actual scope or updates it.
+    uint32_t positionGeneration() const
+    {
+        const auto value = position_generation_.load(std::memory_order_acquire);
+        return value == UINT32_MAX ? 0 : value;
+    }
+    bool hasKeysFor(const TeamId& selected, uint32_t security_round) const
+    {
+        return keys_.valid && keys_.team_id == selected && keys_.key_id == security_round;
+    }
 
   private:
+    void advancePositionGeneration()
+    {
+        const auto value = position_generation_.load(std::memory_order_relaxed);
+        if (value < UINT32_MAX) position_generation_.store(value + 1, std::memory_order_release);
+    }
+    // Generation one represents the initial unpaired state. This permits
+    // bootstrap management commands while still detecting a subsequent join.
+    std::atomic<uint32_t> position_generation_{1};
     team::ITeamCrypto& crypto_;
     chat::IMeshAdapter& mesh_;
     team::ITeamEventSink& sink_;

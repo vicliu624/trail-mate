@@ -47,6 +47,13 @@ Status status()
 namespace ui::runtime::packs
 {
 static std::uint32_t catalog_revision = 1;
+// A simulator fixture must survive the same refresh that opens a detail page.
+static std::vector<PackageRecord> preview_packages;
+void set_preview_packages(const std::vector<PackageRecord>& packages)
+{
+    preview_packages = packages;
+    ++catalog_revision;
+}
 CatalogStatus catalog_status() { return {false, catalog_revision}; }
 void request_catalog_refresh() { ++catalog_revision; }
 bool is_supported() { return true; }
@@ -60,6 +67,11 @@ bool fetch_catalog(std::vector<PackageRecord>& out, std::string& error)
 {
     out.clear();
     error.clear();
+    if (!preview_packages.empty())
+    {
+        out = preview_packages;
+        return true;
+    }
     PackageRecord p;
     p.id = "zh-Hans";
     p.package_type = "locale-bundle";

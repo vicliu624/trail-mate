@@ -3,6 +3,8 @@
 #include "platform/ui/team_ui_chat_log_store.h"
 #include "platform/ui/team_ui_snapshot_store.h"
 #include "platform/ui/team_ui_store_runtime.h"
+#include "ui/presentation_sources/team_identity.h"
+#include "ui/presentation_sources/team_position_view.h"
 #include "ui/team_presentation/team_member_label.h"
 #include "ui/team_presentation/team_rich_payload_projector.h"
 #include "ui_presentation/common/fixed_text.h"
@@ -21,30 +23,69 @@ namespace
 constexpr std::size_t kMaxMessageRows = ::ui::chat::ChatWorkspaceSnapshot::kMaxMessages;
 constexpr double kCoordinateScale = 10000000.0;
 
-uint32_t foldTeamId(const ::team::TeamId& team_id)
+const char* teamTitle(const ::team::ui::TeamUiSnapshot& snap)
 {
-    uint32_t hash = 2166136261UL;
-    for (const uint8_t byte : team_id)
+    return snap.team_name.empty() ? "Team" : snap.team_name.c_str();
+}
+
+template <size_t N>
+void copyTeamLabel(ui::FixedText<N>& out, const char* text)
+{
+    size_t size = 0;
+    while (size + 1 < N && text[size]) ++size;
+    while (size && (static_cast<unsigned char>(text[size]) & 0xC0U) == 0x80U) --size;
+    for (size_t i = 0; i < size; ++i) out.data[i] = text[i];
+    out.data[size] = '\0';
+}
+
+bool projectTeamConversation(::team::ui::ITeamUiSnapshotStore& snapshots,
+                             ::team::ui::ITeamUiChatLogStore& log,
+                             const ui::chat::ConversationId& selected,
+                             ::team::ui::TeamUiSnapshot& snap,
+                             std::vector<::team::ui::TeamChatLogEntry>& entries,
+                             ui::chat::ConversationRow& row,
+                             ui::chat::ChatWorkspaceSnapshot* page = nullptr,
+                             std::size_t offset = 0)
+{
+    ui::chat::resetConversationRow(row);
+    if (!snapshots.load(snap) || !canReadTeamChat(snap)) return false;
+    const auto id = teamConversationId(snap.team_id);
+    if (selected.isValid() && selected != id) return false;
+
+    row.id = id;
+    row.kind = id.kind;
+    row.protocol = id.protocol;
+    row.unread_count = teamChatUnread(snap);
+    row.selected = selected == id;
+    copyTeamLabel(row.title, teamTitle(snap));
+    ui::copyText(row.subtitle, "No messages");
+    std::size_t total = 0;
+    // The list preview always describes the newest record, even while
+    // paging through older messages in the selected conversation.
+    if (!row.selected || offset)
     {
-        hash ^= byte;
-        hash *= 16777619UL;
+        if (!log.loadRecent(snap.team_id, 1U, entries)) entries.clear();
     }
-    return hash == 0 ? 1U : hash;
-}
-
-ui::chat::ConversationId teamConversationId(const ::team::ui::TeamUiSnapshot& snap)
-{
-    ui::chat::ConversationId id;
-    id.kind = ui::chat::ConversationKind::Team;
-    id.protocol = ui::chat::ChatProtocolKind::TrailMate;
-    id.primary = snap.has_team_id ? foldTeamId(snap.team_id) : 1U;
-    id.secondary = 0;
-    return id;
-}
-
-std::string teamTitle(const ::team::ui::TeamUiSnapshot& snap)
-{
-    return snap.team_name.empty() ? "Team" : snap.team_name;
+    else if (!log.loadPage(snap.team_id, 0, kMaxMessageRows, entries, total)) entries.clear();
+    if (!entries.empty())
+    {
+        const auto& last = entries.back();
+        ::ui::team_presentation::TeamRichPayloadDisplay display;
+        (void)::ui::team_presentation::TeamRichPayloadProjector{}.project(last, display);
+        copyTeamLabel(row.subtitle, display.summary.c_str());
+        row.last_timestamp = last.ts;
+        row.last_delivery = last.incoming ? ui::chat::MessageDeliveryState::Received
+                                          : ui::chat::MessageDeliveryState::Sent;
+    }
+    if (row.selected && page)
+    {
+        if (offset && !log.loadPage(snap.team_id, offset, kMaxMessageRows, entries, total)) entries.clear();
+        page->message_offset = static_cast<uint16_t>(offset);
+        page->message_total_count = static_cast<uint16_t>(total > UINT16_MAX ? UINT16_MAX : total);
+        page->has_newer_messages = offset > 0;
+        page->has_older_messages = total > offset + entries.size();
+    }
+    return true;
 }
 
 void copyTimeLabel(ui::FixedText<24>& out, uint32_t timestamp)
@@ -75,7 +116,7 @@ void copySenderLabel(ui::FixedText<32>& out,
     {
         if (member.node_id == entry.peer_id && !member.name.empty())
         {
-            ui::copyText(out, member.name.c_str());
+            copyTeamLabel(out, member.name.c_str());
             return;
         }
     }
@@ -86,17 +127,6 @@ void copySenderLabel(ui::FixedText<32>& out,
                   "%04lX",
                   static_cast<unsigned long>(entry.peer_id & 0xFFFFU));
     ui::copyText(out, buffer);
-}
-
-bool hasCoordinate(const ::team::ui::TeamPosSample& sample)
-{
-    return sample.lat_e7 != 0 || sample.lon_e7 != 0;
-}
-
-bool validCoordinate(double lat, double lon)
-{
-    return std::isfinite(lat) && std::isfinite(lon) && lat >= -90.0 &&
-           lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
 }
 
 void appendTeamLocationParticipants(ui::chat::ChatWorkspaceSnapshot& out,
@@ -115,18 +145,13 @@ void appendTeamLocationParticipants(ui::chat::ChatWorkspaceSnapshot& out,
 
     for (const auto& sample : samples)
     {
-        if (!hasCoordinate(sample))
+        if (!visibleTeamMemberPosition(snap, sample))
         {
             continue;
         }
 
         const double lat = static_cast<double>(sample.lat_e7) / kCoordinateScale;
         const double lon = static_cast<double>(sample.lon_e7) / kCoordinateScale;
-        if (!validCoordinate(lat, lon))
-        {
-            continue;
-        }
-
         if (out.location_participant_count >=
             ui::chat::ChatWorkspaceSnapshot::kMaxLocationParticipants)
         {
@@ -148,82 +173,6 @@ void appendTeamLocationParticipants(ui::chat::ChatWorkspaceSnapshot& out,
     }
 }
 
-uint64_t messageLocalId(const ::team::ui::TeamChatLogEntry& entry,
-                        std::size_t index)
-{
-    uint64_t id = 1469598103934665603ULL;
-    id ^= entry.ts;
-    id *= 1099511628211ULL;
-    id ^= entry.peer_id;
-    id *= 1099511628211ULL;
-    id ^= static_cast<uint64_t>(index + 1U);
-    id *= 1099511628211ULL;
-    return id == 0 ? static_cast<uint64_t>(index + 1U) : id;
-}
-
-ui::chat::TeamMessageRichPayloadKind toMessageKind(
-    ::ui::team_presentation::TeamRichPayloadKind kind)
-{
-    switch (kind)
-    {
-    case ::ui::team_presentation::TeamRichPayloadKind::None:
-        return ui::chat::TeamMessageRichPayloadKind::None;
-    case ::ui::team_presentation::TeamRichPayloadKind::Text:
-        return ui::chat::TeamMessageRichPayloadKind::Text;
-    case ::ui::team_presentation::TeamRichPayloadKind::Location:
-        return ui::chat::TeamMessageRichPayloadKind::Location;
-    case ::ui::team_presentation::TeamRichPayloadKind::Command:
-        return ui::chat::TeamMessageRichPayloadKind::Command;
-    case ::ui::team_presentation::TeamRichPayloadKind::Unsupported:
-        return ui::chat::TeamMessageRichPayloadKind::Unsupported;
-    }
-    return ui::chat::TeamMessageRichPayloadKind::Unsupported;
-}
-
-ui::chat::TeamMessageCommandKind toMessageCommandKind(
-    ::ui::team_presentation::TeamCommandDisplayKind kind)
-{
-    switch (kind)
-    {
-    case ::ui::team_presentation::TeamCommandDisplayKind::Unknown:
-        return ui::chat::TeamMessageCommandKind::Unknown;
-    case ::ui::team_presentation::TeamCommandDisplayKind::MoveTo:
-        return ui::chat::TeamMessageCommandKind::MoveTo;
-    case ::ui::team_presentation::TeamCommandDisplayKind::RallyPoint:
-        return ui::chat::TeamMessageCommandKind::RallyPoint;
-    case ::ui::team_presentation::TeamCommandDisplayKind::Hold:
-        return ui::chat::TeamMessageCommandKind::Hold;
-    case ::ui::team_presentation::TeamCommandDisplayKind::Help:
-        return ui::chat::TeamMessageCommandKind::Help;
-    case ::ui::team_presentation::TeamCommandDisplayKind::CheckIn:
-        return ui::chat::TeamMessageCommandKind::CheckIn;
-    case ::ui::team_presentation::TeamCommandDisplayKind::Custom:
-        return ui::chat::TeamMessageCommandKind::Custom;
-    }
-    return ui::chat::TeamMessageCommandKind::Unknown;
-}
-
-void copyRichPayload(
-    ui::chat::TeamMessageRichPayload& out,
-    const ::ui::team_presentation::TeamRichPayloadDisplay& display)
-{
-    out = ui::chat::TeamMessageRichPayload{};
-    out.kind = toMessageKind(display.kind);
-    ui::copyText(out.title, display.title.c_str());
-    ui::copyText(out.summary, display.summary.c_str());
-    ui::copyText(out.badge, display.badge.c_str());
-    out.location.lat = display.location.lat;
-    out.location.lon = display.location.lon;
-    out.location.has_altitude = display.location.has_altitude;
-    out.location.altitude_m = display.location.altitude_m;
-    out.location.marker_icon = display.location.marker_icon;
-    out.command.kind = toMessageCommandKind(display.command.kind);
-    out.command.lat = display.command.lat;
-    out.command.lon = display.command.lon;
-    out.command.radius_m = display.command.radius_m;
-    out.command.priority = display.command.priority;
-}
-
 } // namespace
 
 TeamChatPresentationSource::TeamChatPresentationSource(
@@ -234,61 +183,45 @@ TeamChatPresentationSource::TeamChatPresentationSource(
 {
 }
 
+bool TeamChatPresentationSource::recentConversation(ui::chat::ConversationRow& out) const
+{
+    ::team::ui::TeamUiSnapshot snap;
+    std::vector<::team::ui::TeamChatLogEntry> entries;
+    return projectTeamConversation(snapshot_store_, chat_log_store_, {}, snap, entries, out);
+}
+
 bool TeamChatPresentationSource::buildChatWorkspaceSnapshot(
     const ui::chat::ChatWorkspaceRequest& request,
     ui::chat::ChatWorkspaceSnapshot& out) const
 {
     (void)request.conversation_offset;
-    (void)request.message_offset;
 
     ui::chat::resetChatWorkspaceSnapshot(out);
-    out.header.valid = true;
     out.header.version = 1;
     ui::copyText(out.workspace_title, "Team");
     ui::copyText(out.composer_placeholder, "Team message");
 
     ::team::ui::TeamUiSnapshot snap;
-    if (!snapshot_store_.load(snap) || !snap.has_team_id)
+    std::vector<::team::ui::TeamChatLogEntry> entries;
+    auto& conversation = out.conversations[0];
+    if (!projectTeamConversation(snapshot_store_, chat_log_store_, request.selected, snap, entries, conversation,
+                                 &out, request.message_offset))
     {
-        return true;
+        out.header.valid = !request.selected.isValid();
+        return out.header.valid;
     }
 
-    const ui::chat::ConversationId team_id = teamConversationId(snap);
+    const auto team_id = conversation.id;
+    out.header.valid = true;
     out.selected_conversation = request.selected;
 
     out.conversation_count = 1;
-    ui::chat::ConversationRow& conversation = out.conversations[0];
-    conversation.id = team_id;
-    conversation.kind = ui::chat::ConversationKind::Team;
-    conversation.protocol = ui::chat::ChatProtocolKind::TrailMate;
-    conversation.unread_count = static_cast<uint16_t>(
-        snap.team_chat_unread > 0xFFFFU ? 0xFFFFU : snap.team_chat_unread);
-    conversation.selected = request.selected == team_id;
-    ui::copyText(conversation.title, teamTitle(snap).c_str());
-    ui::copyText(conversation.subtitle, "No messages");
-
-    std::vector<::team::ui::TeamChatLogEntry> entries;
-    if (chat_log_store_.loadRecent(snap.team_id,
-                                   kMaxMessageRows,
-                                   entries) &&
-        !entries.empty())
-    {
-        ::ui::team_presentation::TeamRichPayloadProjector projector;
-        ::ui::team_presentation::TeamRichPayloadDisplay display;
-        (void)projector.project(entries.back(), display);
-        ui::copyText(conversation.subtitle,
-                     display.summary.c_str());
-        conversation.last_timestamp = entries.back().ts;
-        conversation.last_delivery = entries.back().incoming
-                                         ? ui::chat::MessageDeliveryState::Received
-                                         : ui::chat::MessageDeliveryState::Sent;
-    }
-
     if (request.selected != team_id)
     {
         return true;
     }
 
+    copyTeamLabel(out.workspace_title, teamTitle(snap));
     out.can_send = snap.has_team_psk;
     out.composer_enabled = out.can_send;
     appendTeamLocationParticipants(out, snap);
@@ -305,15 +238,17 @@ bool TeamChatPresentationSource::buildChatWorkspaceSnapshot(
         row.conversation = team_id;
         row.outgoing = !entry.incoming;
         row.sender_node_id = entry.incoming ? entry.peer_id : 0;
+        row.sender_explicit = entry.incoming;
         row.delivery = entry.incoming ? ui::chat::MessageDeliveryState::Received
                                       : ui::chat::MessageDeliveryState::Sent;
         row.failure = ui::chat::MessageFailureKind::None;
         row.ref.origin = entry.incoming ? ui::chat::MessageOrigin::RemoteStored
                                         : ui::chat::MessageOrigin::LocalStored;
-        row.ref.local_id = messageLocalId(entry, i);
-        ui::copyText(row.text, display.summary.c_str());
-        row.has_team_rich_payload = true;
-        copyRichPayload(row.team_rich_payload, display);
+        row.ref.local_id = entry.local_id;
+        row.ref.kind = display.kind;
+        row.text = display.summary;
+        row.content_title = display.title;
+        row.content_badge = display.badge;
         copyTimeLabel(row.time_label, entry.ts);
         copySenderLabel(row.sender_label, snap, entry);
     }

@@ -133,13 +133,17 @@ int main()
                                                                 &mesh,
                                                                 &contacts);
 
+    // A radio presenting the same number on another network is not Ada.
+    source.onNumberRequest(0x1234, 99);
+    assert(!sink.submitNumber(0x1234, 654321).ok && !mesh.submit_count);
+    mesh.protocol = ::chat::MeshProtocol::Meshtastic;
     source.onNumberRequest(0x1234, 99);
     KeyVerificationSnapshot snapshot{};
     assert(source.buildKeyVerificationSnapshot(
         KeyVerificationRequest{VerificationProtocol::Unknown, 0x1234},
         snapshot));
     assert(snapshot.header.valid);
-    assert(snapshot.protocol == VerificationProtocol::MeshCore);
+    assert(snapshot.protocol == VerificationProtocol::Meshtastic);
     assert(snapshot.state == VerificationState::Pending);
     assert(snapshot.prompt == VerificationPromptKind::EnterNumber);
     assert(snapshot.requires_number);
@@ -164,7 +168,21 @@ int main()
     assert(snapshot.can_copy_code);
     assert(std::strcmp(snapshot.verification_code.c_str(), "123 456") == 0);
 
+    source.onFinal(0x1234, 99, true, "OLD");
+    assert(!sink.accept(0x1234).ok);
+    source.onFinal(0x1234, 100, true, "OTHER ROLE");
+    assert(!sink.accept(0x1234).ok);
+    source.onFinal(0x1234, 100, false, "ABCD-1234");
+    // The code belongs to the credential captured before it was shown.
+    keyed_peer.meshtastic.public_key[0] = 0x43;
+    assert(contacts.recordPeer(keyed_peer));
+    assert(!sink.accept(0x1234).ok);
+    assert(!contacts.getPeerByNodeId(0x1234)->key_manually_verified);
+    source.onNumberInform(0x1234, 101, 654321);
     source.onFinal(0x1234, 101, false, "ABCD-1234");
+    mesh.protocol = ::chat::MeshProtocol::MeshCore;
+    assert(!sink.accept(0x1234).ok);
+    mesh.protocol = ::chat::MeshProtocol::Meshtastic;
     assert(source.buildKeyVerificationSnapshot(
         KeyVerificationRequest{VerificationProtocol::Unknown, 0x1234},
         snapshot));
@@ -180,6 +198,9 @@ int main()
     const auto* verified_peer = contacts.getPeerByNodeId(0x1234);
     assert(verified_peer && verified_peer->key_manually_verified);
 
+    assert(!sink.accept(0x1234).ok);
+    source.onNumberRequest(0x1234, 102);
+    assert(sink.submitNumber(0x1234, 654321).ok);
     source.onFinal(0x1234, 102, true, "WXYZ-9876");
     result = sink.copyCode(0x1234);
     assert(!result.ok);

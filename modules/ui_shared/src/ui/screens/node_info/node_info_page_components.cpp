@@ -18,12 +18,14 @@
 #include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui/screens/node_info/node_info_page_layout.h"
 #include "ui/support/deferred_ui_call.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/map/map_tiles.h"
 #include "ui/widgets/map/map_viewport.h"
 #include "ui/widgets/top_bar.h"
+#include "ui_presentation/position/position_policy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -62,6 +64,9 @@ struct NodeInfoRuntimeState
 {
     bool has_node = false;
     bool map_ready = false;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    uint8_t summary_page = 0; // Fits in the alignment gap before node.
+#endif
     chat::contacts::PeerDirectoryItem node{};
     map_viewport::GeoPoint self_point{};
     int zoom = map_viewport::kDefaultZoom;
@@ -74,6 +79,10 @@ struct NodeInfoRuntimeState
 };
 
 NodeInfoRuntimeState s_state;
+
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+bool node_summary_key(uint32_t key);
+#endif
 
 void consume_key_event(lv_event_t* event)
 {
@@ -102,11 +111,17 @@ void toggle_shortcut_help()
         {"Touch", "Drag", "Pan the map"},
         {"Back", nullptr, "Return to Contacts"},
         {"H", nullptr, "Close help"},
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        {"Left", "Right", "Browse node readings"},
+#endif
     };
     Config config{};
     config.title = "Node Map Help";
     config.rows = kRows;
     config.row_count = sizeof(kRows) / sizeof(kRows[0]);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (!::ui::skin::layout(::ui::skin::Route::Node).interaction()) --config.row_count;
+#endif
     config.restore_group = s_input_group;
     (void)open(s_help_modal, s_widgets.root, config);
 }
@@ -142,7 +157,12 @@ void on_node_info_input_key(lv_event_t* event)
     }
     else if (key == LV_KEY_ESC || key == LV_KEY_BACKSPACE)
     {
+        // The host may synchronously destroy the page. LVGL otherwise sends
+        // CANCEL to the former focus after dispatching the ESC key.
+        consume_key_event(event);
+        if (auto* device = lv_indev_active()) lv_indev_reset(device, nullptr);
         request_back();
+        return;
     }
     else if (key == '-' || key == '_')
     {
@@ -156,6 +176,13 @@ void on_node_info_input_key(lv_event_t* event)
     {
         send_control_click(s_widgets.layer_btn);
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    else if (node_summary_key(key))
+    {
+        consume_key_event(event);
+        return;
+    }
+#endif
     else
     {
         return;
@@ -222,6 +249,7 @@ constexpr uint32_t kHexReadoutLightStrong = 0xFFE6A9;
 constexpr lv_coord_t kInfoPanelPadX = 8;
 constexpr lv_coord_t kInfoPanelPadY = 6;
 constexpr lv_coord_t kInfoPanelRadius = 8;
+constexpr lv_coord_t kSelfMarkerSize = 18;
 
 static const lv_color_t kColorBackdrop = lv_color_hex(kHexWarmBg);
 static const lv_color_t kColorBackdropAlt = lv_color_hex(kHexPanelBg);
@@ -710,6 +738,8 @@ void on_layer_popup_key(lv_event_t* e)
     const lv_key_t key = static_cast<lv_key_t>(lv_event_get_key(e));
     if (key == LV_KEY_ESC || key == LV_KEY_BACKSPACE)
     {
+        consume_key_event(e);
+        if (auto* device = lv_indev_active()) lv_indev_reset(device, nullptr);
         close_layer_popup();
     }
 }
@@ -831,6 +861,15 @@ void open_layer_popup()
     make_plain(s_layer_popup.bg);
     lv_obj_set_style_bg_color(s_layer_popup.bg, lv_color_hex(kHexWarmBg), 0);
     lv_obj_set_style_bg_opa(s_layer_popup.bg, LV_OPA_20, 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (::ui::skin::layout(::ui::skin::Route::Node).interaction())
+    {
+        // A panel-colored scrim would merge the dialog with the readouts.
+        ::ui::skin::mark_data_color(s_layer_popup.bg);
+        lv_obj_set_style_bg_color(s_layer_popup.bg, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(s_layer_popup.bg, LV_OPA_70, 0);
+    }
+#endif
     lv_obj_add_event_cb(s_layer_popup.bg, on_layer_popup_bg_clicked, LV_EVENT_CLICKED, nullptr);
 
     s_layer_popup.win = lv_obj_create(s_layer_popup.bg);
@@ -1065,7 +1104,48 @@ ViewMetrics view_metrics()
     metrics.zoom_gap = metrics.compact ? 6 : 10;
     metrics.layer_w = metrics.compact ? 68 : 84;
     metrics.layer_h = metrics.compact ? 24 : 30;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Node);
+    if (plan.interaction())
+    {
+        metrics.pad = 4 + plan.gap();
+        metrics.right_col_w = metrics.compact ? 146 : 180;
+        metrics.right_x = metrics.width - metrics.pad;
+        if (plan.interaction() == 2)
+        {
+            // The page strip and map tools sit on opposite edges.
+            metrics.focus_y += plan.reverse() ? -24 : 24;
+        }
+        else if (plan.interaction() == 1)
+        {
+            metrics.right_x -= metrics.right_col_w;
+            metrics.focus_x = metrics.right_x / 2;
+        }
+        else
+        {
+            metrics.focus_x += (metrics.pad + metrics.right_col_w) / 2;
+        }
+    }
+#endif
     return metrics;
+}
+
+// The existing fit and clamping rules operate in the portion of the map
+// left clear by the summary. Panning and the tile origin are unchanged.
+lv_area_t node_summary_bounds(const ViewMetrics& m)
+{
+    lv_area_t area{m.pad, m.pad, m.right_x, m.height - m.pad};
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Node);
+    if (plan.interaction())
+    {
+        if (plan.interaction() == 3) area.x1 += m.right_col_w;
+        const int reading = plan.interaction() == 2 ? m.zoom_size + 50 : 22;
+        area.y1 += plan.reverse() ? m.zoom_size : reading;
+        area.y2 -= plan.reverse() ? reading : m.zoom_size;
+    }
+#endif
+    return area;
 }
 
 map_viewport::Model build_map_model(const map_viewport::GeoPoint& node_point,
@@ -1090,14 +1170,14 @@ map_viewport::Model build_map_model(const map_viewport::GeoPoint& node_point,
 map_viewport::GeoPoint node_point_from_info(const chat::contacts::PeerDirectoryItem& node)
 {
     map_viewport::GeoPoint point{};
-    if (!node.position.valid)
-    {
+    const double lat = node.position.latitude_i * 1e-7;
+    const double lon = node.position.longitude_i * 1e-7;
+    namespace policy = ::ui::position;
+    if (policy::evaluate(policy::Basis::Report, policy::Purpose::Detail, lat, lon, node.position.valid) != policy::Decision::Available)
         return point;
-    }
-
     point.valid = true;
-    point.lat = static_cast<double>(node.position.latitude_i) * 1e-7;
-    point.lon = static_cast<double>(node.position.longitude_i) * 1e-7;
+    point.lat = lat;
+    point.lon = lon;
     return point;
 }
 
@@ -1105,14 +1185,8 @@ map_viewport::GeoPoint resolve_self_position()
 {
     map_viewport::GeoPoint point{};
 
-    if (::ui::presentation_sources::readSelfCoordinates(point.lat, point.lon))
-    {
-        point.valid = true;
-        return point;
-    }
-
     const auto gps = platform::ui::gps::get_data();
-    if (gps.valid)
+    if (::ui::position::currentDevice(gps))
     {
         point.valid = true;
         point.lat = gps.lat;
@@ -1173,10 +1247,11 @@ int compute_initial_zoom(const map_viewport::GeoPoint& node_point,
         return best_available_zoom(node_point, metrics);
     }
 
-    const double min_x = static_cast<double>(metrics.pad + 8);
-    const double max_x = static_cast<double>(metrics.right_x - 14);
-    const double min_y = static_cast<double>(metrics.pad + 6);
-    const double max_y = static_cast<double>(metrics.height - metrics.pad - 6);
+    const auto area = node_summary_bounds(metrics);
+    const double min_x = static_cast<double>(area.x1 + 8);
+    const double max_x = static_cast<double>(area.x2 - 14);
+    const double min_y = static_cast<double>(area.y1 + 6);
+    const double max_y = static_cast<double>(area.y2 - 6);
 
     for (int zoom = map_viewport::kMaxZoom; zoom >= map_viewport::kMinZoom; --zoom)
     {
@@ -1241,7 +1316,7 @@ void format_node_id(uint32_t node_id, char* out, size_t out_len)
     }
 }
 
-void format_age_short(uint32_t ts, char* out, size_t out_len)
+void format_age_short(uint32_t ts, char* out, size_t out_len, const char* title = "Seen")
 {
     if (!out || out_len == 0)
     {
@@ -1250,34 +1325,34 @@ void format_age_short(uint32_t ts, char* out, size_t out_len)
 
     if (ts == 0)
     {
-        std::snprintf(out, out_len, "Seen --");
+        std::snprintf(out, out_len, "%s --", title);
         return;
     }
 
     const uint32_t now = sys::epoch_seconds_now();
     if (now <= ts)
     {
-        std::snprintf(out, out_len, "Seen 0s");
+        std::snprintf(out, out_len, "%s 0s", title);
         return;
     }
 
     const uint32_t age = now - ts;
     if (age < 60)
     {
-        std::snprintf(out, out_len, "Seen %us", static_cast<unsigned>(age));
+        std::snprintf(out, out_len, "%s %us", title, static_cast<unsigned>(age));
         return;
     }
     if (age < 3600)
     {
-        std::snprintf(out, out_len, "Seen %um", static_cast<unsigned>(age / 60));
+        std::snprintf(out, out_len, "%s %um", title, static_cast<unsigned>(age / 60));
         return;
     }
     if (age < 86400)
     {
-        std::snprintf(out, out_len, "Seen %uh", static_cast<unsigned>(age / 3600));
+        std::snprintf(out, out_len, "%s %uh", title, static_cast<unsigned>(age / 3600));
         return;
     }
-    std::snprintf(out, out_len, "Seen %ud", static_cast<unsigned>(age / 86400));
+    std::snprintf(out, out_len, "%s %ud", title, static_cast<unsigned>(age / 86400));
 }
 
 [[maybe_unused]] double compute_accuracy_m(const chat::contacts::NodePosition& pos)
@@ -1424,8 +1499,16 @@ void update_zoom_status_label(bool visible)
     std::snprintf(zoom_buf, sizeof(zoom_buf), "Zoom %d", s_state.zoom);
     set_label_text(s_widgets.zoom_status_label, zoom_buf);
     lv_obj_set_style_text_color(s_widgets.zoom_status_label, kColorReadoutZoom, 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (::ui::skin::layout(::ui::skin::Route::Node).interaction())
+        lv_obj_set_style_text_color(s_widgets.zoom_status_label, ::ui::skin::pigment(::ui::skin::design()->bar.ink), 0);
+#endif
     set_hidden(s_widgets.zoom_status_label, false);
 }
+
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "node_info_summary.inc"
+#endif
 
 void update_overlay_text()
 {
@@ -1436,6 +1519,13 @@ void update_overlay_text()
     }
 
     const auto& node = s_state.node;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (::ui::skin::layout(::ui::skin::Route::Node).interaction())
+    {
+        set_top_bar_title(node);
+        return;
+    }
+#endif
     const map_viewport::GeoPoint node_point = node_point_from_info(node);
     const ViewMetrics metrics = view_metrics();
     log_node_summary("update_overlay_text", node);
@@ -1516,6 +1606,13 @@ void position_overlay_widgets()
     }
 
     const auto plan = ::ui::skin::layout(::ui::skin::Route::Node);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (plan.interaction())
+    {
+        if (s_state.has_node) node_summary_position(plan, metrics);
+        return;
+    }
+#endif
     const auto inset = plan.native() ? metrics.pad : static_cast<lv_coord_t>(plan.gap());
     if (valid_obj(s_widgets.id_label))
     {
@@ -1766,14 +1863,18 @@ void render_connection_and_markers(const map_viewport::GeoPoint& node_point, con
         return;
     }
 
+    const auto area = node_summary_bounds(metrics);
+    // Keep the full self ring clear of opaque panels at the chosen zoom.
+    const bool reading = ::ui::skin::layout(::ui::skin::Route::Node).interaction() != 0;
+    const int inset = reading ? kSelfMarkerSize / 2 + 2 : 6;
     const lv_coord_t draw_x = static_cast<lv_coord_t>(std::lround(
         clamp_double(static_cast<double>(self_screen.x),
-                     static_cast<double>(metrics.pad + 6),
-                     static_cast<double>(metrics.right_x - 16))));
+                     static_cast<double>(area.x1 + inset),
+                     static_cast<double>(area.x2 - 16))));
     const lv_coord_t draw_y = static_cast<lv_coord_t>(std::lround(
         clamp_double(static_cast<double>(self_screen.y),
-                     static_cast<double>(metrics.pad + 6),
-                     static_cast<double>(metrics.height - metrics.pad - 6))));
+                     static_cast<double>(area.y1 + inset),
+                     static_cast<double>(area.y2 - inset))));
 
     s_state.link_points[0].x = static_cast<float>(node_screen.x);
     s_state.link_points[0].y = static_cast<float>(node_screen.y);
@@ -1809,6 +1910,9 @@ void render_connection_and_markers(const map_viewport::GeoPoint& node_point, con
     {
         return;
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (reading) set_hidden(s_widgets.distance_label, false);
+#endif
     lv_obj_update_layout(s_widgets.distance_label);
 
     lv_coord_t label_x = static_cast<lv_coord_t>((node_screen.x + draw_x) / 2);
@@ -1820,8 +1924,31 @@ void render_connection_and_markers(const map_viewport::GeoPoint& node_point, con
 
     const lv_coord_t label_w = lv_obj_get_width(s_widgets.distance_label);
     const lv_coord_t label_h = lv_obj_get_height(s_widgets.distance_label);
-    label_x = clamp_coord(label_x - (label_w / 2), metrics.pad + 2, metrics.right_x - label_w - 10);
-    label_y = clamp_coord(label_y - (label_h / 2), metrics.pad + 2, metrics.height - label_h - metrics.pad);
+    label_x = clamp_coord(label_x - (label_w / 2), area.x1 + 2, area.x2 - label_w - 10);
+    label_y = clamp_coord(label_y - (label_h / 2), area.y1 + 2, area.y2 - label_h);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (reading)
+    {
+        // Keep the midpoint caption on long links. For short links, try
+        // above/below both marker rings, then beside them in a narrow strip.
+        constexpr int clearance = 13;
+        for (const auto& p : {node_screen, lv_point_t{draw_x, draw_y}})
+        {
+            if (p.x + clearance <= label_x || p.x - clearance >= label_x + label_w ||
+                p.y + clearance <= label_y || p.y - clearance >= label_y + label_h)
+                continue;
+            const int above = std::min(node_screen.y, draw_y) - clearance - label_h;
+            const int below = std::max(node_screen.y, draw_y) + clearance;
+            const int left = std::min(node_screen.x, draw_x) - clearance - label_w;
+            const int right = std::max(node_screen.x, draw_x) + clearance;
+            if (above >= area.y1 + 2) label_y = above;
+            else if (below + label_h <= area.y2 - 2) label_y = below;
+            else if (left >= area.x1 + 2) label_x = left;
+            else if (right + label_w <= area.x2 - 2) label_x = right;
+            break;
+        }
+    }
+#endif
     lv_obj_set_pos(s_widgets.distance_label, label_x, label_y);
     set_hidden(s_widgets.distance_label, false);
     NODE_INFO_LOG("render_connection_and_markers: node_center=(%d,%d) self=(%d,%d) distance='%s' label=(%d,%d)\n",
@@ -2129,7 +2256,7 @@ NodeInfoWidgets create(lv_obj_t* parent)
     s_widgets.marker_self_dot = lv_obj_create(s_widgets.node_overlay_layer);
     apply_marker_style(s_widgets.marker_node_ring, 22, kColorNodeMarker, false);
     apply_marker_style(s_widgets.marker_node_dot, 10, kColorNodeMarker, true);
-    apply_marker_style(s_widgets.marker_self_ring, 18, kColorSelfMarker, false);
+    apply_marker_style(s_widgets.marker_self_ring, kSelfMarkerSize, kColorSelfMarker, false);
     apply_marker_style(s_widgets.marker_self_dot, 8, kColorSelfMarker, true);
     set_hidden(s_widgets.marker_node_ring, true);
     set_hidden(s_widgets.marker_node_dot, true);
@@ -2194,6 +2321,9 @@ NodeInfoWidgets create(lv_obj_t* parent)
                         LV_EVENT_CLICKED,
                         reinterpret_cast<void*>(static_cast<intptr_t>(-1)));
     lv_obj_add_event_cb(s_widgets.layer_btn, on_layer_button_clicked, LV_EVENT_CLICKED, nullptr);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (::ui::skin::layout(::ui::skin::Route::Node).interaction()) node_summary_setup();
+#endif
     update_zoom_button_state(false);
 
     lv_obj_update_layout(s_widgets.root);
@@ -2250,6 +2380,15 @@ void bind_input_group(lv_group_t* group, const InputCallbacks& callbacks)
         return;
     }
     lv_group_remove_all_objs(group);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Node);
+    if (plan.interaction())
+    {
+        for (int i = 0; i < (plan.interaction() == 3 ? 3 : 2); ++i)
+            lv_group_add_obj(group, node_summary_button(i));
+        if (s_state.has_node) node_summary_position(plan, view_metrics());
+    }
+#endif
     lv_obj_t* controls[] = {
         s_widgets.back_btn,
         s_widgets.zoom_out_btn,
@@ -2268,6 +2407,13 @@ void bind_input_group(lv_group_t* group, const InputCallbacks& callbacks)
         }
     }
     lv_group_set_editing(group, false);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (plan.interaction())
+    {
+        lv_group_focus_obj(s_widgets.id_label);
+        return;
+    }
+#endif
     if (s_widgets.back_btn && lv_obj_is_valid(s_widgets.back_btn))
     {
         lv_group_focus_obj(s_widgets.back_btn);
@@ -2278,6 +2424,9 @@ void set_node_info(const chat::contacts::PeerDirectoryItem& node)
 {
     NODE_INFO_LOG("set_node_info begin\n");
     log_node_summary("set_node_info", node);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_state.node.node_id != node.node_id) s_state.summary_page = 0;
+#endif
     s_state.node = node;
     s_state.has_node = true;
     s_state.self_point = resolve_self_position();

@@ -572,7 +572,8 @@ void MeshCorePhoneCore::handleCmdFrame(const uint8_t* data, size_t len)
 
         const std::string text(reinterpret_cast<const char*>(&data[index]), len - index);
         chat::MessageId msg_id = 0;
-        if (!app_.sendPhoneText(chat::ChannelId::PRIMARY, text, 0, dest, msg_id))
+        const PhoneTextTarget target{chat::MeshProtocol::MeshCore, chat::ChannelId::PRIMARY, dest, prefix, kPrefixSize};
+        if (!app_.sendPhoneText(target, text, 0, msg_id))
         {
             enqueueErr(ERR_CODE_BAD_STATE);
             return;
@@ -616,7 +617,7 @@ void MeshCorePhoneCore::handleCmdFrame(const uint8_t* data, size_t len)
         const std::string text(reinterpret_cast<const char*>(&data[index]), len - index);
         chat::MessageId msg_id = 0;
         const chat::ChannelId channel = chat::meshCoreChannelIdFromSlot(channel_idx);
-        if (!app_.sendPhoneText(channel, text, 0, 0, msg_id))
+        if (!app_.sendPhoneText({chat::MeshProtocol::MeshCore, channel, 0}, text, 0, msg_id))
         {
             enqueueErr(ERR_CODE_BAD_STATE);
             return;

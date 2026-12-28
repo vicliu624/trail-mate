@@ -3,6 +3,7 @@
 #include "app/app_config.h"
 #include "app/app_facades.h"
 #include "chat/domain/contact_types.h"
+#include "chat/domain/peer_browse_entry.h"
 #include "chat/runtime/meshtastic_runtime.h"
 #include "chat/runtime/protocol_runtime_factory.h"
 #include "chat/usecase/chat_service.h"
@@ -107,7 +108,7 @@ struct HostCallbacks
     VirtualKeyboardLayout virtual_keyboard_layout = VirtualKeyboardLayout::PagedGrid;
 };
 
-class Runtime : public chat::ChatService::IncomingTextObserver,
+class Runtime : public chat::ChatService::IncomingMessageObserver,
                 public chat::ChatService::IncomingDataObserver
 {
   public:
@@ -119,7 +120,7 @@ class Runtime : public chat::ChatService::IncomingTextObserver,
     void typeText(char ch);
     void bindChatObservers();
     void showNotice(const char* title, const char* message, uint32_t duration_ms = 2000U);
-    void onIncomingText(const chat::MeshIncomingText& msg) override;
+    void onCommittedMessage(const chat::ChatMessage& message, const chat::MeshIncomingText& incoming) override;
     void onIncomingData(const chat::MeshIncomingData& msg) override;
 
     enum class ComposeMode : uint8_t
@@ -196,7 +197,7 @@ class Runtime : public chat::ChatService::IncomingTextObserver,
     void renderNodeActionMenu();
     void renderNodeInfo();
     void renderNodeCompass();
-    void renderConversation();
+    const chat::ChatMessage* renderConversation();
     void renderMessageMenu();
     void renderMessageInfo();
     void renderCompose();
@@ -219,6 +220,7 @@ class Runtime : public chat::ChatService::IncomingTextObserver,
     void buildNodeInfo();
     void rebuildMessages();
     void buildMessageInfo();
+    bool canSendActiveConversation() const;
     void sendComposeMessage();
     void retrySelectedMessage();
     void executeNewChatPageItem(size_t index);
@@ -348,6 +350,7 @@ class Runtime : public chat::ChatService::IncomingTextObserver,
     uint32_t message_focus_started_ms_ = 0;
     size_t message_menu_index_ = 0;
     size_t new_chat_index_ = 0;
+    chat::MeshProtocol new_chat_protocol_{};
     size_t message_info_scroll_ = 0;
     size_t gnss_page_index_ = 0;
     uint32_t last_compass_render_ms_ = 0;
@@ -372,6 +375,9 @@ class Runtime : public chat::ChatService::IncomingTextObserver,
     chat::ChatMessage messages_[kMaxMessageItems]{};
     size_t message_count_ = 0;
     chat::ConversationId active_conversation_{};
+    // Only the open thread needs a pinned contact, not every list entry.
+    chat::contacts::PeerBrowseEntry active_peer_{};
+    uint64_t last_read_sequence_ = 0;
 
     struct MessageMetaEntry
     {

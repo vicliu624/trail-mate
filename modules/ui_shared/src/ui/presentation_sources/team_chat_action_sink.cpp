@@ -7,7 +7,8 @@ namespace
 
 bool isTeamConversation(ui::chat::ConversationId id)
 {
-    return id.isValid() && id.kind == ui::chat::ConversationKind::Team;
+    return id.isValid() && id.kind == ui::chat::ConversationKind::Team &&
+           id.protocol == ui::chat::ChatProtocolKind::TrailMate;
 }
 
 } // namespace
@@ -31,7 +32,8 @@ ui::UiActionResult TeamChatActionSink::selectConversation(
     {
         return ui::UiActionResult::fail(ui::UiActionFailure::Unsupported);
     }
-    return ui::UiActionResult::success();
+    return commands_.isCurrentTeam(id) ? ui::UiActionResult::success()
+                                       : ui::UiActionResult::fail(ui::UiActionFailure::NotReady);
 }
 
 ui::UiActionResult TeamChatActionSink::sendMessage(
@@ -43,21 +45,17 @@ ui::UiActionResult TeamChatActionSink::sendMessage(
                    ? ui::UiActionResult::fail(ui::UiActionFailure::Unsupported)
                    : ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
     }
-    return commands_.sendText(message.text, message.text_len);
+    return commands_.sendText(message.text, message.text_len, nullptr, &message.conversation);
 }
 
-ui::UiActionResult TeamChatActionSink::markRead(ui::chat::ConversationId id)
+ui::UiActionResult TeamChatActionSink::markReadThrough(ui::chat::ConversationId id,
+                                                       const ui::chat::MessageRef& last,
+                                                       uint64_t& ticket)
 {
-    if (!id.isValid())
-    {
+    ticket = 0;
+    if (!isTeamConversation(id) || !last.local_id || last.origin != ui::chat::MessageOrigin::RemoteStored)
         return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
-    }
-    if (!isTeamConversation(id))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Unsupported);
-    }
-
-    return commands_.markRead();
+    return commands_.markReadThrough(id, last.local_id);
 }
 
 } // namespace ui::presentation_sources

@@ -74,23 +74,17 @@ void testSnapshotProjectsContactsTeamFields()
     assert(snapshot.team_id == testTeamId());
     assert(snapshot.team_name == "Trail");
     assert(contacts::ui::contactsTeamDisplayName(snapshot, "Team") == "Trail");
-}
-
-void testTeamIdAloneKeepsTeamChatReachable()
-{
-    FakeSnapshotStore store;
-    store.snapshot.has_team_id = true;
+    assert(!snapshot.can_send);
+    store.snapshot.has_team_psk = true;
+    assert(source.load(snapshot) && snapshot.can_send);
+    store.snapshot.pending_join = true;
+    assert(!source.load(snapshot) && !snapshot.available && snapshot.team_name.empty());
+    store.snapshot.pending_join = false;
+    store.snapshot.kicked_out = true;
+    assert(!source.isAvailable());
+    store.snapshot.kicked_out = false;
     store.snapshot.in_team = false;
-    store.snapshot.team_id = testTeamId();
-    store.has_snapshot = true;
-
-    contacts::ui::ContactsTeamSnapshotSource source(store);
-    contacts::ui::ContactsTeamSnapshot snapshot;
-
-    assert(source.load(snapshot));
-    assert(snapshot.available);
-    assert(!snapshot.in_team);
-    assert(contacts::ui::contactsTeamDisplayName(snapshot, "Team") == "Team");
+    assert(!source.isAvailable());
 }
 
 } // namespace
@@ -99,6 +93,5 @@ int main()
 {
     testMissingSnapshotIsUnavailable();
     testSnapshotProjectsContactsTeamFields();
-    testTeamIdAloneKeepsTeamChatReachable();
     return 0;
 }

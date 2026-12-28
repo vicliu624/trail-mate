@@ -2,11 +2,14 @@
 #include "app/input_event.h"
 #include "chat/linux_sqlite_chat_store.h"
 #include "chat/usecase/chat_service.h"
+#include "platform/ui/team_ui_chat_log_store.h"
+#include "platform/ui/team_ui_snapshot_store.h"
 #include "ui/chat_ui_runtime.h"
 #include "ui/menu/dashboard/dashboard_state.h"
 #include "ui/menu/menu_dashboard.h"
 #include "ui/screens/chat/chat_page_runtime.h"
 #include "ui/shell_ui_runner.h"
+#include "ui/ui_status.h"
 
 #include <cassert>
 #include <chrono>
@@ -134,6 +137,77 @@ int main()
         key(Key::Home);
         key(Key::Home);
         assert(!app::runtimeFacade().getChatUiRuntime());
+
+        // A read-only Team is visible, but a revoked or pending membership
+        // cannot expose a stale summary or inflate the home badge.
+        auto& snapshots = team::ui::team_ui_snapshot_store();
+        team::ui::TeamUiSnapshot team{};
+        team.in_team = team.has_team_id = true;
+        team.team_id[0] = 7;
+        team.team_id[7] = 0x81;
+        team.team_name = "Alpine";
+        team.team_chat_unread = 1;
+        snapshots.save(team);
+        assert(::team::ui::team_ui_chat_log_store().appendText(team.team_id, 77, true, 105, "Team hello"));
+        ui::status::force_update();
+        assert(ui::status::get_total_unread() == 1);
+        key(Key::Character, 'v');
+        dashboard = ui::menu::dashboard::dashboard_state();
+        auto& activity = dashboard->widgets[0];
+        activity.refresh(activity.state);
+        auto* team_preview = label(activity.root, "Team hello");
+        auto* private_preview = label(activity.root, "RT private reply");
+        assert(team_preview && private_preview);
+        lv_obj_update_layout(activity.root);
+        assert(lv_obj_get_y(lv_obj_get_parent(team_preview)) < lv_obj_get_y(lv_obj_get_parent(private_preview)));
+        auto changed = team;
+        changed.team_id[7] = 0x82;
+        changed.team_chat_unread = 0;
+        snapshots.save(changed);
+        // Opening before the next widget refresh must not follow the new
+        // team's identical low four bytes.
+        lv_obj_send_event(lv_obj_get_parent(team_preview), LV_EVENT_CLICKED, nullptr);
+        tick(120ms);
+        assert(!app::runtimeFacade().getChatUiRuntime());
+        team.pending_join = true;
+        snapshots.save(team);
+        ui::status::force_update();
+        activity.refresh(activity.state);
+        assert(!label(activity.root, "Team hello") && ui::status::get_total_unread() == 0);
+        team.pending_join = false;
+        snapshots.save(team);
+        ui::status::force_update();
+        activity.refresh(activity.state);
+        team_preview = label(activity.root, "Team hello");
+        assert(team_preview);
+        lv_obj_send_event(lv_obj_get_parent(team_preview), LV_EVENT_CLICKED, nullptr);
+        tick(250ms);
+        runtime = app::runtimeFacade().getChatUiRuntime();
+        assert(runtime && runtime->isTeamConversationActive());
+        assert(label(chat::ui::runtime::get_container(), "Team hello"));
+        assert(snapshots.load(team) && !team.team_chat_unread);
+        // Between a membership change and the next Chat poll, the old view
+        // must not suppress arrivals for a different Team with the same prefix.
+        snapshots.save(changed);
+        assert(!runtime->isTeamConversationActive());
+        snapshots.save(team);
+        assert(runtime->isTeamConversationActive());
+        assert(::team::ui::team_ui_chat_log_store().appendText(team.team_id, 78, true, 106, "Another message"));
+        team.team_chat_unread = 1;
+        snapshots.save(team);
+        tick(1350ms);
+        assert(label(chat::ui::runtime::get_container(), "Another message"));
+        assert(snapshots.load(team) && !team.team_chat_unread);
+        // Revocation during an open thread also retires visible content.
+        team.kicked_out = true;
+        snapshots.save(team);
+        tick(1350ms);
+        assert(runtime->getState() == chat::ui::ChatUiState::ChannelList && !runtime->isTeamConversationActive());
+        assert(!label(chat::ui::runtime::get_container(), "Another message"));
+        key(Key::Home);
+        key(Key::Home);
+        ui::status::force_update();
+        assert(ui::status::get_total_unread() == 0);
     }
     std::filesystem::remove_all(root);
 }

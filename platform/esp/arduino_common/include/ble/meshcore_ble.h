@@ -22,7 +22,7 @@ namespace ble
 
 class MeshCoreBleService : public BleService,
                            public phone::meshcore::MeshCorePhoneHooks,
-                           public chat::ChatService::IncomingTextObserver,
+                           public chat::ChatService::IncomingMessageObserver,
                            public team::TeamService::IncomingDataObserver
 {
   public:
@@ -37,7 +37,7 @@ class MeshCoreBleService : public BleService,
     void stop() override;
     void update() override;
 
-    void onIncomingText(const chat::MeshIncomingText& msg) override;
+    void onCommittedMessage(const chat::ChatMessage& owner, const chat::MeshIncomingText& msg) override;
     void onIncomingData(const chat::MeshIncomingData& msg) override;
 
   private:

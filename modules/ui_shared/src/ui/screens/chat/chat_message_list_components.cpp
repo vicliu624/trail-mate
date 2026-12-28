@@ -5,6 +5,7 @@
  */
 
 #include "ui/screens/chat/chat_message_list_components.h"
+#include "chat_interaction.h"
 #include "ui/support/queued_chat_action.h"
 
 #include "ui/app_runtime.h"
@@ -16,21 +17,16 @@
 #include "ui/screens/chat/chat_message_list_input.h"
 #include "ui/screens/chat/chat_message_list_layout.h"
 #include "ui/screens/chat/chat_message_list_styles.h"
-#include "ui/screens/chat/chat_protocol_support.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
+#include "chat_presentation_adapters/chat_conversation_mapper.h"
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
-#if defined(TRAIL_MATE_LINUX_APRS)
-#include "aprs_runtime/conversation_projection.h"
-#include "platform/ui/aprs_runtime.h"
-#include "ui_aprs_runtime/pages.h"
-#include <array>
-#endif
 
 #ifndef CHAT_MESSAGE_LIST_LOG_ENABLE
 #define CHAT_MESSAGE_LIST_LOG_ENABLE 0
@@ -63,31 +59,20 @@ static bool use_group_navigation()
 }
 } // namespace
 
-static bool is_team_conversation(const chat::ConversationId& conv)
+static bool is_team_conversation(const ChatMessageListScreen::ListId& conv)
 {
-    constexpr uint8_t kTeamChatChannelRaw = static_cast<uint8_t>(chat::ChannelId::TEAM);
-    constexpr chat::ChannelId kTeamChatChannel =
-        static_cast<chat::ChannelId>(kTeamChatChannelRaw);
-    return conv.channel == kTeamChatChannel && conv.peer == 0;
+    // Older native callers still supply the display-only Team channel.
+    return conv.kind == ::ui::chat::ConversationKind::Team ||
+           (conv.kind == ::ui::chat::ConversationKind::Channel &&
+            conv.primary == static_cast<uint32_t>(chat::ChannelId::TEAM));
 }
 
-static bool has_reticulum_destination(const chat::ConversationId& conv)
+static bool is_direct_conversation(const ChatMessageListScreen::ListId& conv)
 {
-    return conv.protocol == chat::MeshProtocol::Reticulum &&
-           chat::hasReticulumDestinationIdentity(conv.reticulum_identity);
+    return conv.kind == ::ui::chat::ConversationKind::DirectPeer;
 }
 
-static bool is_direct_conversation(const chat::ConversationMeta& conv)
-{
-    return !is_team_conversation(conv.id) &&
-           (conv.id.peer != 0 || has_reticulum_destination(conv.id));
-}
-
-static bool is_channel_conversation(const chat::ConversationMeta& conv)
-{
-    return !is_team_conversation(conv.id) &&
-           conv.id.peer == 0 && !has_reticulum_destination(conv.id);
-}
+using Command = ::ui::chat::ConversationCommand;
 
 static bool conversation_meta_equal(const chat::ConversationMeta& lhs,
                                     const chat::ConversationMeta& rhs)
@@ -97,40 +82,6 @@ static bool conversation_meta_equal(const chat::ConversationMeta& lhs,
            lhs.preview == rhs.preview &&
            lhs.last_timestamp == rhs.last_timestamp &&
            lhs.unread == rhs.unread;
-}
-
-static bool conversation_list_equal(const std::vector<chat::ConversationMeta>& lhs,
-                                    const std::vector<chat::ConversationMeta>& rhs)
-{
-    if (lhs.size() != rhs.size())
-    {
-        return false;
-    }
-    for (size_t index = 0; index < lhs.size(); ++index)
-    {
-        if (!conversation_meta_equal(lhs[index], rhs[index]))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool conversation_identity_list_equal(const std::vector<chat::ConversationMeta>& lhs,
-                                             const std::vector<chat::ConversationMeta>& rhs)
-{
-    if (lhs.size() != rhs.size())
-    {
-        return false;
-    }
-    for (size_t index = 0; index < lhs.size(); ++index)
-    {
-        if (!(lhs[index].id == rhs[index].id))
-        {
-            return false;
-        }
-    }
-    return true;
 }
 
 static bool contains_ci(const char* text, const char* query)
@@ -184,7 +135,7 @@ static const chat::ReticulumPeerIdentity& conversation_reticulum_identity(
     return conv.id.reticulum_identity;
 }
 
-static chat::ConversationId conversation_id_for_item(
+static ChatMessageListScreen::ListId conversation_id_for_item(
     const chat::ConversationMeta& conv)
 {
     chat::ConversationId id = conv.id;
@@ -193,15 +144,12 @@ static chat::ConversationId conversation_id_for_item(
     {
         id.reticulum_identity = conv.reticulum_identity;
     }
-    return id;
+    return chat_presentation_adapters::toUiConversationId(id);
 }
 
-static bool conversation_supports_reticulum_ping(const chat::ConversationId& conv)
+ChatMessageListScreen::ListId ChatMessageListScreen::ListRow::identity() const
 {
-    return conv.protocol == chat::MeshProtocol::Reticulum &&
-           support::active_mesh_protocol() == chat::MeshProtocol::Reticulum &&
-           support::supports_reticulum_destination_ping() &&
-           chat::hasReticulumDestinationIdentity(conv.reticulum_identity);
+    return key;
 }
 
 static void format_hash_text(const uint8_t* hash, char* out, size_t out_len)
@@ -375,6 +323,8 @@ static void normalize_touch_focus_tree(lv_obj_t* root)
 
 // ------------------------------------------------
 
+#include "inbox_navigation.inc"
+
 ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     : container_(nullptr),
       filter_panel_(nullptr),
@@ -425,6 +375,7 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
     ::ui::widgets::top_bar_set_title(top_bar_, ::ui::i18n::tr("MESSAGES"));
     ::ui::widgets::top_bar_set_back_callback(top_bar_, handle_back, this);
     const auto plan = ::ui::skin::layout(::ui::skin::Route::ChatInbox);
+    inbox_build_tools();
     if (top_bar_.container && !plan.reverse())
     {
         lv_obj_move_to_index(top_bar_.container, 0);
@@ -487,16 +438,6 @@ ChatMessageListScreen::ChatMessageListScreen(lv_obj_t* parent)
         chat::ui::message_list::input::init(this, &input_controller_);
     }
     CHAT_MESSAGE_LIST_LOG("[ChatMessageList] ctor input_group=%p\n", input_controller_.group());
-#if defined(TRAIL_MATE_LINUX_APRS)
-    add_timer([](lv_timer_t* timer)
-              {
-                  auto* screen=static_cast<ChatMessageListScreen*>(lv_timer_get_user_data(timer));
-                  if(!screen->guard_||!screen->guard_->alive||ui_is_overlay_active())return;
-                  auto* service=::platform::ui::aprs::service();if(!service)return;::aprs::PageResult result;
-                  service->conversations({0,0},nullptr,0,result);
-                  if(screen->aprs_rebuild_pending_||result.revision!=screen->aprs_revision_){screen->aprs_rebuild_pending_=false;screen->aprs_revision_=result.revision;screen->rebuildList();} },
-              500, this, TimerDomain::ScreenGeneral);
-#endif
 }
 
 ChatMessageListScreen::~ChatMessageListScreen()
@@ -518,26 +459,57 @@ ChatMessageListScreen::~ChatMessageListScreen()
     ::ui::support::detach_chat_guard(guard_);
 }
 
-void ChatMessageListScreen::setConversations(const std::vector<chat::ConversationMeta>& convs)
+void ChatMessageListScreen::setConversations(const std::vector<chat::ConversationMeta>& convs,
+                                             const std::vector<::ui::chat::ConversationRow>& extra)
 {
     if (!guard_ || !guard_->alive)
     {
         return;
     }
 
+    size_t total = convs.size();
+    total += extra.size();
+    bool conversations_changed = total != convs_.size();
+    convs_.resize(total);
+    size_t index = 0;
     bool has_team = false;
     for (const auto& conv : convs)
     {
-        if (is_team_conversation(conv.id))
+        auto& row = convs_[index++];
+        const auto id = conversation_id_for_item(conv);
+        has_team |= is_team_conversation(id);
+        if (!conversation_meta_equal(row.display, conv) || !(row.identity() == id))
         {
-            has_team = true;
-            break;
+            row.display = conv;
+            row.key = id;
+            conversations_changed = true;
         }
+    }
+    for (const auto& source : extra)
+    {
+        if (!source.id.isValid()) continue;
+        auto& row = convs_[index++];
+        has_team |= is_team_conversation(source.id);
+        auto& display = row.display;
+        if (row.key == source.id && display.name == source.title.c_str() &&
+            display.preview == source.subtitle.c_str() && display.unread == source.unread_count &&
+            display.last_timestamp == source.last_timestamp) continue;
+        row.key = source.id;
+        display = {};
+        display.name = source.title.c_str();
+        display.preview = source.subtitle.c_str();
+        display.unread = source.unread_count;
+        display.last_timestamp = source.last_timestamp;
+        conversations_changed = true;
+    }
+    if (index != total)
+    {
+        convs_.resize(index);
+        conversations_changed = true;
     }
 
     const bool team_visibility_changed = team_btn_ &&
                                          (has_team == lv_obj_has_flag(team_btn_, LV_OBJ_FLAG_HIDDEN));
-    const bool conversations_changed = !conversation_list_equal(convs_, convs);
 
     if (!conversations_changed && !team_visibility_changed)
     {
@@ -547,10 +519,7 @@ void ChatMessageListScreen::setConversations(const std::vector<chat::Conversatio
     CHAT_MESSAGE_LIST_LOG("[ChatMessageList] setConversations changed=%d team_visibility_changed=%d size=%u\n",
                           conversations_changed ? 1 : 0,
                           team_visibility_changed ? 1 : 0,
-                          (unsigned)convs.size());
-
-    const std::vector<chat::ConversationMeta> previous_convs = convs_;
-    convs_ = convs;
+                          (unsigned)convs_.size());
     if (team_btn_)
     {
         if (has_team)
@@ -567,8 +536,7 @@ void ChatMessageListScreen::setConversations(const std::vector<chat::Conversatio
         filter_mode_ = FilterMode::Broadcast;
     }
     updateFilterHighlight();
-    if (!conversation_identity_list_equal(previous_convs, convs_) ||
-        !updateListInPlace(convs_))
+    if (!updateListInPlace())
     {
         rebuildList();
     }
@@ -600,7 +568,12 @@ void ChatMessageListScreen::setSelected(int index)
     selected_index_ = -1;
 }
 
-void ChatMessageListScreen::setSelectedConversation(const chat::ConversationId& conv)
+void ChatMessageListScreen::setSelectedConversation(const ::chat::ConversationId& conv)
+{
+    setSelectedConversation(chat_presentation_adapters::toUiConversationId(conv));
+}
+
+void ChatMessageListScreen::setSelectedConversation(const ListId& conv)
 {
     if (!guard_ || !guard_->alive)
     {
@@ -609,18 +582,18 @@ void ChatMessageListScreen::setSelectedConversation(const chat::ConversationId& 
     selected_index_ = -1;
     for (size_t i = 0; i < items_.size(); ++i)
     {
-#if defined(TRAIL_MATE_LINUX_APRS)
-        if (items_[i].aprs) continue;
-#endif
         if (items_[i].conv == conv)
         {
             setSelected(static_cast<int>(i));
+            if (lv_obj_get_group(items_[i].btn) == input_controller_.group())
+                lv_group_focus_obj(items_[i].btn);
             return;
         }
     }
+    if (filtered_count_ > items_.size()) rebuildPage(page_offset_, &conv);
 }
 
-bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* conv) const
+bool ChatMessageListScreen::tryGetSelectedConversation(ListId* conv) const
 {
     if (!guard_ || !guard_->alive || !conv)
     {
@@ -629,9 +602,6 @@ bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* con
     if (selected_index_ >= 0 &&
         selected_index_ < static_cast<int>(items_.size()))
     {
-#if defined(TRAIL_MATE_LINUX_APRS)
-        if (items_[selected_index_].aprs) return false;
-#endif
         *conv = items_[selected_index_].conv;
         return true;
     }
@@ -646,9 +616,6 @@ bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* con
             {
                 if (item.btn == focused)
                 {
-#if defined(TRAIL_MATE_LINUX_APRS)
-                    if (item.aprs) return false;
-#endif
                     *conv = item.conv;
                     return true;
                 }
@@ -659,9 +626,9 @@ bool ChatMessageListScreen::tryGetSelectedConversation(chat::ConversationId* con
     return false;
 }
 
-chat::ConversationId ChatMessageListScreen::getSelectedConversation() const
+ChatMessageListScreen::ListId ChatMessageListScreen::getSelectedConversation() const
 {
-    chat::ConversationId conv;
+    ListId conv{};
     (void)tryGetSelectedConversation(&conv);
     return conv;
 }
@@ -679,17 +646,30 @@ lv_obj_t* ChatMessageListScreen::getItemButton(size_t index) const
     return items_[index].btn;
 }
 
+lv_obj_t* ChatMessageListScreen::getNavigationButton(size_t index) const
+{
+    if (index < items_.size()) return getItemButton(index);
+    if (!isAlive() || index >= getNavigationCount()) return nullptr;
+    return index == items_.size() && next_btn_ ? next_btn_ : previous_btn_;
+}
+
 bool ChatMessageListScreen::openSelectedActionMenu()
 {
-#if defined(TRAIL_MATE_LINUX_APRS)
-    if (openAprsSelection(false, true)) return true;
-#endif
     if (!guard_ || !guard_->alive)
     {
         return false;
     }
 
-    chat::ConversationId conv{};
+    if (auto* group = input_controller_.group())
+    {
+        auto* focused = lv_group_get_focused(group);
+        if (focused && (focused == next_btn_ || focused == previous_btn_))
+        {
+            lv_obj_send_event(focused, LV_EVENT_CLICKED, nullptr);
+            return true;
+        }
+    }
+    ListId conv{};
     if (!tryGetSelectedConversation(&conv))
     {
         return false;
@@ -699,7 +679,7 @@ bool ChatMessageListScreen::openSelectedActionMenu()
 }
 
 void ChatMessageListScreen::setActionCallback(
-    void (*cb)(ActionIntent intent, const chat::ConversationId& conv, void*),
+    void (*cb)(ActionIntent intent, const ListId& conv, void*),
     void* user_data)
 {
     if (!guard_ || !guard_->alive)
@@ -709,60 +689,6 @@ void ChatMessageListScreen::setActionCallback(
     action_cb_ = cb;
     action_cb_user_data_ = user_data;
 }
-
-#if defined(TRAIL_MATE_LINUX_APRS)
-bool ChatMessageListScreen::openAprsSelection(bool information, bool actions)
-{
-    if (!guard_ || !guard_->alive || selected_index_ < 0 || selected_index_ >= static_cast<int>(items_.size()) || !items_[selected_index_].aprs) return false;
-    struct Payload
-    {
-        LifetimeGuard* guard;
-        lv_obj_t* parent;
-        communication::ConversationKey key;
-        bool information, actions;
-    };
-    auto* payload = new (std::nothrow) Payload{guard_, container_, items_[selected_index_].aprs_conversation, information, actions};
-    // An APRS selection must never fall through to the mesh action menu.
-    if (!payload) return true;
-    const auto dispatch = [](void* raw)
-    {
-        auto* p = static_cast<Payload*>(raw);
-        auto* guard = p->guard;
-        if (guard && guard->alive && lv_obj_is_valid(p->parent))
-        {
-            const auto* station = std::get_if<communication::AprsStationId>(&p->key.peer.value);
-            if (station && p->information)
-                ::ui::aprs_runtime::openNodeInfo(p->parent, *station);
-            else if (station && p->actions)
-            {
-                communication::ContactView contact;
-                contact.address = p->key.peer;
-                if (auto* service = ::platform::ui::aprs::service())
-                {
-                    std::array<communication::ContactView, 256> contacts{};
-                    ::aprs::PageResult result;
-                    if (service->contacts({0, 256}, contacts.data(), contacts.size(), result) == radio_link::Error::None)
-                    {
-                        for (std::size_t i = 0; i < result.written; ++i)
-                        {
-                            if (!::aprs::runtime::sameAddress(contacts[i].address, p->key.peer)) continue;
-                            contact = contacts[i];
-                            break;
-                        }
-                    }
-                }
-                ::ui::aprs_runtime::openContactActions(p->parent, contact, &p->key);
-            }
-            else
-                ::ui::aprs_runtime::openConversation(p->parent, p->key);
-        }
-        ::ui::support::release_chat_guard(guard);
-        delete p;
-    };
-    ::ui::support::queue_chat_action(dispatch, payload);
-    return true;
-}
-#endif
 
 void ChatMessageListScreen::updateBatteryFromBoard()
 {
@@ -779,13 +705,18 @@ bool ChatMessageListScreen::searchActive() const
 }
 
 bool ChatMessageListScreen::conversationMatchesSearch(
-    const chat::ConversationMeta& conv) const
+    const ListRow& row) const
 {
     if (!searchActive())
     {
         return true;
     }
 
+    const auto& conv = row.display;
+    if (contains_ci(conv.name.c_str(), search_query_)) return true;
+    if (contains_ci(conv.preview.c_str(), search_query_)) return true;
+    chat::ConversationId native;
+    if (!chat_presentation_adapters::toCoreConversationId(row.identity(), native)) return false;
     char peer_hex[16] = {};
     std::snprintf(peer_hex,
                   sizeof(peer_hex),
@@ -804,57 +735,31 @@ bool ChatMessageListScreen::conversationMatchesSearch(
                          identity_hash,
                          sizeof(identity_hash));
     }
-    return contains_ci(conv.name.c_str(), search_query_) ||
-           contains_ci(peer_hex, search_query_) ||
+    return contains_ci(peer_hex, search_query_) ||
            contains_ci(destination_hash, search_query_) ||
            contains_ci(identity_hash, search_query_);
 }
 
-void ChatMessageListScreen::buildFilteredConversations(
-    std::vector<chat::ConversationMeta>& out) const
+void ChatMessageListScreen::buildFilteredConversations(std::vector<const ListRow*>& out)
 {
     out.clear();
     out.reserve(convs_.size());
-    for (const auto& conv : convs_)
+    for (const auto& row : convs_)
     {
-        bool mode_match = false;
-        if (filter_mode_ == FilterMode::All)
-        {
-            mode_match = true;
-        }
-        else if (is_team_conversation(conv.id))
-        {
-            mode_match = filter_mode_ == FilterMode::Team;
-        }
-        else if (filter_mode_ == FilterMode::Direct &&
-                 is_direct_conversation(conv))
-        {
-            mode_match = true;
-        }
-        else if (filter_mode_ == FilterMode::Broadcast &&
-                 is_channel_conversation(conv))
-        {
-            mode_match = true;
-        }
-
-        if (mode_match && conversationMatchesSearch(conv))
-        {
-            out.push_back(conv);
-        }
+        const auto id = row.identity();
+        const auto mode = is_team_conversation(id)     ? FilterMode::Team
+                          : is_direct_conversation(id) ? FilterMode::Direct
+                                                       : FilterMode::Broadcast;
+        if ((filter_mode_ == FilterMode::All || filter_mode_ == mode) && conversationMatchesSearch(row))
+            out.push_back(&row);
     }
-    std::stable_sort(out.begin(),
-                     out.end(),
-                     [](const chat::ConversationMeta& lhs,
-                        const chat::ConversationMeta& rhs)
+    std::stable_sort(out.begin(), out.end(), [](const ListRow* a, const ListRow* b)
                      {
-                         const bool lhs_unread = lhs.unread > 0;
-                         const bool rhs_unread = rhs.unread > 0;
-                         if (lhs_unread != rhs_unread)
-                         {
-                             return lhs_unread;
-                         }
-                         return lhs.last_timestamp > rhs.last_timestamp;
-                     });
+                         const bool lhs_unread = a->display.unread > 0;
+                         const bool rhs_unread = b->display.unread > 0;
+                         if (lhs_unread != rhs_unread) return lhs_unread;
+                         return a->display.last_timestamp > b->display.last_timestamp; });
+    inbox_filter(out);
 }
 
 void ChatMessageListScreen::applyFilterPanelVisibility()
@@ -907,8 +812,7 @@ void ChatMessageListScreen::search_apply_cb(const char* text, void* user_data)
                   sizeof(screen->search_query_),
                   "%s",
                   text ? text : "");
-    screen->selected_index_ = -1;
-    screen->rebuildList();
+    screen->rebuildPage(0, nullptr);
     if (use_group_navigation())
     {
         chat::ui::message_list::input::focus_list(&screen->input_controller_);
@@ -923,8 +827,7 @@ void ChatMessageListScreen::search_clear_cb(void* user_data)
         return;
     }
     screen->search_query_[0] = '\0';
-    screen->selected_index_ = -1;
-    screen->rebuildList();
+    screen->rebuildPage(0, nullptr);
     if (use_group_navigation())
     {
         chat::ui::message_list::input::focus_list(&screen->input_controller_);
@@ -1027,18 +930,25 @@ bool ChatMessageListScreen::isModalOpen() const
     return action_menu_modal_ != nullptr || delete_confirm_modal_ != nullptr;
 }
 
-void ChatMessageListScreen::openActionMenu(const chat::ConversationId& conv)
+void ChatMessageListScreen::openActionMenu(const ListId& conv)
 {
     if (!guard_ || !guard_->alive || isModalOpen())
     {
         return;
     }
 
+    const bool allow_info = supports(conv, Command::Details);
+    const bool allow_ping = supports(conv, Command::Ping);
+    const bool allow_delete = supports(conv, Command::DeleteHistory);
+    if (!allow_info && !allow_ping && !allow_delete)
+    {
+        schedule_action_async(ActionIntent::SelectConversation, conv);
+        return;
+    }
     modal_conv_ = conv;
     prepareModalGroup();
     const int row_gap = ::ui::page_profile::current().large_touch_hitbox ? 8 : 4;
-    const bool allow_ping = conversation_supports_reticulum_ping(conv);
-    const int action_count = allow_ping ? 5 : 4;
+    const int action_count = 2 + allow_info + allow_ping + allow_delete;
     const int modal_h = 58 + action_count * (action_button_height() + row_gap);
     lv_obj_t* win = create_modal_root(container_, 190, modal_h, action_menu_modal_);
     if (!win)
@@ -1055,11 +965,11 @@ void ChatMessageListScreen::openActionMenu(const chat::ConversationId& conv)
     lv_obj_set_style_pad_row(win, row_gap, LV_PART_MAIN);
 
     std::string title = ::ui::i18n::tr("Conversation");
-    for (const auto& conv_meta : convs_)
+    for (const auto& row : convs_)
     {
-        if (conv_meta.id == conv && !conv_meta.name.empty())
+        if (row.identity() == conv && !row.display.name.empty())
         {
-            title = conv_meta.name;
+            title = row.display.name;
             break;
         }
     }
@@ -1103,12 +1013,12 @@ void ChatMessageListScreen::openActionMenu(const chat::ConversationId& conv)
     };
 
     lv_obj_t* first = add_action(ModalCommand::Chat, "Chat");
-    add_action(ModalCommand::Info, "Info");
+    if (allow_info) add_action(ModalCommand::Info, "Info");
     if (allow_ping)
     {
         add_action(ModalCommand::PingDestination, "Ping");
     }
-    add_action(ModalCommand::Delete, "Delete");
+    if (allow_delete) add_action(ModalCommand::Delete, "Delete");
     add_action(ModalCommand::Cancel, "Cancel");
     if (first)
     {
@@ -1116,9 +1026,9 @@ void ChatMessageListScreen::openActionMenu(const chat::ConversationId& conv)
     }
 }
 
-void ChatMessageListScreen::openDeleteConfirm(const chat::ConversationId& conv)
+void ChatMessageListScreen::openDeleteConfirm(const ListId& conv)
 {
-    if (!guard_ || !guard_->alive || delete_confirm_modal_)
+    if (!guard_ || !guard_->alive || delete_confirm_modal_ || !supports(conv, Command::DeleteHistory))
     {
         return;
     }
@@ -1170,99 +1080,101 @@ void ChatMessageListScreen::openDeleteConfirm(const chat::ConversationId& conv)
 }
 
 // ------------------------------------------------
-// Core logic: rebuild list (behavior unchanged)
+// Keep filtering and selection independent of the mounted page.
 // ------------------------------------------------
 void ChatMessageListScreen::rebuildList()
 {
-#if defined(TRAIL_MATE_LINUX_APRS)
-    if (ui_is_overlay_active())
+    ListId previous{};
+    rebuildPage(page_offset_, tryGetSelectedConversation(&previous) ? &previous : nullptr);
+}
+
+void ChatMessageListScreen::change_page_cb(lv_event_t* event)
+{
+    auto* screen = static_cast<ChatMessageListScreen*>(lv_event_get_user_data(event));
+    if (!screen || !screen->isAlive() || screen->isModalOpen()) return;
+    const auto* button = lv_event_get_current_target_obj(event);
+    if (button != screen->next_btn_ && button != screen->previous_btn_) return;
+
+    // The pressed control belongs to the page being replaced. Keep it alive
+    // through release, and ignore a repeated click for the old page.
+    struct Move
     {
-        aprs_rebuild_pending_ = true;
-        return;
-    }
-    bool had_aprs = false;
-    communication::ConversationKey selected_aprs;
-    if (selected_index_ >= 0 && selected_index_ < static_cast<int>(items_.size()) && items_[selected_index_].aprs)
-    {
-        had_aprs = true;
-        selected_aprs = items_[selected_index_].aprs_conversation;
-    }
-#endif
+        LifetimeGuard* guard;
+        ChatMessageListScreen* screen;
+        size_t from;
+        size_t to;
+    };
+    const size_t from = screen->page_offset_;
+    auto* move = new (std::nothrow) Move{screen->guard_, screen, from,
+                                         button == screen->next_btn_ ? from + kPageSize : from - kPageSize};
+    if (!move) return;
+    ::ui::support::queue_chat_action(
+        [](void* data)
+        {
+            auto* move = static_cast<Move*>(data);
+            auto* screen = move->screen;
+            if (move->guard->alive && move->from == screen->page_offset_ && !screen->isModalOpen() &&
+                !::ui::components::floating_search_box::is_open(screen->search_box_))
+            {
+                screen->rebuildPage(move->to, nullptr);
+                chat::ui::message_list::input::focus_list(&screen->input_controller_);
+            }
+            ::ui::support::release_chat_guard(move->guard);
+            delete move;
+        },
+        move);
+}
+
+void ChatMessageListScreen::rebuildPage(size_t offset, const ListId* preferred)
+{
     if (!guard_ || !guard_->alive || !list_panel_ || !lv_obj_is_valid(list_panel_))
     {
         return;
     }
-    chat::ConversationId previous_selected{};
-    const bool had_previous_selected = tryGetSelectedConversation(&previous_selected);
-    CHAT_MESSAGE_LIST_LOG("[ChatMessageList] rebuildList begin convs=%u selected_before=%d had_previous_selected=%d prev_selected_peer=%lu\n",
-                          static_cast<unsigned>(convs_.size()),
-                          selected_index_,
-                          had_previous_selected ? 1 : 0,
-                          static_cast<unsigned long>(previous_selected.peer));
-    // Same behavior: clear and rebuild
-    lv_obj_clean(list_panel_);
+    // Retain row focus on a live refresh without taking it from a menu.
+    auto* group = input_controller_.group();
+    const bool reading = group && !isModalOpen() && !::ui::components::floating_search_box::is_open(search_box_) &&
+                         std::any_of(items_.begin(), items_.end(), [group](const auto& row)
+                                     { return row.btn == lv_group_get_focused(group); });
+    std::vector<const ListRow*> filtered;
+    buildFilteredConversations(filtered);
+    filtered_count_ = filtered.size();
+    page_offset_ = filtered.empty() ? 0 : std::min(offset, (filtered.size() - 1) / kPageSize * kPageSize);
+    if (preferred)
+    {
+        for (size_t i = 0; i < filtered.size(); ++i)
+            if (filtered[i]->key == *preferred)
+            {
+                page_offset_ = i / kPageSize * kPageSize;
+                break;
+            }
+    }
+    const auto* title = ::ui::i18n::tr("MESSAGES");
+    if (filtered.size() > kPageSize)
+    {
+        char page_title[96];
+        std::snprintf(page_title, sizeof(page_title), "%s %u/%u", title,
+                      static_cast<unsigned>(1 + page_offset_ / kPageSize),
+                      static_cast<unsigned>(1 + (filtered.size() - 1) / kPageSize));
+        ::ui::widgets::top_bar_set_title(top_bar_, page_title);
+    }
+    else ::ui::widgets::top_bar_set_title(top_bar_, title);
+
+    // Deleting a focused LVGL button can synchronously focus a sibling.
+    // Retire all references before any of those callbacks can run.
     items_.clear();
+    previous_btn_ = next_btn_ = nullptr;
     list_back_btn_ = nullptr;
     selected_index_ = -1;
-
-    std::vector<chat::ConversationMeta> filtered;
-    buildFilteredConversations(filtered);
-
-#if defined(TRAIL_MATE_LINUX_APRS)
-    struct DisplayRow
+    lv_obj_clean(list_panel_);
+    const size_t end = std::min(filtered.size(), page_offset_ + kPageSize);
+    items_.reserve(end - page_offset_);
+    for (size_t index = page_offset_; index < end; ++index)
     {
-        chat::ConversationMeta meta;
-        bool aprs = false;
-        communication::ConversationKey key;
-    };
-    std::vector<DisplayRow> combined;
-    for (const auto& conv : filtered) combined.push_back({conv, false, {}});
-    if (auto* service = ::platform::ui::aprs::service())
-    {
-        std::array<::aprs::ConversationView, 256> rows{};
-        ::aprs::PageResult result;
-        if (service->conversations({0, 256}, rows.data(), rows.size(), result) == radio_link::Error::None)
-            for (std::size_t i = 0; i < result.written; ++i)
-            {
-                const auto& row = rows[i];
-                const bool direct = std::holds_alternative<communication::AprsStationId>(row.key.peer.value);
-                if (filter_mode_ != FilterMode::All && filter_mode_ != (direct ? FilterMode::Direct : FilterMode::Broadcast)) continue;
-                DisplayRow display;
-                display.aprs = true;
-                display.key = row.key;
-                // Display-only metadata reuses existing row widgets. Its default
-                // mesh identity never leaves this projection or enters actions.
-                display.meta.name = "[APRS] " + std::string(row.title.bytes.data(), row.title.size);
-                display.meta.preview.assign(row.latest.text.bytes.data(), row.latest.text.size);
-                display.meta.unread = row.unread;
-                display.meta.last_timestamp = row.latest.source.has_epoch ? static_cast<std::uint32_t>(std::min<std::uint64_t>(row.latest.source.epoch_seconds, UINT32_MAX)) : 0;
-                std::string query(search_query_), haystack = display.meta.name + " " + display.meta.preview;
-                auto lower = [](unsigned char c)
-                { return static_cast<char>(std::tolower(c)); };
-                std::transform(query.begin(), query.end(), query.begin(), lower);
-                std::transform(haystack.begin(), haystack.end(), haystack.begin(), lower);
-                if (!query.empty() && haystack.find(query) == std::string::npos) continue;
-                combined.push_back(std::move(display));
-            }
-        aprs_revision_ = result.revision;
-    }
-    std::stable_sort(combined.begin(), combined.end(), [](const auto& a, const auto& b)
-                     { return a.meta.last_timestamp > b.meta.last_timestamp; });
-    for (const auto& display : combined)
-    {
-        const auto& conv = display.meta;
-#else
-    for (const auto& conv : filtered)
-    {
-#endif
+        const auto* row = filtered[index];
+        const auto& conv = row->display;
         MessageItem item{};
-#if defined(TRAIL_MATE_LINUX_APRS)
-        item.aprs = display.aprs;
-        item.aprs_conversation = display.key;
-        if (!item.aprs)
-#endif
-            item.conv = conversation_id_for_item(conv);
-        item.unread_count = conv.unread;
+        item.conv = row->identity();
 
         // ----- Layout -----
         auto w = chat::ui::layout::create_message_item(list_panel_);
@@ -1300,6 +1212,8 @@ void ChatMessageListScreen::rebuildList()
             lv_obj_add_event_cb(item.btn, item_focused_cb, LV_EVENT_FOCUSED, this);
         }
         items_.push_back(item);
+        if (preferred && item.conv == *preferred)
+            selected_index_ = static_cast<int>(items_.size() - 1);
         CHAT_MESSAGE_LIST_LOG("[ChatMessageList] rebuildList item index=%u btn=%p\n",
                               (unsigned)(items_.size() - 1),
                               item.btn);
@@ -1316,6 +1230,16 @@ void ChatMessageListScreen::rebuildList()
         ::ui::fonts::apply_localized_font(placeholder, lv_label_get_text(placeholder), ::ui::fonts::ui_chrome_font());
     }
 
+    auto page_button = [&](const char* label)
+    {
+        auto* button = create_action_button(list_panel_, label);
+        lv_obj_add_event_cb(button, change_page_cb, LV_EVENT_CLICKED, this);
+        lv_obj_add_event_cb(button, page_shortcut_cb, LV_EVENT_KEY, this);
+        lv_obj_add_event_cb(button, item_focused_cb, LV_EVENT_FOCUSED, this);
+        return button;
+    };
+    if (end < filtered.size()) next_btn_ = page_button("Next");
+    if (page_offset_ > 0) previous_btn_ = page_button("Previous");
     if (show_second_column_back())
     {
         list_back_btn_ = lv_obj_create(list_panel_);
@@ -1352,23 +1276,18 @@ void ChatMessageListScreen::rebuildList()
         CHAT_MESSAGE_LIST_LOG("[ChatMessageList] rebuildList back_btn=%p\n", list_back_btn_);
     }
 
-    if (had_previous_selected && !items_.empty())
-    {
-        setSelectedConversation(previous_selected);
-    }
-#if defined(TRAIL_MATE_LINUX_APRS)
-    if (had_aprs)
-        for (std::size_t i = 0; i < items_.size(); ++i)
-            if (items_[i].aprs && ::aprs::runtime::sameAddress(items_[i].aprs_conversation.local, selected_aprs.local) && ::aprs::runtime::sameAddress(items_[i].aprs_conversation.peer, selected_aprs.peer))
-            {
-                setSelected(static_cast<int>(i));
-                break;
-            }
-#endif
-
+    if (!preferred) lv_obj_scroll_to_y(list_panel_, 0, LV_ANIM_OFF);
     if (use_group_navigation())
     {
-        chat::ui::message_list::input::on_ui_refreshed(&input_controller_);
+        const int retained = selected_index_;
+        if (reading) chat::ui::message_list::input::focus_list(&input_controller_);
+        else chat::ui::message_list::input::on_ui_refreshed(&input_controller_);
+        // LVGL may reuse a deleted button's address. Restore by identity
+        // after binding the new group, never while a menu owns the focus.
+        if ((reading || interaction::inbox() == interaction::Inbox::Default) && group &&
+            retained >= 0 && static_cast<size_t>(retained) < items_.size() &&
+            lv_obj_get_group(items_[retained].btn) == group)
+            lv_group_focus_obj(items_[retained].btn);
     }
     disable_touch_click_focus_recursive(container_);
     CHAT_MESSAGE_LIST_LOG("[ChatMessageList] rebuildList done items=%u selected_after=%d input_group=%p\n",
@@ -1377,36 +1296,31 @@ void ChatMessageListScreen::rebuildList()
                           input_controller_.group());
 }
 
-bool ChatMessageListScreen::updateListInPlace(const std::vector<chat::ConversationMeta>& convs)
+bool ChatMessageListScreen::updateListInPlace()
 {
     if (!guard_ || !guard_->alive || !list_panel_ || !lv_obj_is_valid(list_panel_))
     {
         return false;
     }
-    if (!conversation_identity_list_equal(convs_, convs))
-    {
-        return false;
-    }
-
-    std::vector<chat::ConversationMeta> filtered;
+    std::vector<const ListRow*> filtered;
     buildFilteredConversations(filtered);
 
-    if (filtered.size() != items_.size())
+    if (filtered.size() != filtered_count_ || page_offset_ + items_.size() > filtered.size())
     {
         return false;
     }
 
-    for (size_t index = 0; index < filtered.size(); ++index)
+    for (size_t index = 0; index < items_.size(); ++index)
     {
-        if (!(items_[index].conv == conversation_id_for_item(filtered[index])))
+        if (!(items_[index].conv == filtered[page_offset_ + index]->identity()))
         {
             return false;
         }
     }
 
-    for (size_t index = 0; index < filtered.size(); ++index)
+    for (size_t index = 0; index < items_.size(); ++index)
     {
-        updateListItem(index, filtered[index]);
+        updateListItem(index, filtered[page_offset_ + index]->display);
     }
     return true;
 }
@@ -1420,7 +1334,6 @@ void ChatMessageListScreen::updateListItem(const size_t index,
     }
 
     MessageItem& item = items_[index];
-    item.conv = conversation_id_for_item(conv);
     chat::ui::layout::MessageItemWidgets widgets{
         item.btn,
         item.name_label,
@@ -1429,7 +1342,6 @@ void ChatMessageListScreen::updateListItem(const size_t index,
         item.unread_label,
     };
     chat::ui::layout::populate_message_item(widgets, conv);
-    item.unread_count = conv.unread;
 }
 
 void ChatMessageListScreen::item_event_cb(lv_event_t* e)
@@ -1450,19 +1362,19 @@ void ChatMessageListScreen::item_event_cb(lv_event_t* e)
     {
         if (screen->items_[i].btn == item)
         {
-            screen->setSelected(static_cast<int>(i));
-#if defined(TRAIL_MATE_LINUX_APRS)
-            if (screen->items_[i].aprs)
+            if (interaction::inbox() == interaction::Inbox::Preview && event_input_is_pointer(e) &&
+                lv_obj_has_flag(screen->items_[i].preview_label, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_group(item))
             {
-                screen->openAprsSelection(false, true);
+                lv_group_focus_obj(item);
+                lv_obj_remove_flag(screen->items_[i].preview_label, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_scroll_to_view(item, LV_ANIM_OFF);
                 return;
             }
-#endif
+            screen->setSelected(static_cast<int>(i));
             normalize_touch_focus_tree(screen->container_);
-            CHAT_MESSAGE_LIST_LOG("[ChatMessageList] item_click matched index=%u selected_after=%d peer=%lu\n",
+            CHAT_MESSAGE_LIST_LOG("[ChatMessageList] item_click matched index=%u selected_after=%d\n",
                                   static_cast<unsigned>(i),
-                                  screen->selected_index_,
-                                  static_cast<unsigned long>(screen->items_[i].conv.peer));
+                                  screen->selected_index_);
             screen->openActionMenu(screen->items_[i].conv);
             break;
         }
@@ -1495,6 +1407,33 @@ void ChatMessageListScreen::item_focused_cb(lv_event_t* e)
     lv_obj_t* item = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
     if (item && lv_obj_is_valid(item))
     {
+        const auto mode = interaction::inbox();
+        if (item != screen->list_back_btn_)
+        {
+            for (size_t i = 0; i < screen->items_.size(); ++i)
+            {
+                if (screen->items_[i].btn != item) continue;
+                screen->setSelected(static_cast<int>(i));
+                if (mode == interaction::Inbox::Preview)
+                {
+                    for (auto& entry : screen->items_)
+                    {
+                        if (entry.btn == item) lv_obj_remove_flag(entry.preview_label, LV_OBJ_FLAG_HIDDEN);
+                        else if (!lv_obj_has_flag(entry.preview_label, LV_OBJ_FLAG_HIDDEN))
+                            lv_obj_add_flag(entry.preview_label, LV_OBJ_FLAG_HIDDEN);
+                    }
+                    lv_obj_update_layout(screen->list_panel_);
+                }
+                if (mode == interaction::Inbox::Tiles)
+                {
+                    lv_obj_update_layout(screen->list_panel_);
+                    const auto* first = screen->items_[i - i % 4].btn;
+                    lv_obj_scroll_to_y(screen->list_panel_, lv_obj_get_y(first), LV_ANIM_OFF);
+                    return;
+                }
+                break;
+            }
+        }
         lv_obj_scroll_to_view(item, LV_ANIM_OFF);
     }
 }
@@ -1546,7 +1485,7 @@ void ChatMessageListScreen::action_menu_button_cb(lv_event_t* e)
         return;
     }
 
-    const chat::ConversationId conv = screen->modal_conv_;
+    const ListId conv = screen->modal_conv_;
     switch (ctx->command)
     {
     case ModalCommand::Chat:
@@ -1600,7 +1539,7 @@ void ChatMessageListScreen::delete_confirm_cb(lv_event_t* e)
     {
         return;
     }
-    const chat::ConversationId conv = screen->modal_conv_;
+    const ListId conv = screen->modal_conv_;
     screen->closeDeleteConfirm();
     screen->schedule_action_async(ActionIntent::DeleteConversation, conv);
 }
@@ -1633,29 +1572,104 @@ void ChatMessageListScreen::page_shortcut_cb(lv_event_t* e)
     }
 
     const uint32_t key = lv_event_get_key(e);
-#if defined(TRAIL_MATE_LINUX_APRS)
+    if (key == '[' || key == ']')
+    {
+        auto* button = key == ']' ? screen->next_btn_ : screen->previous_btn_;
+        if (button) lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
+        lv_event_stop_bubbling(e);
+        lv_event_stop_processing(e);
+        return;
+    }
+    const auto mode = interaction::inbox();
+    const bool horizontal = key == LV_KEY_LEFT || key == LV_KEY_RIGHT;
+    if (mode != interaction::Inbox::Default)
+    {
+        const int index = screen->selected_index_;
+        const int count = static_cast<int>(screen->items_.size());
+        auto* target = lv_event_get_target_obj(e);
+        const bool row = index >= 0 && index < count && screen->items_[index].btn == target;
+        const bool rotate = mode == interaction::Inbox::Preview;
+        if (rotate ? (key == 'n' || key == 'N') : (key >= '1' && key <= '3'))
+        {
+            lv_event_stop_bubbling(e);
+            lv_event_stop_processing(e);
+            // The action can replace the page containing the key target.
+            // Leave its event stack before deleting any mounted buttons.
+            struct Shortcut
+            {
+                LifetimeGuard* guard;
+                ChatMessageListScreen* screen;
+                unsigned id;
+            };
+            auto* command = new (std::nothrow) Shortcut{screen->guard_, screen, rotate ? 0U : key - '1'};
+            if (!command) return;
+            ::ui::support::queue_chat_action(
+                [](void* data)
+                {
+                    auto* command = static_cast<Shortcut*>(data);
+                    if (command->guard->alive) command->screen->inbox_action(command->id);
+                    ::ui::support::release_chat_guard(command->guard);
+                    delete command;
+                },
+                command);
+            return;
+        }
+        // A remembered row must not hijack Back/Menu or delete by stale focus.
+        if (!row && (key == LV_KEY_ENTER || key == ' ' || key == 'd' || key == 'D' ||
+                     key == 'c' || key == 'C' || key == 'i' || key == 'I' || key == 'p' || key == 'P'))
+            return;
+        if (row && mode == interaction::Inbox::Preview && horizontal)
+        {
+            auto* preview = screen->items_[index].preview_label;
+            if (key == LV_KEY_LEFT) lv_obj_add_flag(preview, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(preview, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_scroll_to_view(target, LV_ANIM_OFF);
+            lv_event_stop_bubbling(e);
+            lv_event_stop_processing(e);
+            return;
+        }
+        if (row && (horizontal || (mode == interaction::Inbox::Tiles && (key == LV_KEY_UP || key == LV_KEY_DOWN))))
+        {
+            int stride = horizontal ? 1 : 2;
+            if (mode == interaction::Inbox::Ledger)
+            {
+                // A badge can stretch its own row. Derive a stable page stride
+                // from the configured row height so a reverse jump retraces it.
+                const auto height = std::max<lv_coord_t>(1, lv_obj_get_style_min_height(target, LV_PART_MAIN));
+                stride = std::max<lv_coord_t>(1, lv_obj_get_content_height(screen->list_panel_) / height);
+            }
+            const bool previous = key == LV_KEY_LEFT || key == LV_KEY_UP;
+            const int next = std::clamp(index + (previous ? -stride : stride), 0, count - 1);
+            // Leave the outer edges to the page controller for Back and Menu.
+            if (next != index)
+            {
+                lv_event_stop_bubbling(e);
+                lv_event_stop_processing(e);
+                lv_group_focus_obj(screen->items_[next].btn);
+                return;
+            }
+        }
+    }
+    bool row_focused = true;
     if (auto* group = screen->input_controller_.group())
+    {
         if (auto* focused = lv_group_get_focused(group))
+        {
+            row_focused = false;
             for (std::size_t index = 0; index < screen->items_.size(); ++index)
                 if (screen->items_[index].btn == focused)
                 {
                     screen->setSelected(static_cast<int>(index));
+                    row_focused = true;
                     break;
                 }
-    if (screen->selected_index_ >= 0 && screen->selected_index_ < static_cast<int>(screen->items_.size()) && screen->items_[screen->selected_index_].aprs)
-    {
-        if (key == LV_KEY_ENTER || key == ' ' || key == 'c' || key == 'C' || key == 'i' || key == 'I')
-        {
-            screen->openAprsSelection(key == 'i' || key == 'I', key == LV_KEY_ENTER || key == ' ');
-            lv_event_stop_processing(e);
-            return;
         }
     }
-#endif
-    chat::ConversationId conv{};
-    const bool has_selected = screen->tryGetSelectedConversation(&conv);
+    ListId conv{};
+    const bool has_selected = row_focused && screen->tryGetSelectedConversation(&conv);
     if ((key == LV_KEY_ENTER || key == ' ') && has_selected)
     {
+        if (key == LV_KEY_ENTER && ::ui::support::enter_generates_click()) return;
         screen->openActionMenu(conv);
         lv_event_stop_processing(e);
         return;
@@ -1666,14 +1680,14 @@ void ChatMessageListScreen::page_shortcut_cb(lv_event_t* e)
         lv_event_stop_processing(e);
         return;
     }
-    if ((key == 'i' || key == 'I') && has_selected)
+    if ((key == 'i' || key == 'I') && has_selected && screen->supports(conv, Command::Details))
     {
         screen->schedule_action_async(ActionIntent::ShowInfo, conv);
         lv_event_stop_processing(e);
         return;
     }
     if ((key == 'p' || key == 'P') && has_selected &&
-        conversation_supports_reticulum_ping(conv))
+        screen->supports(conv, Command::Ping))
     {
         screen->schedule_action_async(ActionIntent::PingDestination, conv);
         lv_event_stop_processing(e);
@@ -1736,9 +1750,8 @@ void ChatMessageListScreen::setFilterMode(FilterMode mode)
         return;
     }
     filter_mode_ = mode;
-    selected_index_ = -1;
     updateFilterHighlight();
-    rebuildList();
+    rebuildPage(0, nullptr);
 }
 
 void ChatMessageListScreen::handle_back(void* user_data)
@@ -1748,7 +1761,7 @@ void ChatMessageListScreen::handle_back(void* user_data)
     {
         return;
     }
-    screen->schedule_action_async(ActionIntent::Back, chat::ConversationId());
+    screen->schedule_action_async(ActionIntent::Back, ListId{});
 }
 
 void ChatMessageListScreen::async_action_cb(void* user_data)
@@ -1801,7 +1814,6 @@ void ChatMessageListScreen::handle_root_deleted()
     {
         chat::ui::message_list::input::cleanup(&input_controller_);
     }
-    clear_all_timers();
 
     if (top_bar_.back_btn)
     {
@@ -1820,7 +1832,7 @@ void ChatMessageListScreen::handle_root_deleted()
 }
 
 void ChatMessageListScreen::schedule_action_async(ActionIntent intent,
-                                                  const chat::ConversationId& conv)
+                                                  const ListId& conv)
 {
     if (!guard_ || !guard_->alive || !action_cb_)
     {
@@ -1834,60 +1846,6 @@ void ChatMessageListScreen::schedule_action_async(ActionIntent intent,
     payload->intent = intent;
     payload->conv = conv;
     ::ui::support::queue_chat_action(async_action_cb, payload);
-}
-
-lv_timer_t* ChatMessageListScreen::add_timer(lv_timer_cb_t cb,
-                                             uint32_t period_ms,
-                                             void* user_data,
-                                             TimerDomain domain)
-{
-    if (!guard_ || !guard_->alive)
-    {
-        return nullptr;
-    }
-    lv_timer_t* timer = lv_timer_create(cb, period_ms, user_data);
-    if (timer)
-    {
-        TimerEntry entry;
-        entry.timer = timer;
-        entry.domain = domain;
-        timers_.push_back(entry);
-    }
-    return timer;
-}
-
-void ChatMessageListScreen::clear_timers(TimerDomain domain)
-{
-    if (timers_.empty())
-    {
-        return;
-    }
-    for (auto& entry : timers_)
-    {
-        if (entry.timer && entry.domain == domain)
-        {
-            lv_timer_del(entry.timer);
-            entry.timer = nullptr;
-        }
-    }
-    timers_.erase(
-        std::remove_if(timers_.begin(), timers_.end(),
-                       [](const TimerEntry& entry)
-                       { return entry.timer == nullptr; }),
-        timers_.end());
-}
-
-void ChatMessageListScreen::clear_all_timers()
-{
-    for (auto& entry : timers_)
-    {
-        if (entry.timer)
-        {
-            lv_timer_del(entry.timer);
-            entry.timer = nullptr;
-        }
-    }
-    timers_.clear();
 }
 
 } // namespace ui

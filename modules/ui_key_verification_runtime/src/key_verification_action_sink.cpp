@@ -54,7 +54,7 @@ KeyVerificationActionSink::KeyVerificationActionSink(
         return ::ui::UiActionResult::fail(::ui::UiActionFailure::NotReady);
     }
 
-    if (!contacts_->setNodeKeyManuallyVerified(peer_id, true))
+    if (!session_.subject.confirm(*contacts_, mesh_->backendProtocol(), peer_id))
     {
         session_.state = ::ui::key_verification::VerificationState::Failed;
         session_.failure =
@@ -98,6 +98,10 @@ KeyVerificationActionSink::KeyVerificationActionSink(
         return ::ui::UiActionResult::fail(::ui::UiActionFailure::NotReady);
     }
 
+    ::chat::contacts::VerificationSubject subject;
+    const auto protocol = mesh_->backendProtocol();
+    if (!contacts_ || !subject.capture(*contacts_, protocol, peer_id))
+        return ::ui::UiActionResult::fail(::ui::UiActionFailure::PeerKeyMissing);
     if (!mesh_->startKeyVerification(peer_id))
     {
         session_.peer_id = peer_id;
@@ -110,8 +114,9 @@ KeyVerificationActionSink::KeyVerificationActionSink(
     }
 
     session_ = {};
+    session_.subject = subject;
     session_.peer_id = peer_id;
-    session_.protocol = mapProtocol(mesh_->backendProtocol());
+    session_.protocol = mapProtocol(protocol);
     session_.state = ::ui::key_verification::VerificationState::Pending;
     return ::ui::UiActionResult::success();
 }
@@ -156,7 +161,10 @@ KeyVerificationActionSink::KeyVerificationActionSink(
 
 bool KeyVerificationActionSink::sessionMatches(uint32_t peer_id) const
 {
-    return session_.peer_id == peer_id && peer_id != 0;
+    return session_.peer_id == peer_id && peer_id && mesh_ && contacts_ &&
+           session_.state == ::ui::key_verification::VerificationState::Pending &&
+           session_.protocol == mapProtocol(mesh_->backendProtocol()) &&
+           session_.subject.matches(*contacts_, mesh_->backendProtocol(), peer_id);
 }
 
 } // namespace ui_key_verification_runtime

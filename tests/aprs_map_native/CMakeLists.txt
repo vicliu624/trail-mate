@@ -13,6 +13,7 @@ add_executable(aprs_map_native_test test_map.cpp
 target_compile_features(aprs_map_native_test PRIVATE cxx_std_20)
 target_compile_definitions(aprs_map_native_test PRIVATE TRAIL_MATE_LINUX_APRS=1)
 target_include_directories(aprs_map_native_test PRIVATE
+    "${REPO}/modules/core_aprs/include" "${REPO}/modules/ui_presentation/include"
     "${REPO}/modules/ui_aprs_runtime/include" "${REPO}/modules/core_sys/include"
     "${REPO}/modules/radio_aprs_contracts/include" "${REPO}/third_party/aprs_weave/include")
 target_link_libraries(aprs_map_native_test PRIVATE lvgl)

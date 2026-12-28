@@ -39,7 +39,9 @@ MeshtasticPositionAvailability MeshtasticPositionCore::resolveAvailability(
         availability.reason = MeshtasticPositionAvailabilityReason::InvalidFix;
         return availability;
     }
-    if (!std::isfinite(input.latitude_deg) || !std::isfinite(input.longitude_deg))
+    namespace position = ::communication::position;
+    if (position::evaluate(position::Basis::Measurement, position::Purpose::Device,
+                           input.latitude_deg, input.longitude_deg, true) != position::Decision::Available)
     {
         MeshtasticPositionAvailability availability{};
         availability.available = false;
@@ -69,20 +71,20 @@ bool MeshtasticPositionCore::buildPositionPayload(const MeshtasticPositionInput&
     pos.longitude_i = static_cast<int32_t>(input.longitude_deg * 1e7);
     pos.location_source = meshtastic_Position_LocSource_LOC_INTERNAL;
 
-    if (input.has_altitude && std::isfinite(input.altitude_m))
+    if (input.has_altitude && input.altitude_m >= INT32_MIN && input.altitude_m <= INT32_MAX)
     {
         pos.has_altitude = true;
         pos.altitude = static_cast<int32_t>(std::lround(input.altitude_m));
         pos.altitude_source = meshtastic_Position_AltSource_ALT_INTERNAL;
     }
-    if (input.has_speed && std::isfinite(input.speed_mps))
+    if (input.has_speed && input.speed_mps >= 0.0 && input.speed_mps <= INT32_MAX)
     {
         pos.has_ground_speed = true;
         pos.ground_speed = static_cast<uint32_t>(std::lround(input.speed_mps));
     }
     if (input.has_course && std::isfinite(input.course_deg))
     {
-        double course = input.course_deg;
+        double course = std::min(input.course_deg, 360.0);
         if (course < 0.0)
         {
             course = 0.0;

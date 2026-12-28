@@ -3,6 +3,7 @@
 #include "ui/screens/agenda/agenda_editor_runtime.h"
 #include "ui/screens/agenda/agenda_page_components.h"
 #include "ui/screens/agenda/agenda_page_input.h"
+#include "ui/theme/layout.h"
 #include "ui_presentation/agenda/agenda_waypoint.h"
 #include "ui_presentation/waypoint/waypoint_model.h"
 
@@ -16,6 +17,49 @@ void load_today()
     s.host->source->snapshot(s.request, s.snapshot);
     s.request.day_start = s.snapshot.today_start;
     s.request.after = {};
+    s.selected_row = 0;
+    s.host->source->snapshot(s.request, s.snapshot);
+}
+
+// Agenda timestamps are calendar-local seconds, including across a change
+// in the device's UTC offset. The source remains the owner of recurrence.
+void agenda_shift(Action action, uint8_t value)
+{
+    auto& s = *state();
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Agenda).interaction();
+    if (!mode || s.view != View::Agenda || !s.snapshot.storage_ready || !s.snapshot.clock_valid ||
+        s.snapshot.result != ::agenda::StoreResult::Ok) return;
+    const int direction = action == Action::PreviousPeriod ? -1 : 1;
+    auto day = s.request.day_start;
+    if (action == Action::NextScheduled)
+    {
+        if (value >= s.snapshot.page.count) return;
+        day = s.snapshot.page.rows[value].occurrence.start / 86400 * 86400;
+        if (day <= s.request.day_start) return;
+    }
+    else if (action == Action::Weekday)
+    {
+        if (mode != 2 || value >= 7) return;
+        const int monday_index = (day / 86400 + 3) % 7;
+        day += (int(value) - monday_index) * 86400;
+    }
+    else if (mode == 3)
+    {
+        ::agenda::CivilTime civil{};
+        if (!::agenda::fromCalendarSeconds(day, civil)) return;
+        const int month = civil.year * 12 + civil.month - 1 + direction;
+        if (month < 1970 * 12 || month >= 10000 * 12) return;
+        civil.year = month / 12;
+        civil.month = month % 12 + 1;
+        const auto last = ::agenda::daysInMonth(civil.year, civil.month);
+        if (civil.day > last) civil.day = last;
+        if (!::agenda::toCalendarSeconds(civil, day)) return;
+    }
+    else day += direction * (mode == 2 ? 7 : 1) * 86400;
+    if (day < 0 || day > ::agenda::kLastCalendarSecond) return;
+    s.request.day_start = day;
+    s.request.after = {};
+    s.selected_row = 0;
     s.host->source->snapshot(s.request, s.snapshot);
 }
 
@@ -64,6 +108,7 @@ void tick(lv_timer_t*)
     const auto transition = editor::handle(action, s->action_value);
     if (transition != editor::Transition::Unhandled)
     {
+        if (action == Action::SelectDay && s->view == View::Agenda) s->selected_row = 0;
         if (transition == editor::Transition::Render) components::render();
         else editor::showStatus();
         return;
@@ -83,12 +128,29 @@ void tick(lv_timer_t*)
         load_today();
         s->view = View::Agenda;
         break;
+    case Action::PreviousPeriod:
+    case Action::NextPeriod:
+    case Action::Weekday:
+    case Action::NextScheduled:
+        agenda_shift(action, s->action_value);
+        break;
     case Action::NextPage:
         if (s->snapshot.page.has_more && s->snapshot.page.count)
         {
             const auto& last = s->snapshot.page.rows[s->snapshot.page.count - 1].occurrence;
             s->request.after = {last.start, last.event_id, true};
             s->host->source->snapshot(s->request, s->snapshot);
+            s->selected_row = 0;
+            const auto mode = ::ui::skin::layout(::ui::skin::Route::Agenda).interaction();
+            if ((mode == 1 || mode == 2) && s->snapshot.page.count)
+            {
+                const auto day = s->snapshot.page.rows[0].occurrence.start / 86400 * 86400;
+                if (day > s->request.day_start)
+                {
+                    s->request.day_start = day;
+                    s->request.after = {};
+                }
+            }
         }
         break;
     case Action::OpenRow:

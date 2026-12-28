@@ -50,6 +50,7 @@ class Engine
     void backspace();
     void moveCursorLeft();
     void moveCursorRight();
+    void moveCursorTo(bool end);
     void inputDigit(char digit);
     void inputDecimalPoint();
     void inputPi();
@@ -73,6 +74,11 @@ class Engine
 
     const char* displayText() const;
     const char* historyText() const;
+    bool editingExpression() const { return !error_ && !showing_result_; }
+    // A preview never commits an answer or changes the error state.
+    bool previewText(char* output, size_t size) const;
+    const char* lastCalculation() const;
+    void recallExpression();
     const char* angleModeText() const;
     bool secondLayer() const;
     bool hasError() const;

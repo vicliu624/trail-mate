@@ -8,7 +8,7 @@
 #include "platform/nrf52/arduino_common/chat/infra/radio_packet_io.h"
 #include "ui/mono/runtime.h"
 
-#include ".pio/libdeps/gat562_mesh_evb_pro/Adafruit SSD1306/Adafruit_SSD1306.h"
+#include <Adafruit_SSD1306.h>
 #include <Arduino.h>
 #include <Wire.h>
 

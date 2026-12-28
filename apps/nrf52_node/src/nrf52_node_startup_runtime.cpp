@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "chat/infra/mesh_protocol_utils.h"
+#include "chat/ports/i_mesh_adapter.h"
 #include "nrf52_node_app_facade_runtime.h"
 #include "nrf52_node_app_runtime_access.h"
 #include "nrf52_node_target_board.h"
@@ -76,7 +78,11 @@ void run()
         {
             ui_runtime::appendBootLog(freq_text);
         }
-        ui_runtime::appendBootLog(cfg.mesh_protocol == chat::MeshProtocol::MeshCore ? "proto MC" : "proto MT");
+        const auto* router = AppFacadeRuntime::instance().getMeshAdapter();
+        if (!router || !router->backendForProtocol(cfg.mesh_protocol))
+            ui_runtime::appendBootLog("radio offline");
+        else
+            ui_runtime::appendBootLog(chat::infra::meshProtocolShortName(cfg.mesh_protocol));
     }
     else
     {

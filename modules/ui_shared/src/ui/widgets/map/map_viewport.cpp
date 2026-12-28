@@ -11,6 +11,9 @@
 #include "ui/localization.h"
 #include "ui/support/overlay_path_segments.h"
 #include "ui/theme/selection.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/widgets/map/map_tiles.h"
 #include "ui_map_runtime/map_geo_coordinates.h"
 #include "ui_presentation/map/map_marker_cache.h"
@@ -27,10 +30,6 @@
 #include <new>
 #include <string>
 #include <vector>
-#if defined(TRAIL_MATE_LINUX_APRS)
-#include "ui_aprs_runtime/map_layer.h"
-#include <memory>
-#endif
 
 #if defined(ESP_PLATFORM)
 #include "esp_heap_caps.h"
@@ -106,9 +105,6 @@ struct RuntimeImpl
 
     Widgets widgets{};
     Model model{};
-#if defined(TRAIL_MATE_LINUX_APRS)
-    std::unique_ptr<::ui::aprs_runtime::MapLayer> aprs_layer;
-#endif
     ui::map::MapOverlaySnapshot overlay{};
     const ui::map::MapMarkerBinding* marker_binding = nullptr;
     MarkerSession* markers = nullptr;
@@ -822,6 +818,9 @@ void render_overlay(RuntimeImpl& impl)
         lv_obj_set_style_radius(marker, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(marker, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(marker, overlay_color(item.style), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (::ui::skin::design()) ::ui::skin::mark_data_color(marker);
+#endif
         lv_obj_set_style_border_width(marker, 1, 0);
         lv_obj_set_style_border_color(marker, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_pos(marker,
@@ -834,6 +833,17 @@ void render_overlay(RuntimeImpl& impl)
             lv_label_set_text(label, item.label.c_str());
             ::ui::i18n::log_direct_text_route("map_overlay", label, item.label.c_str());
             lv_obj_set_style_text_color(label, overlay_color(item.style), 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+            if (const auto* design = ::ui::skin::design())
+            {
+                // Raster tiles have variable luminance. Keep the marker's
+                // data color and give its text a validated, opaque pair.
+                ::ui::skin::mark_data_color(label);
+                lv_obj_set_style_text_color(label, ::ui::skin::pigment(design->map.ink), 0);
+                lv_obj_set_style_bg_color(label, ::ui::skin::pigment(design->map.fill), 0);
+                lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+            }
+#endif
             if (::ui::skin::console())
             {
                 // Console ink needs a dark backing over light raster tiles.
@@ -1105,11 +1115,6 @@ Widgets create(Runtime& runtime, lv_obj_t* parent, uint32_t loader_interval_ms)
 #endif
     impl->loader_interval_ms = loader_interval_ms;
     impl->alive = true;
-#if defined(TRAIL_MATE_LINUX_APRS)
-    impl->aprs_layer = std::make_unique<::ui::aprs_runtime::MapLayer>(impl->widgets.root, impl,
-                                                                      [](void* context, double latitude, double longitude, lv_point_t& point)
-                                                                      { return project_geo_point(*static_cast<RuntimeImpl*>(context), {true, latitude, longitude}, point); });
-#endif
     std::printf("[UI][Lifecycle] map runtime create root=%p tile=%p loader=%p interval_ms=%lu\n",
                 impl->widgets.root,
                 impl->widgets.tile_layer,
@@ -1146,9 +1151,6 @@ void destroy(Runtime& runtime)
                 impl->has_visible_map_data ? 1 : 0,
                 impl->has_map_data ? 1 : 0);
     impl->alive = false;
-#if defined(TRAIL_MATE_LINUX_APRS)
-    impl->aprs_layer.reset();
-#endif
 
 #if defined(ARDUINO_ARCH_ESP32)
     if (impl->completion_timer)

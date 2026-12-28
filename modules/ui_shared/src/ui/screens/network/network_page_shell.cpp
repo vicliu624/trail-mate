@@ -16,11 +16,15 @@
 #include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/network/micron_markup_contract.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
@@ -102,6 +106,32 @@ enum class DirectoryMode : uint8_t
     Favourites,
     Announces,
 };
+
+enum class DirectoryView : uint8_t
+{
+    Original,
+    Preview,
+    Tiles,
+    Ledger
+};
+
+enum class BrowserView : uint8_t
+{
+    Original,
+    Reading,
+    Pages,
+    Commands
+};
+
+DirectoryView directory_view()
+{
+    return DirectoryView(::ui::skin::layout(::ui::skin::Route::Network).interaction());
+}
+
+BrowserView browser_view()
+{
+    return BrowserView(::ui::skin::layout(::ui::skin::Route::NetworkDetail).interaction());
+}
 
 enum class DirectoryRowKind : uint8_t
 {
@@ -1419,6 +1449,7 @@ void page_load_timer_cb(lv_timer_t* timer);
 void rebuild_focus_group(lv_obj_t* preferred = nullptr);
 void focus_browser_viewport();
 void focus_locked_viewport();
+void unlock_viewport_scroll(lv_event_t* event = nullptr);
 void apply_layout_state();
 void open_node_list_page();
 lv_coord_t resolve_directory_width();
@@ -1630,6 +1661,12 @@ bool focus_preferred_or_fallback(lv_obj_t* preferred, lv_obj_t* previous)
     return true;
 }
 
+void leave_locked_reader()
+{
+    if (g_state.viewport_scroll_locked && browser_view() != BrowserView::Original)
+        unlock_viewport_scroll();
+}
+
 void rebuild_focus_group(lv_obj_t* preferred)
 {
     if (!app_g ||
@@ -1644,8 +1681,25 @@ void rebuild_focus_group(lv_obj_t* preferred)
 
     if (g_state.menu.is_open())
     {
+        leave_locked_reader();
         add_directory_focusables();
         set_default_group(app_g);
+        if (directory_view() != DirectoryView::Original && g_state.row_context_count)
+        {
+            if (object_visible(preferred) && lv_obj_get_parent(preferred) == g_state.directory_list)
+            {
+                lv_group_focus_obj(preferred);
+                return;
+            }
+            for (unsigned i = 0; i < g_state.row_context_count; ++i)
+            {
+                auto* row = lv_obj_get_child(g_state.directory_list, i);
+                if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+                lv_group_focus_obj(row);
+                break;
+            }
+            return;
+        }
         lv_group_focus_obj(g_state.directory_mode == DirectoryMode::Favourites ? g_state.favourites_tab : g_state.announces_tab);
         return;
     }
@@ -1656,6 +1710,8 @@ void rebuild_focus_group(lv_obj_t* preferred)
     }
     add_browser_focusables();
     add_visible_to_group(g_state.menu.button());
+    if (browser_view() != BrowserView::Original && g_state.bottom_bar)
+        add_visible_to_group(lv_obj_get_child(g_state.bottom_bar, -1));
     set_default_group(app_g);
     (void)focus_preferred_or_fallback(preferred, previous);
 }
@@ -1668,6 +1724,7 @@ void focus_browser_viewport()
 
 void navigate_to_address(const char* address, bool push)
 {
+    leave_locked_reader();
     g_state.menu.close();
     const char* target = (address && address[0] != '\0') ? address : "home:/";
     if (push)
@@ -3678,12 +3735,15 @@ void render_home_page()
 {
     clear_viewport();
     g_state.rendered_shell_address[0] = '\0';
-    add_terminal_label("Nomad Network", kTerminalAmber, body_font(), LV_LABEL_LONG_WRAP);
-    add_terminal_spacer();
+    const auto view = browser_view();
+    const bool compact = view == BrowserView::Commands || view == BrowserView::Pages;
+    if (view != BrowserView::Commands)
+        add_terminal_label("Nomad Network", kTerminalAmber, body_font(), LV_LABEL_LONG_WRAP);
+    if (!compact) add_terminal_spacer();
     char line[96] = {};
     std::snprintf(line,
                   sizeof(line),
-                  "nodes %u  favourites %u",
+                  view == BrowserView::Commands ? "Nomad Network   %u nodes / %u favs" : "nodes %u  favourites %u",
                   static_cast<unsigned>(visible_announce_count()),
                   static_cast<unsigned>(favourite_count()));
     add_terminal_label(line, kTerminalText, caption_font(), LV_LABEL_LONG_WRAP);
@@ -3697,7 +3757,7 @@ void render_home_page()
     {
         add_terminal_label("sd unavailable", kTerminalDim, caption_font(), LV_LABEL_LONG_WRAP);
     }
-    add_terminal_spacer(6);
+    if (!compact) add_terminal_spacer(6);
     add_terminal_link("home:/announces", "Nodes");
     add_terminal_link("home:/favourites", "Favourites");
 
@@ -4268,6 +4328,200 @@ void open_directory_row(const DirectoryRowContext& context)
     navigate_to_address(address, true);
 }
 
+// Distribute whole tracks, including the extra preview line, over the
+// available viewport. A filtered list never allocates placeholder rows.
+int directory_tracks(DirectoryView mode, bool fit)
+{
+    auto* list = g_state.directory_list;
+    const bool tiles = mode == DirectoryView::Tiles;
+    const bool preview = mode == DirectoryView::Preview;
+    const int gap = lv_obj_get_style_pad_row(list, LV_PART_MAIN);
+    const int detail = lv_font_get_line_height(tiny_font()) + 2;
+    const int title = lv_font_get_line_height(caption_font());
+    const int minimum = mode == DirectoryView::Ledger ? std::max(23, title + 4) : std::max(27, title + 8);
+    const int pitch = gap + (tiles ? std::max(48, minimum + detail) : minimum);
+    const int available = lv_obj_get_content_height(list) + gap - (preview ? detail : 0);
+    const int tracks = std::max(1, available / pitch);
+    if (fit && available >= pitch)
+    {
+        int visible = 0;
+        for (unsigned i = 0; i < g_state.row_context_count; ++i)
+        {
+            auto* row = lv_obj_get_child(list, i);
+            if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+            const int track = visible++ / (tiles ? 2 : 1);
+            const int height = available / tracks - gap + (track % tracks < available % tracks);
+            lv_obj_set_style_min_height(row, height, 0);
+            if (preview) lv_obj_set_style_min_height(row, height + detail, LV_STATE_FOCUSED);
+        }
+    }
+    return tracks;
+}
+
+const char* directory_bucket(const DirectoryRowContext& row)
+{
+    if (row.kind == DirectoryRowKind::BuiltInFavourite) return "Web";
+    if (row.kind == DirectoryRowKind::Favourite) return "LXMF";
+    return aspect_label(g_state.announces[row.index].aspect);
+}
+
+lv_obj_t* directory_task_button()
+{
+    return lv_obj_get_child(g_state.directory_tabs, 3);
+}
+
+void directory_task_label(DirectoryView mode, bool active)
+{
+    auto* button = directory_task_button();
+    if (active) lv_obj_add_state(button, LV_STATE_USER_1);
+    else lv_obj_remove_state(button, LV_STATE_USER_1);
+    const char* text = mode == DirectoryView::Preview ? (active ? "W  Return" : "W  Web")
+                       : mode == DirectoryView::Tiles ? (active ? "G  All" : "G  Group")
+                                                      : (active ? "X  Names" : "X  Address");
+    lv_label_set_text_static(lv_obj_get_child(button, 0), text);
+}
+
+// Show the actual destination, not the identity hash or a guessed link.
+// The short metadata label remains intact while the address occupies the row.
+void directory_destination(lv_obj_t* row, const DirectoryRowContext& context, bool reset)
+{
+    char destination[kHashTextLen] = {};
+    const char* title = nullptr;
+    if (context.kind == DirectoryRowKind::BuiltInFavourite)
+    {
+        const auto& favourite = kBuiltInFavourites[context.index];
+        std::snprintf(destination, sizeof(destination), "%.32s", favourite.address);
+        title = favourite.title;
+    }
+    else if (context.kind == DirectoryRowKind::Favourite)
+    {
+        const auto& address = g_state.addresses[context.index];
+        format_hash_hex(address.destination_hash, destination, sizeof(destination));
+        title = address_display_label(address, "Anonymous Peer");
+    }
+    else
+    {
+        const auto& announce = g_state.announces[context.index];
+        format_hash_hex(announce.destination_hash, destination, sizeof(destination));
+        if (reset) destination[8] = '\0';
+        title = announce_display_label(announce, destination);
+    }
+    auto* name = lv_obj_get_child(row, 0);
+    auto* details = lv_obj_get_child(row, 1);
+    if (reset) lv_obj_remove_flag(details, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_long_mode(name, reset ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_WRAP);
+    set_label(name, reset ? title : destination, kText, reset ? caption_font() : tiny_font());
+}
+
+void directory_task()
+{
+    if (!app_g || !g_state.menu.is_open() || !g_state.row_context_count) return;
+    const auto mode = directory_view();
+    auto* list = g_state.directory_list;
+    auto* focused = lv_group_get_focused(app_g);
+    const auto count = g_state.row_context_count;
+    unsigned pos = 0;
+    if (focused && lv_obj_get_parent(focused) == list)
+        pos = lv_obj_get_index(focused);
+    else
+        while (pos < count && lv_obj_has_flag(lv_obj_get_child(list, pos), LV_OBJ_FLAG_HIDDEN)) ++pos;
+    if (pos >= count) return;
+    focused = lv_obj_get_child(list, pos);
+    const bool reset = lv_obj_has_state(directory_task_button(), LV_STATE_USER_1);
+    if (mode == DirectoryView::Preview)
+    {
+        // One-hop inspection bookmark, valid only for this search result.
+        for (unsigned i = 1; i <= count; ++i)
+        {
+            const auto next = (pos + i) % count;
+            auto* target = lv_obj_get_child(list, next);
+            if (reset)
+            {
+                if (!lv_obj_has_state(target, LV_STATE_USER_1)) continue;
+                lv_obj_remove_state(target, LV_STATE_USER_1);
+            }
+            else
+            {
+                if (next == pos || std::strcmp(directory_bucket(g_state.row_contexts[next]), "Web")) continue;
+                lv_obj_add_state(focused, LV_STATE_USER_1);
+            }
+            directory_task_label(mode, !reset);
+            lv_group_focus_obj(target);
+            return;
+        }
+        ::ui::feedback::show_notice("No other Web node", 1200);
+        return;
+    }
+    const char* kind = directory_bucket(g_state.row_contexts[pos]);
+    for (unsigned i = 0; i < count; ++i)
+    {
+        auto* row = lv_obj_get_child(list, i);
+        const auto& context = g_state.row_contexts[i];
+        if (mode == DirectoryView::Ledger)
+            directory_destination(row, context, reset);
+        else if (!reset && std::strcmp(kind, directory_bucket(context)))
+            lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_remove_flag(row, LV_OBJ_FLAG_HIDDEN);
+    }
+    directory_task_label(mode, !reset);
+    directory_tracks(mode, true);
+    if (mode == DirectoryView::Tiles) rebuild_focus_group(focused);
+    lv_obj_update_layout(list);
+    lv_obj_scroll_to_view(focused, LV_ANIM_OFF);
+}
+
+void directory_task_cb(lv_event_t*)
+{
+    directory_task();
+}
+
+// Dispatch before the shared menu's linear key navigation. The directory
+// projection can be filtered; visual positions never index the source records.
+void directory_move(lv_event_t* event)
+{
+    auto* row = lv_event_get_target_obj(event);
+    auto* list = g_state.directory_list;
+    if (!app_g || !list || !g_state.menu.is_open() || lv_group_get_focused(app_g) != row) return;
+    const auto key = lv_event_get_key(event);
+    const auto mode = directory_view();
+    if ((mode == DirectoryView::Preview && (key == 'W' || key == 'w')) ||
+        (mode == DirectoryView::Tiles && (key == 'G' || key == 'g')) ||
+        (mode == DirectoryView::Ledger && (key == 'X' || key == 'x')))
+    {
+        lv_event_stop_bubbling(event);
+        lv_event_stop_processing(event);
+        directory_task();
+        return;
+    }
+    const bool horizontal = key == LV_KEY_LEFT || key == LV_KEY_RIGHT;
+    if (!horizontal && key != LV_KEY_UP && key != LV_KEY_DOWN) return;
+    const int count = int(g_state.row_context_count);
+    const int index = lv_obj_get_index(row);
+    if (index < 0 || index >= count) return;
+    const bool previous = key == LV_KEY_LEFT || key == LV_KEY_UP;
+    int stride = 1;
+    if (mode == DirectoryView::Tiles && !horizontal) stride = 2;
+    if (mode == DirectoryView::Ledger && horizontal) stride = directory_tracks(mode, false);
+    const int delta = previous ? -1 : 1;
+    int next = index;
+    for (int i = index + delta; stride && i >= 0 && i < count; i += delta)
+    {
+        if (lv_obj_has_flag(lv_obj_get_child(list, i), LV_OBJ_FLAG_HIDDEN)) continue;
+        next = i;
+        --stride;
+    }
+    lv_event_stop_bubbling(event);
+    lv_event_stop_processing(event);
+    if (index != next)
+        lv_group_focus_obj(lv_obj_get_child(list, next));
+    else if (!horizontal || previous)
+        lv_group_focus_obj(previous ? g_state.directory_search_btn : g_state.favourites_tab);
+    else
+        focus_browser_viewport();
+}
+
 void directory_row_event_cb(lv_event_t* event)
 {
     if (!event)
@@ -4281,12 +4535,20 @@ void directory_row_event_cb(lv_event_t* event)
         lv_event_stop_processing(event);
         return;
     }
-    if (lv_event_get_code(event) == LV_EVENT_FOCUSED)
+    if (lv_event_get_code(event) == LV_EVENT_FOCUSED || lv_event_get_code(event) == LV_EVENT_DEFOCUSED)
     {
         lv_obj_t* target = lv_event_get_target_obj(event);
         if (target && lv_obj_is_valid(target))
         {
-            lv_obj_scroll_to_view(target, LV_ANIM_ON);
+            const bool focus = lv_event_get_code(event) == LV_EVENT_FOCUSED;
+            const auto mode = directory_view();
+            if (mode == DirectoryView::Preview && lv_obj_get_child_count(target) == 2)
+            {
+                auto* details = lv_obj_get_child(target, 1);
+                if (focus) lv_obj_clear_flag(details, LV_OBJ_FLAG_HIDDEN);
+                else lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
+            }
+            if (focus) lv_obj_scroll_to_view(target, mode == DirectoryView::Original ? LV_ANIM_ON : LV_ANIM_OFF);
         }
         return;
     }
@@ -4340,6 +4602,42 @@ lv_obj_t* create_directory_row(const char* title,
     lv_obj_add_event_cb(row, directory_row_event_cb, LV_EVENT_KEY, &context);
     lv_obj_add_event_cb(row, directory_row_event_cb, LV_EVENT_FOCUSED, &context);
     lv_obj_add_event_cb(row, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);
+    const auto mode = directory_view();
+    if (mode != DirectoryView::Original)
+    {
+        // Two existing labels, with no duplicate detail tree or destination copy.
+        const bool tiles = mode == DirectoryView::Tiles;
+        const bool ledger = mode == DirectoryView::Ledger;
+        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(row, ledger ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, ledger ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_width(row, tiles ? LV_PCT(49) : LV_PCT(100));
+        lv_obj_set_style_pad_hor(row, ledger ? 4 : 7, 0);
+        lv_obj_set_style_pad_ver(row, ledger ? 1 : 3, 0);
+        lv_obj_set_style_pad_row(row, 2, 0);
+        const int row_height = ledger ? 23 : 27;
+        lv_obj_set_style_min_height(row, tiles ? 48 : row_height, 0);
+        auto* name = lv_label_create(row);
+        set_label(name, title ? title : "--", kText, caption_font());
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(name, ledger ? 0 : LV_PCT(100));
+        if (ledger) lv_obj_set_flex_grow(name, 1);
+        auto* details = lv_label_create(row);
+        set_label(details, meta, kTextDim, tiny_font());
+        lv_label_set_long_mode(details, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(details, ledger ? LV_PCT(46) : LV_PCT(100));
+        if (ledger) lv_obj_set_style_text_align(details, LV_TEXT_ALIGN_RIGHT, 0);
+        if (mode == DirectoryView::Preview)
+        {
+            lv_label_set_text_fmt(name, "%s   /   %s", directory_bucket(context), title ? title : "--");
+            lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_event_cb(row, directory_row_event_cb, LV_EVENT_DEFOCUSED, &context);
+        }
+        lv_obj_add_event_cb(row, directory_move, static_cast<lv_event_code_t>(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
+        add_to_group(row);
+        return row;
+    }
     add_to_group(row);
 
     lv_obj_t* icon_label = lv_label_create(row);
@@ -4388,6 +4686,7 @@ void render_directory_list()
     lv_obj_clean(g_state.directory_list);
     g_state.row_context_count = 0;
     update_tab_state();
+    if (directory_view() != DirectoryView::Original) directory_task_label(directory_view(), false);
 
     std::size_t visible = 0;
     if (g_state.directory_mode == DirectoryMode::Favourites)
@@ -4473,6 +4772,13 @@ void render_directory_list()
                                           ? "No favourites"
                                           : "No Nomad nodes"));
     }
+    if (directory_view() != DirectoryView::Original)
+    {
+        if (!visible) lv_obj_add_state(directory_task_button(), LV_STATE_DISABLED);
+        else lv_obj_remove_state(directory_task_button(), LV_STATE_DISABLED);
+    }
+    if (g_state.menu.is_open() && directory_view() != DirectoryView::Original)
+        directory_tracks(directory_view(), true);
     rebuild_focus_group(nullptr);
 }
 
@@ -4565,6 +4871,30 @@ void cancel_request_event_cb(lv_event_t* event)
 void go_from_address_bar()
 {
     const char* text = g_state.address_area ? lv_textarea_get_text(g_state.address_area) : nullptr;
+    if (browser_view() == BrowserView::Commands && text && *text == ':')
+    {
+        // The command palette only invokes existing local browser controls.
+        // Remote page links go directly through navigate_to_address().
+        lv_obj_t* target = nullptr;
+        if (!std::strcmp(text, ":home")) target = g_state.home_btn;
+        else if (!std::strcmp(text, ":back")) target = g_state.browser_back_btn;
+        else if (!std::strcmp(text, ":next")) target = g_state.browser_forward_btn;
+        else if (!std::strcmp(text, ":nodes")) target = g_state.rail_directory_btn;
+        else if (!std::strcmp(text, ":find")) target = g_state.rail_search_btn;
+        else if (!std::strcmp(text, ":reload")) target = g_state.refresh_btn;
+        else if (!std::strcmp(text, ":favs"))
+        {
+            navigate_to_address("home:/favourites", true);
+            return;
+        }
+        if (target)
+        {
+            lv_textarea_set_text(g_state.address_area, g_state.current_address);
+            lv_obj_send_event(target, LV_EVENT_CLICKED, nullptr);
+        }
+        else ::ui::feedback::show_notice(":home :nodes :favs :back :next :find :reload", 2200);
+        return;
+    }
     navigate_to_address(text && text[0] != '\0' ? text : "home:/", true);
 }
 
@@ -4602,7 +4932,7 @@ void address_key_event_cb(lv_event_t* event)
         return;
     }
     const uint32_t key = lv_event_get_key(event);
-    if (key == LV_KEY_ENTER || key == LV_KEY_RIGHT)
+    if (key == LV_KEY_ENTER || (key == LV_KEY_RIGHT && browser_view() == BrowserView::Original))
     {
         go_from_address_bar();
         lv_event_stop_processing(event);
@@ -4679,6 +5009,48 @@ void search_button_event_cb(lv_event_t* event)
     lv_event_stop_processing(event);
 }
 
+int browser_line_pitch()
+{
+    return lv_font_get_line_height(caption_font()) + lv_obj_get_style_pad_row(g_state.viewport, LV_PART_MAIN);
+}
+
+void fit_browser_viewport(lv_event_t*)
+{
+    auto* viewport = g_state.viewport;
+    auto* body = g_state.browser_body;
+    auto* rail = g_state.browser_rail;
+    const int edge = 2 * lv_obj_get_style_border_width(viewport, LV_PART_MAIN);
+    int space = lv_obj_get_content_height(body) - edge;
+    if (!lv_obj_has_flag(rail, LV_OBJ_FLAG_HIDDEN))
+        space -= lv_obj_get_style_height(rail, LV_PART_MAIN) + lv_obj_get_style_pad_row(body, LV_PART_MAIN);
+    const int pitch = browser_line_pitch();
+    if (space >= pitch)
+        lv_obj_set_style_max_height(viewport, space / pitch * pitch + edge, LV_PART_MAIN);
+}
+
+void show_browser_tools(bool show)
+{
+    auto* toolbar = g_state.browser_toolbar;
+    auto* rail = g_state.browser_rail;
+    if (show && !g_state.immersive) lv_obj_clear_flag(rail, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(rail, LV_OBJ_FLAG_HIDDEN);
+    if (!g_state.immersive && (show || browser_view() != BrowserView::Reading))
+        lv_obj_clear_flag(toolbar, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(toolbar, LV_OBJ_FLAG_HIDDEN);
+    fit_browser_viewport(nullptr);
+}
+
+void toggle_browser_tools(lv_event_t*)
+{
+    if (g_state.immersive || g_state.menu.is_open()) return;
+    const bool show = lv_obj_has_flag(g_state.browser_rail, LV_OBJ_FLAG_HIDDEN);
+    show_browser_tools(show);
+    leave_locked_reader();
+    rebuild_focus_group(g_state.viewport);
+    lv_obj_update_layout(g_state.viewport);
+}
+
 void apply_layout_state()
 {
     const bool immersive = g_state.immersive;
@@ -4703,6 +5075,8 @@ void apply_layout_state()
         immersive ? lv_obj_add_flag(g_state.browser_rail, LV_OBJ_FLAG_HIDDEN)
                   : lv_obj_clear_flag(g_state.browser_rail, LV_OBJ_FLAG_HIDDEN);
     }
+    if (browser_view() != BrowserView::Original)
+        show_browser_tools(browser_view() == BrowserView::Commands);
     if (g_state.content)
     {
         lv_obj_set_style_pad_left(g_state.content, immersive ? 0 : 2, LV_PART_MAIN);
@@ -4712,9 +5086,13 @@ void apply_layout_state()
     }
     if (g_state.browser_panel)
     {
-        lv_obj_set_style_pad_all(g_state.browser_panel, immersive ? 0 : 2, LV_PART_MAIN);
-        lv_obj_set_style_radius(g_state.browser_panel, immersive ? 0 : 8, LV_PART_MAIN);
-        lv_obj_set_style_border_width(g_state.browser_panel, immersive ? 0 : 1, LV_PART_MAIN);
+        // The document already owns the authored panel edge. Keep its
+        // original inset without drawing a second frame below the viewport.
+        const bool frame = !immersive && browser_view() == BrowserView::Original;
+        const int inset = frame ? 2 : 3;
+        lv_obj_set_style_pad_all(g_state.browser_panel, immersive ? 0 : inset, LV_PART_MAIN);
+        lv_obj_set_style_radius(g_state.browser_panel, frame ? 8 : 0, LV_PART_MAIN);
+        lv_obj_set_style_border_width(g_state.browser_panel, frame ? 1 : 0, LV_PART_MAIN);
     }
     if (g_state.browser_body)
     {
@@ -4791,7 +5169,10 @@ void open_network_help_modal()
     rows[row_count++] = {"Back", nullptr, "Unlock page or return"};
     rows[row_count++] = {"R", nullptr, "Refresh network"};
     rows[row_count++] = {"F", nullptr, "Favourites"};
-    rows[row_count++] = {"A", nullptr, "Nodes"};
+    if (browser_view() != BrowserView::Original)
+        rows[row_count++] = {"T", nullptr, "Toggle browser tools"};
+    else
+        rows[row_count++] = {"A", nullptr, "Nodes"};
     rows[row_count++] = {"H", nullptr, "Close help"};
 
     ::ui::components::shortcut_help_modal::Config config{};
@@ -4813,9 +5194,26 @@ lv_coord_t viewport_page_scroll_step()
     {
         return kViewportScrollStep;
     }
+    if (browser_view() == BrowserView::Pages)
+        return std::max<lv_coord_t>(1, lv_obj_get_content_height(g_state.viewport));
     const lv_coord_t height = lv_obj_get_height(g_state.viewport);
     const lv_coord_t page_step = height - kViewportPageScrollPadding;
     return page_step > kViewportScrollStep ? page_step : kViewportScrollStep;
+}
+
+lv_coord_t browser_step()
+{
+    const auto view = browser_view();
+    if (view == BrowserView::Pages) return viewport_page_scroll_step();
+    if (view == BrowserView::Commands)
+        return browser_line_pitch();
+    if (view == BrowserView::Reading)
+    {
+        const int pitch = browser_line_pitch();
+        const int lines = lv_obj_get_content_height(g_state.viewport) / pitch;
+        return std::max(1, (lines + 1) / 3) * pitch;
+    }
+    return kViewportScrollStep;
 }
 
 bool viewport_scroll_delta_for_key(uint32_t key, lv_coord_t* delta)
@@ -4826,12 +5224,12 @@ bool viewport_scroll_delta_for_key(uint32_t key, lv_coord_t* delta)
     }
     if (key == LV_KEY_UP || key == kPagerRotateUpKey)
     {
-        *delta = kViewportScrollStep;
+        *delta = browser_step();
         return true;
     }
     if (key == LV_KEY_DOWN || key == kPagerRotateDownKey)
     {
-        *delta = -kViewportScrollStep;
+        *delta = -browser_step();
         return true;
     }
     if (key == LV_KEY_PREV)
@@ -4874,7 +5272,10 @@ bool scroll_viewport_by_key(lv_event_t* event)
     {
         return false;
     }
-    lv_obj_scroll_by(g_state.viewport, 0, delta, LV_ANIM_OFF);
+    if (browser_view() == BrowserView::Original)
+        lv_obj_scroll_by(g_state.viewport, 0, delta, LV_ANIM_OFF);
+    else
+        lv_obj_scroll_to_y(g_state.viewport, lv_obj_get_scroll_y(g_state.viewport) - delta, LV_ANIM_OFF);
     lv_event_stop_bubbling(event);
     lv_event_stop_processing(event);
     return true;
@@ -4917,9 +5318,12 @@ bool scroll_viewport_by_rotary(lv_event_t* event)
         return false;
     }
     const lv_coord_t step =
-        static_cast<lv_coord_t>(kViewportScrollStep *
+        static_cast<lv_coord_t>(browser_step() *
                                 (diff > 0 ? diff : -diff));
-    lv_obj_scroll_by(g_state.viewport, 0, diff > 0 ? -step : step, LV_ANIM_OFF);
+    if (browser_view() == BrowserView::Original)
+        lv_obj_scroll_by(g_state.viewport, 0, diff > 0 ? -step : step, LV_ANIM_OFF);
+    else
+        lv_obj_scroll_to_y(g_state.viewport, lv_obj_get_scroll_y(g_state.viewport) + (diff > 0 ? step : -step), LV_ANIM_OFF);
     lv_event_stop_bubbling(event);
     lv_event_stop_processing(event);
     return true;
@@ -4943,9 +5347,23 @@ bool route_rotary_to_viewport_scroll(lv_event_t* event)
     return scroll_viewport_by_rotary(event);
 }
 
-void unlock_viewport_scroll(lv_event_t* event = nullptr)
+void set_viewport_scroll_locked(bool locked)
 {
-    g_state.viewport_scroll_locked = false;
+    if (g_state.viewport_scroll_locked == locked) return;
+    g_state.viewport_scroll_locked = locked;
+    auto* title = g_state.top_bar.title_label;
+    if (browser_view() == BrowserView::Original || !title || !lv_obj_is_valid(title)) return;
+    // Keep the localized title and its font. Show which keys now scroll the
+    // document even if this theme has disabled all viewport borders.
+    if (locked)
+        lv_label_set_text_fmt(title, LV_SYMBOL_UP "  %s  " LV_SYMBOL_DOWN, safe_tr("Network"));
+    else
+        lv_label_set_text(title, safe_tr("Network"));
+}
+
+void unlock_viewport_scroll(lv_event_t* event)
+{
+    set_viewport_scroll_locked(false);
     if (app_g)
     {
         lv_group_set_editing(app_g, false);
@@ -4963,7 +5381,7 @@ void lock_viewport_scroll(lv_event_t* event)
     {
         return;
     }
-    g_state.viewport_scroll_locked = true;
+    set_viewport_scroll_locked(true);
     focus_locked_viewport();
     if (event)
     {
@@ -5082,6 +5500,25 @@ void page_shortcut_event_cb(lv_event_t* event)
     }
     const uint32_t key = lv_event_get_key(event);
     lv_obj_t* target = lv_event_get_target_obj(event);
+    if (browser_view() != BrowserView::Original && !g_state.menu.is_open())
+    {
+        if (target && lv_obj_check_type(target, &lv_textarea_class)) return;
+        if ((key == 't' || key == 'T') && !g_state.immersive)
+        {
+            toggle_browser_tools(nullptr);
+            lv_event_stop_bubbling(event);
+            lv_event_stop_processing(event);
+            return;
+        }
+        if (key == ':' && browser_view() == BrowserView::Commands && app_g && !g_state.immersive)
+        {
+            unlock_viewport_scroll(event);
+            lv_group_focus_obj(g_state.address_area);
+            lv_textarea_set_text(g_state.address_area, ":");
+            lv_textarea_set_cursor_pos(g_state.address_area, LV_TEXTAREA_CURSOR_LAST);
+            return;
+        }
+    }
     if (g_state.menu.is_open() && (key == LV_KEY_ESC || key == LV_KEY_BACKSPACE))
     {
         g_state.menu.close();
@@ -5342,6 +5779,37 @@ void create_directory_panel(lv_obj_t* parent)
     lv_obj_set_flex_flow(g_state.directory_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(g_state.directory_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(g_state.directory_list, LV_SCROLLBAR_MODE_AUTO);
+    const auto mode = directory_view();
+    if (mode != DirectoryView::Original)
+    {
+        const auto plan = ::ui::skin::layout(::ui::skin::Route::Network);
+        for (auto* tab : {g_state.announces_tab, g_state.favourites_tab, g_state.directory_search_btn})
+            lv_obj_set_style_shadow_width(tab, 0, LV_PART_MAIN);
+        lv_obj_set_parent(g_state.directory_search_btn, g_state.directory_tabs);
+        lv_obj_set_width(g_state.directory_search_btn, 0);
+        lv_obj_set_flex_grow(g_state.directory_search_btn, 1);
+        lv_obj_set_width(g_state.favourites_tab, 0);
+        lv_obj_set_width(g_state.announces_tab, 0);
+        auto* task = lv_btn_create(g_state.directory_tabs);
+        lv_obj_set_size(task, 0, LV_PCT(100));
+        lv_obj_set_flex_grow(task, 2);
+        lv_obj_remove_flag(task, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        style_chrome_button(task);
+        lv_obj_set_style_shadow_width(task, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(task, directory_task_cb, LV_EVENT_CLICKED, nullptr);
+        auto* caption = lv_label_create(task);
+        set_label(caption, "", kText, tiny_font());
+        lv_obj_center(caption);
+        directory_task_label(mode, false);
+        lv_obj_set_style_pad_row(g_state.directory_list, plan.gap(), LV_PART_MAIN);
+        if (mode == DirectoryView::Tiles)
+        {
+            lv_obj_set_flex_flow(g_state.directory_list, LV_FLEX_FLOW_ROW_WRAP);
+            lv_obj_set_flex_align(g_state.directory_list, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                                  LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_pad_column(g_state.directory_list, 0, LV_PART_MAIN);
+        }
+    }
 }
 
 void create_browser_panel(lv_obj_t* parent)
@@ -5420,6 +5888,9 @@ void create_browser_panel(lv_obj_t* parent)
     ::ui::components::page_layout::make_non_scrollable(g_state.browser_body);
 
     g_state.viewport = lv_obj_create(g_state.browser_body);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(g_state.viewport);
+#endif
     lv_obj_set_width(g_state.viewport, 0);
     lv_obj_set_height(g_state.viewport, LV_PCT(100));
     lv_obj_set_flex_grow(g_state.viewport, 1);
@@ -5493,6 +5964,49 @@ void create_browser_panel(lv_obj_t* parent)
                                                  LV_SYMBOL_SEARCH,
                                                  search_button_event_cb,
                                                  rail_button_size);
+    const auto view = browser_view();
+    if (view != BrowserView::Original)
+    {
+        // Reflow the same control strip, keeping links, forms and the single
+        // existing Micron viewport alive when tools are opened or dismissed.
+        const bool commands = view == BrowserView::Commands;
+        lv_obj_set_flex_flow(g_state.browser_body, commands ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_COLUMN_REVERSE);
+        lv_obj_set_flex_align(g_state.browser_body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_row(g_state.browser_body, 1, 0);
+        // LVGL otherwise scrolls a quarter of the object before our key
+        // callback, causing gaps between two adjacent pages.
+        lv_obj_clear_flag(g_state.viewport, LV_OBJ_FLAG_SCROLL_WITH_ARROW);
+        lv_obj_set_style_outline_width(g_state.viewport, 0, LV_STATE_FOCUS_KEY);
+        lv_obj_set_style_outline_width(g_state.viewport, 1, LV_STATE_EDITED | LV_STATE_FOCUS_KEY);
+        lv_obj_set_style_outline_pad(g_state.viewport, 0, LV_STATE_FOCUS_KEY);
+        lv_obj_set_size(g_state.viewport, LV_PCT(100), 0);
+        lv_obj_set_style_pad_ver(g_state.viewport, 0, 0);
+        const int line_gap = commands ? 1 : 3;
+        lv_obj_set_style_pad_row(g_state.viewport, view == BrowserView::Reading ? 5 : line_gap, 0);
+        lv_obj_set_style_pad_hor(g_state.viewport, view == BrowserView::Reading ? 9 : 4, 0);
+        lv_obj_set_size(g_state.browser_rail, LV_PCT(100), button_size);
+        lv_obj_set_flex_flow(g_state.browser_rail, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(g_state.browser_rail, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(g_state.browser_rail, 2, 0);
+        lv_obj_set_scroll_dir(g_state.browser_rail, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(g_state.browser_rail, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_add_event_cb(g_state.browser_body, fit_browser_viewport, LV_EVENT_SIZE_CHANGED, nullptr);
+        constexpr const char* labels[] = {":back", ":next", ":home", ":reload", "X", ":nodes", ":find"};
+        for (unsigned i = 0; i < std::size(labels); ++i)
+        {
+            auto* button = lv_obj_get_child(g_state.browser_rail, i);
+            lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN);
+            lv_obj_set_size(button, commands ? LV_SIZE_CONTENT : 0, button_size);
+            lv_obj_set_flex_grow(button, 1);
+            if (commands)
+            {
+                auto* label = lv_obj_get_child(button, 0);
+                set_label(label, labels[i], kText, tiny_font());
+                lv_obj_set_style_pad_hor(button, 2, 0);
+            }
+        }
+    }
 }
 
 } // namespace
@@ -5547,6 +6061,11 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
     g_state.bottom_bar = ::ui::components::bottom_bar::create(g_state.root);
     auto* menu_button = ::ui::components::bottom_bar::add_button(g_state.bottom_bar, "Menu");
     lv_obj_add_event_cb(menu_button, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);
+    if (browser_view() != BrowserView::Original)
+    {
+        auto* tools = ::ui::components::bottom_bar::add_button(g_state.bottom_bar, "Tools", toggle_browser_tools);
+        lv_obj_add_event_cb(tools, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);
+    }
     lv_obj_set_style_min_width(g_state.directory_panel, 180, LV_PART_MAIN);
     lv_obj_set_style_min_height(g_state.directory_panel, 160, LV_PART_MAIN);
     g_state.menu.init(g_state.root, menu_button, g_state.directory_panel,
@@ -5562,6 +6081,22 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
                               if (!plan.native())
                                   lv_obj_set_style_pad_row(g_state.directory_panel, plan.gap(), LV_PART_MAIN);
                               lv_obj_move_to_index(g_state.directory_list, plan.reverse() ? 0 : -1);
+                              if (plan.interaction())
+                              {
+                                  auto* panel = g_state.directory_panel;
+                                  const int width = lv_obj_get_width(g_state.root);
+                                  const int height = lv_obj_get_height(g_state.root) - lv_obj_get_height(g_state.bottom_bar);
+                                  lv_obj_set_style_max_width(panel, width, LV_PART_MAIN);
+                                  lv_obj_set_style_max_height(panel, height, LV_PART_MAIN);
+                                  lv_obj_set_size(panel, width, height);
+                                  lv_obj_set_pos(panel, 0, 0);
+                                  lv_obj_set_style_border_width(panel, 0, LV_PART_MAIN);
+                                  lv_obj_set_style_pad_all(panel, 5, LV_PART_MAIN);
+                                  lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+                                  lv_obj_add_flag(g_state.directory_list, LV_OBJ_FLAG_SCROLLABLE);
+                                  lv_obj_update_layout(panel);
+                                  directory_tracks(directory_view(), true);
+                              }
                           }
                           rebuild_focus_group(g_state.viewport);
                       });
@@ -5595,6 +6130,7 @@ void exit(void* /*user_data*/, lv_obj_t* /*parent*/)
     {
         return;
     }
+    leave_locked_reader();
     g_state.menu.reset();
 
     NETWORK_PAGE_LOG("exit begin root=%u rows=%u links=%u history=%u\n",

@@ -101,7 +101,8 @@ bool try_parse_tx_app_data_extended(const Frame& frame,
                                     uint8_t max_channels,
                                     size_t team_id_size,
                                     bool include_timestamp_field,
-                                    PendingCommand& out)
+                                    PendingCommand& out,
+                                    AppDataTarget* target)
 {
     size_t off = 0;
     uint32_t portnum = 0;
@@ -128,6 +129,7 @@ bool try_parse_tx_app_data_extended(const Frame& frame,
     {
         return false;
     }
+    const size_t team_id_offset = off;
     off += team_id_size;
     if (!parse_u32_le(frame.payload.data(), frame.payload.size(), off, team_key_id))
     {
@@ -158,7 +160,12 @@ bool try_parse_tx_app_data_extended(const Frame& frame,
     }
 
     (void)from;
-    (void)team_key_id;
+    if (target)
+    {
+        if (team_id_size != sizeof(target->team_id)) return false;
+        std::memcpy(target->team_id, frame.payload.data() + team_id_offset, team_id_size);
+        target->round = team_key_id;
+    }
     (void)timestamp_s;
 
     out.type = PendingCommandType::TxAppData;
@@ -342,12 +349,14 @@ bool parse_tx_msg_command(const Frame& frame, uint8_t max_channels, PendingComma
 bool parse_tx_app_data_command(const Frame& frame,
                                uint8_t max_channels,
                                size_t team_id_size,
-                               PendingCommand& out)
+                               PendingCommand& out,
+                               AppDataTarget* target)
 {
     out = PendingCommand{};
+    if (target) *target = {};
     return try_parse_tx_app_data_legacy(frame, max_channels, out) ||
-           try_parse_tx_app_data_extended(frame, max_channels, team_id_size, false, out) ||
-           try_parse_tx_app_data_extended(frame, max_channels, team_id_size, true, out);
+           try_parse_tx_app_data_extended(frame, max_channels, team_id_size, false, out, target) ||
+           try_parse_tx_app_data_extended(frame, max_channels, team_id_size, true, out, target);
 }
 
 } // namespace hostlink

@@ -20,13 +20,20 @@ enum class PendingCommandType : uint8_t
 struct PendingCommand
 {
     PendingCommandType type = PendingCommandType::TxMsg;
-    uint16_t sequence = 0; // Fits the padding before to; management replies retain frame correlation.
+    uint8_t text_protocol = 0; // Queue metadata only, never part of a USB frame.
+    uint16_t sequence = 0;     // Preserve management reply correlation without growing this item.
     uint32_t to = 0;
     uint32_t portnum = 0;
     uint8_t channel = 0;
     uint8_t flags = 0;
     uint16_t payload_len = 0;
     uint8_t payload[kMaxFrameLen] = {};
+};
+
+struct AppDataTarget
+{
+    uint8_t team_id[8]{};
+    uint32_t round = 0;
 };
 
 struct HelloAckPayloadInfo
@@ -61,6 +68,7 @@ bool parse_tx_msg_command(const Frame& frame, uint8_t max_channels, PendingComma
 bool parse_tx_app_data_command(const Frame& frame,
                                uint8_t max_channels,
                                size_t team_id_size,
-                               PendingCommand& out);
+                               PendingCommand& out,
+                               AppDataTarget* target = nullptr);
 
 } // namespace hostlink

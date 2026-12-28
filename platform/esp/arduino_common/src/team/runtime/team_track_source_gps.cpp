@@ -1,6 +1,8 @@
 #include "platform/esp/arduino_common/team/runtime/team_track_source_gps.h"
 
 #include "platform/esp/arduino_common/gps/gps_service_api.h"
+#include "sys/clock.h"
+#include "team/usecase/track_measurement.h"
 
 namespace team::infra
 {
@@ -23,17 +25,9 @@ bool TeamTrackSourceGps::readTrackPoint(proto::TeamTrackPoint* out_point)
     }
 
     gps::LocationFix fix{};
-    if (!location_source_ || !location_source_->latestFix(fix) || !fix.valid ||
-        !gps::validLocationCoordinates(fix.latitude, fix.longitude))
-    {
-        out_point->lat_e7 = 0;
-        out_point->lon_e7 = 0;
-        return false;
-    }
-
-    out_point->lat_e7 = static_cast<int32_t>(fix.latitude * 1e7);
-    out_point->lon_e7 = static_cast<int32_t>(fix.longitude * 1e7);
-    return true;
+    const bool received = location_source_ && location_source_->latestFix(fix);
+    return position::trackPoint(fix.latitude, fix.longitude, received && fix.valid,
+                                gps::locationFixAgeMs(fix, ::sys::millis_now()), out_point);
 }
 
 } // namespace team::infra

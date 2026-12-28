@@ -22,6 +22,7 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/foreground_operation_overlay.h"
@@ -132,16 +133,33 @@ void request_exit()
 }
 
 void show_list_view();
+bool is_extension_package(const packs::PackageRecord&);
+bool can_install_or_update(const packs::PackageRecord&);
+std::string format_size(std::size_t);
+std::string state_badge_text(const packs::PackageRecord&);
+lv_color_t state_color(const packs::PackageRecord&);
+void on_focus_scroll(lv_event_t*);
+#include "extension_interaction.inc"
 #if defined(TRAIL_MATE_THEME_RUNTIME)
 void show_theme(const char* result);
+void theme_chooser_bind();
+void theme_chooser_paint();
+bool theme_reviewing();
+bool theme_chooser_key(uint32_t key);
 #endif
 
 void on_back(void*)
 {
+    if (s_runtime.view == MainView::Detail && detail_mode() != DetailMode::Original)
+    {
+        show_list_view();
+        return;
+    }
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_runtime.view == MainView::Theme)
     {
-        show_list_view();
+        if (theme_reviewing()) show_theme(nullptr);
+        else show_list_view();
         return;
     }
 #endif
@@ -160,6 +178,20 @@ void on_key(lv_event_t* event)
         return;
     }
     const uint32_t key = lv_event_get_key(event);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme && theme_chooser_key(key))
+    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        return;
+    }
+#endif
+    if (package_key(lv_event_get_target_obj(event), key))
+    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        return;
+    }
     if ((key == 't' || key == 'T') && s_runtime.creator_btn &&
         ::platform::ui::tmap_creation::supported() && s_runtime.view != MainView::Creator)
     {
@@ -576,6 +608,8 @@ void commit_body_transaction()
         const auto* view = ::ui::skin::preview();
         const bool restore = view ? view->selected : ::ui::skin::next_console();
         content = ::ui::skin::layout(restore ? Route::Restore : Route::Preview);
+        if (view && view->can_change_layout() && (content.interaction() || plan.interaction()))
+            theme_chooser_bind();
     }
 #endif
     if (!plan.native() || !content.native())
@@ -609,6 +643,10 @@ void commit_body_transaction()
         }
     }
 #endif
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_runtime.view == MainView::Theme && lv_obj_get_user_data(s_runtime.body_panel))
+        theme_chooser_paint();
+#endif
     lv_obj_clear_flag(s_runtime.body_panel, LV_OBJ_FLAG_HIDDEN);
     if (s_runtime.visible_body_panel != nullptr)
     {
@@ -622,6 +660,12 @@ void commit_body_transaction()
 
 void clear_body()
 {
+    if (s_runtime.status_label && lv_obj_has_flag(s_runtime.status_label, LV_OBJ_FLAG_CLICKABLE))
+    {
+        lv_obj_remove_event_cb(s_runtime.status_label, package_task_cb);
+        lv_obj_remove_flag(s_runtime.status_label, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(s_runtime.status_label, 0);
+    }
     s_runtime.detail_back_btn = nullptr;
     s_runtime.primary_action_btn = nullptr;
     s_runtime.uninstall_btn = nullptr;
@@ -720,7 +764,12 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
     }
     else if (!s_runtime.list_buttons.empty())
     {
-        lv_group_focus_obj(s_runtime.list_buttons.front());
+        for (auto* row : s_runtime.list_buttons)
+        {
+            if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) continue;
+            lv_group_focus_obj(row);
+            break;
+        }
     }
     else if (s_runtime.top_bar.back_btn != nullptr)
     {
@@ -909,6 +958,7 @@ void sync_install_ui(bool notify_completion)
                 s_runtime.selected_package_id = status.package_id;
             }
             s_runtime.filter = PackageFilter::Installed;
+            package_pin(kInvalidIndex);
             s_runtime.view = MainView::Detail;
             render_current_view();
 #if defined(ESP_PLATFORM)
@@ -998,6 +1048,7 @@ void on_filter_clicked(lv_event_t* event)
         return;
     }
 #endif
+    package_pin(kInvalidIndex);
     s_runtime.filter = raw == 1U ? PackageFilter::Uninstalled : PackageFilter::Installed;
     if (s_runtime.filter == PackageFilter::Uninstalled) packs::request_catalog_refresh();
     update_filter_button_states();
@@ -1237,7 +1288,9 @@ void create_package_list_item(const packs::PackageRecord& package, std::size_t p
     lv_obj_add_event_cb(item, on_focus_scroll, LV_EVENT_FOCUSED, nullptr);
     apply_list_item_style(item);
 
-    if (info_card::use_tdeck_layout())
+    if (directory_mode() != DirectoryMode::Original)
+        directory_item(item, package, directory_mode());
+    else if (info_card::use_tdeck_layout())
     {
         info_card::configure_item(item, profile.list_item_height);
         info_card::ContentOptions options{};
@@ -1293,6 +1346,7 @@ void render_list_view()
 
     if (s_runtime.filtered_indices.empty())
     {
+        package_pin(kInvalidIndex);
         if (s_runtime.filter == PackageFilter::Uninstalled && !s_runtime.remote_catalog_loaded)
         {
             show_uninstalled_offline_body();
@@ -1304,7 +1358,12 @@ void render_list_view()
                 ? ::ui::i18n::tr("No installed packages")
                 : ::ui::i18n::tr("No uninstalled packages");
         set_status_text(empty_text);
-        show_message_body(empty_text);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (s_runtime.theme_btn)
+            show_message_body(::ui::i18n::tr("Manage themes in Menu > Theme."));
+        else
+#endif
+            show_message_body(empty_text);
         sync_focus_group(s_runtime.filter == PackageFilter::Installed
                              ? s_runtime.installed_filter_btn
                              : s_runtime.uninstalled_filter_btn);
@@ -1316,16 +1375,44 @@ void render_list_view()
                                                      : "Uninstalled packages: %lu",
         static_cast<unsigned long>(s_runtime.filtered_indices.size())));
 
+    const auto mode = directory_mode();
+    if (mode == DirectoryMode::Tiles)
+    {
+        lv_obj_set_flex_flow(s_runtime.body_panel, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_column(s_runtime.body_panel, 3, 0);
+        lv_obj_set_flex_align(s_runtime.body_panel, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                              LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    }
+    lv_obj_t* restored = nullptr;
     for (std::size_t index : s_runtime.filtered_indices)
     {
         create_package_list_item(s_runtime.packages[index], index);
+        if (mode != DirectoryMode::Original && s_runtime.packages[index].id == s_runtime.selected_package_id)
+            restored = s_runtime.list_buttons.back();
+    }
+    if (mode != DirectoryMode::Original)
+    {
+        auto* command = s_runtime.status_label;
+        lv_obj_add_flag(command, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(command, 5);
+        lv_obj_add_event_cb(command, package_task_cb, LV_EVENT_CLICKED, nullptr);
+        const auto anchor = package_anchor();
+        if (anchor == kInvalidIndex)
+            package_task_label(mode);
+        else
+        {
+            package_apply(mode, anchor, false);
+            if (!restored || lv_obj_has_flag(restored, LV_OBJ_FLAG_HIDDEN))
+            {
+                auto& indices = s_runtime.filtered_indices;
+                const auto it = std::find(indices.begin(), indices.end(), anchor);
+                if (it != indices.end()) restored = s_runtime.list_buttons[it - indices.begin()];
+            }
+        }
     }
 
-    sync_focus_group(!s_runtime.list_buttons.empty()
-                         ? s_runtime.list_buttons.front()
-                         : (s_runtime.filter == PackageFilter::Installed
-                                ? s_runtime.installed_filter_btn
-                                : s_runtime.uninstalled_filter_btn));
+    sync_focus_group(restored ? restored : !s_runtime.list_buttons.empty() ? s_runtime.list_buttons.front()
+                                                                           : (s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn));
 }
 
 void render_detail_view(std::size_t package_index)
@@ -1338,18 +1425,25 @@ void render_detail_view(std::size_t package_index)
 
     const packs::PackageRecord& package = s_runtime.packages[package_index];
     clear_body();
-    set_header_title("Package Details");
+    const auto mode = detail_mode();
+    const bool custom = mode != DetailMode::Original;
+    set_header_title(custom ? nullptr : "Package Details");
     set_status_text(state_text(package));
 
-    lv_obj_t* hero = lv_obj_create(s_runtime.body_panel);
+    auto* reader = custom ? lv_obj_create(s_runtime.body_panel) : s_runtime.body_panel;
+    if (custom)
+    {
+        style_detail_card(reader);
+        set_status_text(package.display_name + "   /   " + state_text(package));
+    }
+    lv_obj_t* hero = lv_obj_create(reader);
     style_detail_card(hero);
-    create_wrapped_label(hero,
-                         ::ui::i18n::format("%s  %s",
-                                            package.display_name.c_str(),
-                                            package.version.c_str()),
-                         lv_color_hex(::ui::theme::widgets::kTextPrimary),
-                         true);
-    create_wrapped_label(hero, state_text(package), state_color(package));
+    const auto title = custom
+                           ? (mode == DetailMode::Pages ? ::ui::i18n::tr("Package Details") : package.version)
+                           : ::ui::i18n::format("%s  %s", package.display_name.c_str(), package.version.c_str());
+    create_wrapped_label(hero, title, lv_color_hex(::ui::theme::widgets::kTextPrimary), !custom);
+    if (!custom || mode == DetailMode::Pages)
+        create_wrapped_label(hero, custom ? package.version : state_text(package), state_color(package));
     create_wrapped_label(hero, package.summary, lv_color_hex(::ui::theme::widgets::kTextMuted));
 
     lv_obj_t* actions = lv_obj_create(s_runtime.body_panel);
@@ -1380,7 +1474,7 @@ void render_detail_view(std::size_t package_index)
 
     if (!package.description.empty())
     {
-        create_section_card(s_runtime.body_panel,
+        create_section_card(reader,
                             "About",
                             package.description,
                             lv_color_hex(::ui::theme::widgets::kTextMuted));
@@ -1391,7 +1485,7 @@ void render_detail_view(std::size_t package_index)
                                              format_size(package.estimated_unique_font_ram_bytes).c_str(),
                                              join_values(package.supported_memory_profiles).c_str(),
                                              compatibility_text(package).c_str());
-    create_section_card(s_runtime.body_panel,
+    create_section_card(reader,
                         "Package Info",
                         details,
                         package.compatible_firmware && package.compatible_memory_profile
@@ -1402,13 +1496,27 @@ void render_detail_view(std::size_t package_index)
                                               join_values(package.provided_locale_ids).c_str(),
                                               join_values(package.provided_font_ids).c_str(),
                                               join_values(package.provided_ime_ids).c_str());
-    create_section_card(s_runtime.body_panel, "Contents", contents);
+    create_section_card(reader, "Contents", contents);
 
     std::string source = ::ui::i18n::format("Author: %s\nHomepage: %s",
                                             package.author.empty() ? ::ui::i18n::tr("Unknown")
                                                                    : package.author.c_str(),
                                             package.homepage.empty() ? "-" : package.homepage.c_str());
-    create_section_card(s_runtime.body_panel, "Source", source);
+    create_section_card(reader, "Source", source);
+
+    if (custom)
+    {
+        reader_geometry(reader, actions, mode);
+        sync_focus_group(s_runtime.detail_back_btn);
+        if (mode != DetailMode::Pages)
+        {
+            lv_obj_update_layout(reader);
+            const int line = lv_obj_get_style_text_font(reader, LV_PART_MAIN)->line_height + 2;
+            const int height = lv_obj_get_height(reader);
+            if (height >= line) lv_obj_set_style_max_height(reader, height - height % line, 0);
+        }
+        return;
+    }
 
     lv_obj_t* preferred = s_runtime.primary_action_btn ? s_runtime.primary_action_btn
                                                        : (s_runtime.uninstall_btn ? s_runtime.uninstall_btn
@@ -1449,6 +1557,18 @@ void refresh_catalog_and_render()
 {
     update_top_bar_status();
 
+    // load_catalog discards every old record. Move only the saved ID out of
+    // that storage, and never trust a former array position in the new list.
+    const auto anchor = package_anchor();
+    std::string saved_id;
+    const char* saved_kind = nullptr;
+    if (anchor != kInvalidIndex)
+    {
+        auto& package = s_runtime.packages[anchor];
+        saved_kind = package_kind(package);
+        saved_id = std::move(package.id);
+    }
+    package_pin(kInvalidIndex);
     std::string error;
     if (!load_catalog(error))
     {
@@ -1458,6 +1578,12 @@ void refresh_catalog_and_render()
         return;
     }
 
+    if (!saved_id.empty())
+    {
+        const auto found = find_package_index(saved_id);
+        if (package_eligible(found) && !std::strcmp(saved_kind, package_kind(s_runtime.packages[found])))
+            package_pin(found);
+    }
     render_current_view();
 }
 
@@ -1473,7 +1599,27 @@ void on_theme_apply(lv_event_t* event)
     if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
         lv_event_get_target(event) != s_runtime.primary_action_btn)
         return;
-    show_theme(::ui::skin::toggle());
+    const auto* item = ::ui::skin::preview();
+    const bool manage = item && (item->confirming || (item->valid && item->offered));
+    show_theme(manage ? ::ui::skin::manage() : ::ui::skin::toggle());
+}
+
+void on_theme_remove(lv_event_t* event)
+{
+    const auto* item = ::ui::skin::preview();
+    if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
+        lv_event_get_target(event) != s_runtime.uninstall_btn || !item || !item->removable() || item->confirming)
+        return;
+    show_theme(::ui::skin::manage());
+}
+
+void on_theme_cancel(lv_event_t* event)
+{
+    if (s_runtime.view != MainView::Theme || s_runtime.menu.is_open() ||
+        lv_event_get_target(event) != s_runtime.detail_back_btn)
+        return;
+    ::ui::skin::browse(2);
+    show_theme(nullptr);
 }
 
 void show_theme(const char* result)
@@ -1489,16 +1635,30 @@ void show_theme(const char* result)
         { return std::strcmp(value, "Default") == 0 || std::strcmp(value, "Theme unavailable") == 0 ? ::ui::i18n::tr(value) : value; };
         set_header_title(::ui::i18n::format("Active: %s", identity(item->active)).c_str());
         if (result) set_status_text(::ui::i18n::tr(result));
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+        // Keep the locked-release instruction in the visible header. The
+        // 170 px display cannot fit a third paragraph under every layout.
+        else if (item->valid && item->locked && !item->confirming)
+            set_status_text(::ui::i18n::tr("To uninstall, use Default and restart."));
+#endif
         else if (item->valid)
         {
-            const auto* status = item->previous ? ::ui::i18n::tr("Previous") : ::ui::i18n::tr("Verified");
-            set_status_text(::ui::i18n::format("%s | %ux%u | %u routes", status, unsigned(item->columns), unsigned(item->rows), unsigned(item->routes)).c_str());
+            const auto* status = ::ui::i18n::tr(item->offered ? "Available to install" : item->previous ? "Previous"
+                                                                                                        : "Installed");
+            if (item->columns && item->rows)
+                set_status_text(::ui::i18n::format("%s | %ux%u | %u routes", status, unsigned(item->columns), unsigned(item->rows), unsigned(item->routes)).c_str());
+            else
+                set_status_text(::ui::i18n::format("%s | Native layout | %u routes", status, unsigned(item->routes)).c_str());
         }
         else set_status_text(item->verification_failed ? ::ui::i18n::tr("Verification failed") : ::ui::i18n::tr("Theme unavailable"));
         const char* release = item->release;
         if (std::strcmp(release, "SD unavailable") == 0 || std::strcmp(release, "No compatible themes") == 0)
             release = ::ui::i18n::tr(release);
         create_wrapped_label(body, ::ui::i18n::format("%s\nNext: %s", release, identity(item->next)).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+#if !defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+        if (item->valid && item->locked && !item->confirming)
+            create_wrapped_label(body, ::ui::i18n::tr("To uninstall, use Default and restart."), lv_color_hex(::ui::theme::widgets::kTextPrimary));
+#endif
     }
     else
     {
@@ -1509,8 +1669,33 @@ void show_theme(const char* result)
         set_status_text(result ? ::ui::i18n::tr(result) : ::ui::i18n::tr("Changes take effect on restart."));
         create_wrapped_label(body, ::ui::i18n::format("Next boot: %s  |  Menu: layout", choice(::ui::skin::next_alternate(), ::ui::skin::next_console())).c_str(), lv_color_hex(::ui::theme::widgets::kTextPrimary));
     }
-    s_runtime.detail_back_btn = create_action_button(body, "Back", on_detail_back_clicked, nullptr, true);
+    const auto* view = ::ui::skin::preview();
+    const bool confirm = view && view->confirming;
+    s_runtime.detail_back_btn = create_action_button(body, confirm ? "Cancel" : "Back", confirm ? on_theme_cancel : on_detail_back_clicked, nullptr, true);
     s_runtime.primary_action_btn = create_action_button(body, ::ui::skin::selection_label(), on_theme_apply, nullptr, true);
+    if (view && !confirm && view->removable())
+        s_runtime.uninstall_btn = create_action_button(body, "Uninstall", on_theme_remove, nullptr, true);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    // The 170 px display has room for one action row below the release
+    // summary. Do not override author-provided activation or preview layouts.
+    using ::ui::skin::Route;
+    const bool compact = !view || !view->can_change_layout() ||
+                         (::ui::skin::layout(Route::ThemeActivate).native() &&
+                          ::ui::skin::layout(view->selected ? Route::Restore : Route::Preview).native());
+    if (compact)
+    {
+        lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_column(body, 4, 0);
+        lv_obj_set_style_pad_row(body, 1, 0);
+    }
+    for (auto* button : {s_runtime.detail_back_btn, s_runtime.primary_action_btn, s_runtime.uninstall_btn})
+    {
+        if (!button) continue;
+        lv_obj_set_height(button, 20);
+        if (compact) lv_obj_set_width(button, LV_PCT(s_runtime.uninstall_btn ? 32 : 49));
+    }
+#endif
     sync_focus_group(s_runtime.detail_back_btn);
 }
 
@@ -1520,10 +1705,14 @@ void on_theme_open(lv_event_t* event)
     const bool change_layout = s_runtime.view == MainView::Theme;
     s_runtime.menu.close();
     const auto* view = ::ui::skin::preview();
-    const bool layout = change_layout && (!view || view->valid);
-    if (!layout) ::ui::skin::browse(0);
+    const bool layout = change_layout && (!view || view->can_change_layout());
+    if (!layout) ::ui::skin::browse(change_layout ? 2 : 0);
     show_theme(layout ? ::ui::skin::toggle_layout() : nullptr);
 }
+#endif
+
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "theme_chooser.inc"
 #endif
 
 void create_filter_panel(lv_obj_t* parent)
@@ -1572,7 +1761,7 @@ void create_filter_panel(lv_obj_t* parent)
     s_runtime.theme_btn = create_filter_button("Theme", PackageFilter::Installed, false);
     lv_obj_remove_event_cb(s_runtime.theme_btn, on_filter_clicked);
     lv_obj_remove_flag(s_runtime.theme_btn, LV_OBJ_FLAG_CHECKABLE);
-    lv_obj_add_event_cb(s_runtime.theme_btn, on_theme_open, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(s_runtime.theme_btn, theme_chooser_menu, LV_EVENT_CLICKED, nullptr);
 #endif
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (::platform::ui::aprs::available())

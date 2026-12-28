@@ -12,21 +12,13 @@ namespace chat::ui
 class ChatTeamWorkflow
 {
   public:
-    ChatTeamWorkflow(::ui::chat::ChatWorkspaceModel& team_chat_model,
-                     ::ui::team_actions::ITeamActionSink* team_action_sink);
-
-    bool buildSnapshot(::ui::chat::ChatWorkspaceSnapshot& out);
-    bool buildSelectedSnapshot(::ui::chat::ChatWorkspaceSnapshot& out);
-    ::ui::UiActionResult markRead(const ::ui::chat::ConversationId& conversation);
-    ::ui::UiActionResult sendText(const char* text);
-    ::ui::UiActionResult sendCurrentLocationMarker(uint8_t icon_id);
-
-    const char* textSendFailureMessage(::ui::UiActionResult result) const;
-    const char* locationSendFailureMessage(::ui::UiActionResult result) const;
-
-  private:
-    ::ui::chat::ChatWorkspaceModel& team_chat_model_;
-    ::ui::team_actions::ITeamActionSink* team_action_sink_ = nullptr;
+    static ::ui::chat::ConversationProvider provider(
+        ::ui::chat::IChatPresentationSource& source, ::ui::chat::IChatActionSink& sink,
+        ::ui::chat::ConversationActions (*actions)(const ::ui::chat::ConversationId&));
+    static ::ui::UiActionResult sendCurrentLocationMarker(
+        ::ui::team_actions::ITeamActionSink* sink, const ::ui::chat::ConversationId& selected, uint8_t icon_id);
+    static const char* textSendFailureMessage(::ui::UiActionResult result);
+    static const char* locationSendFailureMessage(::ui::UiActionResult result);
 };
 
 } // namespace chat::ui

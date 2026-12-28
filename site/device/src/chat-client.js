@@ -92,10 +92,11 @@ export class AppDataAssembler {
 
 function capabilities(row) {
   if (!Array.isArray(row) || row.length !== 8 || row[0] !== 1 || !isBytes(row[1], 16) || !nonzero(row[1]) ||
-      !isBytes(row[2], 16) || !Number.isInteger(row[3]) || row[3] < 1 || row[3] > 4 ||
+      !isBytes(row[2], 16) || !Number.isInteger(row[3]) || row[3] < 1 || row[3] > 255 ||
       !Number.isInteger(row[4]) || row[4] < 1 || row[4] > 256 || !Number.isInteger(row[5]) || row[5] < 1 || row[5] > 16 || row[6] !== 15 ||
       !(row[7] === null || Array.isArray(row[7]) && row[7].length === 3 && isBytes(row[7][0], 8) && nonzero(row[7][0]) &&
         Number.isInteger(row[7][1]) && row[7][1] >= 0 && row[7][1] <= 0xffffffff && row[7][2] === 2)) throw protocolError('Invalid chat capabilities');
+  if (![1, 2, 4].includes(row[3])) throw new HostlinkError('Unsupported chat protocol for v1', 'UNSUPPORTED');
   return {version: row[0], store: row[1].slice(), context: row[2].slice(), protocol: row[3], maxTextBytes: row[4], retainedOperations: row[5], features: row[6], team: copy(row[7])};
 }
 async function receipt(row, intent) {
@@ -113,7 +114,8 @@ function validateTarget(target, protocol) {
       !Number.isInteger(target[1]) || target[1] < 0 || target[1] >= (target[2] === 2 ? 3 : protocol === 2 ? 8 : 2) ||
       ![0, 1, 2].includes(target[2])) throw new TypeError('Invalid chat target');
   const size = target[2] === 0 ? 0 : target[2] === 2 ? 8 : protocol === 1 ? 4 : protocol === 4 ? 16 : -1;
-  if (!isBytes(target[3], size) || size > 0 && !nonzero(target[3]) || protocol === 3 || protocol === 4 && target[2] === 0 ||
+  if (!isBytes(target[3], size) || size > 0 && !nonzero(target[3]) || ![1, 2, 4].includes(protocol) || protocol === 4 && target[2] === 0 ||
+      protocol === 1 && target[2] === 1 && target[3].every(byte => byte === 255) ||
       target[2] === 2 && target[1] !== 2) throw new TypeError('Unsupported chat target');
 }
 

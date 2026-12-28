@@ -398,10 +398,10 @@ LinuxVoiceStore::Result LinuxVoiceStore::append(const vmp::ControlFrame& control
     for (size_t i = 0; i < count; ++i)
     {
         const auto& row = rows[i];
-        if (row.sender_id != control.sender_id || row.session_id != control.session_id) continue;
+        if (row.presentation_protocol != protocol || row.sender_id != control.sender_id || row.session_id != control.session_id) continue;
         vmp::VoiceMessageView old;
         if (!impl_->inbox->get(row.local_id, &old) || row.target_id != control.target_id || row.object_fingerprint != control.object_fingerprint ||
-            row.encoded_media_len != clip.size || vmp::voiceMessageOutgoing(row) != outgoing || row.presentation_protocol != protocol || row.presentation_channel != channel ||
+            row.encoded_media_len != clip.size || vmp::voiceMessageOutgoing(row) != outgoing || row.presentation_channel != channel ||
             std::memcmp(old.encoded_media, clip.bytes.data(), clip.size)) return Result::Conflict;
         const auto current = impl_->check();
         if (current != Result::Ready) return current;
@@ -430,11 +430,12 @@ LinuxVoiceStore::Result LinuxVoiceStore::delivery(uint64_t id, vmp::VoiceDeliver
     if (!candidate->updateDeliveryState(id, state)) return Result::Invalid;
     return impl_->save(std::move(candidate));
 }
-LinuxVoiceStore::Result LinuxVoiceStore::markRead(vmp::VoicePresentationProtocol protocol, uint8_t channel, uint32_t peer, bool broadcast)
+LinuxVoiceStore::Result LinuxVoiceStore::markRead(vmp::VoicePresentationProtocol protocol, uint8_t channel, uint32_t peer, bool broadcast,
+                                                  const vmp::VisibleClips* visible)
 {
     if (!impl_->ready || !vmp::isValidVoicePresentationBinding(protocol, channel)) return Result::Invalid;
     auto candidate = makeInbox(impl_->inbox.get());
-    if (!candidate->markConversationRead(protocol, channel, peer, broadcast)) return impl_->check();
+    if (!candidate->markConversationRead(protocol, channel, peer, broadcast, visible)) return impl_->check();
     return impl_->save(std::move(candidate));
 }
 LinuxVoiceStore::Result LinuxVoiceStore::erase(uint64_t id)

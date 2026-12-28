@@ -13,6 +13,7 @@ struct ObserverHooks
     bool (*screen_sleeping)() = nullptr;
     NodeId (*self_node)() = nullptr;
     size_t max_text_bytes = 0;
+    void (*submit_reply)(ChatService&, const ConversationId&, const std::string&) = nullptr;
 };
 
 class Observer final : public ChatService::IncomingMessageObserver
@@ -24,7 +25,7 @@ class Observer final : public ChatService::IncomingMessageObserver
     }
     ~Observer() override { service_.removeIncomingMessageObserver(this); }
 
-    void onIncomingMessage(const ChatMessage& message, const RxMeta*) override
+    void onCommittedMessage(const ChatMessage& message, const MeshIncomingText&) override
     {
         std::string text;
         if (!hooks_.read_reply_text || !hooks_.read_reply_text(text)) return;
@@ -46,9 +47,9 @@ class Observer final : public ChatService::IncomingMessageObserver
                               hooks_.screen_sleeping && hooks_.screen_sleeping(),
                               self != 0 && message.from == self,
                               service_.canSendToConversation(conversation)};
-        if (decide(message, context) == Decision::Reply)
+        if (decide(message, context) == Decision::Reply && hooks_.submit_reply)
         {
-            (void)service_.sendTextToConversationDetailed(conversation, text);
+            hooks_.submit_reply(service_, conversation, text);
         }
     }
 

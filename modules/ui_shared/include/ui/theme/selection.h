@@ -20,7 +20,15 @@ struct ThemePreview
     bool valid = false;
     bool multiple = false;
     bool verification_failed = false;
+    bool offered = false;
+    bool locked = false;
+    bool confirming = false;
+    bool removable() const { return valid && !offered && !locked && !selected && !previous; }
+    bool can_change_layout() const { return valid && !offered && !confirming; }
 };
+// First call starts confirmation. Only a second call for the same reviewed
+// release may change the catalog. Browsing cancels the confirmation.
+const char* manage();
 void browse(int direction);
 bool preview_stale();
 const ThemePreview* preview();

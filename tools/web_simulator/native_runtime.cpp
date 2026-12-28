@@ -142,6 +142,16 @@ static void collect_labels(lv_obj_t* obj)
         char data[200];
         std::snprintf(data, sizeof(data), "%s{\"id\":%u,\"input\":true,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"text\":", snapshot.size() > 1 ? "," : "", static_cast<unsigned>(reinterpret_cast<uintptr_t>(obj)), static_cast<int>(area.x1), static_cast<int>(area.y1), static_cast<int>(lv_area_get_width(&area)), static_cast<int>(lv_area_get_height(&area)));
         snapshot += data;
+#if defined(TRAIL_MATE_REDACT_SNAPSHOTS)
+        // Diagnostic captures must skip both the value and the child label.
+        // The browser's live editing bridge still needs its in-memory value.
+        if (lv_textarea_get_password_mode(obj))
+        {
+            append_json_string("");
+            snapshot += '}';
+            return;
+        }
+#endif
         append_json_string(lv_textarea_get_text(obj));
         snapshot += '}';
     }

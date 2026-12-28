@@ -9,6 +9,7 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/theme/data_color.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
@@ -17,6 +18,8 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+
+#include "../walkie_talkie/radio_readouts.h"
 
 #if !defined(LV_FONT_MONTSERRAT_12) || !LV_FONT_MONTSERRAT_12
 #define lv_font_montserrat_12 lv_font_montserrat_14
@@ -281,6 +284,8 @@ void root_key_event_cb(lv_event_t* e)
     on_back(nullptr);
 }
 
+#include "sstv_readouts.inc"
+
 void update_battery_labels()
 {
     if (!s_ui.top_bar.right_label)
@@ -296,8 +301,11 @@ void update_rx_button_label()
     {
         return;
     }
-    ::ui::i18n::set_label_text(s_ui.btn_rx_label,
-                               platform::ui::sstv::is_active() ? "STOP" : "RX");
+    const auto* label = platform::ui::sstv::is_active() ? "STOP" : "RX";
+    if (::ui::skin::layout(::ui::skin::Route::Sstv).interaction() == 3)
+        radio::label_with_prefix(s_ui.btn_rx_label, "3", ::ui::i18n::tr(label));
+    else
+        ::ui::i18n::set_label_text(s_ui.btn_rx_label, label);
 }
 
 void on_rx_btn_clicked(lv_event_t*)
@@ -356,6 +364,11 @@ void refresh_cb(lv_timer_t*)
         if (st.state == platform::ui::sstv::State::Waiting)
         {
             ui_sstv_set_state(SSTV_STATE_WAITING);
+        }
+        else if (st.state == platform::ui::sstv::State::Idle && ::ui::skin::layout(::ui::skin::Route::Sstv).interaction())
+        {
+            ui_sstv_set_state(SSTV_STATE_WAITING);
+            ::ui::i18n::set_label_text(s_ui.label_state_sub, "Press RX to start");
         }
         else if (st.state == platform::ui::sstv::State::Receiving)
         {
@@ -614,6 +627,44 @@ void build_main_area(lv_obj_t* parent)
     {
         lv_obj_move_foreground(s_ui.progress);
     }
+
+    if (plan.interaction())
+    {
+        radio::radio_place(s_ui.info_area, 0, 0, s_layout.screen_w, s_layout.main_h);
+        lv_obj_clear_flag(s_ui.info_area, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(s_ui.img, LV_OBJ_FLAG_CLICKABLE);
+        using namespace ::ui::skin;
+        for (auto* segment : s_ui.meter_segments)
+        {
+            lv_obj_clear_flag(segment, LV_OBJ_FLAG_CLICKABLE);
+            mark_data_color(segment);
+        }
+        // The empty receiver and quiet scale must stay visible even if
+        // ordinary panels are transparent in this theme.
+        mark_data_color(s_ui.img_box);
+        lv_obj_set_style_bg_color(s_ui.img_box, lv_color_hex(data_rgb(kColorPanelBg, &Palette::panel)), 0);
+        lv_obj_set_style_border_color(s_ui.img_box, lv_color_hex(data_rgb(kColorLine, &Palette::muted)), 0);
+        lv_obj_set_style_border_width(s_ui.img_box, 1, 0);
+        lv_obj_set_style_border_opa(s_ui.img_box, LV_OPA_40, 0);
+        mark_data_color(s_ui.progress);
+        lv_obj_set_style_bg_color(s_ui.progress, lv_color_hex(data_rgb(kColorLine, &Palette::muted)), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(s_ui.progress, LV_OPA_20, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_ui.progress, lv_color_hex(data_rgb(kColorAccent, &Palette::accent)), LV_PART_INDICATOR);
+        for (auto* item : {s_ui.img_box, s_ui.meter_box})
+        {
+            lv_obj_clear_flag(item, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+            lv_obj_add_event_cb(item, sstv_readout_event, LV_EVENT_CLICKED, nullptr);
+        }
+        for (auto* item : {s_ui.label_mode, s_ui.label_ready})
+        {
+            lv_obj_set_style_text_align(item, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(item, LV_LABEL_LONG_DOT);
+        }
+        lv_label_set_long_mode(s_ui.label_state_sub, LV_LABEL_LONG_DOT);
+        if (plan.interaction() == 3)
+            lv_obj_set_style_text_font(s_ui.btn_rx_label, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_pad_all(s_ui.btn_rx, 0, 0);
+    }
 }
 
 void reset_ui_pointers()
@@ -676,20 +727,23 @@ void ui_sstv_enter(lv_obj_t* parent)
 
     ui_sstv_create(parent);
 
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Sstv).interaction();
     if (::app_g && s_ui.top_bar.back_btn)
     {
         lv_group_remove_all_objs(::app_g);
         lv_group_add_obj(::app_g, s_ui.top_bar.back_btn);
+        if (mode) radio::bind_readouts(::app_g, s_ui.label_mode, s_ui.label_ready, sstv_readout_event);
         if (s_ui.btn_rx)
         {
             lv_group_add_obj(::app_g, s_ui.btn_rx);
         }
-        lv_group_focus_obj(s_ui.top_bar.back_btn);
+        if (!mode) lv_group_focus_obj(s_ui.top_bar.back_btn);
         set_default_group(::app_g);
         lv_group_set_editing(::app_g, false);
     }
     else
     {
+        if (mode) radio::bind_readouts(nullptr, s_ui.label_mode, s_ui.label_ready, sstv_readout_event);
         set_default_group(prev_group);
     }
 
@@ -756,6 +810,7 @@ void ui_sstv_set_state(SstvState state)
     default:
         break;
     }
+    show_sstv_meter();
 }
 
 void ui_sstv_set_mode(const char* mode_str)
@@ -774,7 +829,13 @@ void ui_sstv_set_mode(const char* mode_str)
         const std::string text = ::ui::i18n::format("MODE: %s", mode_str);
         snprintf(buf, sizeof(buf), "%s", text.c_str());
     }
-    lv_label_set_text(s_ui.label_mode, buf);
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Sstv).interaction();
+    if (mode)
+        radio::label_with_prefix(s_ui.label_mode, mode == 1 ? "I" : mode == 2 ? "<"
+                                                                              : "1",
+                                 mode_str && *mode_str ? mode_str : "Auto");
+    else
+        lv_label_set_text(s_ui.label_mode, buf);
 }
 
 void ui_sstv_set_audio_level(float level_0_1)
@@ -805,7 +866,9 @@ void ui_sstv_set_audio_level(float level_0_1)
         return;
     }
     s_last_meter_active = active;
+    show_sstv_meter();
 
+    const bool instruments = ::ui::skin::layout(::ui::skin::Route::Sstv).interaction();
     for (int i = 0; i < kMeterSegments; ++i)
     {
         lv_obj_t* seg = s_ui.meter_segments[i];
@@ -827,7 +890,16 @@ void ui_sstv_set_audio_level(float level_0_1)
         {
             color = kColorOk;
         }
-        if (on)
+        if (instruments)
+        {
+            using namespace ::ui::skin;
+            const auto role = !on ? &Palette::muted : i >= 8 ? &Palette::error
+                                                  : i >= 4   ? &Palette::warning
+                                                             : &Palette::accent;
+            lv_obj_set_style_bg_color(seg, lv_color_hex(data_rgb(on ? color : kColorLine, role)), 0);
+            lv_obj_set_style_bg_opa(seg, on ? LV_OPA_COVER : LV_OPA_30, 0);
+        }
+        else if (on)
         {
             lv_obj_set_style_bg_color(seg, lv_color_hex(color), 0);
             lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, 0);

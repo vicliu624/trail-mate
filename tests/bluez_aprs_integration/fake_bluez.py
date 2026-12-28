@@ -117,6 +117,18 @@ class Peer:
         frame = address('APRS', 0, False) + address('BI8TCX', 15, True) + b'\x03\xf0:BI8TCX   :PRIVATE DBUS RX TEST{D0001'
         payload = struct.pack('<HH', len(frame), 0) + frame.ljust(128, b'\0')
         GLib.timeout_add(50, self.notify, packet(0x02e1, payload))
+        if getattr(self, 'live_chat_ready', None):
+            # Wait for the real Chat page to open. A startup snapshot must
+            # never be able to satisfy this live-update regression.
+            def follow_up():
+                if not self.live_chat_ready.exists():
+                    return True
+                for i, body in enumerate((b'pinq{08\r', b'pinq1{09\r', b'pinq1{10\r')):
+                    data = address('APRS', 0, False) + address('BI8TCX', 15, True) + b'\x03\xf0:BI8TCX   :' + body
+                    rx = struct.pack('<HH', len(data), 0) + data.ljust(128, b'\0')
+                    GLib.timeout_add(100 + 450 * i, self.notify, packet(0x02e1, rx))
+                return False
+            GLib.timeout_add(100, follow_up)
         if self.position:
             frame = address('APRS', 0, False) + address('BI8TCX', 15, True) + b'\x03\xf0!2502.33N/10243.10E[PRIVATE UI POSITION'
             payload = struct.pack('<HH', len(frame), 0) + frame.ljust(128, b'\0')
@@ -270,6 +282,7 @@ parser.add_argument('--connect-delay-ms', type=int, default=0)
 parser.add_argument('--powered-delay-ms', type=int, default=0)
 parser.add_argument('--restart-after-rx', action='store_true')
 parser.add_argument('--position', action='store_true')
+parser.add_argument('--live-chat-ready', type=Path)
 parser.add_argument('--hold-tx', action='store_true')
 parser.add_argument('--position-delay-ms', type=int, default=70)
 parser.add_argument('--fail-first-connect', action='store_true')
@@ -281,6 +294,7 @@ parser.add_argument('--abort-once', action='store_true')
 args = parser.parse_args()
 peer = Peer(args.bus_address, args.events, args.connect_delay_ms, args.powered_delay_ms, args.restart_after_rx, args.position, args.position_delay_ms, args.fail_first_connect, args.disconnect_not_connected)
 peer.hold_tx = args.hold_tx
+peer.live_chat_ready = args.live_chat_ready
 peer.fail_first_filter = args.fail_first_filter
 peer.drop_after_rx = args.drop_after_rx
 peer.abort_once = args.abort_once

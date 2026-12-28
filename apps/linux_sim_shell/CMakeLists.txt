@@ -109,6 +109,45 @@ if(BUILD_TESTING)
     add_test(NAME trailmate_ascii_descriptor_renderer_smoke
              COMMAND trailmate_ascii_descriptor_renderer_smoke)
 
+    add_executable(trailmate_peer_workflows_smoke
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/tests/test_peer_workflows.cpp"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/infra/mesh_protocol_utils.cpp")
+    target_include_directories(trailmate_peer_workflows_smoke PRIVATE
+        "${TRAIL_MATE_REPO_ROOT}/modules/chat_presentation_adapters/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_communication/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_team/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_sys/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_aprs_runtime/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_aprs/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/radio_aprs_contracts/include")
+    target_compile_features(trailmate_peer_workflows_smoke PRIVATE cxx_std_20)
+    target_compile_options(trailmate_peer_workflows_smoke PRIVATE -UNDEBUG)
+    add_test(NAME trailmate_peer_workflows_smoke COMMAND trailmate_peer_workflows_smoke)
+
+    add_executable(trailmate_communication_workflows_smoke
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/tests/test_communication_workflows.cpp"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/src/chat/chat_workspace_model.cpp")
+    target_include_directories(trailmate_communication_workflows_smoke PRIVATE
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_communication/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/include")
+    target_compile_features(trailmate_communication_workflows_smoke PRIVATE cxx_std_17)
+    target_compile_options(trailmate_communication_workflows_smoke PRIVATE -UNDEBUG)
+    add_test(NAME trailmate_communication_workflows_smoke COMMAND trailmate_communication_workflows_smoke)
+
+    add_executable(trailmate_chat_workspace_model_smoke
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/tests/test_chat_workspace_model.cpp"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/src/chat/chat_workspace_model.cpp")
+    target_include_directories(trailmate_chat_workspace_model_smoke PRIVATE
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/include"
+        "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/tests")
+    target_compile_features(trailmate_chat_workspace_model_smoke PRIVATE cxx_std_17)
+    target_compile_options(trailmate_chat_workspace_model_smoke PRIVATE -UNDEBUG)
+    add_test(NAME trailmate_chat_workspace_model_smoke COMMAND trailmate_chat_workspace_model_smoke)
+
     add_executable(trailmate_chat_presentation_source_smoke
         "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/test_chat_presentation_source.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/domain/chat_model.cpp"
@@ -657,6 +696,7 @@ if(BUILD_TESTING)
 
     add_executable(trailmate_mesh_adapter_router_core_smoke
         "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/tests/test_mesh_adapter_router_core.cpp"
+        "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/infra/mesh_protocol_utils.cpp"
         "${TRAIL_MATE_REPO_ROOT}/modules/core_chat/src/infra/mesh_adapter_router_core.cpp")
     target_include_directories(trailmate_mesh_adapter_router_core_smoke
         PRIVATE
@@ -1745,6 +1785,7 @@ if(BUILD_TESTING)
         "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/tests/test_team_action_types.cpp")
     target_include_directories(trailmate_team_action_types_smoke
         PRIVATE
+            "${TRAIL_MATE_REPO_ROOT}/modules/ui_presentation/include"
             "${TRAIL_MATE_REPO_ROOT}/modules/ui_shared/include")
     target_compile_features(trailmate_team_action_types_smoke
         PRIVATE cxx_std_17)

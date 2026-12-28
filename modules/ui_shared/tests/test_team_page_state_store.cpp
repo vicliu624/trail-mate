@@ -207,6 +207,40 @@ void testSaveWritesSnapshot()
 
 int main()
 {
+    {
+        FakeSnapshotStore fake;
+        team::ui::TeamPageStateStore owner;
+        auto page = makeState();
+        page.pending_join = false;
+        page.kicked_out = false;
+        assert(owner.save(fake, page, true));
+        const auto prior = page.team_chat_unread;
+        auto opened = fake.snapshot;
+        assert(fake.commitChatRead(opened, 2));
+        // A late Team status write cannot resurrect the old unread count.
+        owner.save(fake, page);
+        assert(fake.snapshot.team_chat_unread == 2);
+        assert(owner.loadOnce(fake, page, {}));
+        assert(page.team_chat_unread == 2);
+        ++page.team_chat_unread;
+        assert(owner.save(fake, page, true));
+        assert(fake.snapshot.team_chat_unread == 3);
+        assert(!fake.commitChatRead(opened, 0));
+        assert(fake.snapshot.team_chat_unread == 3);
+        opened = fake.snapshot;
+        opened.team_id[7] ^= 1;
+        assert(!fake.commitChatRead(opened, 0));
+        assert(fake.snapshot.team_id == page.team_id && fake.snapshot.team_chat_unread == 3);
+        fake.save(opened);
+        assert(!owner.save(fake, page, true)); // Delayed arrival for the old Team.
+        assert(fake.snapshot.team_id == opened.team_id && fake.snapshot.team_chat_unread == 3);
+        assert(fake.commitChatRead(opened, 0));
+        page.team_chat_unread = prior;
+        assert(!owner.save(fake, page, true));
+        assert(fake.snapshot.team_id == opened.team_id && !fake.snapshot.team_chat_unread);
+        assert(owner.loadOnce(fake, page, {}));
+        assert(page.team_id == opened.team_id && !page.team_chat_unread);
+    }
     testSnapshotFromStatePreservesPersistentFields();
     testApplySnapshotAssignsMemberColors();
     testLoadOnceAndRefresh();

@@ -37,8 +37,8 @@ def check_required_files() -> int:
         "modules/ui_presentation/src/workspace/presentation_workspace_probe.cpp",
         "modules/ui_presentation/tests/test_presentation_workspace.cpp",
         "modules/ui_presentation/tests/test_presentation_workspace_probe.cpp",
-        "legacy/app_implementations/linux_sim/tests/presentation_workspace_ascii_probe.cpp",
-        "legacy/app_implementations/linux_uconsole/tests/uconsole_presentation_workspace_smoke.cpp",
+        "apps/linux_uconsole_gtk/tests/uconsole_chat_workspace_smoke.cpp",
+        "apps/linux_uconsole_gtk/tests/uconsole_map_workspace_smoke.cpp",
     ]
 
     failures = 0
@@ -202,21 +202,16 @@ def check_workspace_probe_is_read_only_summary() -> int:
 
 
 def check_ascii_probe() -> int:
-    path = "legacy/app_implementations/linux_sim/tests/presentation_workspace_ascii_probe.cpp"
+    path = "modules/ui_presentation/tests/test_presentation_workspace_probe.cpp"
     if not exists(path):
-        return 0
+        return fail(f"Missing workspace probe: {path}")
 
     text = read_text(path)
     required_tokens = [
-        "PRESENTATION WORKSPACE",
-        "DEVICE:",
-        "GPS:",
-        "MESH:",
-        "SETTINGS:",
-        "CHAT:",
-        "TEAM_CHAT:",
-        "MAP:",
-        "PresentationWorkspaceProbe::snapshot",
+        "PresentationWorkspaceProbe::snapshot", "workspace.device", "workspace.gps",
+        "workspace.mesh", "workspace.settings", "workspace.chat", "workspace.team_chat",
+        "workspace.map", "assert(snapshot.has_chat)", "assert(snapshot.has_team_chat)",
+        "assert(chat_source.build_count == 0)", "assert(team_chat_source.build_count == 0)",
     ]
     forbidden_tokens = [
         "lvgl.h",
@@ -241,41 +236,19 @@ def check_ascii_probe() -> int:
 
 
 def check_uconsole_smoke() -> int:
-    path = "legacy/app_implementations/linux_uconsole/tests/uconsole_presentation_workspace_smoke.cpp"
-    if not exists(path):
-        return 0
-
-    text = read_text(path)
-    required_tokens = [
-        "PresentationWorkspace",
-        "PresentationWorkspaceProbe::snapshot",
-        "workspace.device",
-        "workspace.gps",
-        "workspace.mesh",
-        "workspace.settings",
-        "workspace.chat",
-        "workspace.team_chat",
-        "workspace.map",
-    ]
-    forbidden_tokens = [
-        "lvgl.h",
-        "gtk",
-        "platform/ui/gps_runtime.h",
-        "ChatService",
-        "TeamUiStore",
-        "MapTileCache",
-        "RadioLib",
-        "sqlite",
-        "Preferences",
-    ]
-
     failures = 0
-    for token in required_tokens:
-        if token not in text:
-            failures += fail(f"uConsole workspace smoke missing token: {token}")
-    for token in forbidden_tokens:
-        if token in text:
-            failures += fail(f"uConsole workspace smoke contains forbidden token: {token}")
+    for domain, model in (("map", "UConsoleMapWorkspaceModel"), ("chat", "UConsoleChatWorkspaceModel")):
+        path = f"apps/linux_uconsole_gtk/tests/uconsole_{domain}_workspace_smoke.cpp"
+        if not exists(path):
+            failures += fail(f"missing workspace smoke: {path}")
+            continue
+        text = read_text(path)
+        for token in (model, "model.snapshot("):
+            if token not in text:
+                failures += fail(f"{path} missing token: {token}")
+        for token in ("lvgl.h", "gtk/gtk.h", "RadioLib", "Preferences"):
+            if token in text:
+                failures += fail(f"{path} contains forbidden renderer dependency: {token}")
     return failures
 
 

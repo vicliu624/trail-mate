@@ -1,30 +1,31 @@
-/**
- * @file contacts_filter_profile.h
- * @brief Protocol-specific Contacts filter profile helpers.
- */
-
 #pragma once
 
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
-#include "chat/domain/chat_types.h"
-#include "chat/infra/mesh_protocol_utils.h"
 #include "ui/screens/contacts/contacts_state.h"
 
-namespace contacts
+namespace contacts::ui
 {
-namespace ui
+struct Filter
 {
+    ContactsMode mode;
+    const char* title;
+    lv_obj_t* ContactsPageState::*handle;
+};
 
-inline bool uses_reticulum_filter_profile()
+// Slots survive a backend switch. The shared navigation controller binds
+// each button exactly once, and skips hidden buttons when rebuilding focus.
+inline constexpr Filter kFilters[] = {
+    {ContactsMode::Contacts, "Contacts", &ContactsPageState::contacts_btn},
+    {ContactsMode::Nearby, "Nearby", &ContactsPageState::nearby_btn},
+    {ContactsMode::Groups, "Groups", &ContactsPageState::groups_btn},
+    {ContactsMode::Ignored, "Ignored", &ContactsPageState::ignored_btn},
+    {ContactsMode::Broadcast, "Broadcast", &ContactsPageState::broadcast_btn},
+    {ContactsMode::Team, "Team", &ContactsPageState::team_btn},
+    {ContactsMode::Discover, "Discover", &ContactsPageState::discover_btn},
+};
+inline constexpr std::size_t kFilterCount = sizeof(kFilters) / sizeof(kFilters[0]);
+
+inline lv_obj_t* filterButton(const Filter& filter)
 {
-    return chat::infra::isReticulumMeshProtocol(app::configFacade().readConfig().mesh_protocol);
+    return g_contacts_state.*filter.handle;
 }
-
-inline bool uses_meshcore_filter_profile()
-{
-    return app::configFacade().readConfig().mesh_protocol == chat::MeshProtocol::MeshCore;
-}
-
-} // namespace ui
-} // namespace contacts
+} // namespace contacts::ui

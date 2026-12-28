@@ -1,6 +1,7 @@
 #include "chat/infra/mesh_peer_directory_core.h"
 #include "chat/infra/meshcore/meshcore_protocol_helpers.h"
 #include "chat/infra/voice/vmp_private_crypto.h"
+#include "chat/usecase/voice_attachments.h"
 #include "platform/linux/mesh/linux_meshcore_identity.h"
 #include "platform/linux/mesh/linux_sqlite_mesh_identity_store.h"
 #include "platform/linux/voice_contacts.h"
@@ -152,12 +153,33 @@ int main()
     mc.meshcore.node_id_hint = remote.nodeId();
     mc.meshcore.public_key_verified = true;
     assert(directory.record(mc).succeeded());
+    // A learned public key does not convey the local user's verification.
+    (void)contacts.refresh(local.nodeId(), Protocol::MeshCore, directory);
+    assert(!contacts.contains(remote.nodeId(), Protocol::MeshCore));
+    assert(directory.setKeyManuallyVerified(mc.identity, true).succeeded());
     assert(contacts.refresh(local.nodeId(), Protocol::MeshCore, directory));
     assert(!contacts.contains(200, Protocol::Meshtastic) && contacts.contains(remote.nodeId(), Protocol::MeshCore));
     std::array<uint8_t, 32> shared{};
     assert(remote.sharedSecret(local.publicKey().data(), shared.data()));
     assert(vmp::deriveVmpContactSecret(shared.data(), vmp::ContactSecretIdentityFamily::MeshCore, remote.nodeId(), local.nodeId(), ba.data()));
     assert(contacts.lookupVerifiedContactSecret(remote.nodeId(), actual.data()) && actual == ba);
+    chat::contacts::ContactService addresses(directory);
+    addresses.setActiveProtocol(Protocol::MeshCore);
+    const vmp::VoiceTarget direct{remote.nodeId(), 2, 0};
+    assert(chat::voice::canPresent(direct, &addresses));
+    assert(!chat::voice::canPresent({remote.nodeId(), 4, 0}, &addresses));
+    assert(chat::voice::canPresent({UINT32_MAX, 2, 0}, &addresses));
+    auto colliding = mc;
+    colliding.identity.public_key[31] ^= 1;
+    colliding.meshcore.public_key_verified = false;
+    assert(directory.record(colliding).succeeded());
+    assert(!chat::voice::canPresent(direct, &addresses));
+    assert(contacts.refresh(local.nodeId(), Protocol::MeshCore, directory));
+    assert(!contacts.contains(remote.nodeId(), Protocol::MeshCore));
+    assert(directory.remove(colliding.identity).succeeded());
+    assert(chat::voice::canPresent(direct, &addresses));
+    assert(contacts.refresh(local.nodeId(), Protocol::MeshCore, directory));
+    assert(contacts.contains(remote.nodeId(), Protocol::MeshCore));
     assert(contacts.refresh(local.nodeId() ^ 0x100, Protocol::MeshCore, directory));
     assert(!contacts.lookupVerifiedContactSecret(remote.nodeId(), actual.data()) && actual == invalid);
     assert(contacts.refresh(100, Protocol::Reticulum, directory));

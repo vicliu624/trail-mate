@@ -110,7 +110,7 @@ class Model final : public aprs::IAprsService
     }
     radio_link::SubmitResult requestMessage(const aprs::MessageRequest&) override { return {}; }
     radio_link::SubmitResult requestContactUpdate(radio_link::RequestId, const communication::ContactView&) override { return {}; }
-    radio_link::SubmitResult requestMarkRead(radio_link::RequestId, const communication::ConversationKey&) override { return {}; }
+    radio_link::SubmitResult requestMarkRead(radio_link::RequestId, const communication::ConversationKey&, aprs::LocalMessageId) override { return {}; }
     radio_link::SubmitResult cancelMessage(radio_link::RequestId, aprs::LocalMessageId) override { return {}; }
     radio_link::SubmitResult requestBeacon(radio_link::RequestId) override { return {}; }
     Error validateSettings(const aprs::Settings&, aprs::SettingsIssue&) const override { return Error::None; }
@@ -127,7 +127,7 @@ communication::PositionView station(char suffix, double x)
     id.callsign.bytes = {'B', 'I', '8', 'T', 'C', suffix};
     id.callsign.size = 6;
     result.station = {communication::Protocol::Aprs, id};
-    result.latitude = x;
+    result.latitude = x / 4; // Map synthetic pixels to valid geographic coordinates.
     result.longitude = 60;
     result.valid = true;
     result.symbol_table = '/';
@@ -173,7 +173,7 @@ void filterTests()
     }
     ui::aprs_runtime::MapLayer layer(lv_screen_active(), nullptr,
                                      [](void*, double x, double y, lv_point_t& out)
-                                     { out = {static_cast<int32_t>(x), static_cast<int32_t>(y)}; return true; });
+                                     { out = {static_cast<int32_t>(4 * x), static_cast<int32_t>(y)}; return true; });
     auto expect = [&](unsigned mask)
     {
         refresh();
@@ -250,7 +250,7 @@ void pagingTests()
     model.max_contact_capacity = model.max_station_capacity = 0;
     ui::aprs_runtime::MapLayer layer(lv_screen_active(), nullptr,
                                      [](void*, double x, double y, lv_point_t& out)
-                                     { out = {static_cast<int32_t>(x), static_cast<int32_t>(y)}; return true; });
+                                     { out = {static_cast<int32_t>(4 * x), static_cast<int32_t>(y)}; return true; });
     refresh();
     assert(!buttonAt(lv_screen_active(), 100));
     auto* selected = buttonAt(lv_screen_active(), 200);
@@ -291,7 +291,7 @@ void parentLifetimeTests()
     lv_obj_set_size(parent, 320, 170);
     auto layer = std::make_unique<ui::aprs_runtime::MapLayer>(parent, nullptr,
                                                               [](void*, double x, double y, lv_point_t& out)
-                                                              { out = {static_cast<int32_t>(x), static_cast<int32_t>(y)}; return true; });
+                                                              { out = {static_cast<int32_t>(4 * x), static_cast<int32_t>(y)}; return true; });
     refresh();
     assert(buttonAt(parent, 120));
     lv_obj_delete(parent);
@@ -311,7 +311,7 @@ void allocationLifetimeTests()
     {
         ui::aprs_runtime::MapLayer layer(lv_screen_active(), nullptr,
                                          [](void*, double x, double y, lv_point_t& out)
-                                         { out = {static_cast<int32_t>(x), static_cast<int32_t>(y)}; return true; });
+                                         { out = {static_cast<int32_t>(4 * x), static_cast<int32_t>(y)}; return true; });
         refresh();
         disabled = allocation_probe::live_bytes;
         for (unsigned cycle = 0; cycle < 25; ++cycle)
@@ -373,7 +373,7 @@ int main()
     {
         ui::aprs_runtime::MapLayer layer(lv_screen_active(), nullptr,
                                          [](void*, double x, double y, lv_point_t& out)
-                                         { out = {static_cast<int32_t>(x), static_cast<int32_t>(y)}; return true; });
+                                         { out = {static_cast<int32_t>(4 * x), static_cast<int32_t>(y)}; return true; });
         refresh();
         auto* selected = buttonAt(lv_screen_active(), 220);
         assert(selected);
@@ -385,7 +385,7 @@ int main()
         assert(lv_group_get_focused(group) == selected);
         expectClick(selected, c);
         // Remove the first entity and move C without replacing its button.
-        c.latitude = 230;
+        c.latitude = 230.0 / 4;
         model.rows = {b, c};
         refresh();
         assert(buttonAt(lv_screen_active(), 230) == selected);

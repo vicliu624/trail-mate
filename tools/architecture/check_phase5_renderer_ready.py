@@ -102,8 +102,10 @@ def check_ascii_probes_are_strict() -> int:
     ]
 
     failures = 0
-    root = ROOT / "legacy/app_implementations/linux_sim/tests"
-    for path in root.glob("*ascii_probe*.cpp"):
+    for path in (ROOT / "modules/ui_presentation/tests/test_map_workspace_model.cpp", ROOT / "modules/ui_presentation/tests/test_presentation_workspace_probe.cpp"):
+        if not path.is_file():
+            failures += fail(f"missing headless probe: {path}")
+            continue
         text = strip_cpp_comments(path.read_text(encoding="utf-8", errors="ignore"))
         for token in forbidden_tokens:
             if token in text:
@@ -116,23 +118,14 @@ def check_ascii_probes_are_strict() -> int:
             )
 
     required_probe_tokens = {
-        "legacy/app_implementations/linux_sim/tests/map_workspace_ascii_probe.cpp": [
-            "MapWorkspaceModel",
-            "MAP CENTER:",
-            "SELF:",
-            "LAYERS:",
-            "TEAM:",
+        "modules/ui_presentation/tests/test_map_workspace_model.cpp": [
+            "MapWorkspaceModel", "model.centerOnSelf()", "snap.self.valid",
+            "snap.layers.contour", "snap.team.visible_members",
         ],
-        "legacy/app_implementations/linux_sim/tests/presentation_workspace_ascii_probe.cpp": [
-            "PresentationWorkspaceProbe::snapshot",
-            "PRESENTATION WORKSPACE",
-            "DEVICE:",
-            "GPS:",
-            "MESH:",
-            "SETTINGS:",
-            "CHAT:",
-            "TEAM_CHAT:",
-            "MAP:",
+        "modules/ui_presentation/tests/test_presentation_workspace_probe.cpp": [
+            "PresentationWorkspaceProbe::snapshot", "snapshot.has_device",
+            "snapshot.has_gps", "snapshot.has_mesh", "snapshot.has_settings",
+            "snapshot.has_chat", "snapshot.has_team_chat", "snapshot.has_map",
         ],
     }
     for probe, tokens in required_probe_tokens.items():
@@ -243,43 +236,73 @@ def check_migrated_chat_path_is_locked() -> int:
     if not exists(header):
         failures += fail("ChatUiController header is missing")
     else:
-        text = read_text(header)
+        text = strip_cpp_comments(read_text(header))
         for token in [
             "ChatWorkspaceModel& chat_model",
-            "ChatWorkspaceModel& team_chat_model",
             "chat_model_",
-            "team_chat_model_",
             "chat_snapshot_buffer_",
-            "team_chat_snapshot_buffer_",
         ]:
             if token not in text:
                 failures += fail(f"ChatUiController header missing migrated token: {token}")
+        for token in ("team_chat_model_", "team_chat_snapshot_buffer_"):
+            if token in text:
+                failures += fail(f"ChatUiController owns a second workspace: {token}")
 
     if not exists(source):
         failures += fail("ChatUiController source is missing")
     else:
-        text = read_text(source)
+        text = strip_cpp_comments(read_text(source))
         for token in [
-            "chat_model_.selectConversation",
-            "chat_model_.buildSnapshot",
-            "chat_model_.markRead",
-            "chat_model_.sendMessage",
-            "team_chat_model_.buildSnapshot",
-            "team_chat_model_.markRead",
-            "team_chat_model_.sendMessage",
+            "chat_model_.open(request)",
+            "UiController::openWorkspaceRoute",
+            "chat_model_.buildSnapshot(chat_snapshot_buffer_)",
+            "chat_model_.markVisibleRead(",
+            "submitDraft(chat_model_",
         ]:
             if token not in text:
                 failures += fail(f"ChatUiController source missing migrated token: {token}")
+        workspace = "modules/ui_presentation/src/chat/chat_workspace_model.cpp"
+        if not exists(workspace):
+            failures += fail(f"missing workspace admission: {workspace}")
+        else:
+            model = strip_cpp_comments(read_text(workspace))
+            for token in [
+                "ChatWorkspaceModel::open(",
+                "request.isValid()",
+                "sink->bindRecipient(id, request.peer)",
+                "sink->selectConversation(id)",
+            ]:
+                if token not in model:
+                    failures += fail(f"missing workspace admission guard: {token}")
         for token in ["chat_model_.snapshot()", "team_chat_model_.snapshot()"]:
             if token in text:
                 failures += fail(
                     f"ChatUiController uses stack-heavy snapshot API: {token}"
                 )
-        for token in ["service_.sendText", "service_.sendMessage", "service_.markConversationRead"]:
+        for token in ["service_.sendText", "service_.sendMessage", "service_.markConversationRead",
+                      "team_chat_model_", "chat_model_.markRead(", "chat_model_.sendMessage("]:
             if token in text:
                 failures += fail(
                     f"ChatUiController migrated send/read path regressed to {token}"
                 )
+    for path, tokens in [
+        ("modules/ui_shared/include/ui/presentation_sources/draft_submission.h",
+         ("model.pendingSubmission()", "model.sendMessage(text)", "DraftOutcome::Retain")),
+        ("modules/ui_presentation/include/ui_presentation/chat/chat_action_sink.h",
+         ("struct Submission", "submit(const SendMessageView&", "return sendMessage(message)",
+          "markReadThrough(", "return ui::UiActionResult::fail(ui::UiActionFailure::Unsupported)")),
+        ("modules/ui_presentation/src/chat/chat_workspace_model.cpp",
+         ("provider(selected_)", "sink->submit(message, ticket)", "ticket.conversation.protocol != selected_.protocol",
+          "pending_ = ticket", "page.selected_conversation != selected_", "page.has_newer_messages",
+          "sink->markReadThrough(selected_, *last", "read_ticket_ = ticket")),
+    ]:
+        if not exists(path):
+            failures += fail(f"Missing shared chat operation: {path}")
+            continue
+        code = strip_cpp_comments(read_text(path))
+        for token in tokens:
+            if token not in code:
+                failures += fail(f"{path} missing shared send/read requirement: {token}")
     return failures
 
 
@@ -342,7 +365,7 @@ def check_migrated_dashboard_status_is_locked() -> int:
     for token in [
         "ui_presentation/gps/gps_status_model.h",
         "runtime_gps_status_source",
-        "dashboard_gps_status_model().snapshot()",
+        "gps_ui.model.snapshot()",
         "status_snapshot.fix_valid",
         "status_snapshot.fix_label",
         "status_snapshot.satellites",
@@ -355,32 +378,29 @@ def check_migrated_dashboard_status_is_locked() -> int:
 def check_uconsole_renderer_bridge_is_locked() -> int:
     failures = 0
 
-    smoke = "legacy/app_implementations/linux_uconsole/tests/uconsole_presentation_workspace_smoke.cpp"
-    if exists(smoke):
-        text = read_text(smoke)
-        for token in [
-            "PresentationWorkspace",
-            "PresentationWorkspaceProbe::snapshot",
-            "workspace.map",
-            "workspace.chat",
-            "workspace.team_chat",
-        ]:
+    app = "apps/linux_uconsole_gtk"
+    sources = {
+        f"{app}/tests/uconsole_chat_workspace_smoke.cpp": (
+            "UConsoleChatWorkspaceModel", "model.snapshot(", "model.acknowledgeVisible(",
+        ),
+        f"{app}/tests/uconsole_map_workspace_smoke.cpp": (
+            "UConsoleMapWorkspaceModel", "model.snapshot(",
+        ),
+        f"{app}/src/targets/uconsole_main.cpp": ("GtkCanvasPresenter", "runUConsoleShell("),
+        f"{app}/src/targets/uconsole_sdl_main.cpp": ("runUConsoleShell(",),
+        "platform/linux/uconsole/src/uconsole_desktop_shell.cpp": (
+            "UConsoleChatWorkspaceModel chat_model_", "UConsoleMapWorkspaceModel map_model_",
+            "chat_model_.snapshot(", "chat_model_.acknowledgeVisible(", "map_model_.snapshot(",
+        ),
+    }
+    for source, tokens in sources.items():
+        if not exists(source):
+            failures += fail(f"uConsole renderer bridge is missing: {source}")
+            continue
+        text = read_text(source)
+        for token in tokens:
             if token not in text:
-                failures += fail(f"uConsole presentation workspace smoke missing token: {token}")
-    else:
-        failures += fail("uConsole presentation workspace smoke is missing")
-
-    app_state = "legacy/app_implementations/linux_uconsole/src/platform/gtk/gtk_uconsole_app_state.h"
-    if exists(app_state):
-        text = read_text(app_state)
-        for token in [
-            "UConsoleChatWorkspaceModel chat_model",
-            "UConsoleMapWorkspaceModel map_model",
-        ]:
-            if token not in text:
-                failures += fail(f"uConsole GTK app state missing model token: {token}")
-    else:
-        failures += fail("uConsole GTK app state is missing")
+                failures += fail(f"{source} must exercise {token}")
 
     return failures
 

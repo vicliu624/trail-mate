@@ -34,7 +34,7 @@ class RamStore : public IChatStore
     std::vector<ConversationMeta> loadConversationPage(size_t offset,
                                                        size_t limit,
                                                        size_t* total) override;
-    bool setUnread(const ConversationId& conv, int unread) override;
+    bool markReadThrough(const ConversationId& conv, uint64_t sequence, int& remaining) override;
     int getUnread(const ConversationId& conv) const override;
     void clearConversation(const ConversationId& conv) override;
     void clearAll() override;
@@ -49,22 +49,16 @@ class RamStore : public IChatStore
     bool hasReticulumLxmfMessageHash(const uint8_t* lxmf_hash) const override;
 
   private:
-    struct StoredMessageEntry
-    {
-        ChatMessage message;
-        uint32_t sequence = 0;
-    };
-
     struct ConversationStorage
     {
-        std::vector<StoredMessageEntry> messages;
+        std::vector<ChatMessage> messages;
         int unread_count;
 
         ConversationStorage() : unread_count(0) {}
     };
 
     std::map<ConversationId, ConversationStorage> conversations_;
-    uint32_t next_sequence_ = 1;
+    uint64_t next_sequence_ = 1;
     size_t total_message_count_ = 0;
 
     ConversationStorage& getConversationStorage(const ConversationId& conv);

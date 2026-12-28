@@ -82,6 +82,26 @@ struct PickerState
 
 PickerState s_picker;
 
+enum class Interaction : uint8_t
+{
+    Native,
+    Ribbon,
+    Matrix,
+    Numbered,
+};
+
+Interaction interaction()
+{
+    return static_cast<Interaction>(::ui::skin::layout(::ui::skin::Route::Candidates).interaction());
+}
+
+std::size_t candidate_rows(Interaction mode)
+{
+    if (mode == Interaction::Ribbon) return 1;
+    if (mode == Interaction::Numbered) return 3;
+    return kCandidateRows;
+}
+
 void apply_candidate_button_style(lv_obj_t* button, bool active)
 {
     if (!button)
@@ -279,7 +299,8 @@ void set_category_button_label(lv_obj_t* button,
                                ::ui::page_profile::resolve_caption_font(),
                                LV_PART_MAIN);
     lv_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_center(title);
+    if (interaction() == Interaction::Numbered) lv_obj_align(title, LV_ALIGN_LEFT_MID, 22, 0);
+    else lv_obj_center(title);
 }
 
 void set_shortcut_button_label(lv_obj_t* button,
@@ -547,7 +568,11 @@ void refresh_header_and_footer()
         if (s_picker.page_label)
         {
             set_footer_status_layout(true);
-            ::ui::i18n::set_label_text_raw(s_picker.page_label, "WASD Move   E Select");
+            const auto mode = interaction();
+            const char* hint = mode == Interaction::Ribbon     ? "A/D Move   W/S Skip   E Select"
+                               : mode == Interaction::Numbered ? "1-9  Choose category"
+                                                               : "WASD Move   E Select";
+            ::ui::i18n::set_label_text_raw(s_picker.page_label, hint);
         }
         return;
     }
@@ -581,13 +606,74 @@ void refresh_header_and_footer()
     {
         set_footer_status_layout(false);
         char page_text[32]{};
-        std::snprintf(page_text,
-                      sizeof(page_text),
-                      "Page %u / %u",
-                      static_cast<unsigned>(s_picker.page + 1U),
-                      static_cast<unsigned>(pages));
+        const auto mode = interaction();
+        if (mode == Interaction::Matrix)
+        {
+            const auto offset = s_picker.page * s_picker.page_capacity;
+            std::snprintf(page_text, sizeof(page_text), "%u-%u / %u",
+                          static_cast<unsigned>(offset + 1), static_cast<unsigned>(offset + s_picker.button_count),
+                          static_cast<unsigned>(current_candidate_count()));
+        }
+        else if (mode == Interaction::Numbered)
+        {
+            if (s_picker.button_count == 1) std::snprintf(page_text, sizeof(page_text), "1  Select");
+            else std::snprintf(page_text, sizeof(page_text), "1-%u  Select", static_cast<unsigned>(s_picker.button_count));
+        }
+        else
+        {
+            std::snprintf(page_text,
+                          sizeof(page_text),
+                          "Page %u / %u",
+                          static_cast<unsigned>(s_picker.page + 1U),
+                          static_cast<unsigned>(pages));
+        }
         ::ui::i18n::set_label_text_raw(s_picker.page_label, page_text);
     }
+}
+
+void position_ribbon()
+{
+    // Keep the full-screen pointer shield, but expose the editor on the side
+    // of the caret for both characters and emoji categories.
+    auto* header = lv_obj_get_parent(s_picker.hint_label);
+    auto* footer = lv_obj_get_parent(s_picker.page_label);
+    const auto plan = ::ui::skin::layout(::ui::skin::Route::Candidates);
+    const int h = lv_obj_get_height(s_picker.root);
+    const int title = std::min<int>(kHeaderHeightPx, h);
+    const int bars = title + lv_obj_get_height(footer);
+    const int gap = std::min<int>(plan.gap(), std::max(0, h - bars - 1));
+    auto* label = lv_textarea_get_label(s_picker.textarea);
+    lv_area_t area{};
+    lv_point_t cursor{};
+    lv_obj_get_coords(label, &area);
+    lv_label_get_letter_pos(label, lv_textarea_get_cursor_pos(s_picker.textarea), &cursor);
+    const int line = lv_font_get_line_height(lv_obj_get_style_text_font(label, LV_PART_MAIN));
+    const int body = std::min(std::max(1, h - bars - gap), std::clamp((h - line) / 2 - bars - gap, 32, 60));
+    const int top = area.y1 + cursor.y + line / 2 < h / 2 ? h - bars - gap - body : 0;
+    lv_obj_set_style_bg_opa(s_picker.root, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_picker.grid, lv_color_hex(kWarmBg), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_picker.grid, LV_OPA_COVER, LV_PART_MAIN);
+    if (s_picker.view == PickerView::Candidates) lv_obj_scroll_to_x(s_picker.grid, 0, LV_ANIM_OFF);
+    lv_obj_set_scroll_dir(s_picker.grid, LV_DIR_HOR);
+    lv_obj_set_flag(s_picker.grid, LV_OBJ_FLAG_SCROLLABLE, s_picker.view == PickerView::Categories);
+    // Include the authored gap in the opaque header so the editor does not
+    // show through between the two parts of the strip.
+    lv_obj_set_height(header, title + gap);
+    lv_obj_set_style_pad_top(header, plan.reverse() ? gap : 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(header, plan.reverse() ? 0 : gap, LV_PART_MAIN);
+    lv_obj_set_y(header, top + (plan.reverse() ? body : 0));
+    lv_obj_set_y(s_picker.grid, top + (plan.reverse() ? 0 : title + gap));
+    lv_obj_set_height(s_picker.grid, body);
+    lv_obj_set_y(footer, top + title + gap + body);
+    lv_obj_update_layout(s_picker.root);
+}
+
+int navigation_columns()
+{
+    if (s_picker.view != PickerView::Categories) return s_picker.columns;
+    if (interaction() == Interaction::Ribbon)
+        return std::clamp<int>(lv_obj_get_width(s_picker.grid) / 96, 1, kCategoryRows * kCategoryColumns);
+    return kCategoryColumns;
 }
 
 void layout_visible_buttons()
@@ -597,9 +683,11 @@ void layout_visible_buttons()
         return;
     }
     lv_obj_update_layout(s_picker.grid);
-    const int columns = s_picker.view == PickerView::Categories ? kCategoryColumns : s_picker.columns;
-    const std::size_t rows =
-        s_picker.view == PickerView::Categories ? kCategoryRows : kCandidateRows;
+    const auto mode = interaction();
+    if (mode == Interaction::Ribbon) position_ribbon();
+    const int columns = navigation_columns();
+    const bool ribbon = mode == Interaction::Ribbon;
+    const std::size_t rows = !ribbon && s_picker.view == PickerView::Categories ? kCategoryRows : candidate_rows(mode);
     const lv_coord_t grid_width = lv_obj_get_width(s_picker.grid);
     const lv_coord_t grid_height = lv_obj_get_height(s_picker.grid);
     const lv_coord_t content_width =
@@ -621,8 +709,9 @@ void layout_visible_buttons()
         {
             continue;
         }
-        const lv_coord_t col = static_cast<lv_coord_t>(slot % static_cast<std::size_t>(columns));
-        const lv_coord_t row = static_cast<lv_coord_t>(slot / static_cast<std::size_t>(columns));
+        const lv_coord_t col = static_cast<lv_coord_t>(ribbon ? slot : slot % columns);
+        const lv_coord_t row = static_cast<lv_coord_t>(ribbon ? 0 : slot / columns);
+        if (ribbon) lv_obj_set_flag(button, LV_OBJ_FLAG_SCROLL_ON_FOCUS, s_picker.view == PickerView::Categories);
         lv_obj_set_pos(button,
                        kPickerOuterPaddingPx + col * (cell_width + kGridGapPx),
                        kGridTopPaddingPx + row * (cell_height + kGridGapPx));
@@ -763,11 +852,6 @@ int picker_columns()
     return 5;
 }
 
-int navigation_columns()
-{
-    return s_picker.view == PickerView::Categories ? kCategoryColumns : s_picker.columns;
-}
-
 void move_active(int delta)
 {
     if (s_picker.button_count == 0)
@@ -787,7 +871,7 @@ void move_active(int delta)
     focus_candidate(static_cast<std::size_t>(next));
 }
 
-void change_page(int delta)
+void change_page(int delta, int destination = -1)
 {
     if (s_picker.view != PickerView::Candidates)
     {
@@ -800,10 +884,57 @@ void change_page(int delta)
     {
         return;
     }
+    // Rebuilding the group focuses its first child. Save the intended slot
+    // before that happens and preserve its column on short final pages.
+    const bool matrix = interaction() == Interaction::Matrix;
+    std::size_t target = matrix ? s_picker.active : 0;
+    if (destination >= 0) target = static_cast<std::size_t>(destination);
     s_picker.page = static_cast<std::size_t>(next);
-    s_picker.active = 0;
+    const std::size_t count = current_page_candidate_count();
+    if (matrix && count && target >= count)
+    {
+        const std::size_t column = target % s_picker.columns;
+        target = column < count ? column + (count - column - 1) / s_picker.columns * s_picker.columns
+                                : count - 1;
+    }
+    s_picker.active = target;
     refresh_candidates();
-    focus_candidate(0);
+    focus_candidate(target);
+}
+
+bool handle_candidate_key(uint32_t key)
+{
+    const auto mode = interaction();
+    if (mode == Interaction::Native || s_picker.view != PickerView::Candidates || !s_picker.button_count)
+        return false;
+    if (mode == Interaction::Numbered)
+    {
+        if (key == LV_KEY_LEFT || key == LV_KEY_RIGHT) change_page(key == LV_KEY_LEFT ? -1 : 1);
+        else if (key == LV_KEY_UP || key == LV_KEY_DOWN) move_active(key == LV_KEY_UP ? -1 : 1);
+        else return false;
+        return true;
+    }
+
+    const bool up = key == LV_KEY_UP || key == 'w' || key == 'W';
+    const bool down = key == LV_KEY_DOWN || key == 's' || key == 'S';
+    const int slot = static_cast<int>(s_picker.active);
+    const int capacity = static_cast<int>(s_picker.page_capacity);
+    if (mode == Interaction::Ribbon)
+    {
+        if (up || down) change_page(up ? -1 : 1);
+        else if (slot == 0 && (key == LV_KEY_LEFT || key == 'a' || key == 'A'))
+            change_page(-1, capacity - 1);
+        else if (s_picker.active + 1 == s_picker.button_count && (key == LV_KEY_RIGHT || key == 'd' || key == 'D'))
+            change_page(1);
+        else return false;
+        return true;
+    }
+    if (up && slot < s_picker.columns && s_picker.page > 0)
+        change_page(-1, capacity - s_picker.columns + slot);
+    else if (down && slot + s_picker.columns >= capacity && s_picker.page + 1 < current_page_count())
+        change_page(1, slot % s_picker.columns);
+    else return false;
+    return true;
 }
 
 void toggle_category_view()
@@ -814,9 +945,10 @@ void toggle_category_view()
     }
     s_picker.view = s_picker.view == PickerView::Categories ? PickerView::Candidates
                                                             : PickerView::Categories;
-    s_picker.active = s_picker.view == PickerView::Categories ? s_picker.category : 0;
+    const auto target = s_picker.view == PickerView::Categories ? s_picker.category : 0;
+    s_picker.active = target;
     refresh_candidates();
-    focus_candidate(s_picker.active);
+    focus_candidate(interaction() == Interaction::Native ? s_picker.active : target);
 }
 
 void select_active_item()
@@ -846,11 +978,30 @@ void on_picker_key(lv_event_t* e)
         close_picker(false);
         return;
     }
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED && lv_event_get_target_obj(e) == s_picker.root &&
+        interaction() == Interaction::Ribbon)
+    {
+        close_picker(true);
+        return;
+    }
     if (lv_event_get_code(e) != LV_EVENT_KEY)
     {
         return;
     }
     const uint32_t key = lv_event_get_key(e);
+    if (key >= '1' && key <= '9' && interaction() == Interaction::Numbered)
+    {
+        const auto index = static_cast<std::size_t>(key - '1');
+        if (index < s_picker.button_count)
+        {
+            // Holding a category digit must not select a glyph on repeat.
+            if (auto* input = lv_indev_active()) lv_indev_wait_release(input);
+            s_picker.active = index;
+            select_active_item();
+        }
+        lv_event_stop_processing(e);
+        return;
+    }
     if (key == LV_KEY_ESC || key == LV_KEY_BACKSPACE || key == 'q' || key == 'Q')
     {
         close_picker(true);
@@ -859,7 +1010,12 @@ void on_picker_key(lv_event_t* e)
     }
     if (key == LV_KEY_ENTER || key == 'e' || key == 'E' || key == ' ')
     {
-        select_active_item();
+        // LVGL follows keypad Enter with a click on release. Let that click
+        // perform the selection once, including when choosing an emoji group.
+        auto* device = lv_indev_active();
+        if (key != LV_KEY_ENTER || interaction() == Interaction::Native || !device ||
+            lv_indev_get_type(device) != LV_INDEV_TYPE_KEYPAD)
+            select_active_item();
         lv_event_stop_processing(e);
         return;
     }
@@ -878,6 +1034,11 @@ void on_picker_key(lv_event_t* e)
     if ((key == 'n' || key == 'N') && s_picker.view == PickerView::Candidates)
     {
         change_page(1);
+        lv_event_stop_processing(e);
+        return;
+    }
+    if (handle_candidate_key(key))
+    {
         lv_event_stop_processing(e);
         return;
     }
@@ -975,11 +1136,10 @@ void open_text_candidate_picker(lv_obj_t* textarea,
         close_picker(false);
     }
 
-    // This full-screen modal must belong to the active screen: the firmware's
-    // screenshot helper snapshots that screen and LVGL does not include sibling
-    // objects from lv_layer_top() in such a snapshot.
+    // Ordinary editors use the active screen so firmware snapshots include
+    // the picker. A touch draft on the top layer would obscure that screen.
     lv_obj_t* parent = lv_screen_active();
-    if (!parent)
+    if (!parent || lv_obj_get_screen(textarea) == lv_layer_top())
     {
         parent = lv_layer_top();
     }
@@ -1130,13 +1290,17 @@ void open_text_candidate_picker(lv_obj_t* textarea,
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(s_picker.page_label, lv_color_hex(kTextDim), LV_PART_MAIN);
 
-    s_picker.columns = picker_columns();
-    s_picker.page_capacity = static_cast<std::size_t>(s_picker.columns) * kCandidateRows;
+    const auto mode = static_cast<Interaction>(plan.interaction());
+    s_picker.columns = mode == Interaction::Numbered ? 3 : picker_columns();
+    s_picker.page_capacity = static_cast<std::size_t>(s_picker.columns) * candidate_rows(mode);
     s_picker.candidate_font = ::ui::fonts::localized_font(::ui::fonts::FontScope::Content,
                                                           nullptr,
                                                           ::ui::fonts::ui_chrome_font());
 
-    for (std::size_t slot = 0; slot < s_picker.buttons.size(); ++slot)
+    const auto button_slots = mode == Interaction::Native
+                                  ? s_picker.buttons.size()
+                                  : std::max(s_picker.page_capacity, kCategoryRows * kCategoryColumns);
+    for (std::size_t slot = 0; slot < button_slots; ++slot)
     {
         lv_obj_t* button = lv_btn_create(s_picker.grid);
         lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
@@ -1144,6 +1308,16 @@ void open_text_candidate_picker(lv_obj_t* textarea,
         auto* slot_data = reinterpret_cast<void*>(static_cast<intptr_t>(slot));
         apply_candidate_button_style(button, false);
         set_candidate_button_label(button, "", s_picker.candidate_font);
+        if (mode == Interaction::Numbered)
+        {
+            lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
+            auto* digit = lv_label_create(button);
+            const char key[] = {static_cast<char>('1' + slot), '\0'};
+            lv_label_set_text(digit, key);
+            lv_obj_set_style_text_font(digit, ::ui::page_profile::resolve_caption_font(), LV_PART_MAIN);
+            lv_obj_set_style_text_color(digit, lv_color_hex(kTextDim), LV_PART_MAIN);
+            lv_obj_align(digit, LV_ALIGN_LEFT_MID, 8, 0);
+        }
         lv_obj_add_event_cb(button, on_candidate_clicked, LV_EVENT_CLICKED, slot_data);
         lv_obj_add_event_cb(button, on_candidate_focused, LV_EVENT_FOCUSED, slot_data);
         lv_obj_add_event_cb(button, on_picker_key, LV_EVENT_KEY, nullptr);

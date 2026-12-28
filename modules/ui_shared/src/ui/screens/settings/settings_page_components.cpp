@@ -55,6 +55,9 @@
 #include "ui/screens/settings/settings_page_styles.h"
 #include "ui/screens/settings/settings_spec.h"
 #include "ui/screens/settings/settings_state.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "platform/ui/aprs_runtime.h"
@@ -974,7 +977,34 @@ static void configure_list_item_button(lv_obj_t* btn)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 }
 
-static void create_item_content(settings::ui::ItemWidget& widget, lv_obj_t* btn)
+enum class ListMode : uint8_t
+{
+    Normal,
+    Inspect,
+    Tiles,
+    Ledger
+};
+
+static void list_interaction_cb(lv_event_t* event);
+
+// Reuse the two existing labels. Values always come from format_value(), so
+// expanding a row never reads a credential or bypasses locale formatting.
+static void arrange_item(lv_obj_t* row, lv_obj_t* title, bool stacked)
+{
+    auto* value = static_cast<lv_obj_t*>(lv_obj_get_user_data(title));
+    const bool full = stacked || lv_obj_has_flag(value, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_flex_flow(row, stacked ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, stacked ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_width(title, full ? LV_PCT(100) : 0);
+    lv_obj_set_flex_grow(title, full ? 0 : 1);
+    lv_obj_set_width(value, stacked ? LV_PCT(100) : LV_PCT(42));
+    lv_obj_set_style_text_align(value, stacked ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(title, full ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(value, stacked ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+}
+
+static void create_item_content(settings::ui::ItemWidget& widget, lv_obj_t* btn, ListMode mode)
 {
     lv_obj_t* label = lv_label_create(btn);
     ::ui::i18n::set_label_text(label, widget.def->label);
@@ -989,6 +1019,25 @@ static void create_item_content(settings::ui::ItemWidget& widget, lv_obj_t* btn)
                              id != settings::ui::SettingId::ManualTimeSet;
     const bool multiline_value = id == settings::ui::SettingId::RtIdentityHash ||
                                  id == settings::ui::SettingId::RtLxmfAddress;
+    if (mode != ListMode::Normal)
+    {
+        const bool tile = mode == ListMode::Tiles;
+        const bool dense = mode == ListMode::Ledger;
+        const auto minimum = ::ui::page_profile::resolve_control_button_height();
+        lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_height(btn, LV_SIZE_CONTENT);
+        if (tile) lv_obj_set_width(btn, LV_PCT(48));
+        const int row_height = dense ? std::max<int>(28, minimum - 8) : minimum;
+        lv_obj_set_style_min_height(btn, tile ? 2 * minimum : row_height, 0);
+        lv_obj_set_style_pad_ver(btn, dense ? 1 : 4, 0);
+        if (dense) lv_obj_set_style_pad_left(btn, 23, 0);
+        lv_obj_set_style_pad_row(btn, tile ? 3 : 2, 0);
+        lv_obj_set_user_data(label, widget.value_label);
+        if (action_only) lv_obj_add_flag(widget.value_label, LV_OBJ_FLAG_HIDDEN);
+        arrange_item(btn, label, tile || multiline_value);
+        lv_obj_add_event_cb(btn, list_interaction_cb, LV_EVENT_ALL, label);
+        return;
+    }
     settings::ui::item_layout::apply(btn, label, widget.value_label,
                                      ::ui::page_profile::resolve_control_button_height(), !action_only, multiline_value);
 }
@@ -2046,12 +2095,19 @@ static void on_text_cancel_clicked(lv_event_t* e)
     modal_close();
 }
 
+#include "field_controls.inc"
+
 static void open_text_modal(const settings::ui::SettingItem& item, settings::ui::ItemWidget& widget)
 {
     if (g_state.modal_root)
     {
         return;
     }
+    using ::ui::skin::Route;
+    const Route route = item.mask_text                                       ? Route::Secret
+                        : item_id(item) == settings::ui::SettingId::WifiSsid ? Route::WifiConnect
+                                                                             : Route::SettingsEditor;
+    const auto mode = ::ui::skin::layout(route).interaction();
     modal_prepare_group();
     const auto& profile = ::ui::page_profile::current();
     const bool touch_ime_layout = should_use_touch_text_modal_layout(profile);
@@ -2101,6 +2157,7 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
     lv_textarea_set_max_length(g_state.modal_textarea, static_cast<uint16_t>(item.text_max - 1));
     if (item.mask_text)
     {
+        if (mode) lv_textarea_set_password_show_time(g_state.modal_textarea, 0);
         lv_textarea_set_password_mode(g_state.modal_textarea, true);
         lv_obj_set_flex_grow(g_state.modal_textarea, 1);
         lv_obj_set_height(g_state.modal_textarea, LV_PCT(100));
@@ -2210,11 +2267,10 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
     lv_obj_center(cancel_label);
     lv_obj_add_event_cb(cancel_btn, on_text_cancel_clicked, LV_EVENT_CLICKED, nullptr);
 
-    using ::ui::skin::Route;
-    modal_layout::arrange(win, btn_row,
-                          item.mask_text                                       ? Route::Secret
-                          : item_id(item) == settings::ui::SettingId::WifiSsid ? Route::WifiConnect
-                                                                               : Route::SettingsEditor);
+    modal_layout::arrange(win, btn_row, route);
+    if (mode)
+        install_field_controls(mode, title, input_row ? input_row : g_state.modal_textarea,
+                               btn_row, button_height, ime_host_height, item.label);
     g_state.editing_item = &item;
     g_state.editing_widget = &widget;
 
@@ -3008,6 +3064,8 @@ static void on_gps_diagnostics_close_clicked(lv_event_t* e)
     modal_close();
 }
 
+#include "diagnostic_navigation.inc"
+
 static void open_gps_diagnostics_modal()
 {
     if (g_state.modal_root)
@@ -3061,6 +3119,8 @@ static void open_gps_diagnostics_modal()
     lv_obj_center(close_label);
     lv_obj_add_event_cb(close_btn, on_gps_diagnostics_close_clicked, LV_EVENT_CLICKED, nullptr);
 
+    if (::ui::skin::layout(::ui::skin::Route::SettingsDetail).interaction())
+        configure_diagnostic(title, refresh_btn, close_btn);
     modal_layout::arrange(win, btn_row, ::ui::skin::Route::SettingsDetail);
     modal_add_focus_obj(refresh_btn);
     modal_add_focus_obj(close_btn);
@@ -3466,6 +3526,8 @@ static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
     lv_group_focus_obj(first_choice ? first_choice : back_btn);
 }
 
+#include "choice_navigation.inc"
+
 static void open_option_modal(const settings::ui::SettingItem& item, settings::ui::ItemWidget& widget)
 {
     if (g_state.modal_root)
@@ -3551,7 +3613,10 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
 
     lv_obj_t* back_btn = create_option_back_button(list, on_option_modal_back_clicked);
     using ::ui::skin::Route;
-    modal_layout::choices(list, back_btn, item_id(item) == settings::ui::SettingId::WifiNetwork ? Route::WifiScan : Route::SettingsDetail);
+    const auto route = item_id(item) == settings::ui::SettingId::WifiNetwork ? Route::WifiScan : Route::SettingsDetail;
+    const auto plan = ::ui::skin::layout(route);
+    if (plan.interaction() && first_choice) configure_choices(list, back_btn, plan);
+    else modal_layout::choices(list, back_btn, route);
 
     lv_group_focus_obj(first_choice ? first_choice : back_btn);
 }
@@ -4217,12 +4282,235 @@ static bool should_show_item(const settings::ui::SettingItem& item)
     return ::settings::ui::spec::should_show(item_id(item), context);
 }
 
+static ListMode list_mode()
+{
+    if (g_state.current_category < 0 || g_state.current_category >= int(std::size(kCategories)))
+        return ListMode::Normal;
+    const auto& category = kCategories[g_state.current_category];
+    if (category.item_count && item_id(category.items[0]) == settings::ui::SettingId::FwCurrent)
+        return ListMode::Normal; // Maintenance owns a separate layout and actions.
+    return ListMode(::ui::skin::layout(::ui::skin::Route::SettingsList).interaction());
+}
+
+static void fit_list_item(lv_obj_t* row, ListMode mode, bool focused, bool collapsed = false)
+{
+    const int height = lv_obj_get_content_height(g_state.list_panel);
+    if (height <= 0 || mode == ListMode::Normal) return;
+    const int gap = lv_obj_get_style_pad_row(g_state.visible_list_content, LV_PART_MAIN);
+    const int button = ::ui::page_profile::resolve_control_button_height();
+    const bool tile = mode == ListMode::Tiles;
+    const int normal = mode == ListMode::Ledger ? std::max(28, button - 8) : button;
+    const int minimum = tile ? 2 * button : normal;
+    // Reserve one extra text line for inspection. Distribute the remainder
+    // over a whole screen so the next row starts outside the viewport.
+    const auto* font = lv_obj_get_style_text_font(row, LV_PART_MAIN);
+    const int extra = mode == ListMode::Inspect && !collapsed ? lv_font_get_line_height(font) + 2 : 0;
+    const int available = height + gap - extra;
+    const int rows = available / (minimum + gap);
+    if (rows < 1) return;
+    const int index = lv_obj_get_index(row) / (tile ? 2 : 1);
+    const int base = available / rows - gap + (index % rows < available % rows);
+    lv_obj_set_style_min_height(row, base + (focused ? extra : 0), 0);
+}
+
+static void fit_list_viewport(lv_event_t* event)
+{
+    if ((event && lv_event_get_target_obj(event) != g_state.list_panel) || !g_state.visible_list_content ||
+        g_state.visible_list_content != g_state.list_content) return;
+    const auto mode = list_mode();
+    if (mode == ListMode::Normal) return;
+    auto* group = mode == ListMode::Inspect ? settings::ui::input::get_group() : nullptr;
+    auto* current = group ? lv_group_get_focused(group) : nullptr;
+    const bool collapsed = current && lv_obj_get_parent(current) == g_state.visible_list_content &&
+                           lv_obj_has_state(current, LV_STATE_USER_2);
+    for (size_t i = 0; i < g_state.item_count; ++i)
+    {
+        auto* row = g_state.item_widgets[i].btn;
+        fit_list_item(row, mode, lv_obj_has_state(row, LV_STATE_FOCUSED), collapsed);
+    }
+}
+
+// Number only fully visible settings. Drawing and key dispatch use the
+// same geometry, including wrapped values and a partially scrolled list.
+static int ledger_shortcut(lv_obj_t* row)
+{
+    lv_area_t viewport{}, bounds{};
+    lv_obj_get_content_coords(g_state.list_panel, &viewport);
+    lv_obj_get_coords(row, &bounds);
+    if (bounds.y1 < viewport.y1 || bounds.y2 > viewport.y2) return 0;
+    int number = 1;
+    for (int i = lv_obj_get_index(row) - 1; i >= 0 && number <= 9; --i)
+    {
+        auto* previous = lv_obj_get_child(g_state.visible_list_content, i);
+        lv_obj_get_coords(previous, &bounds);
+        if (bounds.y1 < viewport.y1) break;
+        ++number;
+    }
+    return number <= 9 ? number : 0;
+}
+
+static void draw_option_key(lv_event_t* event, lv_obj_t* row, int number)
+{
+    if (number < 1 || number > 9) return;
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    lv_obj_init_draw_label_dsc(row, LV_PART_MAIN, &label);
+    static constexpr char digits[][2] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    label.text = digits[number - 1];
+    label.font = &lv_font_montserrat_14;
+    label.align = LV_TEXT_ALIGN_CENTER;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (const auto* design = ::ui::skin::design())
+        label.color = ::ui::skin::pigment(lv_obj_has_state(row, LV_STATE_FOCUSED) ? design->focus.ink : design->panel.ink);
+#endif
+    lv_area_t bounds{};
+    lv_obj_get_coords(row, &bounds);
+    bounds.x2 = bounds.x1 + 20;
+    bounds.y1 += (lv_area_get_height(&bounds) - lv_font_get_line_height(label.font)) / 2;
+    lv_draw_label(lv_event_get_layer(event), &label, &bounds);
+}
+
+static void draw_category_number(lv_event_t* event)
+{
+    auto* row = lv_event_get_current_target_obj(event);
+    int number = 0;
+    for (size_t i = 0; i < g_state.filter_count; ++i)
+    {
+        auto* item = g_state.filter_buttons[i];
+        if (!item || lv_obj_has_flag(item, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_state(item, LV_STATE_DISABLED)) continue;
+        ++number;
+        if (item == row) return draw_option_key(event, row, number);
+    }
+}
+
+static void list_interaction_cb(lv_event_t* event)
+{
+    const auto code = lv_event_get_code(event);
+    if (code != LV_EVENT_KEY && code != LV_EVENT_FOCUSED && code != LV_EVENT_DEFOCUSED &&
+        code != LV_EVENT_DRAW_MAIN_END) return;
+    auto* row = lv_event_get_target_obj(event);
+    if (row != lv_event_get_current_target_obj(event) ||
+        lv_obj_get_parent(row) != g_state.visible_list_content || g_state.current_category < 0) return;
+    const auto mode = list_mode();
+    if (code == LV_EVENT_DRAW_MAIN_END)
+    {
+        if (mode == ListMode::Ledger && lv_obj_has_flag(g_state.filter_panel, LV_OBJ_FLAG_HIDDEN))
+            draw_option_key(event, row, ledger_shortcut(row));
+        return;
+    }
+    if (g_state.modal_root) return;
+    const bool fold = code == LV_EVENT_KEY && mode == ListMode::Inspect && lv_event_get_key(event) == ' ';
+    if (code != LV_EVENT_KEY || fold)
+    {
+        if (mode == ListMode::Inspect)
+        {
+            const auto* widget = find_item_widget(row);
+            if (!widget || !widget->def) return;
+            const auto id = item_id(*widget->def);
+            const bool multiline = id == settings::ui::SettingId::RtIdentityHash ||
+                                   id == settings::ui::SettingId::RtLxmfAddress;
+            if (fold)
+            {
+                lv_event_stop_bubbling(event);
+                lv_event_stop_processing(event);
+            }
+            const bool was_collapsed = lv_obj_has_state(row, LV_STATE_USER_2);
+            const bool collapsed = fold && !was_collapsed;
+            const bool expanded = (fold || code == LV_EVENT_FOCUSED) && !collapsed;
+            lv_obj_set_state(row, LV_STATE_USER_2, collapsed);
+            arrange_item(row, static_cast<lv_obj_t*>(lv_event_get_user_data(event)),
+                         expanded || multiline);
+            // Redistribute the extra inspection line across complete rows
+            // when folding or leaving a folded row. Regular movement stays local.
+            if (fold || was_collapsed) fit_list_viewport(nullptr);
+            else fit_list_item(row, mode, expanded);
+        }
+        if (fold || code == LV_EVENT_FOCUSED)
+        {
+            settings::ui::input::refresh_option_status(row);
+            lv_obj_scroll_to_view(row, LV_ANIM_OFF);
+        }
+        return;
+    }
+
+    const uint32_t key = lv_event_get_key(event);
+    const bool horizontal = key == LV_KEY_LEFT || key == LV_KEY_RIGHT;
+    const bool vertical = key == LV_KEY_UP || key == LV_KEY_DOWN;
+    const bool page = key == '[' || key == ']' || (mode == ListMode::Ledger && horizontal);
+    const bool digit = mode == ListMode::Ledger && key >= '1' && key <= '9';
+    // Enter, Back, the filter menu and every modal keep the original owner.
+    if (!horizontal && !(vertical && mode == ListMode::Tiles) && !page && !digit &&
+        key != LV_KEY_HOME && key != LV_KEY_END) return;
+    auto* group = settings::ui::input::get_group();
+    if (!group || lv_group_get_focused(group) != row || lv_group_get_editing(group)) return;
+    auto* panel = g_state.list_panel;
+    auto* content = g_state.visible_list_content;
+    const int count = static_cast<int>(g_state.item_count);
+    const int index = lv_obj_get_index(row);
+    if (index < 0 || index >= count) return;
+    if (digit)
+    {
+        lv_event_stop_bubbling(event);
+        lv_event_stop_processing(event);
+        for (int i = 0; i < count; ++i)
+        {
+            auto* option = lv_obj_get_child(content, i);
+            if (ledger_shortcut(option) != static_cast<int>(key - '0')) continue;
+            if (lv_obj_get_group(option) == group && !lv_obj_has_state(option, LV_STATE_DISABLED))
+                lv_group_focus_obj(option);
+            break;
+        }
+        return; // Navigation only. Keep activation on Enter or direct touch.
+    }
+    const bool previous = key == LV_KEY_UP || key == LV_KEY_LEFT || key == '[' || key == LV_KEY_HOME;
+    const int step = previous ? -1 : 1;
+    const int height = lv_obj_get_content_height(panel);
+    int next = index + step;
+    if (key == LV_KEY_HOME || key == LV_KEY_END) next = previous ? 0 : count - 1;
+    else if (page)
+    {
+        // Measure actual rows, including wrapped identity values and authored gaps.
+        const int stride = mode == ListMode::Tiles ? 2 * step : step;
+        next = index;
+        while (next + stride >= 0 && next + stride < count)
+        {
+            next += stride;
+            auto* item = lv_obj_get_child(content, next);
+            const int extent = previous ? lv_obj_get_y(row) + lv_obj_get_height(row) - lv_obj_get_y(item)
+                                        : lv_obj_get_y(item) + lv_obj_get_height(item) - lv_obj_get_y(row);
+            if (extent > height) break;
+        }
+    }
+    else if (vertical)
+    {
+        next = index + 2 * step;
+        // The top and bottom edges still lead to Back and Menu.
+        if (next < 0 || next >= count)
+        {
+            if (index == 0 || index == count - 1) return;
+            next = previous ? 0 : count - 1;
+        }
+    }
+    if (next < 0 || next >= count || next == index) return;
+    auto* target = lv_obj_get_child(content, next);
+    if (!target || lv_obj_get_group(target) != group || lv_obj_has_state(target, LV_STATE_DISABLED)) return;
+    lv_event_stop_bubbling(event);
+    lv_event_stop_processing(event);
+    const int y = lv_obj_get_y(target);
+    const int scroll = lv_obj_get_scroll_y(panel);
+    const int bottom = y + lv_obj_get_height(target);
+    lv_group_focus_obj(target);
+    if (page || (mode == ListMode::Tiles && (y < scroll || bottom > scroll + height)))
+        lv_obj_scroll_to_y(panel, previous ? std::max(0, bottom - height) : y, LV_ANIM_OFF);
+}
+
 static void list_item_focused_cb(lv_event_t* e)
 {
     if (lv_event_get_code(e) != LV_EVENT_FOCUSED) return;
     lv_obj_t* target = lv_event_get_target_obj(e);
     if (target && lv_obj_is_valid(target))
     {
+        settings::ui::input::refresh_option_status(target);
         lv_obj_scroll_to_view(target, LV_ANIM_ON);
     }
 }
@@ -4239,6 +4527,9 @@ static lv_obj_t* create_staged_list_content(lv_obj_t* parent)
     {
         return nullptr;
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(content);
+#endif
     lv_obj_set_width(content, LV_PCT(100));
     lv_obj_set_height(content, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
@@ -4250,6 +4541,12 @@ static lv_obj_t* create_staged_list_content(lv_obj_t* parent)
     lv_obj_set_style_border_width(content, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(content, 0, LV_PART_MAIN);
     const auto plan = ::ui::skin::layout(::ui::skin::Route::SettingsList);
+    if (list_mode() == ListMode::Tiles)
+    {
+        lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(content, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_column(content, plan.gap(), LV_PART_MAIN);
+    }
     lv_obj_set_style_pad_row(content,
                              plan.native() ? ::ui::page_profile::current().list_panel_pad_row : plan.gap(),
                              LV_PART_MAIN);
@@ -4380,6 +4677,7 @@ static void build_item_list()
     lv_obj_clear_flag(g_state.list_panel, LV_OBJ_FLAG_SCROLLABLE);
 
     const CategoryDef& cat = kCategories[g_state.current_category];
+    const auto mode = list_mode();
 #if defined(ESP_PLATFORM)
     ESP_LOGI(kLogTag,
              "build_item_list category_label=%s item_count=%u",
@@ -4441,7 +4739,7 @@ static void build_item_list()
         configure_list_item_button(btn);
         style::apply_list_item(btn);
 
-        create_item_content(widget, btn);
+        create_item_content(widget, btn, mode);
 
         widget.btn = btn;
         // The companion has two settings rows. Keep action bindings and the
@@ -4461,7 +4759,8 @@ static void build_item_list()
         {
             lv_obj_add_event_cb(btn, on_item_clicked, LV_EVENT_CLICKED, &widget);
         }
-        lv_obj_add_event_cb(btn, list_item_focused_cb, LV_EVENT_FOCUSED, nullptr);
+        if (mode == ListMode::Normal)
+            lv_obj_add_event_cb(btn, list_item_focused_cb, LV_EVENT_FOCUSED, nullptr);
         g_state.item_count++;
     }
     if (should_show_settings_list_back_button())
@@ -4481,6 +4780,7 @@ static void build_item_list()
         lv_obj_add_event_cb(g_state.list_back_btn, list_item_focused_cb, LV_EVENT_FOCUSED, nullptr);
     }
     commit_list_transaction();
+    if (mode != ListMode::Normal) fit_list_viewport(nullptr);
     settings::ui::input::on_ui_refreshed();
     lv_obj_scroll_to_y(g_state.list_panel, 0, LV_ANIM_OFF);
     lv_obj_invalidate(g_state.list_panel);
@@ -4872,6 +5172,10 @@ static void on_filter_focused(lv_event_t* e)
 {
     auto* button = lv_event_get_target_obj(e);
     if (s_building_list || find_filter_index(button) < 0) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::SettingsFilters).interaction();
+    if (mode >= 2 || (mode == 1 && find_filter_index(button) == g_state.current_category)) return;
+#endif
     if (!s_pending_category && lv_async_call(apply_pending_category_cb, nullptr) != LV_RESULT_OK) return;
     s_pending_category = button;
 }
@@ -4882,6 +5186,16 @@ static void apply_pending_category_cb(void* /*user_data*/)
     s_pending_category = nullptr;
     const int idx = find_filter_index(button);
     if (idx < 0 || !g_state.list_panel || !lv_obj_is_valid(g_state.list_panel)) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    if (::ui::skin::layout(::ui::skin::Route::SettingsFilters).interaction() == 1)
+    {
+        if (lv_obj_has_flag(g_state.filter_panel, LV_OBJ_FLAG_HIDDEN) ||
+            !lv_obj_has_state(button, LV_STATE_FOCUSED)) return;
+        if (select_filter_index(idx) && g_state.item_count)
+            settings::ui::input::refresh_option_status(g_state.item_widgets[0].btn);
+        return;
+    }
+#endif
     lv_obj_clear_flag(g_state.list_panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(g_state.list_panel, LV_SCROLLBAR_MODE_OFF);
     (void)select_filter_index(idx);
@@ -5001,6 +5315,12 @@ void create(lv_obj_t* parent)
     ESP_LOGI(kLogTag, "create list panel");
 #endif
     layout::create_list_panel(g_state.content);
+    if (::ui::skin::layout(::ui::skin::Route::SettingsList).interaction())
+    {
+        lv_obj_add_event_cb(g_state.list_panel, fit_list_viewport, LV_EVENT_SIZE_CHANGED, nullptr);
+        lv_obj_set_style_width(g_state.list_panel, 3, LV_PART_SCROLLBAR);
+        lv_obj_set_style_bg_opa(g_state.list_panel, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    }
 
     g_state.filter_count = sizeof(kCategories) / sizeof(kCategories[0]);
 #if defined(ESP_PLATFORM)
@@ -5019,9 +5339,14 @@ void create(lv_obj_t* parent)
         lv_obj_t* btn = lv_btn_create(g_state.filter_panel);
         lv_obj_set_size(btn, LV_PCT(100), ::ui::page_profile::current().filter_button_height);
         style::apply_btn_filter(btn);
+        if (::ui::skin::layout(::ui::skin::Route::SettingsFilters).interaction() == 3)
+            lv_obj_add_event_cb(btn, draw_category_number, LV_EVENT_DRAW_MAIN_END, nullptr);
         if (!use_touch_first_settings_mode())
         {
             lv_obj_add_event_cb(btn, on_filter_clicked, LV_EVENT_CLICKED, nullptr);
+        }
+        if (!use_touch_first_settings_mode() || ::ui::skin::layout(::ui::skin::Route::SettingsFilters).interaction() == 1)
+        {
             lv_obj_add_event_cb(btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
         }
         lv_obj_t* label = lv_label_create(btn);

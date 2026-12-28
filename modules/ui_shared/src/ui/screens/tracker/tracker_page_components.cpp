@@ -32,6 +32,9 @@
 #include "ui/support/route_segment_sampling.h"
 #include "ui/support/tmroute_map.h"
 #include "ui/support/tmroute_preview.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/map/map_viewport.h"
@@ -2819,6 +2822,13 @@ void set_mode(TrackerPageState::Mode mode)
     }
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+uint8_t tracker_mode()
+{
+    return ::ui::skin::layout(::ui::skin::Route::Tracker).interaction();
+}
+#endif
+
 void update_record_status()
 {
     auto& state = g_tracker_state;
@@ -2840,6 +2850,21 @@ void update_start_stop_button()
     auto& state = g_tracker_state;
     const bool recording = platform::ui::tracker::is_recording();
     if (!state.start_stop_btn) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (tracker_mode())
+    {
+        auto* button = state.start_stop_btn;
+        lv_obj_add_flag(state.status_label, LV_OBJ_FLAG_HIDDEN);
+        if (state.mode == TrackerPageState::Mode::Record) lv_obj_remove_flag(button, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+        if (recording) lv_obj_add_state(button, LV_STATE_USER_2);
+        else lv_obj_remove_state(button, LV_STATE_USER_2);
+        const auto caption = std::string("R   ") + ::ui::i18n::tr(recording ? "Stop" : "Start");
+        ::ui::i18n::set_label_text_raw(lv_obj_get_child(button, 0), caption.c_str());
+        if (state.item_card) lv_obj_invalidate(state.item_card);
+        return;
+    }
+#endif
     if (state.mode == TrackerPageState::Mode::Record && recording) lv_obj_clear_flag(state.start_stop_btn, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(state.start_stop_btn, LV_OBJ_FLAG_HIDDEN);
 }
@@ -2876,6 +2901,10 @@ void step_item_card(int direction)
     update_item_card();
 }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "tracker_interaction.inc"
+#endif
+
 void update_item_card()
 {
     auto& state = g_tracker_state;
@@ -2911,8 +2940,15 @@ void update_item_card()
                                                    refresh_record_list();
                                                    refresh_route_list();
                                                }
-                                               update_card_location(); },
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+                                               if (tracker_mode()) tracker_timer();
+                                               else
+#endif
+                                                   update_card_location(); },
                                            500, nullptr);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (tracker_mode()) tracker_bind();
+#endif
         lv_obj_add_event_cb(card, on_list_item_clicked, LV_EVENT_CLICKED, nullptr);
         lv_obj_add_event_cb(
             card, [](lv_event_t*)
@@ -2938,6 +2974,9 @@ void update_item_card()
     auto& index = recording ? state.selected_record_idx : state.selected_route_idx;
     auto& selected = recording ? state.selected_record : state.selected_route;
     const auto found = std::find(names.begin(), names.end(), selected);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (tracker_mode()) lv_obj_set_user_data(state.card_counter, nullptr);
+#endif
     index = found != names.end() ? static_cast<int>(found - names.begin()) : names.empty() ? -1
                                                                                            : 0;
     if (index < 0)
@@ -2962,7 +3001,19 @@ void update_item_card()
         if (recording && platform::ui::tracker::is_recording())
         {
             std::string current;
-            if (platform::ui::tracker::current_path(current) && path_basename(current) == selected) status = ::ui::i18n::tr("Recording");
+            if (platform::ui::tracker::current_path(current))
+            {
+                const auto active = path_basename(current);
+                if (active == selected) status = ::ui::i18n::tr("Recording");
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+                if (tracker_mode())
+                {
+                    const auto live = std::find(names.begin(), names.end(), active);
+                    if (live != names.end())
+                        lv_obj_set_user_data(state.card_counter, reinterpret_cast<void*>(static_cast<uintptr_t>(1 + (live - names.begin()))));
+                }
+#endif
+            }
         }
         if (!recording && state.active_route == selected)
             ::ui::i18n::set_content_label_text_raw(state.card_format, ::ui::i18n::format("Active: %s", format.c_str()).c_str());
@@ -2994,6 +3045,14 @@ void update_item_card()
     if (index < 0) lv_obj_add_state(state.card_actions, LV_STATE_DISABLED);
     else lv_obj_clear_state(state.card_actions, LV_STATE_DISABLED);
     if (!recording) update_route_status();
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (tracker_mode())
+    {
+        // Keep the mode selector and recording shortcut reachable on empty media.
+        lv_obj_remove_state(state.item_card, LV_STATE_DISABLED);
+        lv_obj_invalidate(state.item_card);
+    }
+#endif
     if (tracker::ui::input::tracker_content_active() && !is_any_modal_open())
     {
         tracker::ui::input::tracker_input_on_ui_refreshed();
@@ -3158,8 +3217,28 @@ void sync_active_route_from_config()
     g_tracker_state.active_route = ::ui::presentation_sources::readRouteSelection().name();
 }
 
-void on_start_stop_clicked(lv_event_t*)
+void on_start_stop_clicked(lv_event_t* event)
 {
+    const bool was_recording = platform::ui::tracker::is_recording();
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (event && tracker_mode())
+    {
+        auto& state = g_tracker_state;
+        if (state.mode != TrackerPageState::Mode::Record || is_any_modal_open() || state.route_preview_page) return;
+        // If recording changed out-of-band, do not perform the opposite
+        // action from the one that was presented to the user.
+        const bool stop = lv_obj_has_state(state.start_stop_btn, LV_STATE_USER_2);
+        focus_main_panel();
+        if (stop != was_recording)
+        {
+            update_record_status();
+            update_start_stop_button();
+            return;
+        }
+    }
+#else
+    (void)event;
+#endif
     if (g_tracker_state.mode == TrackerPageState::Mode::Navigation)
     {
         navigation_dialog::open(g_tracker_state.root, [](const char* path, void*)
@@ -3171,7 +3250,6 @@ void on_start_stop_clicked(lv_event_t*)
                 open_route_preview_page(); });
         return;
     }
-    const bool was_recording = platform::ui::tracker::is_recording();
     if (was_recording)
     {
         platform::ui::tracker::stop_recording();
@@ -3414,6 +3492,9 @@ void open_action_menu_modal()
     ::ui::components::dialog_frame::fit_content_height(frame);
     ::ui::components::dialog_frame::bind_close_shortcuts(frame, state.modal_group);
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (tracker_mode()) first_focus = frame.close;
+#endif
     if (first_focus)
     {
         lv_group_focus_obj(first_focus);

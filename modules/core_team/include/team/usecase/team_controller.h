@@ -49,12 +49,26 @@ class TeamController
     bool onPosition(const std::vector<uint8_t>& payload,
                     chat::ChannelId channel, chat::NodeId dest = 0,
                     bool want_ack = false, bool want_response = false);
+    // A delayed user action must never redirect to a replacement team or round.
+    bool onPositionForTeam(const TeamId& selected, uint32_t security_round,
+                           const std::vector<uint8_t>& payload, chat::ChannelId channel)
+    {
+        return service_.hasKeysFor(selected, security_round) && onPosition(payload, channel);
+    }
     bool onWaypoint(const team::proto::TeamWaypointMessage& msg,
                     chat::ChannelId channel, chat::NodeId dest = 0,
                     bool want_ack = false, bool want_response = false);
     bool onTrack(const std::vector<uint8_t>& payload,
                  chat::ChannelId channel, chat::NodeId dest = 0,
                  bool want_ack = false, bool want_response = false);
+    uint32_t positionGeneration() const
+    {
+        return service_.hasKeys() ? service_.positionGeneration() : 0;
+    }
+    bool onTrackForTeam(uint32_t generation, const std::vector<uint8_t>& payload, chat::ChannelId channel)
+    {
+        return generation && generation == positionGeneration() && onTrack(payload, channel);
+    }
     bool onChat(const team::proto::TeamChatMessage& msg,
                 chat::ChannelId channel, chat::NodeId dest = 0,
                 bool want_ack = false, bool want_response = false);

@@ -12,6 +12,7 @@
 #include "team/usecase/team_controller.h"
 #include "team/usecase/team_pairing_service.h"
 #include "team/usecase/team_service.h"
+#include "team_page_interaction.h"
 #include "ui/app_runtime.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/localization.h"
@@ -110,6 +111,7 @@ struct TeamPageState
     bool waiting_new_keys = false;
     uint32_t pending_join_started_s = 0;
     uint32_t team_chat_unread = 0;
+    uint32_t team_chat_received = 0;
 
     std::vector<TeamMemberUi> members;
 };
@@ -432,6 +434,10 @@ TeamPageEventState event_state_from_page()
 
 void apply_event_state_to_page(const TeamPageEventState& state)
 {
+    if (state.has_team_id != team_page_state().has_team_id || state.team_id != team_page_state().team_id)
+        team_page_state().team_chat_received = state.has_team_id ? team_ui_chat_log_store().latestReceived(state.team_id) : 0;
+    team_page_state().team_chat_unread = retainedTeamUnread(team_page_state().has_team_id, team_page_state().team_id,
+                                                            state.has_team_id, state.team_id, team_page_state().team_chat_unread);
     team_page_state().in_team = state.in_team;
     team_page_state().pending_join = state.pending_join;
     team_page_state().pending_join_started_s = state.pending_join_started_s;
@@ -581,13 +587,17 @@ TeamPageActivityState activity_state_from_page()
     state.team_id = team_page_state().team_id;
     state.has_team_id = team_page_state().has_team_id;
     state.team_chat_unread = team_page_state().team_chat_unread;
+    state.team_chat_received = team_page_state().team_chat_received;
     return state;
 }
 
 void apply_activity_state_to_page(const TeamPageActivityState& state)
 {
     team_page_state().team_chat_unread = state.team_chat_unread;
+    team_page_state().team_chat_received = state.team_chat_received;
 }
+
+TeamPagePersistentState persistent_state_from_page();
 
 TeamPageActivitySink current_activity_sink()
 {
@@ -598,6 +608,14 @@ TeamPageActivitySink current_activity_sink()
     context.now_s = now_secs();
     context.self_node_id = ::ui::presentation_sources::selfNodeId();
     context.team_chat_visible = runtime::is_team_chat_visible();
+    context.commit_chat = [](const TeamPageActivityState& activity)
+    {
+        auto state = persistent_state_from_page();
+        if (!state.has_team_id || state.team_id != activity.team_id) return false;
+        state.team_chat_unread = activity.team_chat_unread;
+        state.team_chat_received = activity.team_chat_received;
+        return team_page_context().state_store.save(team_ui_snapshot_store(), state, true);
+    };
     return TeamPageActivitySink(store,
                                 store,
                                 gps_track_loader,
@@ -704,6 +722,10 @@ TeamPageCommandState command_state_from_page()
 
 void apply_command_state_to_page(const TeamPageCommandState& state)
 {
+    if (state.has_team_id != team_page_state().has_team_id || state.team_id != team_page_state().team_id)
+        team_page_state().team_chat_received = state.has_team_id ? team_ui_chat_log_store().latestReceived(state.team_id) : 0;
+    team_page_state().team_chat_unread = retainedTeamUnread(team_page_state().has_team_id, team_page_state().team_id,
+                                                            state.has_team_id, state.team_id, team_page_state().team_chat_unread);
     team_page_state().in_team = state.in_team;
     team_page_state().pending_join = state.pending_join;
     team_page_state().pending_join_started_s = state.pending_join_started_s;
@@ -1078,6 +1100,7 @@ TeamPagePersistentState persistent_state_from_page()
     state.self_is_leader = team_page_state().self_is_leader;
     state.last_event_seq = team_page_state().last_event_seq;
     state.team_chat_unread = team_page_state().team_chat_unread;
+    state.team_chat_received = team_page_state().team_chat_received;
     state.team_id = team_page_state().team_id;
     state.has_team_id = team_page_state().has_team_id;
     state.team_name = team_page_state().team_name;
@@ -1098,6 +1121,7 @@ void apply_persistent_state_to_page(const TeamPagePersistentState& state)
     team_page_state().self_is_leader = state.self_is_leader;
     team_page_state().last_event_seq = state.last_event_seq;
     team_page_state().team_chat_unread = state.team_chat_unread;
+    team_page_state().team_chat_received = state.team_chat_received;
     team_page_state().team_id = state.team_id;
     team_page_state().has_team_id = state.has_team_id;
     team_page_state().team_name = state.team_name;
@@ -1611,8 +1635,22 @@ void handle_manage(lv_event_t*)
 
 void handle_member_clicked(lv_event_t* e)
 {
-    lv_obj_t* item = (lv_obj_t*)lv_event_get_target(e);
+    auto* item = lv_event_get_current_target_obj(e);
     int index = (int)(intptr_t)lv_obj_get_user_data(item);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    if (::ui::skin::layout(::ui::skin::Route::TeamMembers).interaction())
+    {
+        // A roster notification can land between pointer-down and release.
+        // Never dispatch the action to a replacement at the same position.
+        const auto& members = team_page_state().members;
+        const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child(item, 0)));
+        if (index < 0 || static_cast<size_t>(index) >= members.size() || members[index].node_id != id)
+        {
+            render_page();
+            return;
+        }
+    }
+#endif
     team_page_state().selected_member_index = index;
     nav_to(TeamPage::MemberDetail);
 }
@@ -1784,6 +1822,7 @@ void render_page()
     input.read_model = read_model_input;
     input.pairing_peer_id = team_page_state().pairing_peer_id;
     input.pairing_available = current_runtime_port().hasPairing();
+    auto controls = input_context_from_lvgl();
 
 #if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
     // The root, header and controls survive transitions between all team
@@ -1798,18 +1837,41 @@ void render_page()
     auto& view = team_page_lvgl_context();
     const auto native_gap = ::ui::page_profile::current().top_content_gap;
     const auto idx = members && plan.reverse() ? 1 : 0;
+    if (members && plan.interaction() && lv_obj_get_child_count(view.body))
+    {
+        // Resolve the live focus against this snapshot before clearing the
+        // old rows. Keep the command reducer's selection untouched.
+        for (auto* item : view.list_items)
+        {
+            if (!lv_obj_has_state(item, LV_STATE_FOCUSED) || lv_obj_get_child_count(item) < 2) continue;
+            const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child(item, 0)));
+            input.read_model.selected_member_index = -1;
+            for (size_t i = 0; i < input.read_model.members.size(); ++i)
+                if (input.read_model.members[i].node_id == id)
+                {
+                    input.read_model.selected_member_index = static_cast<int>(i);
+                    break;
+                }
+            break;
+        }
+    }
     if (lv_obj_get_index(view.header) != idx) lv_obj_move_to_index(view.header, idx);
     lv_obj_set_style_pad_row(view.root, members && !plan.native() ? plan.gap() : native_gap, 0);
     lv_obj_set_flex_flow(view.content, !members && plan.reverse() ? LV_FLEX_FLOW_COLUMN_REVERSE : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(view.content, !members && !plan.native() ? plan.gap() : native_gap, 0);
+    controls.interaction = interaction::resolve(input.page, plan.interaction());
+    interaction::prepare(context, controls.interaction, plan.reverse());
 #endif
 
     const uint32_t epoch_s = sys::epoch_seconds_now();
     TeamPageLvglRenderer(epoch_s >= 1577836800U ? epoch_s : now_secs())
         .render(context, input, handlers, team_page_name_resolver());
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    interaction::finish(context, input.page, controls.interaction);
+#endif
     ui_update_top_bar_battery(team_page_lvgl_context().top_bar_widget);
-    refresh_team_input(input_context_from_lvgl());
+    refresh_team_input(controls);
 }
 
 void sync_from_controller()
@@ -1948,8 +2010,10 @@ bool team_page_handle_event(sys::Event* event)
         break;
     case sys::EventType::TeamChat:
         handle_team_chat(static_cast<sys::TeamChatEvent*>(event)->data);
-        changed = true;
-        break;
+        // The activity sink commits the snapshot before publishing unread.
+        // Saving the page again here would mask a failed storage operation.
+        if (is_team_ui_active()) team_page_refresh();
+        return true;
     case sys::EventType::TeamError:
         handle_team_error(static_cast<sys::TeamErrorEvent*>(event)->data);
         changed = true;

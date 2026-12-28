@@ -39,7 +39,6 @@ class TeamActionRuntimeSink final : public ITeamActionSink
 
   private:
     ui::UiActionResult sendLocationShare(const TeamActionRequest& request);
-    ui::UiActionResult sendLocationMarker(const TeamActionRequest& request);
     ui::UiActionResult sendCommand(const TeamActionRequest& request);
 
     TeamChatCommandRuntime commands_;

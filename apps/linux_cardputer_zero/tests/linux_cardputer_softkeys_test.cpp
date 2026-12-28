@@ -6,6 +6,7 @@
 #include "ui/menu/menu_dashboard.h"
 #include "ui/menu/menu_layout.h"
 #include "ui/shell_ui_runner.h"
+#include "ui/theme/layout.h"
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -139,26 +140,51 @@ int main()
         lv_obj_send_event(lv_obj_get_parent(team), LV_EVENT_CLICKED, nullptr);
         tick(200ms);
         assert(ui_get_active_app() && !std::strcmp(ui_get_active_app()->stable_id(), "team"));
-        auto* roster = visible_label(lv_screen_active(), "Roster");
+        const auto team_mode = ui::skin::layout(ui::skin::Route::Team).interaction();
+        const bool drawer = team_mode == 3;
+        const auto enter = [&]()
+        {
+            shell.enqueueInputs({{Key::Enter}});
+            tick(200ms);
+        };
+        const char* roster_text = drawer ? "1  Roster" : "Roster";
+        if (drawer)
+        {
+            assert(!visible_label(lv_screen_active(), roster_text));
+            key('1'); // Numbered drawer selects the action and waits for Enter.
+        }
+        auto* roster = visible_label(lv_screen_active(), roster_text);
         assert(roster);
         assert(lv_obj_get_height(roster) <= lv_obj_get_content_height(lv_obj_get_parent(roster)));
-        key('4');
+        if (drawer)
+        {
+            auto* first = lv_obj_get_parent(roster);
+            auto* second = lv_obj_get_child(lv_obj_get_parent(first), 1);
+            assert(lv_obj_get_y(first) + lv_obj_get_height(first) <= lv_obj_get_y(second));
+            enter();
+        }
+        else key('4');
         assert(visible_label(lv_screen_active(), membership.team_name.c_str()));
-        assert(!visible_label(lv_screen_active(), "Roster"));
-        auto* manage = visible_label(lv_screen_active(), LV_SYMBOL_SETTINGS);
+        assert(!visible_label(lv_screen_active(), roster_text));
+        if (drawer) key('2');
+        const char* manage_text = drawer ? "2  Members" : team_mode ? "List"
+                                                                    : LV_SYMBOL_SETTINGS;
+        auto* manage = visible_label(lv_screen_active(), manage_text);
         assert(manage && lv_obj_get_height(manage) <= lv_obj_get_content_height(lv_obj_get_parent(manage)));
         unsigned manage_clicks = 0;
         lv_obj_add_event_cb(
             lv_obj_get_parent(manage), [](lv_event_t* event)
             { ++*static_cast<unsigned*>(lv_event_get_user_data(event)); },
             LV_EVENT_CLICKED, &manage_clicks);
-        key('5');
+        if (drawer) enter();
+        else key('5');
         assert(manage_clicks == 1);
-        assert(visible_label(lv_screen_active(), LV_SYMBOL_SETTINGS));
+        assert(visible_label(lv_screen_active(), manage_text));
         tick(2100ms);
         shell.enqueueInputs({{Key::Power}});
         tick(200ms);
-        assert(visible_label(lv_screen_active(), "Roster"));
+        if (drawer) key('1');
+        assert(visible_label(lv_screen_active(), roster_text));
         shell.enqueueInputs({{Key::Power}});
         tick(500ms);
         assert(!ui_get_active_app());
@@ -171,6 +197,15 @@ int main()
         assert(!visible_label(lv_screen_active(), "Search"));
         shell.enqueueInputs({{Key::Power}});
         tick(500ms);
+        if (ui::skin::layout(ui::skin::Route::Map).interaction() == 3)
+        {
+            // Closing the menu restores rail focus. Back leaves that rail
+            // before returning to the launcher on the next press.
+            assert(ui_get_active_app() && !std::strcmp(ui_get_active_app()->stable_id(), "map"));
+            shell.enqueueInputs({{Key::Power}});
+            tick(500ms);
+        }
+        assert(!ui_get_active_app());
         key('7');
         assert(ui_get_active_app() && !std::strcmp(ui_get_active_app()->stable_id(), "contacts"));
         const char* footer_labels[] = {"Prev", "Next", "Info", "Back", "Menu"};

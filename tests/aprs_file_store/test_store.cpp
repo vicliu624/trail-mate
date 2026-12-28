@@ -1,6 +1,7 @@
 #include "platform/linux/aprs_file_store.h"
 #include <cassert>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -81,6 +82,30 @@ int main(int argc, char** argv)
         assert(store.recent(messages, 3, count) == Error::None && count == 1 && messages[0].unread);
         auto next = messages[0];
         assert(store.append(next) == Error::None && next.local_id == 2);
+        auto outbound = next;
+        outbound.local_id = 0;
+        outbound.unread = false;
+        outbound.outgoing = true;
+        outbound.state = aprs::MessageState::Queued;
+        outbound.sender = outbound.conversation.local;
+        const auto obstacle = directory / "messages.bin.pending";
+        assert(std::filesystem::create_directory(obstacle));
+        assert(store.append(outbound, true) == Error::StorageUnavailable);
+        assert(!outbound.local_id && !outbound.aprs_message_id.size);
+        assert(store.recent(messages, 3, count) == Error::None && count == 2);
+        assert(std::filesystem::remove(obstacle));
+        assert(store.append(outbound, true) == Error::None && outbound.local_id == 3);
+        assert(outbound.aprs_message_id.size == 5 && !std::memcmp(outbound.aprs_message_id.bytes.data(), "00003", 5));
+    }
+    {
+        AprsFileStore store(directory.string());
+        assert(store.initialize() == Error::None);
+        std::size_t count = 0;
+        aprs::MessageView messages[3];
+        assert(store.recent(messages, 3, count) == Error::None && count == 3);
+        assert(!messages[0].aprs_message_id.size && !messages[1].aprs_message_id.size);
+        assert(messages[2].local_id == 3 && messages[2].aprs_message_id.size == 5);
+        assert(!std::memcmp(messages[2].aprs_message_id.bytes.data(), "00003", 5));
         radio_link::RadioLinkSettings radio;
         std::uint64_t revision = 0;
         assert(store.load(radio, revision) == Error::None && radio.peer.address[5] == 6 && revision == 1);

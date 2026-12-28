@@ -1,4 +1,7 @@
 #include "host_fixture.h"
+#if TM_SIGNED_LIBRARY
+#include "test_offers.h"
+#endif
 
 namespace
 {
@@ -169,14 +172,27 @@ struct LiveIcons
 
 } // namespace
 
+#include "../theme_parity/check_author.h"
+
 int main(int argc, char** argv)
 {
     assert(argc == 2);
     const std::string mode = argv[1];
+#if TM_SIGNED_LIBRARY
+    if (mode.rfind("offer-", 0) == 0) return test_offers(mode);
+#endif
     init_display();
     media::sd::inserted = mode != "late-card";
     media::sd::busy_layout_once = mode == "busy-layout";
     initialize(false);
+#if TM_SIGNED_LIBRARY
+    if (mode.rfind("author-", 0) == 0)
+    {
+        check_author(mode);
+        lv_deinit();
+        return 0;
+    }
+#endif
     if (mode == "busy-layout")
     {
         initialize(true);
@@ -210,6 +226,7 @@ int main(int argc, char** argv)
         browse(0);
         assert(preview() && preview()->valid && !preview()->multiple && preview()->selected == active);
         assert(!std::strncmp(preview()->release, "1/1 trailmate.term ", 19));
+        assert(!std::strcmp(layout_label(), "Use Grid"));
         if (!active)
         {
             assert(!std::strcmp(toggle(), "Theme saved for restart"));
@@ -218,7 +235,9 @@ int main(int argc, char** argv)
         else
         {
             assert(!layout(Route::Dashboard).native());
+            assert(std::strstr(preview()->active, " List"));
         }
+        assert(std::strstr(preview()->next, " List"));
         verify_files();
     }
     else if (mode == "one-visible" || mode == "none-visible")

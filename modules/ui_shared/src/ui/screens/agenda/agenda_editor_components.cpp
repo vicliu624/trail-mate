@@ -5,6 +5,8 @@
 #include "ui/screens/agenda/agenda_page_components.h"
 #include "ui/screens/agenda/agenda_page_input.h"
 #include "ui/screens/agenda/agenda_page_runtime.h"
+#include "ui/theme/design_style.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 #include "ui_presentation/waypoint/waypoint_model.h"
@@ -127,6 +129,26 @@ void calendar_draw(lv_event_t* event)
     auto* task = static_cast<lv_draw_task_t*>(lv_event_get_param(event));
     auto* fill = lv_draw_task_get_fill_dsc(task);
     auto* border = lv_draw_task_get_border_dsc(task);
+    if (auto* grid = static_cast<lv_obj_t*>(lv_event_get_user_data(event)))
+    {
+        // In the agenda jump picker the selected day owns the focus color.
+        // Retain the calendar's native occupancy opacity and today's outline.
+        const auto* recipe = ::ui::skin::design();
+        if (!recipe) return;
+        const auto selected_day = lv_buttonmatrix_get_selected_button(grid);
+        if (auto* text = lv_draw_task_get_label_dsc(task); text && text->base.part == LV_PART_ITEMS && text->base.id1 >= 7)
+        {
+            if (lv_buttonmatrix_has_button_ctrl(grid, text->base.id1, LV_BUTTONMATRIX_CTRL_DISABLED)) text->opa = LV_OPA_40;
+            else if (text->base.id1 == selected_day) text->color = ::ui::skin::pigment(recipe->focus.ink);
+        }
+        if (fill && fill->base.part == LV_PART_ITEMS)
+        {
+            fill->color = ::ui::skin::pigment(recipe->focus.fill);
+            if (fill->base.id1 == selected_day) fill->opa = LV_OPA_COVER;
+        }
+        if (border && border->base.part == LV_PART_ITEMS) border->color = ::ui::skin::pigment(recipe->panel.stroke);
+        return;
+    }
     if (fill && fill->base.part == LV_PART_ITEMS) fill->color = ::ui::theme::accent();
     if (border && border->base.part == LV_PART_ITEMS) border->color = ::ui::theme::border();
 }
@@ -162,6 +184,15 @@ void date_picker(int width, int height)
     lv_obj_set_style_text_font(calendar, ::ui::page_profile::resolve_body_font(), 0);
     lv_obj_set_style_pad_all(calendar, 1, 0);
     auto* days_grid = lv_calendar_get_btnmatrix(calendar);
+    const bool jump = picker.jump && ::ui::skin::layout(::ui::skin::Route::Agenda).interaction() &&
+                      ::ui::skin::design();
+    if (jump)
+    {
+        ::ui::skin::mark_input_panel(calendar);
+        lv_obj_set_style_pad_all(days_grid, 2, LV_PART_MAIN);
+        lv_obj_set_style_pad_gap(days_grid, 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(days_grid, LV_OPA_10, LV_PART_ITEMS);
+    }
     lv_obj_update_layout(calendar);
     const auto* date_font = ::ui::page_profile::resolve_body_font();
     if (lv_obj_get_content_height(days_grid) / 7 < date_font->line_height + 2)
@@ -172,7 +203,14 @@ void date_picker(int width, int height)
     lv_obj_set_style_text_color(days_grid, ::ui::theme::text(), LV_PART_ITEMS | LV_STATE_PRESSED);
     lv_obj_set_style_text_color(days_grid, ::ui::theme::text(), LV_PART_ITEMS | LV_STATE_FOCUSED);
     lv_obj_set_style_outline_color(days_grid, ::ui::theme::accent(), LV_STATE_FOCUS_KEY);
-    lv_obj_add_event_cb(days_grid, calendar_draw, LV_EVENT_DRAW_TASK_ADDED, nullptr);
+    if (jump)
+    {
+        const auto* recipe = ::ui::skin::design();
+        ::ui::skin::style_surface(days_grid, recipe->panel);
+        lv_obj_set_style_text_color(days_grid, ::ui::skin::pigment(recipe->panel.ink), LV_PART_ITEMS);
+        lv_obj_set_style_text_color(days_grid, ::ui::skin::pigment(recipe->focus.ink), LV_PART_ITEMS | LV_STATE_FOCUSED);
+    }
+    lv_obj_add_event_cb(days_grid, calendar_draw, LV_EVENT_DRAW_TASK_ADDED, jump ? days_grid : nullptr);
     lv_calendar_set_month_shown(calendar, picker.date.year, picker.date.month);
     ::agenda::CivilTime today;
     ::agenda::fromCalendarSeconds(s.snapshot.today_start, today);

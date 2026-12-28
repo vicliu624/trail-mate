@@ -220,9 +220,20 @@ void render_extensions()
             set_linef(4, "%.28s", item->release);
             if (std::strlen(item->release) > 28) set_line(5, item->release + 28);
             if (item->valid)
-                set_linef(6, "%s | %ux%u | %u routes", item->previous ? "Previous" : "Verified",
-                          unsigned(item->columns), unsigned(item->rows), unsigned(item->routes));
+            {
+                const char* status = item->offered ? "Available" : item->previous ? "Previous"
+                                                                                  : "Installed";
+                if (item->columns && item->rows)
+                    set_linef(6, "%s | %ux%u | %u routes", status, unsigned(item->columns), unsigned(item->rows), unsigned(item->routes));
+                else set_linef(6, "%s | Native | %u routes", status, unsigned(item->routes));
+            }
             set_linef(7, "Apply: %s", ::ui::skin::selection_label());
+            if (item->locked && !s_state.notice[0])
+            {
+                set_line(8, "To uninstall, use Default");
+                set_line(9, "and restart.");
+                return;
+            }
             set_linef(8, "%.28s", s_state.notice);
             if (std::strlen(s_state.notice) > 28) set_line(9, s_state.notice + 28);
             return;
@@ -460,16 +471,23 @@ bool handle_extensions_action(Action action)
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
     {
+        const auto* view = ::ui::skin::preview();
         if (action == Action::Back || action == Action::ExtensionsCancel)
         {
-            s_extensions_page_state.route = ExtensionsPageState::Route::List;
+            if (view && view->confirming) ::ui::skin::browse(2);
+            else s_extensions_page_state.route = ExtensionsPageState::Route::List;
             set_notice("");
         }
         else if (action == Action::ExtensionsConfirm)
         {
-            set_notice(::ui::skin::toggle());
+            const bool manage = view && (view->confirming || (view->valid && view->offered));
+            set_notice(manage ? ::ui::skin::manage() : ::ui::skin::toggle());
         }
-        else if (action == Action::ExtensionsTheme)
+        else if (action == Action::ExtensionsRemove && view && view->removable() && !view->confirming)
+        {
+            set_notice(::ui::skin::manage());
+        }
+        else if (action == Action::ExtensionsTheme && (!view || view->can_change_layout()))
         {
             set_notice(::ui::skin::toggle_layout());
         }
@@ -648,15 +666,21 @@ void configure_extensions_actions()
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
     {
-        set_action(0, "Back", Action::ExtensionsCancel);
-        set_action(1, "Apply", Action::ExtensionsConfirm);
-        set_action(2, ::ui::skin::layout_label(), Action::ExtensionsTheme);
         const auto* view = ::ui::skin::preview();
-        const bool multiple = view && view->multiple;
+        const bool confirm = view && view->confirming;
+        set_action(0, confirm ? "Cancel" : "Back", Action::ExtensionsCancel);
+        set_action(1, confirm ? "OK" : view && view->valid && view->offered ? "Install"
+                                                                            : "Apply",
+                   Action::ExtensionsConfirm);
+        set_action(2, ::ui::skin::layout_label(), Action::ExtensionsTheme);
+        const bool multiple = view && view->multiple && !confirm;
         set_action(3, "Next", Action::ExtensionsNext);
         set_action(4, "Prev", Action::ExtensionsPrevious);
+        if (s_state.action_count > 5) set_action(5, "Uninstall", Action::ExtensionsRemove);
         for (size_t index = 0; index < s_state.action_count; ++index)
-            set_action_visible(index, index < 2 || (index == 2 && (!view || view->valid)) || (index < 5 && index > 2 && multiple));
+            set_action_visible(index, index < 2 || (index == 2 && (!view || view->can_change_layout())) ||
+                                          (index < 5 && index > 2 && multiple) ||
+                                          (index == 5 && view && view->removable() && !confirm));
 #if !TRAIL_MATE_PHONE_UI
         focus_action(0);
 #endif

@@ -70,6 +70,16 @@ struct PhoneNodeView
     chat::contacts::NodePosition position{};
 };
 
+struct PhoneTextTarget
+{
+    static constexpr std::size_t kPrefixLength = 6;
+    chat::MeshProtocol protocol;
+    chat::ChannelId channel;
+    chat::NodeId peer;
+    const uint8_t* prefix = nullptr; // Borrowed from the current phone frame only.
+    std::size_t prefix_length = 0;
+};
+
 class IPhoneAppFacade
 {
   public:
@@ -89,10 +99,9 @@ class IPhoneAppFacade
                                       std::size_t short_len) const = 0;
 
     virtual chat::NodeId getSelfNodeId() const = 0;
-    virtual bool sendPhoneText(chat::ChannelId channel,
+    virtual bool sendPhoneText(const PhoneTextTarget& target,
                                const std::string& text,
                                chat::MessageId forced_msg_id,
-                               chat::NodeId peer,
                                chat::MessageId& out_msg_id) = 0;
     virtual bool sendPhoneAppData(chat::ChannelId channel,
                                   uint32_t portnum,

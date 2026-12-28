@@ -64,8 +64,8 @@ Known hardware facts in this repo:
 
 Known Cardputer Zero Linux session facts in this shell:
 
-- notifications are created through the standard
-  `org.freedesktop.Notifications` D-Bus interface; the
+- incoming messages use the shared in-app SystemNotification control.
+  Optional desktop alerts use `org.freedesktop.Notifications` over D-Bus. The
   `$XDG_RUNTIME_DIR/cardputer-zero/notifyd.sock` channel is status/control only
 - text entry uses the compositor's Wayland text-input-v3 frontend for Fcitx5
   commits, with UTF-8 XKB fallback for unhandled keys; physical session
@@ -460,8 +460,10 @@ busctl --user call org.freedesktop.Notifications \
 journalctl --user -u cardputer-zero-notifyd -f
 ```
 
-Incoming Trail Mate chat messages call the same freedesktop notification
-interface when `TRAIL_MATE_DESKTOP_NOTIFICATIONS=freedesktop`. The
+The compact Linux shell presents MT, MC, Reticulum and APRS messages through
+one in-app notification. It does not also send a desktop popup. Linux clients
+without an in-app presenter can use the freedesktop notification interface when
+`TRAIL_MATE_DESKTOP_NOTIFICATIONS=freedesktop`. The
 `$XDG_RUNTIME_DIR/cardputer-zero/notifyd.sock` channel remains status/control
 only and is not used to create notifications.
 

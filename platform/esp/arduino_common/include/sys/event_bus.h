@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "chat/delivery/chat_delivery_types.h"
+#include "chat/domain/business_message.h"
 #include "chat/domain/chat_types.h"
 #include "chat/domain/contact_types.h"
 #include "team/domain/team_events.h"
@@ -83,11 +84,7 @@ struct Event
     virtual ~Event() = default;
 };
 
-enum class ChatMessageContentKind : uint8_t
-{
-    Text = 0U,
-    Voice,
-};
+using ChatMessageContentKind = ::chat::MessageKind;
 
 /**
  * @brief One incoming chat item, either text or a local attachment.
@@ -100,15 +97,21 @@ struct ChatNewMessageEvent : public Event
 {
     uint8_t channel;
     ChatMessageContentKind content_kind;
+    uint8_t source_protocol = 0; // Zero is an unscoped invalidation, never a message lookup key.
     uint32_t msg_id;
     char text[64]; // Message text (truncated if needed)
     chat::RxMeta rx_meta;
 
+    // A generic invalidation or attachment does not identify a text row.
+    virtual bool matchesCommittedText(const chat::ChatMessage&) const { return false; }
+    virtual bool committedConversation(chat::ConversationId&) const { return false; }
+
     ChatNewMessageEvent(uint8_t ch, uint32_t id, const char* msg_text = "",
-                        const chat::RxMeta* meta = nullptr)
+                        const chat::RxMeta* meta = nullptr, uint8_t source = 0)
         : Event(EventType::ChatNewMessage),
           channel(ch),
           content_kind(ChatMessageContentKind::Text),
+          source_protocol(source),
           msg_id(id)
     {
         if (msg_text)
@@ -127,6 +130,52 @@ struct ChatNewMessageEvent : public Event
     }
 };
 
+// Only a committed text event captures the history owner. The base notice
+// and the voice variant keep their existing size and never copy a payload.
+struct ChatCommittedTextEvent final : public ChatNewMessageEvent
+{
+    explicit ChatCommittedTextEvent(const chat::ChatMessage& message, const chat::RxMeta* meta)
+        : ChatNewMessageEvent(static_cast<uint8_t>(message.channel), message.msg_id, message.text.c_str(),
+                              meta, static_cast<uint8_t>(message.protocol)),
+          from(message.from), peer(message.peer), message_timestamp(message.timestamp)
+    {
+        if (chat::hasReticulumDestinationIdentity(message.reticulum_identity))
+            chat::copyReticulumDestinationHash(destination, message.reticulum_identity);
+    }
+
+    bool committedConversation(chat::ConversationId& id) const override
+    {
+        id = chat::ConversationId(static_cast<chat::ChannelId>(channel), peer,
+                                  static_cast<chat::MeshProtocol>(source_protocol));
+        if (id.protocol == chat::MeshProtocol::Reticulum && !chat::isAllZeroKeyBytes(destination, sizeof(destination)))
+            id.reticulum_identity = chat::makeReticulumDestinationIdentity(destination);
+        return true;
+    }
+
+    bool matchesCommittedText(const chat::ChatMessage& row) const override
+    {
+        if (!msg_id || !source_protocol || row.status != chat::MessageStatus::Incoming ||
+            static_cast<uint8_t>(row.protocol) != source_protocol || static_cast<uint8_t>(row.channel) != channel ||
+            row.msg_id != msg_id || row.from != from || row.peer != peer || row.timestamp != message_timestamp ||
+            std::strncmp(text, row.text.c_str(), sizeof(text) - 1) != 0) return false;
+        // A MeshCore hint alone cannot prove the full key of a direct
+        // recipient. Reticulum uses all 16 destination bytes, including
+        // when the low numeric projection is zero.
+        if (row.protocol == chat::MeshProtocol::MeshCore && peer) return false;
+        if (row.protocol == chat::MeshProtocol::Reticulum)
+            return !chat::isAllZeroKeyBytes(destination, sizeof(destination)) &&
+                   chat::hasReticulumDestinationIdentity(row.reticulum_identity) &&
+                   chat::sameReticulumDestinationHash(row.reticulum_identity, destination);
+        return from && from != UINT32_MAX;
+    }
+
+    uint32_t from;
+    uint32_t peer;
+    uint32_t message_timestamp;
+    uint8_t destination[chat::kReticulumPeerHashSize]{};
+};
+static_assert(sizeof(ChatCommittedTextEvent) <= sizeof(ChatNewMessageEvent) + 32);
+
 /**
  * @brief Incoming voice variant of the standard new-chat-item event.
  *
@@ -139,8 +188,8 @@ struct ChatVoiceMessageEvent final : public ChatNewMessageEvent
 {
     uint64_t local_id;
 
-    ChatVoiceMessageEvent(uint8_t channel, uint64_t id)
-        : ChatNewMessageEvent(channel, 0U, "Voice message"), local_id(id)
+    ChatVoiceMessageEvent(uint8_t channel, uint64_t id, uint8_t source = 0)
+        : ChatNewMessageEvent(channel, 0U, "Voice message", nullptr, source), local_id(id)
     {
         content_kind = ChatMessageContentKind::Voice;
     }
@@ -328,6 +377,7 @@ struct NodePositionUpdateEvent : public Event
     uint32_t hdop;
     uint32_t vdop;
     uint32_t gps_accuracy_mm;
+    chat::contacts::NodePositionOrigin origin;
 
     NodePositionUpdateEvent(uint32_t id,
                             int32_t lat_i,
@@ -339,7 +389,8 @@ struct NodePositionUpdateEvent : public Event
                             uint32_t p,
                             uint32_t h,
                             uint32_t v,
-                            uint32_t gps_mm)
+                            uint32_t gps_mm,
+                            const chat::contacts::NodePositionOrigin& source)
         : Event(EventType::NodePositionUpdate),
           node_id(id),
           latitude_i(lat_i),
@@ -351,7 +402,8 @@ struct NodePositionUpdateEvent : public Event
           pdop(p),
           hdop(h),
           vdop(v),
-          gps_accuracy_mm(gps_mm)
+          gps_accuracy_mm(gps_mm),
+          origin(source)
     {
     }
 };

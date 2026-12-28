@@ -10,6 +10,7 @@
 #include "ui/components/shortcut_help_modal.h"
 #include "ui/localization.h"
 #include "ui/menu/menu_runtime.h"
+#include "ui/theme/layout.h"
 #include "ui/widgets/ime/ime_widget.h"
 #include <cstring>
 
@@ -230,7 +231,19 @@ void show_help(PageHelp& page, lv_group_t* group)
 #endif
     }
     if (id && std::strcmp(id, "sky_plot") == 0)
-        rows[count++] = {"Tab", "Enter", "Select and toggle satellite status"};
+    {
+        if (ui::skin::layout(ui::skin::Route::SkyPlot).interaction())
+        {
+            // One focusable chart replaces the normal group of controls.
+            count = 0;
+            rows[count++] = {"Wheel", "W/S", "Select satellite"};
+            rows[count++] = {"A/D", nullptr, "Move cursor / page signals"};
+            rows[count++] = {"Enter", "Press", "Switch plot / signals"};
+            rows[count++] = {"Esc", "Back", "Return to plot or exit"};
+        }
+        else
+            rows[count++] = {"Tab", "Enter", "Select and toggle satellite status"};
+    }
     if (id && std::strcmp(id, "calendar") == 0)
         rows[count++] = {"Tab", "Enter", "Choose New / Today / Date / More"};
     if (id && std::strcmp(id, "geocaching") == 0)
@@ -241,7 +254,10 @@ void show_help(PageHelp& page, lv_group_t* group)
     rows[count++] = {"H", "Esc", "Close help; restore focus"};
     platform::ui::PsramUiLease memory;
     help::Config config;
-    config.title = page.title ? lv_label_get_text(page.title) : "Page Help";
+    config.title = id && std::strcmp(id, "sky_plot") == 0 && ui::skin::layout(ui::skin::Route::SkyPlot).interaction()
+                       ? ui::i18n::tr("Sky Plot")
+                   : page.title ? lv_label_get_text(page.title)
+                                : "Page Help";
     config.rows = rows;
     config.row_count = count;
     config.width = 360;
@@ -312,6 +328,15 @@ void prepare_group(lv_group_t* group)
     }
     else
     {
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        // These launchers own alignment and focus feedback. Scrolling a
+        // second-row button to the top here would jump ahead by a page.
+        if (group == menu_g && !lv_obj_has_flag(focused, LV_OBJ_FLAG_SCROLL_ON_FOCUS))
+        {
+            const auto plan = ui::skin::layout(ui::skin::Route::Dashboard);
+            if (plan.rail() || plan.list() || plan.pages()) return;
+        }
+#endif
         // A clipped focus is still valid. Complete its scroll before routing
         // the next key instead of silently skipping that control.
         lv_obj_scroll_to_view(focused, LV_ANIM_OFF);

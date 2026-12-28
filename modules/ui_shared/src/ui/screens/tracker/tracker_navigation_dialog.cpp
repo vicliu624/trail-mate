@@ -10,6 +10,7 @@
 #include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui_presentation/position/position_policy.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -83,8 +84,9 @@ void search(lv_event_t* event)
     auto& state = *s_state;
     auto* label = lv_event_get_user_data(event);
     const auto fix = platform::ui::gps::get_data();
-    const double latitude = fix.valid ? fix.lat : state.request.origin.latitude_e7 / 1e7;
-    const double longitude = fix.valid ? fix.lng : state.request.origin.longitude_e7 / 1e7;
+    const bool measured = ::ui::position::currentDevice(fix);
+    const double latitude = measured ? fix.lat : state.request.origin.latitude_e7 / 1e7;
+    const double longitude = measured ? fix.lng : state.request.origin.longitude_e7 / 1e7;
     if (!::ui::components::map_poi_search::open(state.root, latitude, longitude, selected, label)) message("Search unavailable");
 }
 void current(lv_event_t* event)
@@ -111,7 +113,7 @@ void calculate(lv_event_t* event)
         nav::trace("[Navigation][UI] event=origin_fix valid=%u age_ms=%lu coordinate_valid=%u\n",
                    unsigned(fix.valid), static_cast<unsigned long>(fix.age),
                    unsigned(std::isfinite(fix.lat) && std::isfinite(fix.lng) && std::abs(fix.lat) <= 90 && std::abs(fix.lng) <= 180));
-        if (!fix.valid || fix.age > 5000 || !std::isfinite(fix.lat) || !std::isfinite(fix.lng) || std::abs(fix.lat) > 90 || std::abs(fix.lng) > 180)
+        if (!::ui::position::currentDevice(fix))
         {
             message("No GPS fix");
             return;

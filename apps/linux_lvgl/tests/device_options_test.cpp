@@ -6,6 +6,17 @@ int main(int argc, char** argv)
 {
     if (argc < 2 || argc > 4) return 1;
     const auto options = platform::desktop::loadDeviceOptions(argv[1]);
+    if (options.theme_target != "linux_t_display_cm0" || !platform::desktop::DeviceOptions{}.theme_target.empty()) return 17;
+    auto unknown_theme = options;
+    unknown_theme.theme_target = "linux_cardputer_zero";
+    try
+    {
+        platform::desktop::validateDeviceOptions(unknown_theme);
+        return 18;
+    }
+    catch (const std::runtime_error&)
+    {
+    }
     if (options.radio.oneseg_gain_step != (argc >= 3 ? std::stoul(argv[2]) : 0)) return 14;
     if (options.radio.oneseg_sample_rate_hz != (argc == 4 ? std::stoul(argv[3]) : 576000)) return 15;
     if (options.width != 1232 || options.height != 568 || options.rotation != 0 || !options.auto_keyboard ||

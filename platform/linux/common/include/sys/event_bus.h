@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "chat/delivery/chat_delivery_types.h"
+#include "chat/domain/business_message.h"
 #include "chat/domain/chat_types.h"
 #include "chat/domain/contact_types.h"
 #include "sys/clock.h"
@@ -53,11 +54,7 @@ struct Event
     virtual ~Event() = default;
 };
 
-enum class ChatMessageContentKind : uint8_t
-{
-    Text = 0U,
-    Voice,
-};
+using ChatMessageContentKind = ::chat::MessageKind;
 
 /**
  * @brief One incoming chat item, either text or a local attachment.
@@ -70,15 +67,17 @@ struct ChatNewMessageEvent : public Event
 {
     uint8_t channel;
     ChatMessageContentKind content_kind;
+    uint8_t source_protocol = 0; // Zero is an unscoped invalidation, never a message lookup key.
     uint32_t msg_id;
     char text[64];
     chat::RxMeta rx_meta;
 
     ChatNewMessageEvent(uint8_t ch, uint32_t id, const char* msg_text = "",
-                        const chat::RxMeta* meta = nullptr)
+                        const chat::RxMeta* meta = nullptr, uint8_t source = 0)
         : Event(EventType::ChatNewMessage),
           channel(ch),
           content_kind(ChatMessageContentKind::Text),
+          source_protocol(source),
           msg_id(id)
     {
         if (msg_text)
@@ -108,9 +107,10 @@ struct ChatNewMessageEvent : public Event
 struct ChatVoiceMessageEvent final : public ChatNewMessageEvent
 {
     uint64_t local_id;
+    bool incoming;
 
-    ChatVoiceMessageEvent(uint8_t channel, uint64_t id)
-        : ChatNewMessageEvent(channel, 0U, "Voice message"), local_id(id)
+    ChatVoiceMessageEvent(uint8_t channel, uint64_t id, uint8_t source = 0, bool received = true)
+        : ChatNewMessageEvent(channel, 0U, "Voice message", nullptr, source), local_id(id), incoming(received)
     {
         content_kind = ChatMessageContentKind::Voice;
     }
@@ -252,6 +252,7 @@ struct NodePositionUpdateEvent : public Event
     uint32_t hdop;
     uint32_t vdop;
     uint32_t gps_accuracy_mm;
+    chat::contacts::NodePositionOrigin origin;
 
     NodePositionUpdateEvent(uint32_t id,
                             int32_t lat_i,
@@ -263,7 +264,8 @@ struct NodePositionUpdateEvent : public Event
                             uint32_t p,
                             uint32_t h,
                             uint32_t v,
-                            uint32_t gps_mm)
+                            uint32_t gps_mm,
+                            const chat::contacts::NodePositionOrigin& source)
         : Event(EventType::NodePositionUpdate),
           node_id(id),
           latitude_i(lat_i),
@@ -275,7 +277,8 @@ struct NodePositionUpdateEvent : public Event
           pdop(p),
           hdop(h),
           vdop(v),
-          gps_accuracy_mm(gps_mm)
+          gps_accuracy_mm(gps_mm),
+          origin(source)
     {
     }
 };

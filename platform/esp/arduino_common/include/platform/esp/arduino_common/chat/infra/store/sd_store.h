@@ -96,9 +96,10 @@ class SdStore final : public IChatStore
         std::size_t offset,
         std::size_t limit,
         std::size_t* total) override;
-    bool setUnread(const ConversationId& conv, int unread) override;
+    bool markReadThrough(const ConversationId& conv, uint64_t sequence, int& remaining) override;
     int getUnread(const ConversationId& conv) const override;
     void clearConversation(const ConversationId& conv) override;
+    bool tryClearConversation(const ConversationId& conv) override;
     void clearAll() override;
     bool updateMessageStatus(MessageId msg_id,
                              MessageStatus status) override;
@@ -226,8 +227,6 @@ class SdStore final : public IChatStore
     void applyStoredStatus(ChatMessage& message) const;
     uint32_t countUnreadAfter(const ConversationId& conversation,
                               uint32_t last_read_sequence) const;
-    uint32_t sequenceForUnread(const ConversationId& conversation,
-                               uint32_t unread) const;
 
     static MeshProtocol normalizeProtocol(MeshProtocol protocol);
     static const char* protocolRoot(MeshProtocol protocol);
@@ -318,6 +317,10 @@ class SdStore final : public IChatStore
         maintenance_directory_{};
     bool maintenance_directory_open_ = false;
     CatalogList catalog_{};
+    // Message sequence numbers restart per SD directory. A catalog slot
+    // identifies the owner within one uninterrupted lifetime of that directory.
+    uint32_t catalog_epoch_ = 1;
+    ChatMessage read_window_row_{};
     ReadStateList read_state_{};
     StatusList statuses_{};
     StatusList pending_status_projections_{};

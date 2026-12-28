@@ -101,7 +101,7 @@ hostlink::TeamStateSnapshot make_team_state_snapshot(const team::ui::TeamUiSnaps
 void maybe_send_team_state(bool force)
 {
     team::ui::TeamUiSnapshot snap{};
-    (void)team::ui::team_ui_snapshot_store().load(snap);
+    if (!team::ui::team_ui_snapshot_store().load(snap) && !force) return;
 
     std::vector<uint8_t> payload;
     const hostlink::TeamStateSnapshot snapshot = make_team_state_snapshot(snap);
@@ -114,10 +114,12 @@ void maybe_send_team_state(bool force)
     {
         return;
     }
-    s_team_state_has_hash = true;
-    s_team_state_hash = hash;
-    hostlink::enqueue_event(static_cast<uint8_t>(hostlink::FrameType::EvTeamState),
-                            payload.data(), payload.size(), false);
+    if (hostlink::enqueue_event(static_cast<uint8_t>(hostlink::FrameType::EvTeamState),
+                                payload.data(), payload.size(), false))
+    {
+        s_team_state_has_hash = true;
+        s_team_state_hash = hash;
+    }
 }
 
 void send_app_data(uint32_t portnum,
@@ -200,27 +202,25 @@ void on_event(const sys::Event& event)
         {
             break;
         }
-        const chat::ChatMessage* msg =
-            app::messagingFacade().getChatService().getMessage(msg_evt.msg_id);
-
-        uint32_t msg_id = msg ? msg->msg_id : msg_evt.msg_id;
-        uint32_t from = msg ? msg->from : 0;
-        uint32_t to = msg ? msg->peer : 0;
-        uint8_t channel = msg ? static_cast<uint8_t>(msg->channel) : msg_evt.channel;
-        uint32_t ts = msg ? msg->timestamp : 0;
-        const std::string text = msg ? msg->text : std::string(msg_evt.text);
+        // EvRxMsg has no protocol field. Never label a delayed notification
+        // with the current link's protocol or another row sharing a wire ID.
+        auto& service = app::messagingFacade().getChatService();
+        const auto source = static_cast<chat::MeshProtocol>(msg_evt.source_protocol);
+        if (!msg_evt.source_protocol || source != service.getActiveProtocol()) break;
+        const auto* msg = service.getMessageForProtocol(msg_evt.msg_id, source);
+        if (!msg || !msg_evt.matchesCommittedText(*msg)) break;
 
         std::vector<uint8_t> meta_tlv;
-        hostlink::build_rx_meta_tlvs(msg_evt.rx_meta, msg_id, meta_tlv);
+        hostlink::build_rx_meta_tlvs(msg_evt.rx_meta, msg->msg_id, meta_tlv);
         update_app_rx_stats(&msg_evt.rx_meta);
 
         hostlink::RxMessageEventPayload snapshot;
-        snapshot.msg_id = msg_id;
-        snapshot.from = from;
-        snapshot.to = to;
-        snapshot.channel = channel;
-        snapshot.timestamp_s = ts;
-        snapshot.text = text;
+        snapshot.msg_id = msg->msg_id;
+        snapshot.from = msg->from;
+        snapshot.to = msg->peer;
+        snapshot.channel = static_cast<uint8_t>(msg->channel);
+        snapshot.timestamp_s = msg->timestamp;
+        snapshot.text = msg->text;
         snapshot.meta_tlv = meta_tlv.empty() ? nullptr : meta_tlv.data();
         snapshot.meta_tlv_len = meta_tlv.size();
 

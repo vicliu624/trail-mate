@@ -48,19 +48,24 @@ struct SettingsStore final : IAprsSettingsStore
 struct Journal final : runtime::IJournal
 {
     bool fail = false;
+    Error saveContact(const communication::ContactView&) override { return fail ? Error::StorageUnavailable : Error::None; }
+    LocalMessageId fail_replace_id = 0;
     Error size_error = Error::None;
     mutable std::size_t read_capacity = 0;
     std::vector<MessageView> records;
-    Error append(MessageView& message) override
+    Error append(MessageView& message, bool allocate_aprs_id = false) override
     {
+        auto candidate = message;
+        const auto prepared = prepareAppend(candidate, records.size() + 1, allocate_aprs_id);
+        if (prepared != Error::None) return prepared;
         if (fail) return Error::StorageUnavailable;
-        message.local_id = records.size() + 1;
+        message = candidate;
         records.push_back(message);
         return Error::None;
     }
     Error replace(const MessageView& message) override
     {
-        if (fail) return Error::StorageUnavailable;
+        if (fail || (fail_replace_id && message.local_id == fail_replace_id)) return Error::StorageUnavailable;
         records[message.local_id - 1] = message;
         return Error::None;
     }
@@ -164,7 +169,18 @@ void lateAcknowledgementTests()
         {
             runtime::Service sender(radio, clock, store, journal);
             assert(sender.initialize() == Error::None);
+            request.expected_sender = store.value.local_station;
+            ++request.expected_sender.ssid;
+            assert(sender.requestMessage(request).admission == Admission::Rejected && journal.records.empty());
+            request.expected_sender = store.value.local_station;
             assert(sender.requestMessage(request).admission == Admission::Accepted);
+            aprs::Event event;
+            bool committed = false;
+            while (sender.pollEvent(event))
+                if (const auto* result = std::get_if<MessageStateChanged>(&event.value))
+                    committed |= result->request == request.request && result->local_id == journal.records.back().local_id &&
+                                 result->state == MessageState::Queued;
+            assert(committed && !radio.request.request);
             sender.tick();
             transport = radio.request;
             const auto& identifier = journal.records.back().aprs_message_id;
@@ -269,6 +285,98 @@ void outboundIntentTests()
         text(request.text, "DURABLE INTENT TEST");
         return request;
     };
+    {
+        Clock clock;
+        Radio radio;
+        SettingsStore store;
+        Journal journal;
+        configure(store);
+        runtime::Service service(radio, clock, store, journal);
+        assert(service.initialize() == Error::None);
+        auto draft = message();
+        communication::ContactView contact;
+        contact.address = {communication::Protocol::Aprs, draft.recipient};
+        contact.ignored = true;
+        assert(service.requestContactUpdate(800, contact).admission == Admission::Accepted);
+        LocalMessageId committed = 1;
+        assert(service.submitMessage(draft, committed).admission == Admission::Rejected);
+        assert(!committed && journal.records.empty() && !radio.submit_calls);
+        ++draft.recipient.ssid;
+        assert(service.submitMessage(draft, committed).admission == Admission::Accepted && committed == 1);
+    }
+    {
+        MessageView candidate;
+        candidate.outgoing = true;
+        assert(runtime::IJournal::prepareAppend(candidate, 60466176, true) == Error::NoCapacity);
+        assert(!candidate.local_id && !candidate.aprs_message_id.size);
+        assert(runtime::IJournal::prepareAppend(candidate, 60466175, true) == Error::None);
+        assert(candidate.aprs_message_id.size == 5 && !std::memcmp(candidate.aprs_message_id.bytes.data(), "ZZZZZ", 5));
+    }
+    {
+        Clock clock;
+        Radio radio;
+        SettingsStore store;
+        Journal journal;
+        configure(store);
+        runtime::Service service(radio, clock, store, journal);
+        assert(service.initialize() == Error::None);
+        assert(service.requestMessage(message()).admission == Admission::Accepted);
+        assert(service.initialize() == Error::None);
+        clock.now += 180000;
+        service.tick();
+        assert(!radio.submit_calls && journal.records.front().state == MessageState::Paused);
+    }
+    for (bool reject : {false, true})
+    {
+        Clock clock;
+        Radio radio;
+        SettingsStore store;
+        Journal journal;
+        configure(store);
+        store.value.messages.maximum_attempts = 3;
+        auto request = message();
+        request.request_ack = true;
+        {
+            runtime::Service service(radio, clock, store, journal);
+            assert(service.initialize() == Error::None);
+            journal.fail = true;
+            LocalMessageId committed = 77;
+            assert(service.submitMessage(request, committed).error == Error::StorageUnavailable);
+            assert(!committed && journal.records.empty() && !radio.submit_calls);
+            journal.fail = false;
+            journal.fail_replace_id = 1;
+            assert(service.submitMessage(request, committed).admission == Admission::Accepted);
+            assert(committed == 1 && journal.records.size() == 1);
+            assert(!std::memcmp(journal.records.front().aprs_message_id.bytes.data(), "00001", 5));
+            assert(service.submitMessage(request, committed).admission == Admission::AlreadyAccepted && committed == 1);
+            journal.fail_replace_id = 0;
+            service.tick();
+            assert(radio.sends == 1);
+            journal.fail = true;
+            radio.receive(reject ? ":N0TEST-1 :rej00001" : ":N0TEST-1 :ack00001");
+            service.tick();
+            assert(journal.records.front().state == MessageState::Sending);
+            radio.events.push_back({1, TxProgress{radio.request.request, 1, TxEvidence::AcceptedByRadio, Error::None}});
+            clock.now += 30001;
+            service.tick();
+            assert(radio.sends == 1 && journal.records.front().state == MessageState::Sending);
+            journal.fail = false;
+            clock.now += 30001;
+            if (!reject)
+            {
+                service.tick();
+                assert(journal.records.front().state == MessageState::AprsAcked && radio.sends == 1);
+            }
+        }
+        // A restart before the local receipt write loses the evidence,
+        // but never restarts a job that was already handed to the radio.
+        runtime::Service recovered(radio, clock, store, journal);
+        assert(recovered.initialize() == Error::None);
+        clock.now += 180000;
+        recovered.tick();
+        assert(radio.sends == 1);
+        assert(journal.records.front().state == (reject ? MessageState::OutcomeUnknown : MessageState::AprsAcked));
+    }
     {
         Clock clock;
         Radio radio;
@@ -437,6 +545,7 @@ void queryPagingTests()
     Radio radio;
     SettingsStore store;
     Journal journal;
+    store.value.enabled = true;
     text(store.value.local_station.callsign, "N0TEST");
     auto peer = store.value.local_station;
     peer.ssid = 15;
@@ -460,6 +569,9 @@ void queryPagingTests()
     }
     runtime::Service service(radio, clock, store, journal);
     assert(service.initialize() == Error::None);
+    aprs::Snapshot snapshot;
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 10);
     PageResult result;
     MessageView message;
     for (std::uint32_t offset = 0; offset < 4; ++offset)
@@ -475,9 +587,43 @@ void queryPagingTests()
     assert(result.total == 4 && row->latest.local_id == 10 && std::holds_alternative<communication::AprsGroupAddress>(row->key.peer.value));
     assert(service.conversations({3, 1}, row.get(), 1, result) == Error::None && row->latest.local_id == 7 && row->unread == 4);
     const auto revision = result.revision;
-    assert(service.requestMarkRead(800, key).admission == Admission::Accepted);
-    assert(service.conversations({3, 1}, row.get(), 1, result) == Error::None && result.revision > revision && row->unread == 0);
+    // IDs 1, 3, 5 and 7 share the active conversation. The first replacement
+    // is already durable when the second fails, so both projections must move.
+    journal.fail_replace_id = 3;
+    const auto partial = service.requestMarkRead(800, key);
+    assert(partial.admission == Admission::Rejected && partial.error == Error::StorageUnavailable);
+    assert(!journal.records[0].unread && journal.records[2].unread);
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 9);
+    assert(service.conversations({3, 1}, row.get(), 1, result) == Error::None && result.revision > revision && row->unread == 3);
+    const auto partial_revision = result.revision;
+    journal.fail_replace_id = 0;
+    assert(service.requestMarkRead(801, key).admission == Admission::Accepted);
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 6);
+    assert(service.conversations({3, 1}, row.get(), 1, result) == Error::None && result.revision > partial_revision && row->unread == 0);
     assert(service.conversations({2, 1}, row.get(), 1, result) == Error::None && row->latest.local_id == 8 && row->unread == 4);
+    assert(service.conversations({1, 1}, row.get(), 1, result) == Error::None && row->latest.local_id == 9 && row->unread == 1);
+    assert(std::get<StationId>(row->key.local.value).ssid == 3 && std::get<StationId>(row->key.peer.value).ssid == 15);
+    assert(service.requestMarkRead(802, row->key).admission == Admission::Accepted);
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 5 && !journal.records[8].unread && journal.records[9].unread);
+    assert(service.conversations({3, 1}, row.get(), 1, result) == Error::None && row->unread == 0);
+
+    // A numbered retransmission must not increment the badge or revive a read message.
+    radio.receive(":N0TEST   :test{U1");
+    service.tick();
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 6 && journal.records.size() == 11);
+    radio.receive(":N0TEST   :test{U1");
+    service.tick();
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 6 && journal.records.size() == 11);
+    assert(service.requestMarkRead(803, journal.records.back().conversation).admission == Admission::Accepted);
+    radio.receive(":N0TEST   :test{U1");
+    service.tick();
+    service.snapshot(snapshot);
+    assert(snapshot.unread_messages == 5 && journal.records.size() == 11 && !journal.records.back().unread);
 }
 int main()
 {
@@ -490,6 +636,48 @@ int main()
     startupStorageTests();
     queryPagingTests();
     lateAcknowledgementTests();
+    {
+        // FT5DR (APY05D) ends both the numbered message and ACK with CR.
+        Clock clock;
+        Radio radio;
+        SettingsStore store;
+        Journal journal;
+        store.value.enabled = store.value.radio_tx_permitted = true;
+        text(store.value.local_station.callsign, "N0TEST");
+        store.value.local_station.ssid = 7;
+        runtime::Service service(radio, clock, store, journal);
+        assert(service.initialize() == Error::None);
+        auto receive = [&](const char* info)
+        {
+            radio.receive(info, Completeness::Complete, "N0TEST");
+            const auto original = radio.rx;
+            service.tick();
+            assert(original == radio.rx);
+        };
+        receive(":N0TEST-7 :TEST 183048{01\r");
+        assert(journal.records.size() == 1 && radio.sends == 1);
+        const auto& incoming = journal.records.front();
+        assert(std::string_view(incoming.text.bytes.data(), incoming.text.size) == "TEST 183048");
+        assert(std::string_view(incoming.aprs_message_id.bytes.data(), incoming.aprs_message_id.size) == "01");
+        assert(std::string_view(reinterpret_cast<const char*>(radio.tx.data() + 16), radio.tx.size() - 16) == ":N0TEST   :ack01");
+        receive(":N0TEST-7 :TEST 183048{01");
+        assert(journal.records.size() == 1);
+        MessageRequest message;
+        message.request = 901;
+        text(message.recipient.callsign, "N0TEST");
+        text(message.text, "TEST 183048");
+        message.request_ack = true;
+        assert(service.requestMessage(message).admission == Admission::Accepted);
+        service.tick();
+        radio.events.push_back({1, TxProgress{radio.request.request, 1, TxEvidence::AcceptedByRadio, Error::None}});
+        service.tick();
+        receive(":N0TEST-7 :ack00002\r\r");
+        receive(":N0TEST-7 :ack00\r002");
+        receive(":N0TEST-6 :ack00002\r");
+        assert(journal.records.back().state == MessageState::WaitingAprsAck);
+        receive(":N0TEST-7 :ack00002\r");
+        assert(journal.records.back().state == MessageState::AprsAcked);
+    }
     {
         Clock smart_clock;
         Radio smart_radio;
@@ -533,6 +721,9 @@ int main()
         observe();
         smart.tick();
         assert(smart_radio.sends == 0);
+        aprs::Snapshot adaptive;
+        smart.snapshot(adaptive);
+        assert(adaptive.beacon.state == BeaconState::Scheduled && adaptive.beacon.remaining_ms == 1);
         ++smart_clock.now;
         observe();
         smart.tick();
@@ -583,6 +774,89 @@ int main()
         assert(smart_journal.records.empty());
     }
     {
+        // Fixed stations use a real periodic deadline even without a GNSS fix.
+        Clock timer;
+        timer.now = UINT32_MAX - 500;
+        Radio link;
+        SettingsStore store;
+        Journal journal;
+        auto& config = store.value;
+        config.enabled = true;
+        text(config.local_station.callsign, "N0TEST");
+        config.local_station.ssid = 7;
+        config.position.source = PositionSource::Manual;
+        config.position.manual.configured = true;
+        config.position.manual.latitude = 25;
+        config.position.manual.longitude = 102;
+        config.beacon.automatic_enabled = true;
+        config.beacon.mode = BeaconMode::Timed;
+        config.beacon.interval_ms = 60000;
+        config.beacon.minimum_gap_ms = 90000;
+        runtime::Service fixed(link, timer, store, journal);
+        assert(fixed.initialize() == Error::None);
+        auto status = [&]
+        {
+            aprs::Snapshot result;
+            fixed.snapshot(result);
+            return result.beacon;
+        };
+        fixed.tick();
+        assert(status().state == BeaconState::TxDisabled && !status().remaining_ms);
+        auto replacement = config;
+        replacement.radio_tx_permitted = true;
+        assert(fixed.requestSettingsReplace(700, store.revision, replacement).admission == Admission::Accepted);
+        fixed.tick();
+        assert(status().state == BeaconState::Scheduled && status().remaining_ms == 60000);
+        timer.now += 59999; // Wrap the 32-bit clock before the first opportunity.
+        fixed.tick();
+        assert(status().remaining_ms == 1 && !status().has_last_tx && link.sends == 0);
+        ++timer.now;
+        fixed.tick();
+        assert(status().state == BeaconState::InFlight && status().remaining_ms == 0 && link.sends == 1);
+        auto progress = [&](TxEvidence evidence)
+        {
+            link.events.push_back({1, TxProgress{link.request.request, 1, evidence, Error::None}});
+            fixed.tick();
+        };
+        progress(TxEvidence::WrittenToDevice);
+        assert(!status().has_last_tx && status().state == BeaconState::InFlight);
+        progress(TxEvidence::AcceptedByRadio);
+        assert(status().has_last_tx && status().last_tx == TxEvidence::AcceptedByRadio);
+        assert(status().accepted_count == 1 && status().last_tx_age_ms == 0);
+        assert(status().remaining_ms == 90000); // Minimum gap dominates the shorter interval.
+        timer.now += 70000;
+        fixed.tick();
+        assert(status().remaining_ms == 20000 && status().last_tx_age_ms == 70000 && link.sends == 1);
+        assert(fixed.requestBeacon(701).admission == Admission::Accepted);
+        fixed.tick();
+        assert(status().state == BeaconState::Pending && status().remaining_ms == 20000);
+        timer.now += 20000;
+        fixed.tick();
+        assert(status().state == BeaconState::InFlight && link.sends == 2);
+        progress(TxEvidence::OutcomeUnknown);
+        assert(status().last_tx == TxEvidence::OutcomeUnknown && status().accepted_count == 1);
+        assert(status().state == BeaconState::Scheduled && status().remaining_ms == 90000);
+        timer.now += 90000;
+        link.admission = {Admission::Rejected, Error::Busy};
+        fixed.tick();
+        assert(link.sends == 2 && status().remaining_ms == 90000);
+        assert(status().last_tx_age_ms == 90000); // No new transport evidence on rejected admission.
+        link.admission = {Admission::Accepted, Error::None};
+        timer.now += 90000;
+        fixed.tick();
+        progress(TxEvidence::ConfirmedOnAir);
+        assert(status().last_tx == TxEvidence::ConfirmedOnAir && status().accepted_count == 2);
+        replacement.beacon.mode = BeaconMode::Smart;
+        assert(fixed.requestSettingsReplace(702, store.revision, replacement).admission == Admission::Accepted);
+        fixed.tick();
+        assert(status().state == BeaconState::WaitingMotion && !status().remaining_ms);
+        replacement.position.manual.configured = false;
+        assert(fixed.requestSettingsReplace(703, store.revision, replacement).admission == Admission::Accepted);
+        fixed.tick();
+        assert(status().state == BeaconState::WaitingPosition && !status().remaining_ms);
+        assert(journal.records.empty());
+    }
+    {
         Clock offline_clock;
         Radio offline_radio;
         SettingsStore offline_store;
@@ -599,11 +873,16 @@ int main()
         assert(offline.requestBeacon(900).admission == Admission::Accepted);
         offline_clock.now += 30001;
         offline.tick();
+        aprs::Snapshot offline_status;
+        offline.snapshot(offline_status);
+        assert(offline_status.beacon.state == BeaconState::RadioUnavailable && !offline_status.beacon.remaining_ms);
         assert(offline_radio.sends == 0);
         offline_radio.state.phase = Phase::Receiving;
         offline.tick();
         offline.tick();
         assert(offline_radio.sends == 0); // An expired offline request is not replayed.
+        offline.snapshot(offline_status);
+        assert(offline_status.beacon.state == BeaconState::Manual);
         assert(offline.requestBeacon(901).admission == Admission::Accepted);
         offline.tick();
         assert(offline_radio.sends == 1);
@@ -636,6 +915,16 @@ int main()
         beacons.tick();
         assert(beacon_radio.sends == 0); // Explicit stale state must override a recent timestamp.
         fix.stale = false;
+        fix.entity_kind = communication::AprsEntityKind::Object;
+        beacons.observeLocalFix(fix);
+        beacons.tick();
+        assert(beacon_radio.sends == 0);
+        fix.entity_kind = communication::AprsEntityKind::Station;
+        fix.station.protocol = communication::Protocol::Aprs;
+        beacons.observeLocalFix(fix);
+        beacons.tick();
+        assert(beacon_radio.sends == 0);
+        fix.station = {};
         fix.source.observed_at_ms = beacon_clock.now;
         beacons.observeLocalFix(fix);
         beacons.tick();
@@ -645,6 +934,9 @@ int main()
         beacon_clock.now += 30000;
         beacons.tick();
         assert(beacon_radio.sends == 1); // Expired GNSS cannot drive another automatic beacon.
+        aprs::Snapshot beacon_status;
+        beacons.snapshot(beacon_status);
+        assert(beacon_status.beacon.state == BeaconState::WaitingPosition && !beacon_status.beacon.remaining_ms);
         fix.source.observed_at_ms = beacon_clock.now;
         fix.source.domain = communication::IngressDomain::Radio;
         fix.source.protocol = communication::Protocol::Aprs;
@@ -689,6 +981,8 @@ int main()
         gates.enabled = false;
         assert(beacons.requestSettingsReplace(400, gate_revision, gates).admission == Admission::Accepted);
         assert(beacons.requestBeacon(401).admission == Admission::Rejected);
+        beacons.snapshot(beacon_status);
+        assert(beacon_status.beacon.state == BeaconState::Disabled && !beacon_status.beacon.remaining_ms);
         beacon_clock.now += 30000;
         fix.source.observed_at_ms = beacon_clock.now;
         beacons.observeLocalFix(fix);
@@ -790,6 +1084,58 @@ int main()
         assert(captured_service.stations({}, positions, 2, page) == Error::None && page.written == 0);
         assert(captured_journal.records.empty());
         assert(captured_radio.releases == 1 && captured_radio.sends == 0);
+    }
+    {
+        Clock clock;
+        Radio radio;
+        SettingsStore store;
+        store.value.enabled = store.value.radio_tx_permitted = true;
+        text(store.value.local_station.callsign, "N0TEST");
+        Journal journal;
+        struct Arrivals
+        {
+            const Journal* journal;
+            unsigned count;
+        } arrivals{&journal, 0};
+        const auto observe = [](void* context, const MessageView& message, const Settings&,
+                                const communication::ContactView*, std::size_t)
+        {
+            auto& seen = *static_cast<Arrivals*>(context);
+            assert(message.local_id && message.state == MessageState::Incoming && !message.outgoing);
+            assert(!seen.journal->records.empty() && seen.journal->records.back().local_id == message.local_id);
+            ++seen.count;
+        };
+        {
+            runtime::Service first(radio, clock, store, journal);
+            first.setIncomingObserver(observe, &arrivals);
+            assert(first.initialize() == Error::None);
+            journal.fail = true;
+            radio.receive(":N0TEST   :first{A7");
+            first.tick();
+            assert(!arrivals.count && !radio.sends && journal.records.empty());
+            journal.fail = false;
+            radio.receive(":N0TEST   :first{A7");
+            first.tick();
+            assert(arrivals.count == 1 && radio.sends == 1 && journal.records.size() == 1);
+            radio.receive(":N0TEST   :first{A7");
+            first.tick();
+            assert(arrivals.count == 1 && radio.sends == 2 && journal.records.size() == 1);
+        }
+        runtime::Service reopened(radio, clock, store, journal);
+        reopened.setIncomingObserver(observe, &arrivals);
+        assert(reopened.initialize() == Error::None);
+        assert(arrivals.count == 1 && journal.records.front().unread);
+        const auto key = journal.records.front().conversation;
+        assert(reopened.requestMarkRead(90, key).admission == Admission::Accepted);
+        radio.receive(":N0TEST   :first{A7");
+        reopened.tick();
+        assert(arrivals.count == 1 && radio.sends == 3 && !journal.records.front().unread);
+        radio.receive(":N0TEST   :different{A7");
+        reopened.tick();
+        assert(arrivals.count == 1 && radio.sends == 3 && journal.records.size() == 1);
+        radio.receive(":N0TEST   :next{A8");
+        reopened.tick();
+        assert(arrivals.count == 2 && radio.sends == 4 && journal.records.size() == 2);
     }
     Clock clock;
     Radio radio;

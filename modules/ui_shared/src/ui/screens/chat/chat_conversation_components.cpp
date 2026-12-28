@@ -4,6 +4,7 @@
  * @brief Chat conversation screen implementation
  */
 #include "ui/screens/chat/chat_conversation_components.h"
+#include "chat_interaction.h"
 #include "ui/support/queued_chat_action.h"
 
 #include "ui/assets/fonts/font_utils.h"
@@ -15,6 +16,7 @@
 #include "ui/screens/chat/chat_conversation_input.h"
 #include "ui/screens/chat/chat_conversation_layout.h"
 #include "ui/screens/chat/chat_conversation_styles.h"
+#include "ui/theme/design_style.h"
 #include "ui/ui_common.h"
 #include "ui_presentation/chat/chat_workspace_snapshot.h"
 
@@ -52,7 +54,6 @@ constexpr uint32_t kSecondsPerDay = 24U * 60U * 60U;
 constexpr uint32_t kSecondsPerMonth = 30U * kSecondsPerDay;
 constexpr uint32_t kSecondsPerYear = 365U * kSecondsPerDay;
 constexpr uint32_t kMinValidEpochSeconds = 1577836800U; // 2020-01-01
-constexpr size_t kMaxPrefixedSenderLen = 20;
 constexpr lv_coord_t kLocationMapBorderPx = 2;
 constexpr lv_coord_t kLocationMapInnerSize = 188;
 constexpr lv_coord_t kLocationMapOuterSize =
@@ -62,7 +63,49 @@ constexpr lv_coord_t kMetaChipMinWidth = 18;
 
 lv_coord_t bubble_pad_x()
 {
+    if (const auto* style = ::ui::skin::design())
+    {
+        // Reserve the widest possible outline before a pending send changes
+        // state. A delivery update must not clip already measured text.
+        return style->chat.padding_x + std::max({style->incoming.width, style->outgoing.width,
+                                                 style->unverified.width, style->failed.width});
+    }
     return ::ui::page_profile::is_dense() ? 6 : kBubblePadX;
+}
+
+lv_coord_t authored_width(lv_obj_t* list, lv_coord_t fallback)
+{
+    const auto* style = ::ui::skin::design();
+    if (!style) return fallback;
+    if (lv_obj_get_content_width(list) <= 0) lv_obj_update_layout(list);
+    const auto width = lv_obj_get_content_width(list);
+    const auto inset = style->chat.shape == 2 ? 2 * conversation::styles::kTailWidth : 0;
+    if (width <= inset) return fallback;
+    if (interaction::conversation() == interaction::Conversation::Log) return width - inset;
+    return std::min<lv_coord_t>(width - inset, width * style->chat.width / 100);
+}
+
+void arrange_content(lv_obj_t* bubble, lv_obj_t* metadata)
+{
+    if (interaction::conversation() == interaction::Conversation::Log)
+    {
+        lv_obj_set_style_pad_ver(bubble, 0, 0);
+        lv_obj_set_style_pad_row(bubble, 0, 0);
+        lv_obj_set_flex_align(metadata, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+        lv_obj_move_to_index(metadata, 0);
+        return;
+    }
+    if (const auto* style = ::ui::skin::design())
+    {
+        if (style->chat.meta == 2) lv_obj_move_to_index(metadata, -1);
+        if (style->chat.align)
+        {
+            const auto anchor = style->chat.align == 3 ? LV_FLEX_ALIGN_CENTER : style->chat.align == 2 ? LV_FLEX_ALIGN_END
+                                                                                                       : LV_FLEX_ALIGN_START;
+            lv_obj_set_flex_align(bubble, LV_FLEX_ALIGN_START, anchor, LV_FLEX_ALIGN_START);
+            lv_obj_set_flex_align(metadata, anchor, LV_FLEX_ALIGN_CENTER, anchor);
+        }
+    }
 }
 
 void make_plain(lv_obj_t* obj)
@@ -100,10 +143,52 @@ lv_obj_t* create_meta_row(lv_obj_t* parent, lv_coord_t max_width, bool is_self)
     return row;
 }
 
+enum class Chip
+{
+    Sender,
+    Unverified,
+    Time,
+    Source,
+    Delivery,
+    Warning,
+};
+
+// Draw each chip directly on a single, non-interactive label. The saved
+// wrapper widgets pay for the optional initial and bubble decorations.
+lv_obj_t* styled_chip(lv_obj_t* parent, const char* text, lv_coord_t width,
+                      lv_color_t background, lv_color_t foreground,
+                      lv_coord_t radius, bool initial = false)
+{
+    auto* label = lv_label_create(parent);
+    ::ui::skin::mark_data_color(label);
+    lv_obj_remove_flag(label, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_max_width(label, width, 0);
+    lv_obj_set_style_pad_hor(label, 4, 0);
+    lv_obj_set_style_pad_ver(label, 1, 0);
+    lv_obj_set_style_bg_color(label, background, 0);
+    lv_obj_set_style_text_color(label, foreground, 0);
+    lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(label, radius, 0);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    ::ui::i18n::set_label_text_raw(label, text);
+    const auto* font = ::ui::page_profile::resolve_caption_font();
+    ::ui::fonts::apply_localized_font(label, text, font);
+    if (initial)
+    {
+        const auto side = std::min<lv_coord_t>(width, lv_font_get_line_height(font) + 4);
+        lv_obj_set_size(label, side, side);
+        lv_obj_set_style_pad_hor(label, 0, 0);
+        lv_obj_set_style_pad_ver(label, 2, 0);
+    }
+    return label;
+}
+
 lv_obj_t* create_meta_chip(lv_obj_t* parent,
                            const char* text,
                            lv_color_t bg_color,
-                           lv_coord_t max_width)
+                           lv_coord_t max_width,
+                           Chip role)
 {
     if (!parent || !text || text[0] == '\0')
     {
@@ -115,6 +200,30 @@ lv_obj_t* create_meta_chip(lv_obj_t* parent,
     const lv_coord_t pad_y = dense ? 2 : 3;
     const lv_coord_t safe_max_width =
         std::max<lv_coord_t>(max_width, kMetaChipMinWidth);
+
+    if (const auto* style = ::ui::skin::design())
+    {
+        using ::ui::skin::pigment;
+        const bool sender = role == Chip::Sender || role == Chip::Unverified;
+        if (sender && style->chat.avatar)
+        {
+            // Copy one complete UTF-8 scalar, never a truncated first byte.
+            char initial[5] = {text[0]};
+            for (size_t i = 1; i < 4 && (static_cast<unsigned char>(text[i]) & 0xc0) == 0x80; ++i)
+                initial[i] = text[i];
+            styled_chip(parent, initial, safe_max_width, pigment(style->focus.fill),
+                        pigment(style->focus.ink), LV_RADIUS_CIRCLE, true);
+        }
+        const auto& surface = role == Chip::Unverified || role == Chip::Warning ? style->unverified
+                              : sender && style->chat.sender == 2               ? style->focus
+                              : role == Chip::Source                            ? style->bar
+                                                                                : style->panel;
+        const bool invert = sender && style->chat.sender == 1;
+        auto* label = styled_chip(parent, text, safe_max_width, pigment(invert ? surface.ink : surface.fill),
+                                  pigment(invert ? surface.fill : surface.ink), surface.radius);
+        if (role == Chip::Unverified) lv_label_set_text_fmt(label, "! %s", text);
+        return label;
+    }
 
     lv_obj_t* chip = lv_obj_create(parent);
     lv_obj_set_size(chip, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -309,25 +418,6 @@ bool model_fits_location_overlay(lv_obj_t* viewport_root,
     return true;
 }
 
-::ui::chat::MessageDeliveryState delivery_from_message_status(
-    chat::MessageStatus status)
-{
-    switch (status)
-    {
-    case chat::MessageStatus::Incoming:
-        return ::ui::chat::MessageDeliveryState::Received;
-    case chat::MessageStatus::Queued:
-        return ::ui::chat::MessageDeliveryState::Queued;
-    case chat::MessageStatus::Sent:
-        return ::ui::chat::MessageDeliveryState::Sent;
-    case chat::MessageStatus::Failed:
-        return ::ui::chat::MessageDeliveryState::Failed;
-    case chat::MessageStatus::Delivered:
-        return ::ui::chat::MessageDeliveryState::Delivered;
-    }
-    return ::ui::chat::MessageDeliveryState::Unknown;
-}
-
 const char* delivery_status_text_key(::ui::chat::MessageDeliveryState delivery)
 {
     switch (delivery)
@@ -342,12 +432,26 @@ const char* delivery_status_text_key(::ui::chat::MessageDeliveryState delivery)
         return "Delivered";
     case ::ui::chat::MessageDeliveryState::Failed:
         return "Failed";
+#if defined(TRAIL_MATE_LINUX_APRS)
+    case ::ui::chat::MessageDeliveryState::RadioAccepted:
+        return "Radio accepted";
+    case ::ui::chat::MessageDeliveryState::WaitingAprsAck:
+        return "Waiting APRS ACK";
+    case ::ui::chat::MessageDeliveryState::AprsAcked:
+        return "APRS ACK received";
+    case ::ui::chat::MessageDeliveryState::Paused:
+        return "Paused";
+    case ::ui::chat::MessageDeliveryState::Canceled:
+        return "Canceled";
+    case ::ui::chat::MessageDeliveryState::OutcomeUnknown:
+        return "Outcome unknown";
+#endif
     case ::ui::chat::MessageDeliveryState::Draft:
     case ::ui::chat::MessageDeliveryState::Received:
     case ::ui::chat::MessageDeliveryState::Unknown:
+    default:
         return nullptr;
     }
-    return nullptr;
 }
 
 lv_color_t delivery_status_chip_color(::ui::chat::MessageDeliveryState delivery)
@@ -355,16 +459,22 @@ lv_color_t delivery_status_chip_color(::ui::chat::MessageDeliveryState delivery)
     switch (delivery)
     {
     case ::ui::chat::MessageDeliveryState::Queued:
+    case ::ui::chat::MessageDeliveryState::Paused:
+    case ::ui::chat::MessageDeliveryState::OutcomeUnknown:
         return lv_color_hex(0xF4E2B0);
     case ::ui::chat::MessageDeliveryState::Sending:
     case ::ui::chat::MessageDeliveryState::Sent:
+    case ::ui::chat::MessageDeliveryState::RadioAccepted:
+    case ::ui::chat::MessageDeliveryState::WaitingAprsAck:
         return lv_color_hex(0xCFE4FF);
     case ::ui::chat::MessageDeliveryState::Delivered:
+    case ::ui::chat::MessageDeliveryState::AprsAcked:
         return lv_color_hex(0xD4F0D2);
     case ::ui::chat::MessageDeliveryState::Failed:
         return lv_color_hex(0xF1B8AA);
     case ::ui::chat::MessageDeliveryState::Draft:
     case ::ui::chat::MessageDeliveryState::Received:
+    case ::ui::chat::MessageDeliveryState::Canceled:
     case ::ui::chat::MessageDeliveryState::Unknown:
         break;
     }
@@ -373,17 +483,26 @@ lv_color_t delivery_status_chip_color(::ui::chat::MessageDeliveryState delivery)
 
 void update_delivery_status_chip(lv_obj_t* status_label,
                                  ::ui::chat::MessageDeliveryState delivery,
-                                 bool receiver_acknowledgment = false)
+                                 bool receiver_acknowledgment = false,
+                                 ::ui::chat::MessageFailureKind failure = ::ui::chat::MessageFailureKind::None)
 {
     if (!status_label)
     {
         return;
     }
 
-    lv_obj_t* chip = lv_obj_get_parent(status_label);
+    // A mounted card can retire while this message is still on screen.
+    // Identify the existing chip by its construction, never by media state.
+    const bool direct = lv_obj_has_flag(status_label, ::ui::skin::kDataColor);
+    lv_obj_t* chip = direct ? status_label : lv_obj_get_parent(status_label);
     const char* text_key = receiver_acknowledgment && delivery == ::ui::chat::MessageDeliveryState::Delivered
                                ? "Received"
                                : delivery_status_text_key(delivery);
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (failure == ::ui::chat::MessageFailureKind::Rejected) text_key = "Failed / rejected";
+#else
+    (void)failure;
+#endif
     if (!text_key || text_key[0] == '\0')
     {
         lv_label_set_text(status_label, "");
@@ -396,9 +515,18 @@ void update_delivery_status_chip(lv_obj_t* status_label,
 
     if (chip)
     {
-        lv_obj_set_style_bg_color(chip,
-                                  delivery_status_chip_color(delivery),
-                                  LV_PART_MAIN);
+        const auto* style = ::ui::skin::design();
+        if (direct && style)
+        {
+            const auto& surface = delivery == ::ui::chat::MessageDeliveryState::Failed ? style->failed : style->focus;
+            lv_obj_set_style_bg_color(chip, ::ui::skin::pigment(surface.fill), 0);
+            lv_obj_set_style_text_color(status_label, ::ui::skin::pigment(surface.ink), 0);
+        }
+        else
+        {
+            lv_obj_set_style_bg_color(chip, delivery_status_chip_color(delivery), LV_PART_MAIN);
+            if (direct) lv_obj_set_style_text_color(status_label, lv_color_hex(0x3A2A1A), 0);
+        }
         lv_obj_clear_flag(chip, LV_OBJ_FLAG_HIDDEN);
     }
     ::ui::i18n::set_label_text(status_label, text_key);
@@ -406,23 +534,6 @@ void update_delivery_status_chip(lv_obj_t* status_label,
         status_label,
         lv_label_get_text(status_label),
         ::ui::page_profile::resolve_caption_font());
-}
-
-bool message_ref_matches_id(const ::ui::chat::MessageRef& ref,
-                            chat::MessageId msg_id,
-                            bool has_protocol,
-                            chat::MeshProtocol protocol)
-{
-    if (has_protocol && ref.protocol != 0 &&
-        ref.protocol != static_cast<uint8_t>(protocol))
-    {
-        return false;
-    }
-    if (ref.protocol_id != 0)
-    {
-        return ref.protocol_id == msg_id;
-    }
-    return ref.local_id == static_cast<uint64_t>(msg_id);
 }
 
 uint32_t timestamp_from_presentation_label(const ::ui::FixedText<24>& label)
@@ -442,46 +553,6 @@ uint32_t timestamp_from_presentation_label(const ::ui::FixedText<24>& label)
     return static_cast<uint32_t>(value);
 }
 
-bool is_structured_team_payload(
-    const ::ui::chat::TeamMessageRichPayload& payload)
-{
-    return payload.kind == ::ui::chat::TeamMessageRichPayloadKind::Location ||
-           payload.kind == ::ui::chat::TeamMessageRichPayloadKind::Command;
-}
-
-std::string rich_payload_kind_label(
-    ::ui::chat::TeamMessageRichPayloadKind kind)
-{
-    switch (kind)
-    {
-    case ::ui::chat::TeamMessageRichPayloadKind::Location:
-        return "Location";
-    case ::ui::chat::TeamMessageRichPayloadKind::Command:
-        return "Command";
-    case ::ui::chat::TeamMessageRichPayloadKind::Unsupported:
-        return "Unsupported";
-    case ::ui::chat::TeamMessageRichPayloadKind::Text:
-        return "Text";
-    case ::ui::chat::TeamMessageRichPayloadKind::None:
-        break;
-    }
-    return "Team";
-}
-
-std::string format_team_rich_payload_text(
-    const ::ui::chat::TeamMessageRichPayload& payload)
-{
-    if (!payload.summary.empty())
-    {
-        return payload.summary.c_str();
-    }
-    if (!payload.title.empty())
-    {
-        return payload.title.c_str();
-    }
-    return rich_payload_kind_label(payload.kind);
-}
-
 const char* message_ingress_label(::ui::chat::MessageIngressTransport transport)
 {
     switch (transport)
@@ -492,7 +563,12 @@ const char* message_ingress_label(::ui::chat::MessageIngressTransport transport)
         return "MQTT";
     case ::ui::chat::MessageIngressTransport::WiFi:
         return "Wi-Fi";
+#if defined(TRAIL_MATE_LINUX_APRS)
+    case ::ui::chat::MessageIngressTransport::AprsRf:
+        return ::ui::i18n::tr("APRS / RF");
+#endif
     case ::ui::chat::MessageIngressTransport::Unknown:
+    default:
         break;
     }
     return nullptr;
@@ -653,63 +729,6 @@ static void format_message_time(char* out, size_t out_len, uint32_t ts)
              static_cast<unsigned>(diff / kSecondsPerYear));
 }
 
-static bool sender_token_is_valid(const std::string& sender)
-{
-    if (sender.empty() || sender.size() > kMaxPrefixedSenderLen)
-    {
-        return false;
-    }
-    for (char c : sender)
-    {
-        const unsigned char uc = static_cast<unsigned char>(c);
-        if (!(std::isalnum(uc) || c == '_' || c == '-' || c == '.'))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool split_prefixed_sender_text(const std::string& text,
-                                       std::string* out_sender,
-                                       std::string* out_body)
-{
-    if (!out_sender || !out_body || text.empty())
-    {
-        return false;
-    }
-
-    const size_t sep = text.find(':');
-    if (sep == std::string::npos || sep == 0 || sep > kMaxPrefixedSenderLen)
-    {
-        return false;
-    }
-
-    std::string sender = text.substr(0, sep);
-    while (!sender.empty() && sender.back() == ' ')
-    {
-        sender.pop_back();
-    }
-    if (!sender_token_is_valid(sender))
-    {
-        return false;
-    }
-
-    size_t body_start = sep + 1;
-    while (body_start < text.size() && text[body_start] == ' ')
-    {
-        ++body_start;
-    }
-    if (body_start >= text.size())
-    {
-        return false;
-    }
-
-    *out_sender = sender;
-    *out_body = text.substr(body_start);
-    return true;
-}
-
 ChatConversationScreen::ChatConversationScreen(lv_obj_t* parent, chat::ConversationId conv)
     : conv_(conv)
 {
@@ -841,6 +860,14 @@ void ChatConversationScreen::addMessage(const ::ui::chat::MessageRow& row)
                           static_cast<unsigned long>(lv_tick_elaps(started_ms)));
 }
 
+void ChatConversationScreen::collectVisibleVoice(const ::ui::chat_voice::SendRequest& target,
+                                                 ::ui::chat_voice::VisibleClips& out) const
+{
+    for (const auto& item : messages_)
+        if (item.voice_playback_ctx && ::communication::business::voice::sameScope(target, item.voice_playback_ctx->target))
+            out.add(item.ref, target);
+}
+
 void ChatConversationScreen::addVoiceMessage(
     const ::ui::chat_voice::MessageSummary& summary)
 {
@@ -868,6 +895,7 @@ void ChatConversationScreen::addVoiceMessage(
     }
 
     MessageItem item{};
+    item.ref = ::communication::business::voice::reference(summary);
     item.container = chat::ui::layout::create_message_row(msg_list_);
     chat::ui::conversation::styles::apply_message_row(item.container);
 
@@ -875,33 +903,37 @@ void ChatConversationScreen::addVoiceMessage(
     item.bubble = bubble;
     chat::ui::conversation::styles::apply_bubble(
         bubble, summary.outgoing, summary.source_unverified);
-    chat::ui::layout::set_bubble_max_width(bubble, kBubbleMaxWidth);
+    const auto max_bubble_w = authored_width(msg_list_, kBubbleMaxWidth);
+    chat::ui::layout::set_bubble_max_width(bubble, max_bubble_w);
+    if (summary.delivery == ::ui::chat_voice::DeliveryState::Failed)
+        chat::ui::conversation::styles::set_delivery_failed(bubble, true);
     lv_obj_add_flag(bubble, LV_OBJ_FLAG_CLICKABLE);
 
     const auto sender_name = ::ui::presentation_sources::ChatSenderSource<>::voice(summary.outgoing, summary.sender_id);
     const lv_coord_t max_meta_w =
-        std::max<lv_coord_t>(kBubbleMaxWidth - 2 * bubble_pad_x(), 24);
+        std::max<lv_coord_t>(max_bubble_w - 2 * bubble_pad_x(), 24);
     item.meta_row = create_meta_row(bubble, max_meta_w, summary.outgoing);
     item.sender_label = create_meta_chip(
-        item.meta_row, sender_name.c_str(), lv_color_hex(0xF1B75A), max_meta_w);
+        item.meta_row, sender_name.c_str(), lv_color_hex(0xF1B75A), max_meta_w,
+        summary.source_unverified ? Chip::Unverified : Chip::Sender);
     item.source_label = create_meta_chip(
         item.meta_row,
         voice_source_label(summary),
         summary.source_unverified ? lv_color_hex(0xFFB4A2) : lv_color_hex(0xCFE4FF),
-        max_meta_w);
+        max_meta_w, summary.source_unverified ? Chip::Warning : Chip::Source);
     char time_buf[24] = {};
     format_message_time(time_buf,
                         sizeof(time_buf),
                         summary.received_at_seconds);
     item.time_label = create_meta_chip(
-        item.meta_row, time_buf, lv_color_hex(0xD4F0D2), max_meta_w);
+        item.meta_row, time_buf, lv_color_hex(0xD4F0D2), max_meta_w, Chip::Time);
     if (summary.outgoing)
     {
         item.status_label = create_meta_chip(
             item.meta_row,
             "Sending...",
             delivery_status_chip_color(voice_delivery_state(summary.delivery)),
-            max_meta_w);
+            max_meta_w, Chip::Delivery);
         update_delivery_status_chip(item.status_label,
                                     voice_delivery_state(summary.delivery));
     }
@@ -913,10 +945,10 @@ void ChatConversationScreen::addVoiceMessage(
     lv_label_set_text(item.text_label, voice_text);
     ::ui::fonts::apply_chat_content_font(
         item.text_label, lv_label_get_text(item.text_label));
-    lv_obj_set_width(item.text_label,
-                     std::max<lv_coord_t>(kBubbleMaxWidth - 2 * bubble_pad_x(), 24));
+    lv_obj_set_width(item.text_label, max_meta_w);
+    arrange_content(bubble, item.meta_row);
     item.voice_playback_ctx.reset(new VoicePlaybackContext{
-        summary.local_id, summary.duration_ms, item.text_label, nullptr});
+        summary.local_id, ::communication::business::voice::scopeOf(summary), summary.duration_ms, item.text_label, nullptr});
     item.voice_playback_ctx->reset_timer = add_timer(
         voice_playback_reset_cb,
         1000U,
@@ -1064,7 +1096,7 @@ void ChatConversationScreen::voice_message_event_cb(lv_event_t* e)
     {
         return;
     }
-    const bool started = ::ui::chat_voice::requestPlayback(context->local_id);
+    const bool started = ::ui::chat_voice::requestPlayback(context->local_id, &context->target);
     if (!started)
     {
         ::ui::feedback::show_notice(::ui::i18n::tr("Voice audio is busy"), 1600);
@@ -1133,45 +1165,6 @@ void ChatConversationScreen::scrollToBottom()
         history_last_scroll_y_ = lv_obj_get_scroll_y(msg_list_);
         history_scroll_position_valid_ = true;
     }
-}
-
-bool ChatConversationScreen::updateMessageStatus(const chat::MessageId msg_id,
-                                                 const chat::MessageStatus status,
-                                                 bool has_protocol,
-                                                 chat::MeshProtocol protocol)
-{
-    if (!guard_ || !guard_->alive || msg_id == 0)
-    {
-        return false;
-    }
-
-    for (auto& item : messages_)
-    {
-        if (!message_ref_matches_id(item.ref, msg_id, has_protocol, protocol))
-        {
-            continue;
-        }
-        item.delivery = delivery_from_message_status(status);
-        if (!item.status_label)
-        {
-            return true;
-        }
-
-        update_delivery_status_chip(item.status_label, item.delivery,
-                                    item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
-                                        item.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
-        if (status == MessageStatus::Failed)
-        {
-            enableRetryAction(item);
-        }
-        else
-        {
-            disableRetryAction(item);
-        }
-        return true;
-    }
-
-    return false;
 }
 
 void ChatConversationScreen::setActionCallback(void (*cb)(ActionIntent intent, void*), void* user_data)
@@ -1658,32 +1651,13 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
     }
     MessageItem item;
     item.ref = row.ref;
-    item.delivery = row.delivery;
 
     // ----- Layout: row + bubble + time + text + status -----
     item.container = chat::ui::layout::create_message_row(msg_list_);
     chat::ui::conversation::styles::apply_message_row(item.container);
 
     const bool is_self = row.outgoing;
-    std::string display_text =
-        row.has_team_rich_payload
-            ? format_team_rich_payload_text(row.team_rich_payload)
-            : std::string(row.text.c_str());
-    std::string inferred_sender;
-    if (!is_self &&
-        conv_.protocol == chat::MeshProtocol::MeshCore &&
-        conv_.peer == 0 &&
-        row.sender_node_id == 0)
-    {
-        std::string parsed_sender;
-        std::string parsed_body;
-        if (split_prefixed_sender_text(display_text, &parsed_sender, &parsed_body))
-        {
-            inferred_sender = parsed_sender;
-            display_text = parsed_body;
-        }
-    }
-
+    const auto& display_text = row.text;
     // Compute bubble max width (same logic as original)
     lv_coord_t max_bubble_w = kBubbleMaxWidth;
     lv_coord_t list_w = chat::ui::layout::get_msg_list_content_width(msg_list_);
@@ -1699,10 +1673,16 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
         }
     }
 
+    max_bubble_w = authored_width(msg_list_, max_bubble_w);
     lv_obj_t* bubble = chat::ui::layout::create_bubble(item.container);
     item.bubble = bubble;
     chat::ui::conversation::styles::apply_bubble(
         bubble, is_self, row.source_unverified);
+    // A rebuilt row has no old retry handler to detach. LVGL objects start
+    // clickable, so only the current row's retry permission can opt back in.
+    lv_obj_clear_flag(bubble, LV_OBJ_FLAG_CLICKABLE);
+    if (row.delivery == ::ui::chat::MessageDeliveryState::Failed)
+        chat::ui::conversation::styles::set_delivery_failed(bubble, true);
     chat::ui::layout::set_bubble_max_width(bubble, max_bubble_w);
 
     char time_buf[24];
@@ -1712,53 +1692,50 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
         timestamp_from_presentation_label(row.time_label));
     const char* ingress_label = !is_self ? message_ingress_label(row.ingress_transport) : nullptr;
 
-    const auto sender = ::ui::presentation_sources::ChatSenderSource<>::message(
-        row, inferred_sender, []
-        { return ::ui::i18n::tr("Unknown"); });
+    const auto sender = row.sender_explicit ? std::string(row.sender_label.c_str())
+                                            : ::ui::presentation_sources::ChatSenderSource<>::message(
+                                                  row, {}, []
+                                                  { return ::ui::i18n::tr("Unknown"); });
 
     const lv_coord_t max_meta_w =
         std::max<lv_coord_t>(max_bubble_w - 2 * bubble_pad_x(), 24);
     item.meta_row = create_meta_row(bubble, max_meta_w, is_self);
     item.sender_label =
-        create_meta_chip(item.meta_row, sender.c_str(), lv_color_hex(0xF1B75A), max_meta_w);
+        create_meta_chip(item.meta_row, sender.c_str(), lv_color_hex(0xF1B75A), max_meta_w,
+                         row.source_unverified ? Chip::Unverified : Chip::Sender);
     if (ingress_label && ingress_label[0] != '\0')
     {
         item.source_label = create_meta_chip(
             item.meta_row,
             ingress_label,
             lv_color_hex(0xCFE4FF),
-            max_meta_w);
+            max_meta_w, Chip::Source);
     }
     item.time_label =
-        create_meta_chip(item.meta_row, time_buf, lv_color_hex(0xD4F0D2), max_meta_w);
+        create_meta_chip(item.meta_row, time_buf, lv_color_hex(0xD4F0D2), max_meta_w, Chip::Time);
     if (is_self)
     {
         item.status_label = create_meta_chip(item.meta_row,
                                              "Sending...",
                                              delivery_status_chip_color(row.delivery),
-                                             max_meta_w);
-        update_delivery_status_chip(item.status_label, row.delivery,
-                                    row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::Reticulum) ||
-                                        row.ref.protocol == static_cast<uint8_t>(chat::MeshProtocol::RNode));
+                                             max_meta_w, Chip::Delivery);
+        update_delivery_status_chip(item.status_label, row.delivery, row.receiver_acknowledgment, row.failure);
+        if (item.status_label) lv_label_set_long_mode(item.status_label, LV_LABEL_LONG_WRAP);
     }
     if (row.local_storage_volatile)
-        (void)create_meta_chip(item.meta_row, "Volatile: lost on restart", lv_color_hex(0xF4E2B0), max_meta_w);
+        (void)create_meta_chip(item.meta_row, ::ui::i18n::tr("Volatile: lost on restart"),
+                               lv_color_hex(0xF4E2B0), max_meta_w, Chip::Warning);
     CHAT_CONVERSATION_LOG("[ChatUiTrace] stage=create_message metadata_done local_id=%llu elapsed_ms=%lu\n",
                           static_cast<unsigned long long>(row.ref.local_id),
                           static_cast<unsigned long>(lv_tick_elaps(started_ms)));
 
     item.text_label = chat::ui::layout::create_bubble_text(bubble);
     chat::ui::conversation::styles::apply_bubble_text(item.text_label);
-    if (row.has_team_rich_payload &&
-        is_structured_team_payload(row.team_rich_payload))
+    if (!row.content_badge.empty())
     {
         lv_obj_t* badge_label = chat::ui::layout::create_bubble_text(bubble);
         chat::ui::conversation::styles::apply_bubble_time(badge_label);
-        const std::string badge =
-            row.team_rich_payload.badge.empty()
-                ? rich_payload_kind_label(row.team_rich_payload.kind)
-                : std::string(row.team_rich_payload.badge.c_str());
-        lv_label_set_text(badge_label, badge.c_str());
+        lv_label_set_text(badge_label, row.content_badge.c_str());
         ::ui::fonts::apply_localized_font(
             badge_label,
             lv_label_get_text(badge_label),
@@ -1767,15 +1744,12 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
             std::max<lv_coord_t>(max_bubble_w - 2 * bubble_pad_x(), 24);
         lv_obj_set_width(badge_label, max_badge_w);
 
-        if (!row.team_rich_payload.title.empty())
+        if (!row.content_title.empty())
         {
             lv_obj_t* title_label = chat::ui::layout::create_bubble_text(bubble);
             chat::ui::conversation::styles::apply_bubble_text(title_label);
-            lv_label_set_text(title_label,
-                              row.team_rich_payload.title.c_str());
-            ::ui::fonts::apply_chat_content_font(
-                title_label,
-                row.team_rich_payload.title.c_str());
+            lv_label_set_text(title_label, row.content_title.c_str());
+            ::ui::fonts::apply_chat_content_font(title_label, row.content_title.c_str());
             lv_obj_set_width(title_label, max_badge_w);
         }
     }
@@ -1783,7 +1757,7 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
     const uint32_t font_started_ms = lv_tick_get();
     CHAT_CONVERSATION_LOG("[ChatUiTrace] stage=create_message font_begin local_id=%llu text_len=%u elapsed_ms=%lu\n",
                           static_cast<unsigned long long>(row.ref.local_id),
-                          static_cast<unsigned>(display_text.size()),
+                          static_cast<unsigned>(std::strlen(display_text.c_str())),
                           static_cast<unsigned long>(lv_tick_elaps(started_ms)));
     ::ui::fonts::apply_chat_content_font(item.text_label, display_text.c_str());
     CHAT_CONVERSATION_LOG("[ChatUiTrace] stage=create_message font_done local_id=%llu font_ms=%lu elapsed_ms=%lu\n",
@@ -1821,11 +1795,12 @@ void ChatConversationScreen::createMessageItem(const ::ui::chat::MessageRow& row
         lv_obj_set_width(item.text_label, LV_SIZE_CONTENT);
     }
 
-    if (row.delivery == ::ui::chat::MessageDeliveryState::Failed)
+    if (row.retry_allowed && row.delivery == ::ui::chat::MessageDeliveryState::Failed)
     {
         enableRetryAction(item);
     }
 
+    arrange_content(bubble, item.meta_row);
     // Align row based on sender (same behavior)
     chat::ui::layout::align_message_row(item.container, is_self);
 
@@ -1856,21 +1831,6 @@ void ChatConversationScreen::enableRetryAction(MessageItem& item)
         LV_EVENT_CLICKED,
         item.retry_ctx.get());
     item.retry_enabled = true;
-}
-
-void ChatConversationScreen::disableRetryAction(MessageItem& item)
-{
-    if (!item.bubble || !item.retry_enabled)
-    {
-        return;
-    }
-    lv_obj_remove_event_cb(item.bubble, message_action_event_cb);
-    lv_obj_clear_flag(item.bubble, LV_OBJ_FLAG_CLICKABLE);
-    item.retry_enabled = false;
-    if (item.retry_ctx)
-    {
-        item.retry_ctx->screen = nullptr;
-    }
 }
 
 void ChatConversationScreen::action_event_cb(lv_event_t* e)

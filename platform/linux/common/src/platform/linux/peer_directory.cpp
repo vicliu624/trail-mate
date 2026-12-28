@@ -28,6 +28,7 @@ struct LinuxPeerDirectory::Impl
     std::condition_variable_any wake;
     std::atomic<bool> ready{false};
     bool initial_done = false, stopping = false, stopped = false;
+    bool verification_staged = false;
     bool flush_requested = false, attempted = false, committed = false;
     uint32_t last_attempt = 0, last_commit = 0;
     uint64_t attempt_count = 0;
@@ -44,6 +45,7 @@ struct LinuxPeerDirectory::Impl
     {
         if (!ready.load()) return unavailable();
         std::lock_guard<std::recursive_mutex> lock(mutex);
+        if (verification_staged) return Status::fail(Code::Busy);
         return !stopped ? operation() : unavailable();
     }
     template <class Operation>
@@ -51,7 +53,7 @@ struct LinuxPeerDirectory::Impl
     {
         if (!ready.load()) return unavailable();
         std::lock_guard<std::recursive_mutex> lock(mutex);
-        if (stopping || (visiting && visitor_thread == std::this_thread::get_id())) return Status::fail(Code::Busy);
+        if (stopping || verification_staged || (visiting && visitor_thread == std::this_thread::get_id())) return Status::fail(Code::Busy);
         const auto result = operation();
         if (result.succeeded()) wake.notify_all();
         return result;
@@ -210,9 +212,35 @@ Status LinuxPeerDirectory::setUserFlags(const ::chat::MeshPeerIdentity& id, cons
 }
 Status LinuxPeerDirectory::setKeyManuallyVerified(const ::chat::MeshPeerIdentity& id, bool value)
 {
+    return verifyKeyIfCurrent(id, value, nullptr);
+}
+Status LinuxPeerDirectory::verifyKeyIfCurrent(const ::chat::MeshPeerIdentity& id, bool value, const uint8_t* expected)
+{
+    ::chat::MeshPeerRecord before;
     const auto result = impl_->mutate([&]
-                                      { return impl_->core.setKeyManuallyVerified(id, value); });
-    return result.succeeded() ? flush() : result;
+                                      {
+                                          const auto found = impl_->core.find(id, before);
+                                          if (!found.succeeded()) return found;
+                                          const auto applied = impl_->core.verifyKeyIfCurrent(id, value, expected);
+                                          // A user verification is a rare barrier. Until it completes,
+                                          // external readers must not authorize traffic using a staged pin.
+                                          impl_->verification_staged = applied.succeeded();
+                                          return applied; });
+    if (!result.succeeded()) return result;
+    const auto saved = flush();
+    std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+    if (!saved.succeeded())
+    {
+        // A failed barrier must not leave a positive trust decision queued for
+        // a later background write. Never restore trust over a changed key.
+        const bool original = id.protocol == ::chat::MeshProtocol::Meshtastic
+                                  ? before.meshtastic.key_manually_verified
+                                  : before.meshcore.public_key_verified;
+        (void)impl_->core.verifyKeyIfCurrent(id, original, ::chat::meshPeerVerificationKey(before));
+    }
+    impl_->verification_staged = false;
+    impl_->wake.notify_all();
+    return saved;
 }
 Status LinuxPeerDirectory::remove(const ::chat::MeshPeerIdentity& id)
 {

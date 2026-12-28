@@ -8,6 +8,7 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/theme/data_color.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
@@ -650,6 +651,8 @@ struct SkyPlotPageState final
     int cached_sat_count = 0;
     GnssStatus cached_status{};
     bool cached_status_valid = false;
+    uint8_t interaction = 0;
+    uint8_t cursor = 0;
 };
 
 SkyPlotPageState* s_page_state = nullptr;
@@ -1043,6 +1046,12 @@ void apply_cached_sats()
     {
         return;
     }
+    if (s_page_state->interaction)
+    {
+        if (!s_cached_sat_count) s_ui.status_overlay_visible = false;
+        lv_obj_invalidate(s_ui.panel_sky);
+        return;
+    }
     int count = std::min(s_cached_sat_count, kMaxSats);
     for (int i = 0; i < count; ++i)
     {
@@ -1090,19 +1099,34 @@ void apply_topbar_summary(const GnssStatus& st)
     {
         fix_text = "3D";
     }
-    // LVGL applies inline recolor spans after the normal label descriptor.
+    // LVGL applies inline recolor after the title's draw descriptor. On a
+    // header with its own ink (e.g. inverted paper), let the normal label
+    // renderer use the SDK-validated header pair for every field.
     using namespace ::ui::skin;
+    char buf[128];
+    const bool short_screen = s_layout.compact_layout && s_layout.screen_h <= 200;
+    const auto* recipe = design();
+    constexpr uint8_t palette_ink = 4;
+    if (recipe && recipe->header.ink != palette_ink)
+    {
+        const char* plain = short_screen                ? "S:%d/%d H:%.1f %s"
+                            : s_page_state->interaction ? "%d/%d   HDOP %.1f   %s"
+                                                        : "USE: %d/%d|HDOP: %.1f|FIX: %s";
+        snprintf(buf, sizeof(buf), plain, st.sats_in_use, st.sats_in_view, st.hdop, fix_text);
+        ::ui::widgets::top_bar_set_title(s_ui.top_bar, buf);
+        return;
+    }
     const unsigned long use_color = data_rgb(kColorText, &Palette::ink);
     const unsigned long hdop_color = data_rgb(kColorAmberDark, &Palette::warning);
     const unsigned long fix_color = (st.fix == GnssStatus::NOFIX) ? data_rgb(kColorWarn, &Palette::error)
                                                                   : data_rgb(kColorOk, &Palette::accent);
 
-    char buf[128];
-    const bool short_screen = s_layout.compact_layout && s_layout.screen_h <= 200;
+    const char* format = s_page_state->interaction
+                             ? "#%06lX %d/%d#   #%06lX HDOP %.1f#   #%06lX %s#"
+                             : "#%06lX USE: %d/%d#|#%06lX HDOP: %.1f#|#%06lX FIX: %s#";
     snprintf(buf,
              sizeof(buf),
-             short_screen ? "#%06lX S:%d/%d# #%06lX H:%.1f# #%06lX %s#"
-                          : "#%06lX USE: %d/%d#|#%06lX HDOP: %.1f#|#%06lX FIX: %s#",
+             short_screen ? "#%06lX S:%d/%d# #%06lX H:%.1f# #%06lX %s#" : format,
              use_color,
              st.sats_in_use,
              st.sats_in_view,
@@ -1152,6 +1176,10 @@ void on_status_toggle_clicked(lv_event_t* e)
     (void)e;
     set_status_overlay_visible(!s_ui.status_overlay_visible);
 }
+
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "gnss_skyplot_interaction.inc"
+#endif
 
 void root_key_event_cb(lv_event_t* e)
 {
@@ -1379,6 +1407,10 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
     const lv_coord_t screen_w = s_layout.screen_w;
     const lv_coord_t screen_h = s_layout.screen_h;
     const auto plan = ::ui::skin::layout(::ui::skin::Route::SkyPlot);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    s_page_state->interaction = ::ui::skin::design() ? plan.interaction() : 0;
+    s_page_state->cursor = 0;
+#endif
     if (!plan.native())
     {
         if (s_ui.compact_layout)
@@ -1437,14 +1469,23 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
     snprintf(title_buf,
              sizeof(title_buf),
              "#%06lX USE: --/--#|#%06lX HDOP: --#|#%06lX FIX: --#",
-             kColorText,
-             kColorAmberDark,
-             kColorTextDim);
-    ::ui::widgets::top_bar_set_title(s_ui.top_bar, title_buf);
+             static_cast<unsigned long>(kColorText),
+             static_cast<unsigned long>(kColorAmberDark),
+             static_cast<unsigned long>(kColorTextDim));
+    ::ui::widgets::top_bar_set_title(s_ui.top_bar, ::ui::skin::design() ? "USE: --/--|HDOP: --|FIX: --" : title_buf);
     ::ui::widgets::top_bar_set_back_callback(
         s_ui.top_bar,
         [](void*)
-        { request_exit(); },
+        {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+            if (s_page_state && s_page_state->interaction && s_ui.status_overlay_visible)
+            {
+                sky_view::toggle();
+                return;
+            }
+#endif
+            request_exit();
+        },
         nullptr);
     ui_update_top_bar_battery(s_ui.top_bar);
     if (s_ui.top_bar.back_btn)
@@ -1452,6 +1493,18 @@ lv_obj_t* ui_gnss_skyplot_create(lv_obj_t* parent)
         lv_obj_add_event_cb(s_ui.top_bar.back_btn, back_btn_key_event_cb, LV_EVENT_KEY, nullptr);
     }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (s_page_state->interaction)
+    {
+        sky_view::create(top_bar_h, screen_w, screen_h);
+        if (s_cached_status_valid) apply_status(s_cached_status);
+#if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+        auto* footer = ::ui::components::bottom_bar::create(s_ui.root);
+        lv_obj_align(footer, LV_ALIGN_BOTTOM_MID, 0, 0);
+#endif
+        return s_ui.root;
+    }
+#endif
     s_ui.panel_sky = lv_obj_create(s_ui.root);
     lv_obj_set_pos(s_ui.panel_sky, s_layout.sky_panel_x, s_layout.sky_panel_y);
     lv_obj_set_size(s_ui.panel_sky, s_layout.sky_panel_w, s_layout.sky_panel_h);
@@ -1762,18 +1815,34 @@ void ui_gnss_skyplot_set_sats(const SatInfo* sats, int count)
     }
     if (!sats || count == 0)
     {
+        s_page_state->cursor = 0;
         s_cached_sat_count = 0;
         if (s_ui.root)
         {
+            if (s_page_state->interaction) set_empty_state_message("No fix yet");
             apply_cached_sats();
         }
         return;
     }
     count = std::min(count, kMaxSats);
+    if (s_page_state->interaction && s_cached_sat_count)
+    {
+        const auto& target = s_cached_sats[s_page_state->cursor];
+        s_page_state->cursor = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            if (sats[i].sys == target.sys && sats[i].id == target.id)
+            {
+                s_page_state->cursor = i;
+                break;
+            }
+        }
+    }
     s_cached_sat_count = count;
     std::memcpy(s_cached_sats, sats, sizeof(SatInfo) * count);
     if (s_ui.root)
     {
+        if (s_page_state->interaction) set_empty_state_message(nullptr);
         apply_cached_sats();
     }
 }
@@ -1823,14 +1892,15 @@ void ui_gnss_skyplot_enter(lv_obj_t* parent)
     if (app_g && s_ui.top_bar.back_btn)
     {
         lv_group_remove_all_objs(app_g);
-        lv_group_add_obj(app_g, s_ui.top_bar.back_btn);
+        auto* primary = s_page_state->interaction ? s_ui.panel_sky : s_ui.top_bar.back_btn;
+        lv_group_add_obj(app_g, primary);
         if (s_ui.status_toggle_btn)
         {
             lv_group_add_obj(app_g, s_ui.status_toggle_btn);
         }
-        lv_group_focus_obj(s_ui.top_bar.back_btn);
+        lv_group_focus_obj(primary);
         set_default_group(app_g);
-        lv_group_set_editing(app_g, false);
+        lv_group_set_editing(app_g, s_page_state->interaction != 0);
     }
     else
     {

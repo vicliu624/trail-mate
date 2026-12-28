@@ -2,6 +2,7 @@
 
 #include "lvgl.h"
 #include "sys/clock.h"
+#include "ui/localization.h"
 #include "ui/widgets/foreground_operation_overlay.h"
 
 #include <algorithm>
@@ -55,7 +56,7 @@ void publish_result(const char* title, const char* detail, int progress_percent)
         foreground::make_snapshot(foreground::Slot::ReticulumPing,
                                   foreground::Policy::Overlay,
                                   foreground::Priority::Blocking,
-                                  title,
+                                  ::ui::i18n::tr(title),
                                   detail,
                                   progress_percent,
                                   nullptr,
@@ -68,7 +69,7 @@ void publish_loading(int progress_percent, foreground::Policy policy)
         foreground::make_snapshot(foreground::Slot::ReticulumPing,
                                   policy,
                                   foreground::Priority::Blocking,
-                                  "Pinging",
+                                  ::ui::i18n::tr("Pinging"),
                                   s_loading_detail.data(),
                                   progress_percent,
                                   nullptr,
@@ -100,7 +101,7 @@ void timer_cb(lv_timer_t* timer)
         const std::uint32_t elapsed_ms = sys::millis_now() - s_wait_started_ms;
         if (elapsed_ms >= kFallbackTimeoutMs)
         {
-            publish_result("No response", "Timeout after 30 s", 100);
+            publish_result("No response", ::ui::i18n::tr("Timeout after 30 s"), 100);
             schedule_result_dismiss();
             return;
         }
@@ -185,7 +186,7 @@ void show_loading(
 
     const char* detail = display_name && display_name[0] != '\0'
                              ? display_name
-                             : "Waiting for response";
+                             : ::ui::i18n::tr("Waiting for response");
     std::snprintf(s_loading_detail.data(), s_loading_detail.size(), "%s", detail);
     s_wait_started_ms = sys::millis_now();
     s_wait_progress = kInitialProgress;
@@ -200,7 +201,7 @@ void show_send_failure(const char* detail)
         return;
     }
     publish_result("Ping failed",
-                   detail && detail[0] != '\0' ? detail : "Unable to send",
+                   ::ui::i18n::tr(detail && detail[0] != '\0' ? detail : "Unable to send"),
                    100);
     schedule_result_dismiss();
 }
@@ -218,7 +219,7 @@ void show_delivered(
     char detail[64] = {};
     std::snprintf(detail,
                   sizeof(detail),
-                  "Latency: %lu ms | Hops: %u",
+                  ::ui::i18n::tr("Latency: %lu ms | Hops: %u"),
                   static_cast<unsigned long>(latency_ms),
                   static_cast<unsigned>(hops));
     publish_result("Reachable", detail, 100);
@@ -237,8 +238,8 @@ void show_timeout(
     char detail[48] = {};
     std::snprintf(detail,
                   sizeof(detail),
-                  "Timeout after %lu s",
-                  static_cast<unsigned long>((elapsed_ms + 999U) / 1000U));
+                  ::ui::i18n::tr("Timeout after %lu s"),
+                  static_cast<unsigned long>(elapsed_ms / 1000U + (elapsed_ms % 1000U != 0)));
     publish_result("No response", detail, 100);
     schedule_result_dismiss();
 }

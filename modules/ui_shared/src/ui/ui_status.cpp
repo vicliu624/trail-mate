@@ -4,15 +4,9 @@
  */
 
 #include "ui/ui_status.h"
-#if defined(TRAIL_MATE_LINUX_APRS)
-#include "platform/ui/aprs_runtime.h"
-#endif
 
 #include "app/app_config.h"
 #include "app/app_facade_access.h"
-#if !defined(TRAIL_MATE_FINAL_IDF_NO_APP_FACADE)
-#include "chat/usecase/chat_service.h"
-#endif
 #include "platform/ui/lora_runtime.h"
 #include "platform/ui/tracker_runtime.h"
 #include "platform/ui/walkie_runtime.h"
@@ -21,6 +15,7 @@
 #if !defined(GAT562_NO_TEAM) || !GAT562_NO_TEAM
 #include "platform/ui/team_ui_snapshot_store.h"
 #endif
+#include "ui/presentation_sources/inbox_summary.h"
 #include "ui/presentation_sources/runtime_gps_status_source.h"
 #include "ui_presentation/gps/gps_status_model.h"
 
@@ -100,7 +95,6 @@ lv_obj_t* s_menu_walkie_monitor_icon = nullptr;
 lv_obj_t* s_chat_badge = nullptr;
 lv_obj_t* s_chat_badge_label = nullptr;
 TeamSnapshotCache s_team_cache;
-constexpr uint32_t kTeamSnapshotRefreshMs = 5000;
 bool s_menu_active = true;
 
 ::ui::gps::GpsStatusModel& gpsStatusModel()
@@ -125,6 +119,7 @@ void refresh_team_cache(bool force = false)
     s_team_cache.last_refresh_ms = sys::millis_now();
     return;
 #else
+    constexpr uint32_t kTeamSnapshotRefreshMs = 5000;
     const uint32_t now = sys::millis_now();
     if (!force && s_team_cache.valid && (now - s_team_cache.last_refresh_ms) < kTeamSnapshotRefreshMs)
     {
@@ -134,8 +129,8 @@ void refresh_team_cache(bool force = false)
     team::ui::TeamUiSnapshot snap;
     if (team::ui::team_ui_snapshot_store().load(snap))
     {
-        s_team_cache.team_active = snap.in_team;
-        s_team_cache.team_unread = static_cast<int>(snap.team_chat_unread);
+        s_team_cache.team_active = ::ui::presentation_sources::canReadTeamChat(snap);
+        s_team_cache.team_unread = ::ui::presentation_sources::teamChatUnread(snap);
     }
     else
     {
@@ -166,14 +161,8 @@ StatusSnapshot collect_status()
 #endif
     }
 
-#if defined(TRAIL_MATE_LINUX_APRS)
-    if (auto* control = ::platform::ui::aprs::radio())
-    {
-        radio_link::Snapshot link{};
-        control->snapshot(link);
-        snap.ble_enabled = link.phase == radio_link::Phase::ForwardingRequested ||
-                           link.phase == radio_link::Phase::Receiving;
-    }
+#if TRAIL_MATE_ENABLE_BLE || defined(TRAIL_MATE_LINUX_APRS)
+    ::ui::presentation_sources::applyRadioStatus(snap.ble_enabled);
 #endif
     snap.track_recording = platform::ui::tracker::is_recording();
     const auto gps = gpsStatusModel().snapshot();
@@ -395,6 +384,7 @@ void force_update()
 
 void set_menu_active(bool active)
 {
+    if (active && !s_menu_active) s_team_cache.valid = false;
     s_menu_active = active;
     if (s_status_timer == nullptr)
     {
@@ -414,16 +404,8 @@ void set_menu_active(bool active)
 
 int get_total_unread()
 {
-    int unread = 0;
-#if !defined(TRAIL_MATE_FINAL_IDF_NO_APP_FACADE)
-    if (app::hasAppFacade())
-    {
-        chat::ChatService& chat = app::messagingFacade().getChatService();
-        unread = chat.getTotalUnread();
-    }
-#endif
     refresh_team_cache();
-    return unread + s_team_cache.team_unread;
+    return ::ui::presentation_sources::inboxUnread(s_team_cache.team_unread);
 }
 
 } // namespace status

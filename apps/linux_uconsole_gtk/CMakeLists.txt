@@ -17,6 +17,11 @@ set(TRAIL_MATE_UCONSOLE_PACKAGE_VERSION "0.1.38-alpha"
 option(TRAIL_MATE_UCONSOLE_BUILD_REAL_GTK_UI
     "Build the restored uConsole GTK executable when Linux GTK4 is available."
     ON)
+option(TRAIL_MATE_UCONSOLE_BUILD_CANVAS_TESTS
+    "Test the production LVGL canvas without GTK or a display server."
+    OFF)
+set(TRAIL_MATE_UCONSOLE_THEME_FIXTURES "" CACHE PATH
+    "Directory prepared with tests/theme_linux/prepare.py for the keyboard test.")
 option(TRAIL_MATE_UCONSOLE_BUILD_SDL_SCREENSHOT_CAPTURE
     "Build the SDL-rendered uConsole screenshot capture tool."
     OFF)
@@ -90,15 +95,17 @@ target_link_libraries(trailmate_linux_uconsole_gtk_shell
 
 target_compile_features(trailmate_linux_uconsole_gtk_shell PUBLIC cxx_std_17)
 
-if(TRAIL_MATE_UCONSOLE_BUILD_REAL_GTK_UI AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if((TRAIL_MATE_UCONSOLE_BUILD_REAL_GTK_UI OR TRAIL_MATE_UCONSOLE_BUILD_CANVAS_TESTS)
+   AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(GTK4 QUIET IMPORTED_TARGET gtk4)
     endif()
 
-    if(GTK4_FOUND)
+    if(GTK4_FOUND OR TRAIL_MATE_UCONSOLE_BUILD_CANVAS_TESTS)
         include(GNUInstallDirs)
         include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxSources.cmake")
+        include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxThemes.cmake")
         find_package(Threads REQUIRED)
 
         trailmate_add_linux_common(trailmate_uconsole_linux_common)
@@ -152,10 +159,28 @@ if(TRAIL_MATE_UCONSOLE_BUILD_REAL_GTK_UI AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(trailmate_uconsole_canvas_shell
             PUBLIC
                 lvgl
+                trailmate_linux_themes
                 trailmate_uconsole_linux_common
                 trailmate_uconsole_runtime_models)
         trailmate_apply_linux_common_warnings(trailmate_uconsole_canvas_shell)
+        if(BUILD_TESTING AND TRAIL_MATE_UCONSOLE_BUILD_CANVAS_TESTS)
+            find_package(PNG REQUIRED)
+            add_executable(trailmate_uconsole_theme_canvas tests/uconsole_theme_canvas.cpp)
+            target_link_libraries(trailmate_uconsole_theme_canvas
+                PRIVATE trailmate_uconsole_canvas_shell PNG::PNG)
+            if(TRAIL_MATE_UCONSOLE_THEME_FIXTURES)
+                find_package(Python3 REQUIRED COMPONENTS Interpreter)
+                add_test(NAME trailmate_uconsole_theme_keyboard
+                    COMMAND "${Python3_EXECUTABLE}"
+                        "${CMAKE_CURRENT_LIST_DIR}/tests/uconsole_theme_canvas.py"
+                        "$<TARGET_FILE:trailmate_uconsole_theme_canvas>"
+                        "$<TARGET_FILE:trailmate-theme>"
+                        "${TRAIL_MATE_UCONSOLE_THEME_FIXTURES}")
+            endif()
+        endif()
+    endif()
 
+    if(TRAIL_MATE_UCONSOLE_BUILD_REAL_GTK_UI AND GTK4_FOUND)
         add_executable(trailmate_uconsole
             ${TRAIL_MATE_UCONSOLE_REAL_GTK_SOURCES}
             src/targets/uconsole_main.cpp)
@@ -272,6 +297,7 @@ if(TRAIL_MATE_UCONSOLE_BUILD_SDL_UI OR
     trailmate_add_uconsole_lvgl()
 
     include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxSources.cmake")
+    include("${TRAIL_MATE_REPO_ROOT}/cmake/TrailMateLinuxThemes.cmake")
     trailmate_add_linux_common(trailmate_uconsole_sdl_linux_common)
     target_sources(trailmate_uconsole_sdl_linux_common
         PRIVATE
@@ -301,6 +327,7 @@ if(TRAIL_MATE_UCONSOLE_BUILD_SDL_UI OR
     target_link_libraries(trailmate_uconsole_sdl_shell
         PUBLIC
             lvgl
+            trailmate_linux_themes
             trailmate_uconsole_sdl_linux_common)
     trailmate_apply_linux_common_warnings(trailmate_uconsole_sdl_shell)
 

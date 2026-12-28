@@ -56,4 +56,38 @@ target_id = uconsole
 ux_pack_id = uconsole_desktop
 ```
 
-No GTK runtime behavior changes in the app shell baseline.
+## Desktop themes
+
+The GTK and SDL windows use the same uConsole canvas. The shell reads signed
+`linux_uconsole` releases from the [Linux theme library](../../themes/README.md).
+Use **E** from Overview to open Extensions. Use the arrows or Tab to move,
+Enter to choose a package or action, and Escape to cancel a confirmation.
+Installing a package makes it available for activation. Choose its main or
+alternate layout, confirm and restart the application. To remove an active
+theme, restore the built-in theme, restart, then select Uninstall. Uninstall
+retains the original offline installation package.
+
+With a themed launcher, arrows move between entries and cross pages. Escape
+returns to Overview. **G** opens the sky plot. When a theme requests a sky
+plot interaction, arrows inspect individual satellites, cycle constellations
+or change the minimum SNR in steps of ten. Enter clears the filter. **M**
+opens the map, where **Q** and **E** change zoom. Map tiles retain their
+source imagery while the theme controls the surrounding tools and panels.
+
+### Canvas regression
+
+From the repository root, use an empty directory for freshly signed test media.
+The keyboard test copies it into temporary storage and runs desktop services
+in demo mode. It exercises cancellation, installation, both layouts, recovery
+and removal across application launches. The test uses the production LVGL
+canvas and requires no display server. GTK4 development libraries additionally
+enable the GTK application and the workspace tests.
+
+```sh
+python3 tests/theme_linux/prepare.py /tmp/trailmate-uconsole-test-media
+cmake -S apps/linux_uconsole_gtk -B build/uconsole-theme \
+  -DTRAIL_MATE_UCONSOLE_BUILD_CANVAS_TESTS=ON \
+  -DTRAIL_MATE_UCONSOLE_THEME_FIXTURES=/tmp/trailmate-uconsole-test-media
+cmake --build build/uconsole-theme
+ctest --test-dir build/uconsole-theme --output-on-failure
+```

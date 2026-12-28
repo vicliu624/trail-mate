@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/team_actions/team_chat_command_port.h"
+#include "ui_presentation/chat/chat_identity.h"
 #include "ui_presentation/common/ui_action_result.h"
 
 namespace team::ui
@@ -25,14 +26,15 @@ class TeamChatCommandRuntime
                            uint8_t channel = 2);
 
     ui::UiActionResult sendText(const char* text, size_t length,
-                                uint32_t* message_id = nullptr);
-    ui::UiActionResult sendLocation(const ::team::proto::TeamChatLocation& location);
-    ui::UiActionResult sendCommand(const ::team::proto::TeamChatCommand& command);
-    ui::UiActionResult markRead();
+                                uint32_t* message_id = nullptr, const ui::chat::ConversationId* expected_team = nullptr);
+    ui::UiActionResult sendLocation(const ::team::proto::TeamChatLocation& location, const ui::chat::ConversationId* expected_team = nullptr);
+    ui::UiActionResult sendCommand(const ::team::proto::TeamChatCommand& command, const ui::chat::ConversationId* expected_team = nullptr);
+    ui::UiActionResult markReadThrough(const ui::chat::ConversationId& expected_team, uint64_t through);
+    bool isCurrentTeam(const ui::chat::ConversationId& id) const;
     static uint32_t timestamp();
 
   private:
-    bool prepare(::team::ui::TeamUiSnapshot& snapshot);
+    bool prepare(::team::ui::TeamUiSnapshot& snapshot, const ui::chat::ConversationId* expected_team);
     ui::UiActionResult send(::team::proto::TeamChatMessage& message,
                             const ::team::TeamId& team_id,
                             uint32_t* message_id = nullptr);

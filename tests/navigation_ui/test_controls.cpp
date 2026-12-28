@@ -25,7 +25,17 @@ void open_map_help_modal();
 ui::support::DeferredUiCall<open_map_help_modal> s_map_help_open;
 bool is_help_key(uint32_t key) { return key == 'h'; }
 void consume_key_event(lv_event_t* event) { lv_event_stop_processing(event); }
-void add_map_controls_to_group(lv_group_t* group) { lv_group_add_obj(group, s_map_help_btn); }
+lv_obj_t *s_map_center_btn = nullptr, *s_map_zoom_label = nullptr;
+#include "gps_tools.inc"
+MapTools tools = MapTools::Default;
+MapTools map_tools() { return tools; }
+void add_map_controls_to_group(lv_group_t* group)
+{
+    if (map_tools_foldable(map_tools()) && !map_tools_open())
+        lv_group_add_obj(group, lv_obj_get_parent(s_map_zoom_label));
+    else
+        lv_group_add_obj(group, s_map_help_btn);
+}
 #if !LV_FONT_MONTSERRAT_10
 #define lv_font_montserrat_10 lv_font_montserrat_12
 #endif
@@ -200,6 +210,26 @@ int main()
         key = LV_KEY_ESC;
         lv_obj_send_event(body, LV_EVENT_KEY, &key);
         assert(!s_map_help_modal && lv_group_get_focused(group) == s_map_help_btn);
+    }
+
+    auto* zoom = button(s_root);
+    s_map_zoom_label = lv_label_create(zoom);
+    s_map_center_btn = button(s_root);
+    for (auto mode : {MapTools::Floating, MapTools::Palette, MapTools::Rail})
+    {
+        tools = mode;
+        for (bool folded : {true, false})
+        {
+            if (folded) lv_obj_add_flag(s_map_center_btn, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(s_map_center_btn, LV_OBJ_FLAG_HIDDEN);
+            assert(s_map_help_open.request());
+            tick();
+            assert(s_map_help_modal);
+            uint32_t key = LV_KEY_ESC;
+            lv_obj_send_event(lv_group_get_focused(group), LV_EVENT_KEY, &key);
+            const auto* expected = folded && mode != MapTools::Rail ? zoom : s_map_help_btn;
+            assert(!s_map_help_modal && lv_group_get_focused(group) == expected);
+        }
     }
     lv_group_delete(group);
     lv_display_delete(display);

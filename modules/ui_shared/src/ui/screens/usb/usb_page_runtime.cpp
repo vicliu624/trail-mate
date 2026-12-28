@@ -6,9 +6,11 @@
 #include "platform/ui/usb_support_runtime.h"
 #include "ui/app_runtime.h"
 #include "ui/localization.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
+#include <cstring>
 
 #if !defined(LV_FONT_MONTSERRAT_18) || !LV_FONT_MONTSERRAT_18
 #define lv_font_montserrat_18 lv_font_montserrat_14
@@ -88,6 +90,8 @@ void show_loading(const char* message)
     lv_obj_center(label);
 }
 
+#include "usb_views.inc"
+
 void update_status_label()
 {
     if (!s_status_label)
@@ -97,6 +101,11 @@ void update_status_label()
 
     const platform::ui::usb_support::Status st = platform::ui::usb_support::get_status();
     const char* message = (st.message && st.message[0] != '\0') ? st.message : (st.active ? "USB Active" : "USB Idle");
+    if (lv_obj_has_flag(s_status_label, LV_OBJ_FLAG_CLICKABLE))
+    {
+        usb_view(st.active, message);
+        return;
+    }
     ::ui::i18n::set_label_text(s_status_label, message);
 }
 
@@ -295,6 +304,9 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     lv_obj_set_style_text_opa(info_label, LV_OPA_80, LV_PART_MAIN);
     ::ui::i18n::set_label_text(info_label, "Press Back to exit USB mode");
     lv_obj_align(info_label, LV_ALIGN_BOTTOM_MID, 0, -20);
+
+    if (plan.interaction() && app_g && s_top_bar.back_btn)
+        usb_make_views(info_label, plan.interaction());
 
     update_status_label();
 

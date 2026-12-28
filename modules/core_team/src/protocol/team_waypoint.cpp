@@ -5,6 +5,8 @@
 
 #include "team/protocol/team_waypoint.h"
 
+#include "../../../core_communication/include/communication/position.h"
+
 namespace team::proto
 {
 namespace
@@ -88,6 +90,7 @@ bool read_string(const uint8_t* data, size_t len, size_t& off,
 bool encodeTeamWaypointMessage(const TeamWaypointMessage& msg, std::vector<uint8_t>& out)
 {
     if (msg.name.size() > kTeamWaypointNameMaxLen ||
+        (teamWaypointHasLocation(msg) && !::communication::position::validE7(msg.lat_e7, msg.lon_e7)) ||
         msg.description.size() > kTeamWaypointDescMaxLen ||
         msg.icon.size() > kTeamWaypointIconMaxLen)
     {
@@ -153,7 +156,8 @@ bool decodeTeamWaypointMessage(const uint8_t* data, size_t len, TeamWaypointMess
     {
         return false;
     }
-    if (!read_i32_le(data, len, off, msg.lon_e7))
+    if (!read_i32_le(data, len, off, msg.lon_e7) ||
+        (teamWaypointHasLocation(msg) && !::communication::position::validE7(msg.lat_e7, msg.lon_e7)))
     {
         return false;
     }

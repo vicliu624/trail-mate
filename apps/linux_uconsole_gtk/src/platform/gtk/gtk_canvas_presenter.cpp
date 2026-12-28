@@ -112,7 +112,6 @@ gboolean onKeyPressed(GtkEventControllerKey*,
         ((modifiers & GDK_ALT_MASK) != 0 && keyval == GDK_KEY_F4))
     {
         impl->running = false;
-        gtk_window_destroy(impl->window);
         return TRUE;
     }
     if (keyval == GDK_KEY_F11)

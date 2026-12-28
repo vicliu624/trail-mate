@@ -210,6 +210,39 @@ void trailMateDirectPeerDoesNotMapBackToCoreConversation()
 
 int main()
 {
+    chat::ConversationId legacy(chat::ChannelId::PRIMARY, 0, chat::MeshProtocol::RNode);
+    legacy.reticulum_identity = makeReticulumIdentity(0x71);
+    auto projected = chat_presentation_adapters::toUiConversationId(legacy);
+    assert(projected.kind == ui::chat::ConversationKind::DirectPeer);
+    projected.protocol = ui::chat::ChatProtocolKind::RNode;
+    chat::ConversationId retained;
+    assert(chat_presentation_adapters::toCoreConversationId(projected, retained));
+    legacy.protocol = chat::MeshProtocol::Reticulum;
+    assert(legacy == retained);
+    projected.has_reticulum_destination_hash = false;
+    assert(!chat_presentation_adapters::toCoreConversationId(projected, retained));
+    assert(legacy == retained);
+    for (const auto peer : {0U, 0xFEED1234U})
+    {
+        for (const auto channel : {static_cast<chat::ChannelId>(7), chat::ChannelId::TEAM})
+        {
+            const chat::ConversationId key(channel, peer, chat::MeshProtocol::MeshCore);
+            auto projection = chat_presentation_adapters::toUiConversationId(key);
+            chat::ConversationId restored;
+            assert(chat_presentation_adapters::toCoreConversationId(projection, restored));
+            assert(restored == key);
+            auto& raw_channel = peer ? projection.secondary : projection.primary;
+            for (const auto invalid : {8U, 249U, 255U, 256U, 263U, 506U, 0xFFFFFFFFU})
+            {
+                raw_channel = invalid;
+                assert(!chat_presentation_adapters::toCoreConversationId(projection, restored));
+                assert(restored == key);
+            }
+            projection.protocol = ui::chat::ChatProtocolKind::Meshtastic;
+            raw_channel = 7;
+            assert(!chat_presentation_adapters::toCoreConversationId(projection, restored));
+        }
+    }
     peerConversationMapsToDirectPeer();
     channelConversationMapsToChannel();
     protocolsMapOneToOne();

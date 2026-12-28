@@ -1,4 +1,50 @@
-# ESP offline themes
+# Trail Mate offline themes
+
+For **T-Display CM0, uConsole and Cardputer Zero on Linux**, use the
+[Linux authoring, packaging and installation guide](LINUX.md).
+The ESP commands below produce different packages and storage layouts.
+
+## Editable projects
+
+| Collection | Source |
+| --- | --- |
+| Factory | [Default](factory/builtin.default/) |
+| Official | [Term](official/trailmate.term/) |
+| [Community](community/) | [Bluegum Picnic](community/bluegum.picnic/) · [Grove Quest](community/grove.quest/) · [Wasteland RAD-09](community/wasteland.rad09/) · [Dispatch 950 for Pager](community/dispatch.950/) |
+
+Each community directory contains its own profiles, editable PNGs, preview and build instructions. Check or pack the numbered PNG directory directly with Pillow. A separate conversion step is optional. Use one image format per directory.
+
+After exporting the SDK, look up the exact `profile` in `targets.json`. Its `interaction_routes` object lists only valid page choices for that board. For example, Tab5 supports `node_info.summary` but omits the calculator, player and geocaching list. A missing choice cannot be enabled by borrowing a page from another profile.
+
+**Author a third-party extension** using the [command-line workflow](#create-a-theme-with-an-ai-assistant), [field reference](DESIGN.md) or [Chinese author guide](../docs/locales/zh-Hans/ui-theme-extension/21-AI-制作第三方主题扩展.md). Use a checkout with the same capabilities as the target firmware. A theme is managed under **Extensions → Menu → Theme**.
+
+## Create a theme with an AI assistant
+
+Start by choosing how the user will navigate the launcher. For a custom theme, `init --menu rail` gives a horizontal strip, `--menu pages` gives a paged inventory and `--menu list` gives a command list. All three require API 3.2. Omit `--menu` for a 3.1 grid. See the [interaction reference](DESIGN.md#choose-how-the-user-finds-an-application) and [route-by-route review](../docs/engineering/theme-interaction-audit.md).
+
+Use Python 3.10+ and install `cryptography`. PNG import also requires Pillow. Run from the checkout root. Use fresh output paths.
+
+```sh
+python -B scripts/theme_sdk.py --out .codex-build/author-sdk
+python -B scripts/theme_sdk.py --verify .codex-build/author-sdk
+python -B scripts/theme_author.py init --id example.ridge --version 1.0.0 --profile tdeck_full --appearance custom --out .codex-build/ridge
+python -B scripts/theme_author.py check .codex-build/ridge
+```
+
+Give the assistant the exported SDK, the field reference, the intended boards, the visual direction and this brief.
+
+> Build an installable Trail Mate extension using only the data contract. Keep the complete profile-specific route map. Explicitly choose native, console or custom. Supply both layout variants. Design focus and press feedback, menu scrolling, map controls, conversation direction, failure and verification states. Preserve every action, warning and input path. Describe each inherited route and asset. Include editable JSON, source art and rights, deterministic conversion commands, the check report and the offline offer and uninstall instructions. List any unmet request with its target and route. Keep signing credentials outside the project. Never add theme-specific firmware branches. Distinguish host checks, rendered comparisons and physical measurements.
+
+Repeat `--profile` for compatible targets sharing the same artwork. Use `--appearance native` for a factory replica with a new ID. Read the [field reference](DESIGN.md) before changing styles. The optional importer accepts flat, exact-size numbered PNGs and a custom 64×64 hero. Supply the same converted directory to the release packer.
+
+```sh
+python -B scripts/theme_author.py png --appearance custom --input .codex-build/ridge/art --out .codex-build/ridge/converted
+python -B scripts/theme_author.py check .codex-build/ridge --images .codex-build/ridge/converted --require-all-images
+```
+
+The check uses an ephemeral key and temporary storage. It reports inherited slots, package sizes and layout digests, exercises both selections and removes its fixtures. Omit `--require-all-images` when intentionally inheriting art. No release private key is needed for author checks.
+
+## Existing visual references
 
 [Compare Default and Term offline](index.html) in 40 three-way comparisons and five two-way comparisons. Select **List vs Grid** to compare the same Term assets with two layouts. Select a screen to enlarge it or use the [icon inspector](index.html#art) to inspect the 39 icons and [full asset sheet](previews/icons-compare.png). The T-Deck launcher uses the production grid, icon loader and top bar with a sample catalogue and simulated values. The map, chat, settings and Extensions views use the native preview services. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) from the [local fixture](../tools/web_simulator/data/ATTRIBUTION.md). Panel contrast, refresh cost and power still require device measurements.
 
@@ -38,7 +84,7 @@ python -B scripts/theme_assets.py build-ffat-image --root "$pair/ffat" --out "$p
 
 ## Build another release independently
 
-Copy the JSON for the exact profile, change `theme` to a unique lower-case ID such as `ridge.night` and set `version` to `1.0.0`. Keep the full route set and the ten tokens. An optional image directory supplies replacements named `1.bin` through `40.bin` with the [SDK](../tests/theme_sdk/README.md) geometry. Omitted slots inherit Term artwork at authoring time. Keep keys with the signing operator. Only an archive signed with the trusted key can be selected.
+Copy the JSON for the exact profile, change `theme` to a unique lower-case ID such as `ridge.night` and set `version` to `1.0.0`. Keep the full route set and the ten tokens. An optional image directory supplies replacements named `1.bin` through `40.bin` with the [SDK](../tests/theme_sdk/README.md) geometry. Native inherits factory artwork. Custom and console inherit Term artwork. Keep keys with the signing operator. Only an archive signed with the trusted key can be selected.
 
 ```powershell
 python -B scripts/theme_sdk.py --out .codex-build/theme-sdk
@@ -53,13 +99,21 @@ For a release with custom assets, add `--images <directory>` to `pack`. Signed b
 
 Check `sd_hardware` and the exact profile in the SDK before choosing a device. T-Watch S3 has no physical SD slot. The production Watch UI omits the SD theme entry and uses the FFat factory files. Watch card tests use simulated media.
 
-Stop device access and use an exclusively mounted SD card. Verify the card root and the target profile first. Choose exactly one operation.
+Stop device access and use an exclusively mounted SD card. Verify the card root and target profile. For device-managed installation run the following command.
+
+```powershell
+python -B scripts/theme_bundle.py offer --profile tdeck_full --public-key $PublicPem --archive $archive --sd $CardRoot
+```
+
+The host verifies and expands the archive. Copying a raw archive alone is insufficient. On color devices open **Extensions → Menu → Theme**. On Pro open **Extensions → Theme**. Browse to the available release, choose **Install** and confirm. Installation leaves the active choice unchanged. Choose **Use theme** or **Apply** to schedule a restart selection. To uninstall a protected release, select **Use Default** on the selected release and restart. Return to the release and confirm **Uninstall**. The device retains the payload as available offline, with activation blocked until installation. Use the host uninstall command to reclaim storage.
+
+For direct host installation without the available step, use the following alternative.
 
 ```powershell
 python -B scripts/theme_bundle.py install --profile tdeck_full --public-key $PublicPem --archive $archive --sd $CardRoot
 ```
 
-Installation preserves the current selection. Run `python -B scripts/theme_bundle.py list --profile tdeck_full --sd $CardRoot` to inspect this device's library. On color devices open **Extensions → Menu → Theme**. Use **Menu → Previous / Next**, then **Use theme**. On Pro use **Theme**, **Prev / Next** and **Apply**. Check the active and next choices before restarting. **Use Grid** or **Use List** schedules a variant directly. **Use Default** selects the factory tree. A single installed theme can still offer two layouts.
+Installation preserves the current selection. Run `python -B scripts/theme_bundle.py list --profile tdeck_full --sd $CardRoot` to inspect this device's library. On color devices open **Extensions → Menu → Theme**. Use **Menu → Previous / Next**, then **Use theme**. On Pro use **Theme**, **Prev / Next** and **Apply**. Check the active and next choices before restarting. For API 3.1 and 3.2 select **Layout A** for primary or **Layout B** for alternate. Console retains **Use List** and **Use Grid**. **Use Default** selects the factory tree. A single installed theme can still offer two layouts.
 
 Use `update` for a strictly newer release of an installed ID. It remains inactive. The same arguments as `install` work with `activate`, `activate-grid`, `rollback` (supply the previous archive), `repair` and `uninstall`. The previous committed release is retained while a new choice awaits verification. Use `restore --profile tdeck_full --sd $CardRoot` for a local factory selection. Confirm that a backup exists before servicing a card. Repair refuses unrelated entries or modified payloads and can restore missing files whose ownership is verifiable.
 

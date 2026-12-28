@@ -152,7 +152,7 @@ class FakeMeshAdapter final : public chat::IMeshAdapter
 class CountingIncomingObserver final : public chat::ChatService::IncomingMessageObserver
 {
   public:
-    void onIncomingMessage(const chat::ChatMessage& msg, const chat::RxMeta*) override
+    void onCommittedMessage(const chat::ChatMessage& msg, const chat::MeshIncomingText&) override
     {
         ++count;
         last_msg_id = msg.msg_id;
@@ -487,6 +487,18 @@ int main()
     service.setActiveProtocol(chat::MeshProtocol::MeshCore);
     assert(!service.resendFailed(88));
     assert(mesh.send_count == before_cross_protocol_retry);
+    assert(!service.getMessage(88));
+    mesh.next_send_ok = true;
+    mesh.next_msg_id = 88;
+    assert(service.sendTextToConversationDetailed(meshcore_conv, "same ID, new owner").ok);
+    service.handleSendResultForProtocol(88, chat::MeshProtocol::Meshtastic, chat::MessageStatus::Delivered);
+    assert(service.getMessageForProtocol(88, chat::MeshProtocol::Meshtastic)->status == chat::MessageStatus::Delivered);
+    assert(service.getMessage(88)->protocol == chat::MeshProtocol::MeshCore);
+    assert(service.getMessage(88)->status == chat::MessageStatus::Queued);
+    service.handleSendResultForProtocol(88, static_cast<chat::MeshProtocol>(5), chat::MessageStatus::Failed);
+    assert(service.getMessage(88)->status == chat::MessageStatus::Queued);
+    service.handleSendResult(88, true);
+    assert(service.getMessage(88)->status == chat::MessageStatus::Sent);
 
     {
         chat::ChatModel clear_model;
@@ -651,6 +663,33 @@ int main()
         assert(conversations.front().id.reticulum_identity.valid);
         assertReticulumIdentityEquals(conversations.front().reticulum_identity,
                                       identity);
+    }
+
+    {
+        chat::ChatModel pending_model;
+        FakeMeshAdapter radio;
+        TransientIncomingStore delayed;
+        delayed.failures = 2;
+        chat::ChatService receiver(pending_model, radio, delayed, chat::MeshProtocol::Reticulum);
+        const auto first = makeReticulumIdentity(0x21, 0x61);
+        const auto second = makeReticulumIdentity(0x22, 0x62);
+        chat::ConversationId a(chat::ChannelId::PRIMARY, 17, chat::MeshProtocol::Reticulum);
+        assert(!receiver.canSendToConversation(a));
+        auto b = a;
+        a.reticulum_identity = first;
+        b.reticulum_identity = second;
+        radio.pushIncoming(17, 100, "remove", first, 23);
+        radio.pushIncoming(17, 100, "retain", second, 23);
+        receiver.processIncoming();
+        assert(delayed.loadRecent(a, 10).empty() && delayed.loadRecent(b, 10).empty());
+        assert(receiver.tryClearConversation(a));
+        receiver.processIncoming();
+        assert(delayed.loadRecent(a, 10).empty());
+        assert(delayed.getUnread(b) == 1 && delayed.loadRecent(b, 10).size() == 1);
+        assert(receiver.tryClearConversation(a));
+        radio.pushIncoming(17, 100, "retain", second, 23);
+        receiver.processIncoming();
+        assert(delayed.getUnread(b) == 1 && delayed.loadRecent(b, 10).size() == 1);
     }
 
     {

@@ -1,9 +1,11 @@
 #include "ui/presentation_sources/runtime_chat_action_sink.h"
+#include "chat/usecase/native_conversation.h"
 
 #include "chat_presentation_adapters/chat_conversation_mapper.h"
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #ifndef CHAT_UI_SEND_TRACE_ENABLE
@@ -58,20 +60,60 @@ ui::UiActionFailure mapMeshFailure(::chat::MeshOperationFailure failure)
 
 } // namespace
 
-RuntimeChatActionSink::RuntimeChatActionSink(::chat::ChatService& chat_service)
-    : chat_service_(chat_service)
+RuntimeChatActionSink::RuntimeChatActionSink(::chat::ChatService& chat_service, ::chat::contacts::ContactService* contacts,
+                                             TextAdmission admission)
+    : chat_service_(chat_service), contacts_(contacts), admission_(admission)
 {
+}
+
+bool RuntimeChatActionSink::bindRecipient(const ui::chat::ConversationId& target,
+                                          const ::chat::contacts::PeerKey& key)
+{
+    ::chat::ConversationId native;
+    if (!contacts_ || !key.isValid() || key.protocol != target.protocol ||
+        target.kind != ui::chat::ConversationKind::DirectPeer ||
+        !chat_presentation_adapters::toCoreConversationId(target, native) ||
+        native.protocol != chat_service_.getActiveProtocol()) return false;
+    const auto selection = ::chat::native::bind(native, *contacts_);
+    if (selection.peer.key() != key ||
+        !::chat::native::currentRecipient(native, selection.peer, *contacts_) ||
+        chat_presentation_adapters::toUiConversationId(native) != target) return false;
+    selected_ = selection.peer;
+    bound_ = target;
+    return true;
+}
+
+bool RuntimeChatActionSink::stillAddresses(const ui::chat::ConversationId& target) const
+{
+    ::chat::ConversationId current;
+    if (!chat_presentation_adapters::toCoreConversationId(target, current) ||
+        !::chat::native::readable(current, chat_service_.getActiveProtocol()) ||
+        chat_presentation_adapters::toUiConversationId(current) != target) return false;
+    if (!contacts_)
+        return target.kind != ui::chat::ConversationKind::DirectPeer ||
+               target.protocol != ui::chat::ChatProtocolKind::MeshCore;
+    if (target == bound_) return ::chat::native::currentRecipient(current, selected_, *contacts_);
+    return ::chat::native::currentRecipient(current, {}, *contacts_);
 }
 
 ui::UiActionResult RuntimeChatActionSink::selectConversation(
     ui::chat::ConversationId id)
 {
     ::chat::ConversationId core_id;
-    if (!chat_presentation_adapters::toCoreConversationId(id, core_id))
+    if (!chat_presentation_adapters::toCoreConversationId(id, core_id) ||
+        !::chat::native::readable(core_id, chat_service_.getActiveProtocol()) ||
+        chat_presentation_adapters::toUiConversationId(core_id) != id)
     {
         return ui::UiActionResult::fail(ui::UiActionFailure::Unsupported);
     }
 
+    // A numeric history cursor remains readable. A reply requires a unique
+    // full credential frozen at selection and still current at dispatch.
+    if (contacts_ && id.kind == ui::chat::ConversationKind::DirectPeer && id != bound_)
+    {
+        selected_ = ::chat::native::bind(core_id, *contacts_).peer;
+        bound_ = id;
+    }
     chat_service_.switchChannel(core_id.channel);
     return ui::UiActionResult::success();
 }
@@ -86,6 +128,10 @@ ui::UiActionResult RuntimeChatActionSink::sendMessage(
                       static_cast<unsigned long>(message.conversation.primary),
                       static_cast<unsigned long>(message.conversation.secondary),
                       static_cast<unsigned>(message.text_len));
+    if (!stillAddresses(message.conversation))
+        return ui::UiActionResult::fail(message.conversation.kind == ui::chat::ConversationKind::DirectPeer
+                                            ? ui::UiActionFailure::PeerUnresolved
+                                            : ui::UiActionFailure::Unsupported);
     if (message.text == nullptr || message.text_len == 0)
     {
         CHAT_ACTION_TRACE("[ChatUiTrace] stage=runtime_sink reject reason=invalid_text elapsed_ms=%lld\n",
@@ -116,6 +162,11 @@ ui::UiActionResult RuntimeChatActionSink::sendMessage(
                               std::chrono::steady_clock::now() - started)
                               .count()));
 
+    if (admission_)
+    {
+        const auto failure = admission_(core_id);
+        if (failure != ui::UiActionFailure::None) return ui::UiActionResult::fail(failure);
+    }
     const std::string text(message.text, message.text_len);
     CHAT_ACTION_TRACE("[ChatUiTrace] stage=runtime_sink service begin elapsed_ms=%lld\n",
                       static_cast<long long>(
@@ -155,7 +206,7 @@ ui::UiActionResult RuntimeChatActionSink::sendMessage(
                           std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::steady_clock::now() - started)
                               .count()));
-    const ::chat::ChatMessage* sent = chat_service_.getMessage(result.msg_id);
+    const ::chat::ChatMessage* sent = chat_service_.getMessageForProtocol(result.msg_id, core_id.protocol);
     CHAT_ACTION_TRACE("[ChatUiTrace] stage=runtime_sink lookup done found=%u status=%u elapsed_ms=%lld\n",
                       sent ? 1U : 0U,
                       sent ? static_cast<unsigned>(sent->status) : 0U,
@@ -163,7 +214,7 @@ ui::UiActionResult RuntimeChatActionSink::sendMessage(
                           std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::steady_clock::now() - started)
                               .count()));
-    if (sent != nullptr && sent->status == ::chat::MessageStatus::Failed)
+    if (sent && ::chat::conversationIdForMessage(*sent) == core_id && sent->status == ::chat::MessageStatus::Failed)
     {
         CHAT_ACTION_TRACE("[ChatUiTrace] stage=runtime_sink reject reason=stored_failed elapsed_ms=%lld\n",
                           static_cast<long long>(
@@ -180,18 +231,19 @@ ui::UiActionResult RuntimeChatActionSink::sendMessage(
     return ui::UiActionResult::success();
 }
 
-ui::UiActionResult RuntimeChatActionSink::markRead(ui::chat::ConversationId id)
+ui::UiActionResult RuntimeChatActionSink::markReadThrough(ui::chat::ConversationId id,
+                                                          const ui::chat::MessageRef& last,
+                                                          uint64_t& ticket)
 {
-    ::chat::ConversationId core_id;
-    if (!chat_presentation_adapters::toCoreConversationId(id, core_id))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Unsupported);
-    }
-
-    if (!chat_service_.markConversationRead(core_id))
-    {
-        return ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
-    }
+    ticket = 0;
+    ::chat::ConversationId native;
+    if (!last.local_id || last.origin != ui::chat::MessageOrigin::RemoteStored ||
+        !chat_presentation_adapters::toCoreConversationId(id, native) ||
+        last.protocol != static_cast<uint8_t>(native.protocol) ||
+        chat_presentation_adapters::toUiConversationId(native) != id)
+        return ui::UiActionResult::fail(ui::UiActionFailure::InvalidInput);
+    if (!chat_service_.markConversationReadThrough(native, last.local_id))
+        return ui::UiActionResult::fail(ui::UiActionFailure::StorageError);
     return ui::UiActionResult::success();
 }
 

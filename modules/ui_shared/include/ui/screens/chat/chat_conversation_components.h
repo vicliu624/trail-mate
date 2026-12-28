@@ -54,6 +54,7 @@ class ChatConversationScreen
     void addMessage(const ::ui::chat::MessageRow& row);
     /** @brief Adds one local-only, selectable VMP voice bubble. */
     void addVoiceMessage(const ::ui::chat_voice::MessageSummary& summary);
+    void collectVisibleVoice(const ::ui::chat_voice::SendRequest& target, ::ui::chat_voice::VisibleClips& out) const;
     void clearMessages();
     /** Moves the non-touch timeline selection without changing rotary scroll. */
     bool selectPreviousMessage();
@@ -62,11 +63,6 @@ class ChatConversationScreen
     bool activateSelectedMessage();
     void scrollToTop();
     void scrollToBottom();
-    bool updateMessageStatus(
-        chat::MessageId msg_id,
-        chat::MessageStatus status,
-        bool has_protocol = false,
-        chat::MeshProtocol protocol = chat::MeshProtocol::Meshtastic);
 
     void setActionCallback(void (*cb)(ActionIntent intent, void*), void* user_data);
     void setMessageActionCallback(
@@ -161,6 +157,7 @@ class ChatConversationScreen
     struct VoicePlaybackContext
     {
         uint64_t local_id = 0U;
+        ::ui::chat_voice::SendRequest target{};
         uint16_t duration_ms = 0U;
         lv_obj_t* text_label = nullptr;
         lv_timer_t* reset_timer = nullptr;
@@ -194,8 +191,6 @@ class ChatConversationScreen
     struct MessageItem
     {
         ::ui::chat::MessageRef ref;
-        ::ui::chat::MessageDeliveryState delivery =
-            ::ui::chat::MessageDeliveryState::Unknown;
         lv_obj_t* container = nullptr; // row
         lv_obj_t* bubble = nullptr;
         lv_obj_t* meta_row = nullptr;
@@ -236,7 +231,6 @@ class ChatConversationScreen
     void setSelectedMessageIndex(int index);
     void handleScroll();
     void enableRetryAction(MessageItem& item);
-    void disableRetryAction(MessageItem& item);
     void createLocationPanel();
     void ensureLocationMapCreated();
     void refreshLocationMap();

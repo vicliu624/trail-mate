@@ -12,11 +12,15 @@
 
 #include "app/linux_app_services.h"
 #include "chat/domain/contact_types.h"
+#include "chat/domain/conversation_name.h"
 #include "chat/infra/mesh_protocol_utils.h"
+#include "chat/infra/peer_chat_target.h"
 #include "chat/linux_raw_lora_mesh_adapter.h"
 #include "chat/ports/i_mesh_adapter.h"
+#include "chat/usecase/channel_policy.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/native_conversation.h"
 #include "platform/linux/map_tile_cache.h"
 #include "platform/linux/runtime_packet_log.h"
 #include "platform/linux/runtime_paths.h"
@@ -210,8 +214,13 @@ void pushOverviewTimeline(std::vector<OverviewTimelineItem>& out,
     {
         return stored_name;
     }
+    if (::chat::hasReticulumDestinationIdentity(id.reticulum_identity))
+        return ::chat::fallbackConversationName(id);
     if (id.peer == 0)
     {
+        if (!::chat::channels::channelCount(id.protocol)) return "Destination required";
+        if (id.protocol == ::chat::MeshProtocol::MeshCore)
+            return "Slot " + std::to_string(static_cast<unsigned>(id.channel)) + " broadcast";
         return id.channel == ::chat::ChannelId::SECONDARY
                    ? "Secondary broadcast"
                    : "Primary broadcast";
@@ -241,9 +250,8 @@ void pushOverviewTimeline(std::vector<OverviewTimelineItem>& out,
     RecentContactPreview preview{};
     preview.conversation = conversation.id;
     preview.name = conversationLabel(conversation.id, conversation.name, contacts);
-    preview.direct = conversation.id.peer != 0;
-    preview.team = containsInsensitive(conversation.name, "team") ||
-                   containsInsensitive(conversation.preview, "team");
+    preview.direct = ::chat::infra::isDirectThread(conversation.id);
+    preview.team = conversation.id.channel == ::chat::ChannelId::TEAM;
     preview.has_unread = conversation.unread > 0;
     preview.badge = preview.team ? "Team" : (preview.direct ? "Direct" : "Broadcast");
     preview.meta = formatUnread(conversation.unread) + " / " +
@@ -433,16 +441,15 @@ void appendChatTimeline(std::vector<OverviewTimelineItem>& out,
     for (const auto& conversation : conversations)
     {
         const auto messages =
-            chat_service.getRecentMessages(conversation.id, 12U);
+            ::chat::native::history(chat_service, conversation.id, 12U);
         for (const auto& message : messages)
         {
             OverviewTimelineItem item{};
             item.timestamp_ms = secondsToMs(message.timestamp);
             item.kind = "message";
             item.outgoing = message.status != ::chat::MessageStatus::Incoming;
-            item.direct = conversation.id.peer != 0;
-            item.team = containsInsensitive(conversation.name, "team") ||
-                        message.team_location_icon != 0;
+            item.direct = ::chat::infra::isDirectThread(conversation.id);
+            item.team = conversation.id.channel == ::chat::ChannelId::TEAM;
             item.badge = item.team ? "Team" : (item.direct ? "Direct" : "Broadcast");
             item.title = item.outgoing ? "Sent message" : "Received message";
             item.detail =

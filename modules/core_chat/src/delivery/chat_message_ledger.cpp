@@ -52,12 +52,10 @@ LedgerPersistence ChatMessageLedger::recordOutbound(
     return persistence;
 }
 
-LedgerPersistence ChatMessageLedger::recordIncoming(
-    const ChatMessage& message)
+IncomingWriteResult ChatMessageLedger::recordIncoming(
+    const ChatMessage& message, bool recently_seen)
 {
-    return store_.appendIncomingDurably(message)
-               ? LedgerPersistence::Durable
-               : LedgerPersistence::Deferred;
+    return store_.recordIncoming(message, recently_seen);
 }
 
 bool ChatMessageLedger::applyOutboundStatus(MessageId msg_id,
@@ -492,6 +490,12 @@ std::vector<ConversationMeta> ChatMessageLedger::loadConversationPage(
     if (total)
     {
         *total = conversations.size();
+    }
+    // The conversation overlay needs every identity to merge attachments.
+    // Transfer the sorted projection instead of copying all text and labels.
+    if (offset == 0 && limit == 0)
+    {
+        return conversations;
     }
     if (offset >= conversations.size())
     {

@@ -16,7 +16,10 @@ class InternalFsStore final : public ::chat::IChatStore
     explicit InternalFsStore(const char* path = "/chat_messages.bin");
     ~InternalFsStore() override = default;
 
+    bool isReady() const override { return ready_; }
+    ::chat::ChatStorePersistence persistenceCapability() const override { return ::chat::ChatStorePersistence::Persistent; }
     void append(const ::chat::ChatMessage& msg) override;
+    bool appendDurably(const ::chat::ChatMessage& msg) override;
     std::vector<::chat::ChatMessage> loadRecent(const ::chat::ConversationId& conv, size_t n) override;
     std::vector<::chat::ChatMessage> loadPageFromLatest(const ::chat::ConversationId& conv,
                                                         size_t offset_from_latest,
@@ -25,9 +28,10 @@ class InternalFsStore final : public ::chat::IChatStore
     std::vector<::chat::ConversationMeta> loadConversationPage(size_t offset,
                                                                size_t limit,
                                                                size_t* total) override;
-    bool setUnread(const ::chat::ConversationId& conv, int unread) override;
+    bool markReadThrough(const ::chat::ConversationId& conv, uint64_t sequence, int& remaining) override;
     int getUnread(const ::chat::ConversationId& conv) const override;
     void clearConversation(const ::chat::ConversationId& conv) override;
+    bool tryClearConversation(const ::chat::ConversationId& conv) override;
     void clearAll() override;
     bool updateMessageStatus(::chat::MessageId msg_id, ::chat::MessageStatus status) override;
     bool updateMessageStatusForProtocol(::chat::MessageId msg_id,
@@ -40,15 +44,9 @@ class InternalFsStore final : public ::chat::IChatStore
     void flush() override;
 
   private:
-    struct StoredMessageEntry
-    {
-        ::chat::ChatMessage message;
-        uint32_t sequence = 0;
-    };
-
     struct ConversationStorage
     {
-        std::vector<StoredMessageEntry> messages;
+        std::vector<::chat::ChatMessage> messages;
         int unread_count = 0;
     };
 
@@ -158,6 +156,7 @@ class InternalFsStore final : public ::chat::IChatStore
     const ConversationStorage& getConversationStorage(const ::chat::ConversationId& conv) const;
 
     const char* path_ = nullptr;
+    bool ready_ = false;
     std::map<::chat::ConversationId, ConversationStorage> conversations_;
     uint32_t next_sequence_ = 1;
     size_t total_message_count_ = 0;

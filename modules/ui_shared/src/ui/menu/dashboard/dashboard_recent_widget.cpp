@@ -5,14 +5,10 @@
 #include <cstring>
 #include <string>
 
-#include "app/app_facade_access.h"
-#include "chat/domain/chat_types.h"
-#include "chat/usecase/chat_service.h"
 #include "ui/localization.h"
 #include "ui/menu/dashboard/dashboard_key_focus.h"
 #include "ui/menu/dashboard/dashboard_style.h"
-#include "ui/menu/menu_layout.h"
-#include "ui/screens/chat/chat_page_runtime.h"
+#include "ui/presentation_sources/recent_inbox.h"
 
 #if !defined(LV_FONT_MONTSERRAT_12) || !LV_FONT_MONTSERRAT_12
 #define lv_font_montserrat_12 lv_font_montserrat_14
@@ -23,11 +19,15 @@ namespace ui::menu::dashboard
 namespace
 {
 
+constexpr size_t kVisibleRows = 2;
+using ::ui::presentation_sources::RecentId;
+
 struct RecentWidgetUi : WidgetLifetime
 {
     DashboardCardChrome chrome{};
     DashboardKeyFocus focus{};
-    chat::ConversationId conversations[2]{};
+    RecentId conversations[kVisibleRows]{};
+    ::ui::presentation_sources::RecentInbox<kVisibleRows> inbox;
     lv_obj_t* rows[2]{};
     lv_obj_t* row_dots[2]{};
     lv_obj_t* row_names[2]{};
@@ -41,17 +41,13 @@ struct RecentWidgetUi : WidgetLifetime
     lv_obj_t* footer_label = nullptr;
 };
 
-constexpr size_t kVisibleRows = 2;
-
 void open_recent(RecentWidgetUi& recent, unsigned index)
 {
     if (!recent.focus.available(index)) return;
     // Navigation can release this widget. Copy its complete protocol-specific
     // destination before handing ownership to the application shell.
     const auto conversation = recent.conversations[index];
-    if (!chat::ui::runtime::requestConversation(conversation)) return;
-    if (!::ui::menu_layout::launchAppByStableId("chat"))
-        chat::ui::runtime::clearRequestedCompose();
+    ::ui::presentation_sources::openRecent(conversation);
 }
 
 bool recent_key(void* context, uint32_t key)
@@ -250,35 +246,27 @@ void refresh_recent_widget(void* context)
         return;
     }
 
-    size_t total = 0;
-    const auto conversations = app::messagingFacade().getChatService().getConversations(0, 3, &total);
     const bool had_selection = recent.focus.available(recent.focus.selected);
     const auto selected = recent.conversations[recent.focus.selected];
-
-    set_status_chip(recent.chrome,
-                    total > 0 ? "LIVE" : "IDLE",
-                    total > 0 ? color_soft_blue() : color_soft_amber(),
-                    total > 0 ? color_info() : color_text());
-
-    for (size_t i = 0; i < kVisibleRows; ++i)
-    {
-        if (i < conversations.size())
+    size_t shown = 0;
+    const auto total = recent.inbox.refresh(
+        [&](const RecentId& id, const char* name, const char* preview, int unread)
         {
-            const auto& conv = conversations[i];
-            recent.conversations[i] = conv.id;
+            const size_t i = shown++;
+            recent.conversations[i] = id;
             lv_obj_remove_state(recent.rows[i], LV_STATE_DISABLED);
             lv_obj_add_flag(recent.rows[i], LV_OBJ_FLAG_CLICKABLE);
-            if (had_selection && conv.id == selected) recent.focus.selected = i;
+            if (had_selection && recent.conversations[i] == selected) recent.focus.selected = i;
             // Let LVGL elide at a UTF-8 character boundary using actual pixels.
             // Byte-count substrings can split a localized name or message.
-            set_recent_text(recent.row_names[i], recent.row_name_text[i], conv.name.c_str());
-            set_recent_text(recent.row_previews[i], recent.row_preview_text[i], conv.preview.empty() ? ::ui::i18n::tr("No preview") : conv.preview.c_str());
-            lv_obj_set_style_bg_color(recent.row_dots[i], conv.unread > 0 ? color_warn() : color_info(), 0);
+            set_recent_text(recent.row_names[i], recent.row_name_text[i], name);
+            set_recent_text(recent.row_previews[i], recent.row_preview_text[i], *preview ? preview : ::ui::i18n::tr("No preview"));
+            lv_obj_set_style_bg_color(recent.row_dots[i], unread > 0 ? color_warn() : color_info(), 0);
 
-            if (conv.unread > 0)
+            if (unread > 0)
             {
                 char unread_buf[12];
-                std::snprintf(unread_buf, sizeof(unread_buf), "%d", conv.unread);
+                std::snprintf(unread_buf, sizeof(unread_buf), "%d", unread);
                 set_label_text_if_changed(recent.row_badge_labels[i], unread_buf);
                 lv_obj_clear_flag(recent.row_badges[i], LV_OBJ_FLAG_HIDDEN);
             }
@@ -286,18 +274,23 @@ void refresh_recent_widget(void* context)
             {
                 lv_obj_add_flag(recent.row_badges[i], LV_OBJ_FLAG_HIDDEN);
             }
-        }
-        else
-        {
-            lv_obj_add_state(recent.rows[i], LV_STATE_DISABLED);
-            // A disabled hit target suppresses LVGL's indev PRESSED event,
-            // preventing the dashboard from owning swipes started on this row.
-            lv_obj_clear_flag(recent.rows[i], LV_OBJ_FLAG_CLICKABLE);
-            set_recent_text(recent.row_names[i], recent.row_name_text[i], i == 0 ? ::ui::i18n::tr("No recent traffic") : "");
-            set_recent_text(recent.row_previews[i], recent.row_preview_text[i], i == 0 ? ::ui::i18n::tr("Messages and broadcasts show here") : "");
-            lv_obj_add_flag(recent.row_badges[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_style_bg_color(recent.row_dots[i], color_line(), 0);
-        }
+        });
+
+    set_status_chip(recent.chrome,
+                    total > 0 ? "LIVE" : "IDLE",
+                    total > 0 ? color_soft_blue() : color_soft_amber(),
+                    total > 0 ? color_info() : color_text());
+    for (size_t i = shown; i < kVisibleRows; ++i)
+    {
+        recent.conversations[i] = {};
+        lv_obj_add_state(recent.rows[i], LV_STATE_DISABLED);
+        // A disabled hit target suppresses LVGL's indev PRESSED event,
+        // preventing the dashboard from owning swipes started on this row.
+        lv_obj_clear_flag(recent.rows[i], LV_OBJ_FLAG_CLICKABLE);
+        set_recent_text(recent.row_names[i], recent.row_name_text[i], i == 0 ? ::ui::i18n::tr("No recent traffic") : "");
+        set_recent_text(recent.row_previews[i], recent.row_preview_text[i], i == 0 ? ::ui::i18n::tr("Messages and broadcasts show here") : "");
+        lv_obj_add_flag(recent.row_badges[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_bg_color(recent.row_dots[i], color_line(), 0);
     }
     recent.focus.ensure();
 

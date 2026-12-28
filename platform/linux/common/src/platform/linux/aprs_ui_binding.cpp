@@ -70,24 +70,6 @@ void unbind_aprs_ui(void* owner)
 } // namespace platform::linux_runtime
 namespace platform::ui::aprs
 {
-namespace
-{
-ReportPresenter report_presenter = nullptr;
-}
-void setReportPresenter(ReportPresenter presenter) { report_presenter = presenter; }
-void presentReport(const ::aprs::ReportReceived& report, std::uint16_t seconds)
-{
-    if (report_presenter) report_presenter(report, seconds);
-}
-namespace
-{
-NotificationPresenter notice_presenter = nullptr;
-}
-void setNotificationPresenter(NotificationPresenter presenter) { notice_presenter = presenter; }
-void presentNotification(const ::aprs::MessageView& message, std::uint16_t seconds)
-{
-    if (notice_presenter) notice_presenter(message, seconds);
-}
 bool available() { return current != nullptr; }
 ::aprs::IAprsService* service() { return current; }
 IRadioControl* radio() { return current ? &radio_control : nullptr; }

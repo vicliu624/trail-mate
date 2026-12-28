@@ -80,7 +80,8 @@ int main()
         conversation.state = chat::ui::ChatUiState::ChannelList;
         assert(!runtime::is_team_chat_visible());
         conversation.state = chat::ui::ChatUiState::Compose;
-        assert(runtime::is_team_chat_visible() == bool(i & 4));
+        // A draft has a recipient, but no visible timeline to acknowledge.
+        assert(!runtime::is_team_chat_visible());
         conversation.state = chat::ui::ChatUiState::Conversation;
         assert(runtime::is_team_chat_visible() == bool(i & 4));
         conversation.active = false;

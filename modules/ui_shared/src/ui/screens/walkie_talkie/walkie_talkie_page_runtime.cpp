@@ -20,6 +20,8 @@
 #include <cstdio>
 #include <string>
 
+#include "radio_readouts.h"
+
 #if !defined(LV_FONT_MONTSERRAT_18) || !LV_FONT_MONTSERRAT_18
 #define lv_font_montserrat_18 lv_font_montserrat_14
 #endif
@@ -96,7 +98,11 @@ void set_monitor_visual_state(bool enabled)
     }
     if (s_monitor_label)
     {
-        ::ui::i18n::set_label_text(s_monitor_label, enabled ? "Monitor On" : "Monitor Off");
+        const auto* label = enabled ? "Monitor On" : "Monitor Off";
+        if (::ui::skin::layout(::ui::skin::Route::Walkie).interaction() == 3)
+            radio::label_with_prefix(s_monitor_label, "3", ::ui::i18n::tr(label));
+        else
+            ::ui::i18n::set_label_text(s_monitor_label, label);
         lv_obj_set_style_text_color(s_monitor_label,
                                     lv_color_hex(enabled ? kText : kTextDim),
                                     LV_PART_MAIN);
@@ -352,12 +358,25 @@ void refresh_cb(lv_timer_t*)
     if (s_monitor_row) lv_obj_clear_state(s_monitor_row, LV_STATE_DISABLED);
     if (s_monitor_switch) lv_obj_clear_state(s_monitor_switch, LV_STATE_DISABLED);
     if (s_ptt_button) lv_obj_clear_state(s_ptt_button, LV_STATE_DISABLED);
-    if (s_mod_label) ::ui::i18n::set_label_text(s_mod_label, "FSK");
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Walkie).interaction();
+    if (mode)
+    {
+        char level[12];
+        std::snprintf(level, sizeof(level), "%s  %u%%", st.tx ? "TX" : "RX", unsigned(st.tx ? st.tx_level : st.rx_level));
+        radio::label_with_prefix(s_mod_label, mode == 1 ? "V" : mode == 2 ? ">"
+                                                                          : "2",
+                                 level);
+    }
+    else if (s_mod_label)
+        ::ui::i18n::set_label_text(s_mod_label, "FSK");
     if (s_freq_label) lv_obj_clear_flag(s_freq_label, LV_OBJ_FLAG_HIDDEN);
     set_freq_text(st.freq_mhz);
     if (s_mode_label)
     {
-        ::ui::i18n::set_label_text(s_mode_label, st.tx ? "TALK" : "LISTEN");
+        if (mode)
+            radio::label_with_prefix(s_mode_label, "FSK", ::ui::i18n::tr(st.tx ? "TALK" : "LISTEN"));
+        else
+            ::ui::i18n::set_label_text(s_mode_label, st.tx ? "TALK" : "LISTEN");
         lv_obj_set_style_text_color(s_mode_label,
                                     lv_color_hex(st.tx ? kWarn : kOk),
                                     LV_PART_MAIN);
@@ -367,7 +386,7 @@ void refresh_cb(lv_timer_t*)
         set_monitor_visual_state(st.monitor_enabled);
     }
     update_vu(s_left_fill, st.tx ? st.tx_level : st.rx_level);
-    update_vu(s_right_fill, st.tx ? st.tx_level : st.rx_level);
+    if (!mode) update_vu(s_right_fill, st.tx ? st.tx_level : st.rx_level);
 
     if (s_volume_bar)
     {
@@ -398,7 +417,13 @@ void set_freq_text(float freq_mhz)
     {
         snprintf(buf, sizeof(buf), "%.3f MHz", static_cast<double>(freq_mhz));
     }
-    ::ui::i18n::set_label_text_raw(s_freq_label, buf);
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Walkie).interaction();
+    if (mode)
+        radio::label_with_prefix(s_freq_label, mode == 1 ? "F" : mode == 2 ? "<"
+                                                                           : "1",
+                                 buf);
+    else
+        ::ui::i18n::set_label_text_raw(s_freq_label, buf);
 }
 
 void set_error_text(const char* message)
@@ -437,6 +462,8 @@ void set_error_text(const char* message)
     if (s_monitor_switch) lv_obj_add_state(s_monitor_switch, LV_STATE_DISABLED);
     if (s_ptt_button) lv_obj_add_state(s_ptt_button, LV_STATE_DISABLED);
 }
+
+#include "walkie_readouts.inc"
 
 } // namespace
 
@@ -774,6 +801,53 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     }
 
     platform::ui::screen::disable_sleep();
+
+    if (plan.interaction())
+    {
+        // Reuse the FSK badge label for the live VU reading. The original
+        // modulation remains visible next to TALK/LISTEN.
+        lv_obj_set_layout(stack, LV_LAYOUT_NONE);
+        lv_obj_set_style_pad_all(stack, 0, 0);
+        lv_obj_set_parent(s_mod_label, stack);
+        lv_obj_set_align(s_mod_label, LV_ALIGN_TOP_LEFT);
+        lv_obj_add_flag(mod_badge, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(vu_right, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_height(vu_left, LV_PCT(100));
+        const auto quiet = lv_color_hex(::ui::skin::data_rgb(kLine, &::ui::skin::Palette::muted));
+        for (auto* track : {vu_left, s_volume_bar})
+        {
+            ::ui::skin::mark_data_color(track);
+            lv_obj_set_style_bg_color(track, quiet, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(track, LV_OPA_20, LV_PART_MAIN);
+            lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
+        }
+        lv_obj_set_style_bg_color(s_volume_bar, level_color, LV_PART_INDICATOR);
+        if (screen_w < 380)
+        {
+            lv_obj_set_style_pad_all(s_control_panel, 4, 0);
+            lv_obj_set_style_pad_all(s_monitor_row, 3, 0);
+            lv_obj_set_width(s_monitor_switch, 36);
+        }
+        if (short_screen)
+        {
+            lv_obj_set_height(stack, 180);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+            lv_obj_align(lv_obj_get_child(stack, 3), LV_ALIGN_BOTTOM_MID, 0, 0);
+            lv_obj_set_height(content, 200);
+#endif
+        }
+        if (app_g)
+        {
+            lv_group_remove_all_objs(app_g);
+            lv_group_add_obj(app_g, s_top_bar.back_btn);
+        }
+        radio::bind_readouts(app_g, s_freq_label, s_mod_label, walkie_readout_event);
+        if (app_g)
+        {
+            lv_group_add_obj(app_g, s_monitor_row);
+            if (s_ptt_button) lv_group_add_obj(app_g, s_ptt_button);
+        }
+    }
 
     st = platform::ui::walkie::get_status();
     set_freq_text(st.freq_mhz);

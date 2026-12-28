@@ -56,6 +56,41 @@ int main(int argc, char** argv)
                 committed = true;
             }
         assert(committed);
+        auto station = settings.local_station;
+        station.ssid = 12;
+        communication::ContactView row;
+        row.address = {communication::Protocol::Aprs, station};
+        row.ignored = true;
+        assert(runtime.requestContactUpdate(95, row).admission == Admission::Accepted);
+        until([&]
+              { return runtime.findContact(station, row) == Error::None && row.ignored; });
+        ++station.ssid;
+        assert(runtime.findContact(station, row) == Error::None && row.address.protocol == communication::Protocol::Unknown);
+        station.ssid = 16;
+        assert(runtime.findContact(station, row) == Error::InvalidInput);
+        // Chat consumes exact outcomes only. A long sequence of submissions
+        // must not exhaust the reservation needed by a different page.
+        for (unsigned i = 0; i < 72; ++i)
+        {
+            aprs::MessageRequest denied;
+            denied.request = 4000 + i;
+            assert(runtime.requestMessage(denied).admission == Admission::Accepted);
+            aprs::MessageStateChanged result;
+            bool taken = false;
+            until([&]
+                  { return taken || (taken = runtime.takeMessageResult(denied.request, result)); });
+            assert(!result.local_id && result.error == Error::Unsupported);
+        }
+        // A stale version exercises delivery of the settings error without
+        // advancing the valid revision or consuming any chat results.
+        assert(runtime.requestSettingsReplace(101, 0, settings).admission == Admission::Accepted);
+        bool version_conflict = false;
+        until([&]
+              {
+            while (runtime.pollEvent(e))
+                if (const auto* saved = std::get_if<aprs::SettingsCommitted>(&e.value))
+                    if (saved->request == 101 && saved->error != Error::None) version_conflict = true;
+            return version_conflict; });
         // A suspended UI must not silently lose accepted settings completions.
         unsigned accepted = 0;
         for (unsigned i = 0; i < 80; ++i)
@@ -71,6 +106,32 @@ int main(int argc, char** argv)
                   {std::uint64_t r=0;aprs::Settings s;runtime.settings(s,r);return r==1+accepted; });
         }
         assert(accepted > 0 && accepted < 80);
+        // Keep filling the public stream with unrelated rejected commands.
+        // Read and submission outcomes have independent bounded ownership.
+        communication::ConversationKey none;
+        assert(runtime.requestMarkRead(4242, none, 0).admission == Admission::Accepted);
+        aprs::MessageRequest pending;
+        pending.request = 4242;
+        assert(runtime.requestMessage(pending).admission == Admission::Accepted);
+        for (unsigned i = 0; i < 72; ++i)
+        {
+            aprs::MessageRequest denied;
+            denied.request = 3000 + i;
+            assert(runtime.requestMessage(denied).admission == Admission::Accepted);
+            aprs::MessageStateChanged result;
+            bool taken = false;
+            until([&]
+                  { return taken || (taken = runtime.takeMessageResult(denied.request, result)); });
+            assert(!result.local_id && result.request == denied.request && result.error == Error::Unsupported);
+            assert(!runtime.takeMessageResult(denied.request, result));
+        }
+        Error read = Error::Busy;
+        aprs::MessageStateChanged preserved;
+        assert(runtime.takeMessageResult(4242, preserved) && preserved.error == Error::Unsupported);
+        assert(!runtime.takeMessageResult(4242, preserved));
+        assert(!runtime.takeReadResult(4243, read));
+        assert(runtime.takeReadResult(4242, read) && read == Error::None);
+        assert(!runtime.takeReadResult(4242, read));
         unsigned completions = 0;
         while (runtime.pollEvent(e))
             if (const auto* saved = std::get_if<aprs::SettingsCommitted>(&e.value))

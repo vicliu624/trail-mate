@@ -5,6 +5,8 @@
 
 #include "team/protocol/team_track.h"
 
+#include "../../../core_communication/include/communication/position.h"
+
 namespace team::proto
 {
 namespace
@@ -87,6 +89,11 @@ bool encodeTeamTrackMessage(const TeamTrackMessage& msg, std::vector<uint8_t>& o
     write_u32_le(out, valid_mask);
     for (size_t i = 0; i < count; ++i)
     {
+        if ((valid_mask & (1u << i)) && !::communication::position::validE7(msg.points[i].lat_e7, msg.points[i].lon_e7))
+        {
+            out.clear();
+            return false;
+        }
         write_i32_le(out, msg.points[i].lat_e7);
         write_i32_le(out, msg.points[i].lon_e7);
     }
@@ -146,7 +153,8 @@ bool decodeTeamTrackMessage(const uint8_t* data, size_t len, TeamTrackMessage* o
         {
             return false;
         }
-        if (!read_i32_le(data, len, off, pt.lon_e7))
+        if (!read_i32_le(data, len, off, pt.lon_e7) ||
+            ((msg.valid_mask & (1u << i)) && !::communication::position::validE7(pt.lat_e7, pt.lon_e7)))
         {
             return false;
         }

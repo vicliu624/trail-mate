@@ -15,6 +15,10 @@
 #define LV_USE_FS_POSIX 1
 #define LV_FS_POSIX_LETTER 'A'
 #define LV_FS_POSIX_PATH ""
+// Load the same in-memory symbol and emoji fonts as the firmware.
+#define LV_USE_FS_MEMFS 1
+#define LV_FS_MEMFS_LETTER 'M'
+#define LV_USE_FONT_COMPRESSED 1
 #define LV_USE_LODEPNG 1
 #define LV_USE_TJPGD 1
 #define LV_USE_LOG 0

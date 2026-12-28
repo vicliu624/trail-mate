@@ -1,7 +1,9 @@
 #include "ui/shell_ui_runner.h"
+#include "ui/incoming_notice_selection.h"
+#include "ui/presentation_sources/recent_inbox.h"
+#include "ui/runtime/ui_feedback.h"
+#include "ui/widgets/system_notification.h"
 #if defined(TRAIL_MATE_LINUX_APRS)
-#include "platform/ui/aprs_runtime.h"
-#include "ui/aprs/notification.h"
 #include "ui_aprs_runtime/pages.h"
 #endif
 #include "platform/linux/tmap_creation.h"
@@ -33,7 +35,6 @@
 #include "platform/linux/iio_sensors.h"
 #include "platform/ui/gps_runtime.h"
 #include "ui/components/screen_saver_overlay.h"
-#include "ui/runtime/ui_feedback.h"
 #endif
 #include "platform/ui/device_runtime.h"
 #include "platform/ui/quick_controls_runtime.h"
@@ -43,6 +44,7 @@
 #include "ui/lvgl_text_input.h"
 #include "ui/runtime/memory_profile.h"
 #include "ui/screens/geocaching/geocaching_page_shell.h"
+#include "ui/screens/team/team_page_activity_sink.h"
 #include "ui/screens/team/team_page_shell.h"
 #include "ui/shared_ui_shell.h"
 #include "ui/voice_runtime_binding.h"
@@ -157,6 +159,63 @@ bool dispatchTeamUiEvent(sys::Event* event)
     return team::ui::shell::handle_event(nullptr, event);
 }
 
+// UI thread only. Keep a single preview while navigating; the underlying
+// message stores, not the notification, own unread counts and history.
+struct IncomingPreview
+{
+    ::trailmate::linux_ui::IncomingNoticeSelection selection;
+    uint32_t count = 0;
+    bool pending = false;
+
+    void queue(const linux_app::IncomingNotice& notice)
+    {
+        if (!pending && !::ui::SystemNotification::isIncomingVisible()) count = 0;
+        if (count < UINT32_MAX) ++count;
+        selection.replace(notice);
+        pending = true;
+    }
+
+    bool open() const
+    {
+        const auto& latest = selection.current();
+        return !latest.report && ::ui::presentation_sources::openRecent(latest.target, latest.peer);
+    }
+
+    void tick(bool ready)
+    {
+        if (!pending && !count) return;
+        const bool busy = !ready || ui_is_interruption_app_active() || ui_is_transition_pending() || ui_is_overlay_active();
+        if (selection.takeRequest() && !busy && !open()) ::ui::feedback::show_notice("Chat destination unavailable", 2000);
+        if (busy)
+        {
+            if (::ui::SystemNotification::dismissIncoming()) pending = true;
+            return;
+        }
+        // Feedback drains on its own timer. Between posting and painting,
+        // invisibility does not mean dismissal. Reset the burst only on
+        // the next arrival, not on an intervening shell frame.
+        if (!pending) return;
+        if (::ui::SystemNotification::isVisible() && !::ui::SystemNotification::isIncomingVisible()) return;
+        const auto& latest = selection.current();
+        std::string preview = latest.title;
+        if (count > 1) preview += " (+" + std::to_string(count - 1) + ")";
+        preview += '\n';
+        if (latest.body.empty()) preview += ::ui::i18n::tr("Message");
+        else if (latest.report || latest.voice) preview += ::ui::i18n::tr(latest.body.c_str());
+        else preview += latest.body;
+        ::ui::feedback::NoticeIntent intent;
+        intent.text = preview.c_str();
+        intent.incoming = true;
+        intent.incoming_id = selection.ticket();
+        // Navigate in the shell loop, never in LVGL's pointer callback.
+        ::ui::SystemNotification::setIncomingAction([](void* context, uint32_t id)
+                                                    { static_cast<IncomingPreview*>(context)->selection.request(id); },
+                                                    this);
+        if (latest.duration_ms >= 0) intent.duration_ms = static_cast<uint32_t>(latest.duration_ms);
+        if (::ui::feedback::show_notice(intent)) pending = false;
+    }
+};
+
 } // namespace
 
 // ===================================================================
@@ -165,6 +224,7 @@ bool dispatchTeamUiEvent(sys::Event* event)
 
 struct ShellSession::Impl
 {
+    IncomingPreview notices;
     bool geocaching_bound = false;
     std::unique_ptr<::trailmate::linux_ui::VoiceRuntimeBinding> voice;
     std::unique_ptr<::trailmate::linux_ui::AgendaRuntimeBinding> agenda;
@@ -173,7 +233,19 @@ struct ShellSession::Impl
     LvglTextInput text_input;
 };
 
-ShellSession::ShellSession() : impl_(std::make_unique<Impl>()) {}
+ShellSession::ShellSession()
+    : impl_(std::make_unique<Impl>()),
+      app_facade_(linux_app::LinuxAppServicesOptions{
+          .demo_broadcast_text = "Broadcast: Cardputer Zero local mesh online.",
+          .incoming_notices = incomingNotices()})
+{
+}
+
+linux_app::IncomingNoticeSink ShellSession::incomingNotices() noexcept
+{
+    return {&impl_->notices, [](void* context, const linux_app::IncomingNotice& notice)
+            { static_cast<IncomingPreview*>(context)->queue(notice); }};
+}
 
 ShellSession::~ShellSession()
 {
@@ -188,10 +260,11 @@ ShellSession::~ShellSession()
 void ShellSession::releaseUiBindings()
 {
     impl_->text_input.reset();
+    ::team::ui::bindTeamChatArrival(nullptr, nullptr);
+    ::ui::SystemNotification::setIncomingAction(nullptr, nullptr);
+    impl_->notices = {};
+    ::ui::SystemNotification::dismissIncoming();
 #if defined(TRAIL_MATE_LINUX_APRS)
-    ::platform::ui::aprs::setNotificationPresenter(nullptr);
-    ::platform::ui::aprs::setReportPresenter(nullptr);
-    ::ui::aprs::close_message_notice();
     ::ui::aprs_runtime::close();
 #endif
     // Pages own LVGL timers and borrow binding-owned providers. Close them
@@ -224,13 +297,21 @@ bool ShellSession::begin()
             ::platform::ui::settings_store::get_bool("settings", "radio_enabled", true)))
         return false;
     if (!app_facade_.initialize()) return false;
-    impl_->voice = std::make_unique<::trailmate::linux_ui::VoiceRuntimeBinding>(app_facade_.voiceSource());
+    impl_->voice = std::make_unique<::trailmate::linux_ui::VoiceRuntimeBinding>(app_facade_.voiceSource(), &app_facade_.getContactService());
     impl_->agenda = std::make_unique<::trailmate::linux_ui::AgendaRuntimeBinding>(
         ::platform::linux_runtime::LinuxAgendaOptions{::platform::linux_runtime::sqlite_database_path(), nullptr, {}});
     impl_->startup.setAgenda(impl_->agenda->application(), impl_->agenda->markers());
     ::geocaching::ui::shell::bind(app_facade_.geocachingSource());
     impl_->geocaching_bound = true;
     setTeamUiEventDispatcher(dispatchTeamUiEvent);
+    ::team::ui::bindTeamChatArrival([](void* context, const ::team::TeamChatEvent& event)
+                                    {
+                                       const auto notice = linux_app::IncomingNotice::fromText(
+                                           ::ui::presentation_sources::teamConversationId(event.ctx.team_id),
+                                           ::ui::i18n::tr("Team"),
+                                           {reinterpret_cast<const char*>(event.msg.payload.data()), event.msg.payload.size()});
+                                       static_cast<ShellSession*>(context)->incomingNotices().deliver(notice); },
+                                    this);
     if (!impl_->startup.begin()) return false;
     initialized_ = true;
     return true;
@@ -239,10 +320,6 @@ bool ShellSession::begin()
 void ShellSession::tick()
 {
     if (!initialized_) return;
-#if defined(TRAIL_MATE_LINUX_APRS)
-    ::platform::ui::aprs::setNotificationPresenter(::ui::aprs::queue_message_notice);
-    ::platform::ui::aprs::setReportPresenter(::ui::aprs::queue_report_notice);
-#endif
     if (!impl_->startup.tick())
         throw std::runtime_error("Shared UI startup sequence failed.");
     app_facade_.updateCoreServices();
@@ -250,9 +327,7 @@ void ShellSession::tick()
     app_facade_.dispatchPendingEvents();
     ::platform::ui::service_quick_controls();
     if (impl_->agenda) impl_->agenda->tick();
-#if defined(TRAIL_MATE_LINUX_APRS)
-    ::ui::aprs::tick_message_notice();
-#endif
+    impl_->notices.tick(ready());
 }
 
 bool ShellSession::ready() const noexcept
@@ -271,6 +346,14 @@ void ShellSession::enqueueInputs(const std::vector<app::InputEvent>& events)
         }
         const std::uint32_t mapped = mapInputEvent(event);
         if (mapped == 0U) continue;
+        // A persistent preview has no focus group. Never consume text edits
+        // or a modal's own keys. A dismissal must not activate the row below.
+        if (::ui::SystemNotification::isIncomingVisible() && !ui_is_overlay_active() &&
+            !ui_is_interruption_app_active() && (mapped == LV_KEY_ESC || ((mapped == LV_KEY_ENTER || mapped == LV_KEY_BACKSPACE) && !impl_->text_input.state().enabled)))
+        {
+            if (mapped == LV_KEY_ENTER ? ::ui::SystemNotification::activateIncoming()
+                                       : ::ui::SystemNotification::dismissIncoming()) continue;
+        }
         impl_->key_events.push_back(
             QueuedKeyEvent{mapped, LV_INDEV_STATE_PRESSED});
         impl_->key_events.push_back(

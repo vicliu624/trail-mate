@@ -13,6 +13,12 @@
 #include "ui/widgets/ime/ime_input_mode_descriptor.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+#include "ui/theme/design_style.h"
+#include "ui/widgets/text_candidate_picker.h"
+#include <new>
+#endif
+
 #if UI_SHARED_TOUCH_IME_ENABLED
 #include "ui/LV_Helper.h"
 #endif
@@ -341,12 +347,22 @@ void set_candidates_label_text(lv_obj_t* label, const char* text)
     ::ui::i18n::set_content_label_text_raw(label, text ? text : "");
 }
 
+#include "input_tools.inc"
+
 } // namespace
 
 extern "C" void ui_ime_toggle_mode()
 {
     if (s_active_ime)
     {
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+        auto* toggle = s_active_ime->toggle_btn();
+        if (toggle && lv_obj_is_valid(toggle) && lv_obj_get_user_data(toggle))
+        {
+            if (lv_obj_is_visible(toggle)) lv_obj_send_event(toggle, LV_EVENT_CLICKED, nullptr);
+            return;
+        }
+#endif
         s_active_ime->cycleMode();
     }
 }
@@ -358,6 +374,13 @@ extern "C" bool ui_ime_is_active()
 
 bool ime_owns_text_focus(lv_obj_t* object)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    if (s_active_ime && object && lv_obj_check_type(object, &lv_buttonmatrix_class))
+    {
+        auto* tools = ImeTools::current(s_active_ime->focus_obj());
+        return tools && tools->matrix == object;
+    }
+#endif
     return object && s_active_ime && s_active_ime->focus_obj() == object;
 }
 
@@ -394,6 +417,17 @@ void ImeWidget::init(lv_obj_t* parent, lv_obj_t* textarea, bool force_touch_keyb
         init_compact_ui(parent);
     }
 
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    // A field created as a secret stays outside this feature even when the
+    // host temporarily unmasks it. Leave numeric/PIN filters untouched too.
+    if (textarea_ && input_interaction() != InputInteraction::Default &&
+        !lv_textarea_get_password_mode(textarea_) && !lv_textarea_get_accepted_chars(textarea_))
+    {
+        lv_obj_set_user_data(toggle_btn_, textarea_);
+        lv_obj_add_event_cb(toggle_btn_, on_toggle_clicked, LV_EVENT_KEY, this);
+        if (!top_row_) lv_obj_add_event_cb(container_, fit_ime_toolbar, LV_EVENT_LAYOUT_CHANGED, toggle_btn_);
+    }
+#endif
     refresh_labels();
     if (!editor_keyboard_) attach_touch_text_editor(textarea_, this);
 }
@@ -688,6 +722,9 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
 
 void ImeWidget::detach()
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    if (auto* tools = ImeTools::current(focus_proxy_); tools && tools->owner == this) tools->close(false);
+#endif
     if (!editor_keyboard_ && textarea_ && lv_obj_is_valid(textarea_))
         attach_touch_text_editor(textarea_, nullptr);
     container_ = nullptr;
@@ -1251,19 +1288,20 @@ void ImeWidget::refresh_labels()
         }
     }
 
+    const char* tools = input_hint(toggle_btn_, textarea_);
     if (mode_ == Mode::EN)
     {
         lv_label_set_text(toggle_label_, "EN");
 #if UI_SHARED_TOUCH_IME_ENABLED
         if (touch_keyboard_enabled_)
         {
-            set_candidates_label_text(candidates_label_, ::ui::i18n::tr("English keyboard"));
+            set_candidates_label_text(candidates_label_, tools ? tools : ::ui::i18n::tr("English keyboard"));
             refresh_touch_keyboard();
             refresh_touch_candidates();
             return;
         }
 #endif
-        set_candidates_label_text(candidates_label_, "");
+        set_candidates_label_text(candidates_label_, tools);
         return;
     }
 
@@ -1273,13 +1311,13 @@ void ImeWidget::refresh_labels()
 #if UI_SHARED_TOUCH_IME_ENABLED
         if (touch_keyboard_enabled_)
         {
-            set_candidates_label_text(candidates_label_, ::ui::i18n::tr("Number keyboard"));
+            set_candidates_label_text(candidates_label_, tools ? tools : ::ui::i18n::tr("Number keyboard"));
             refresh_touch_keyboard();
             refresh_touch_candidates();
             return;
         }
 #endif
-        set_candidates_label_text(candidates_label_, "");
+        set_candidates_label_text(candidates_label_, tools);
         return;
     }
 
@@ -1299,13 +1337,13 @@ void ImeWidget::refresh_labels()
                 layout != nullptr && layout->touch_hint_key != nullptr
                     ? ::ui::i18n::tr(layout->touch_hint_key)
                     : input.display_name;
-            set_candidates_label_text(candidates_label_, hint != nullptr ? hint : "");
+            set_candidates_label_text(candidates_label_, tools ? tools : hint);
             refresh_touch_keyboard();
             refresh_touch_candidates();
             return;
         }
 #endif
-        set_candidates_label_text(candidates_label_, "");
+        set_candidates_label_text(candidates_label_, tools);
         return;
     }
 
@@ -1316,7 +1354,7 @@ void ImeWidget::refresh_labels()
         std::string hint = ime_.hasBuffer()
                                ? ::ui::i18n::format("Pinyin: %s", ime_.buffer().c_str())
                                : std::string(::ui::i18n::tr("Pinyin keyboard"));
-        set_candidates_label_text(candidates_label_, hint.c_str());
+        set_candidates_label_text(candidates_label_, tools && !ime_.hasBuffer() ? tools : hint.c_str());
         refresh_touch_keyboard();
         refresh_touch_candidates();
         return;
@@ -1334,7 +1372,7 @@ void ImeWidget::refresh_candidates()
     }
     if (!pinyin_mode() || !ime_.hasBuffer())
     {
-        set_candidates_label_text(candidates_label_, "");
+        set_candidates_label_text(candidates_label_, input_hint(toggle_btn_, textarea_));
         return;
     }
     std::string text =
@@ -1348,6 +1386,27 @@ void ImeWidget::on_toggle_clicked(lv_event_t* e)
     if (!self) return;
 
     lv_event_code_t code = lv_event_get_code(e);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
+    if (code == LV_EVENT_KEY)
+    {
+        // A physical Enter on the mode button generates CLICKED on release.
+        // Do not let the compose page also insert that key as a newline.
+        if (lv_event_get_key(e) == LV_KEY_ENTER) lv_event_stop_processing(e);
+        return;
+    }
+    if (input_hint(self->toggle_btn_, self->textarea_))
+    {
+        if (self->ime_.hasBuffer())
+        {
+            // Preserve an unconfirmed composition and its candidate window.
+            lv_group_focus_obj(self->textarea_);
+            self->refresh_labels();
+            return;
+        }
+        ImeTools::open(self, self->textarea_);
+        return;
+    }
+#endif
     if (code == LV_EVENT_CLICKED)
     {
         self->cycleMode();

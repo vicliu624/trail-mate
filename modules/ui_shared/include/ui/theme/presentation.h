@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/theme/design.h"
 #include "ui/theme/layout.h"
 #include <cstdint>
 #include <cstring>
@@ -34,15 +35,32 @@ static_assert(sizeof(Record) == 80, "TMTB v2 header");
 #undef TM_LAYOUT_HASH
 #undef TM_ROUTE
 
-inline bool valid(const Record& record, unsigned profile, bool term)
+// Only the six standard color renderers implement the TMD1 launcher.
+inline constexpr bool custom_profile(unsigned profile)
 {
+    return profile == 1 || profile == 3 || profile == 4 || (profile >= 7 && profile <= 9);
+}
+
+inline bool valid(const Record& record, unsigned profile, bool external)
+{
+    const bool author = record.version == 3 || record.version == 4;
+    const unsigned base = sizeof(Record) + record.count * 12u;
+    const unsigned size = record.length[0] | (unsigned(record.length[1]) << 8);
+    if (author)
+    {
+        if (!external || record.console > 1 || (record.version == 4 && !record.console)) return false;
+        if (!record.console && size != base) return false;
+        if (record.console && (!custom_profile(profile) ||
+                               (size != base + kDesignBytes && size != base + kDesignBytes + kHeroBytes))) return false;
+    }
+    else if (record.version != 2 || record.console != external || size != base)
+        return false;
     if (record.magic[0] != 'T' || record.magic[1] != 'M' || record.magic[2] != 'T' ||
-        record.magic[3] != 'B' || record.version != 2 || profile < 1 || profile > 9 ||
-        record.profile != profile || record.console != term ||
+        record.magic[3] != 'B' || profile < 1 || profile > 9 ||
+        record.profile != profile ||
         record.paper != (profile == 5 || profile == 6) ||
         !record.count || record.count >= unsigned(Route::Count) || record.stride != 12 ||
         record.offset[0] != sizeof(Record) || record.offset[1] ||
-        (record.length[0] | (unsigned(record.length[1]) << 8)) != sizeof(Record) + record.count * 12 ||
         std::memcmp(record.contract, kLayoutContract, sizeof(record.contract)))
         return false;
 

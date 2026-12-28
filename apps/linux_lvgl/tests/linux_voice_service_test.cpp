@@ -191,14 +191,19 @@ int main()
              { return source.snapshot().can_record; });
         source.setContext(100, chat::MeshProtocol::Reticulum, true);
         assert(!source.snapshot().can_record);
+        assert(!source.supportsRecording(vmp::kBroadcastTargetId, 4, 0));
         source.setContext(100, chat::MeshProtocol::Meshtastic, true);
         wait([&]
              { return source.snapshot().can_record; });
         trailmate::linux_ui::VoiceRuntimeBinding ui(&source);
         assert(ui::chat_voice::isRuntimeBound() && ui::chat_voice::canRecordAndSend());
         assert(ui::chat_voice::requestRecordAndSend({200, 1, 0}) == ui::chat_voice::StartResult::PrivateContactUnverified);
-        assert(ui::chat_voice::requestRecordAndSend({0, 2, 0}) == ui::chat_voice::StartResult::Unsupported);
-        assert(ui::chat_voice::requestRecordAndSend({0, 1, 3}) == ui::chat_voice::StartResult::Queued);
+        assert(!ui::chat_voice::supportsRecording({vmp::kBroadcastTargetId, 2, 0}));
+        assert(ui::chat_voice::requestRecordAndSend({vmp::kBroadcastTargetId, 2, 0}) == ui::chat_voice::StartResult::Unsupported);
+        assert(ui::chat_voice::requestRecordAndSend({0, 1, 3}) == ui::chat_voice::StartResult::Unsupported);
+        assert(source.record(0, 1, 3) == IVoiceSource::Admission::Unsupported);
+        assert(ui::chat_voice::canRecordAndSend({vmp::kBroadcastTargetId, 1, 3}));
+        assert(ui::chat_voice::requestRecordAndSend({vmp::kBroadcastTargetId, 1, 3}) == ui::chat_voice::StartResult::Queued);
         wait([&]
              { return !source.snapshot().busy; });
         ui::chat_voice::MessageSummary rows[8];
@@ -243,10 +248,18 @@ int main()
         wait([&]
              { return !source.snapshot().busy; });
         assert(ui::chat_voice::listMessages(rows, 8) == 2 && !rows[0].outgoing && rows[0].source_unverified && !rows[0].read);
+        assert(ui::chat_voice::unreadCount(1) == 1 && ui::chat_voice::unreadCount(2) == 0);
         assert(events == 3 && audio.played == 40000 && state.frames.size() + state.controls.size() == transmissions);
-        assert(ui::chat_voice::markConversationRead(1, 3, 0, true));
+        const ui::chat_voice::SendRequest thread{UINT32_MAX, 1, 3};
+        const ui::chat_voice::SendRequest other_channel{UINT32_MAX, 1, 0};
+        assert(!ui::chat_voice::requestPlayback(rows[0].local_id, &other_channel));
+        ui::chat_voice::VisibleClips visible;
+        visible.add(communication::business::voice::reference(rows[0]), thread);
+        assert(!ui::chat_voice::markConversationRead(other_channel, visible));
+        assert(ui::chat_voice::markConversationRead(thread, visible));
         wait([&]
              { return ui::chat_voice::listMessages(rows, 8) == 2 && rows[0].read; });
+        assert(ui::chat_voice::unreadCount(1) == 0);
 
         // A second application cannot hydrate/repair Sending while the first
         // still owns the attachment carrier lifecycle.
@@ -258,7 +271,7 @@ int main()
 
         audio.paused = true;
         audio.started = false;
-        assert(ui::chat_voice::requestRecordAndSend({0, 1, 0}) == ui::chat_voice::StartResult::Queued);
+        assert(ui::chat_voice::requestRecordAndSend({vmp::kBroadcastTargetId, 1, 0}) == ui::chat_voice::StartResult::Queued);
         wait([&]
              { return audio.started.load(); });
         const auto start = std::chrono::steady_clock::now();
@@ -273,7 +286,7 @@ int main()
              { return !source.snapshot().busy; });
         assert(state.frames.size() + state.controls.size() == transmissions);
         audio.started = false;
-        assert(ui::chat_voice::requestRecordAndSend({0, 1, 0}) == ui::chat_voice::StartResult::Queued);
+        assert(ui::chat_voice::requestRecordAndSend({vmp::kBroadcastTargetId, 1, 0}) == ui::chat_voice::StartResult::Queued);
         wait([&]
              { return audio.started.load(); });
         source.invalidateContext();

@@ -1,5 +1,6 @@
 #pragma once
 #include "chat/usecase/chat_service.h"
+#include "chat/usecase/contact_service.h"
 namespace team
 {
 class TeamController
@@ -11,8 +12,14 @@ namespace fake_app
 struct Config
 {
     chat::MeshProtocol mesh_protocol = chat::MeshProtocol::Meshtastic;
-    chat::MeshConfig mesh;
-    const chat::MeshConfig& activeMeshConfig() const { return mesh; }
+    chat::MeshConfig meshtastic_config{};
+    chat::MeshConfig meshcore_config{};
+    bool primary_enabled = true;
+    bool secondary_enabled = true;
+    const chat::MeshConfig& activeMeshConfig() const
+    {
+        return mesh_protocol == chat::MeshProtocol::MeshCore ? meshcore_config : meshtastic_config;
+    }
 };
 struct ConfigFacade
 {
@@ -21,8 +28,11 @@ struct ConfigFacade
 };
 struct MessagingFacade
 {
+    chat::contacts::ContactService contacts;
+    chat::contacts::ContactService& getContactService() { return contacts; }
     uint32_t getSelfNodeId() const { return 42; }
     ChatService& getChatService() { return service; }
+    ChatService* getMeshAdapter() { return &service; }
 };
 inline ConfigFacade config;
 inline MessagingFacade messaging;

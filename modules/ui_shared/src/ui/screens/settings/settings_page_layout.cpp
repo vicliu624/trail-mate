@@ -9,6 +9,9 @@
 #include "ui/page/page_profile.h"
 #include "ui/screens/settings/settings_page_styles.h"
 #include "ui/screens/settings/settings_state.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 
@@ -20,7 +23,11 @@ lv_obj_t* create_root(lv_obj_t* parent)
     const auto& profile = ::ui::page_profile::current();
     ::ui::components::page_layout::RootSpec spec;
     spec.pad_row = profile.top_content_gap;
-    return ::ui::components::page_layout::create_root(parent, spec);
+    auto* root = ::ui::components::page_layout::create_root(parent, spec);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(root);
+#endif
+    return root;
 }
 
 lv_obj_t* create_header(lv_obj_t* root, void (*back_callback)(void*), void* user_data)
@@ -50,6 +57,9 @@ lv_obj_t* create_content(lv_obj_t* root)
     spec.pad_top = profile.content_pad_top;
     spec.pad_bottom = profile.content_pad_bottom;
     auto* content = ::ui::components::page_layout::create_content_row(root, spec);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(content);
+#endif
     if (::ui::skin::layout(::ui::skin::Route::SettingsList).reverse())
     {
         lv_obj_move_to_index(content, 0);
@@ -81,6 +91,9 @@ void create_list_panel(lv_obj_t* parent)
     panel_spec.margin_bottom = profile.list_panel_margin_bottom;
     panel_spec.scrollbar_mode = LV_SCROLLBAR_MODE_AUTO;
     g_state.list_panel = ::ui::components::page_layout::create_main_panel(parent, panel_spec);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    ::ui::skin::mark_input_panel(g_state.list_panel);
+#endif
     style::apply_panel_main(g_state.list_panel);
 }
 

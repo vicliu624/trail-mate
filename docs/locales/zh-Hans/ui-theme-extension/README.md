@@ -1,5 +1,11 @@
 # Trail Mate 可替换界面主题扩展方案
 
+**Linux 适配**见[第 23 章 · Linux 设备、主题制作和安装](./23-Linux主题制作与安装.md)，覆盖 T-Display CM0、uConsole 和 Cardputer Zero。
+
+**制作第三方扩展请从[第 21 章 · 用 AI 制作可安装的主题](./21-AI-制作第三方主题扩展.md)开始。** 其中包含可复制的 AI 任务书、无界面命令、字段与资源规则、示例、安装和卸载流程。能力以当前 SDK 导出为准。
+
+[第 22 章 · 逐页交互探索与验收](./22-逐页交互探索与验收.md)按 62 条路由对照三套探索版，区分现有 SDK 能力、交互假设和复现动作。
+
 > **本地实现进度**　[第 20 章 · 分环境主题库与资源验收](./20-分环境主题库与资源验收.md) 记录 v3 的本机可见性、独立安装、[三栏界面对照](../../../../themes/index.html)和资源开销。[第 19 章](./19-页面布局契约与离线验证.md)与[第 18 章](./18-离线主题与Term验收.md)保留旧版对照。前 15 章保留原设计讨论。远程分发、正式签名和实机放行仍待验收。
 
 ## 文档定位
@@ -12,7 +18,7 @@
 
 ## 适用设备与完整性规则
 
-本讨论稿仅覆盖 ESP32 下的 Trail Mate 固件。完整设备矩阵包括 Tab5、T-Display P4 TFT、T-Display P4 AMOLED、T-LoRa Pager（SX1262/LR1121）、T-Deck、T-Watch S3、T-Deck Pro（A7682E/PCM512A）。每个 target/profile 都必须有能力目录、FFat `builtin.default` 资源变体、SD 主题兼容规则、输入/内存预算和实机验证证据。Linux、nRF52、Cardputer 与其他非 ESP32 平台明确不属于本次改造、测试或交付范围。
+原 ESP32 固件方案覆盖 Tab5、T-Display P4 TFT、T-Display P4 AMOLED、T-LoRa Pager（SX1262/LR1121）、T-Deck、T-Watch S3、T-Deck Pro（A7682E/PCM512A）。每个固件 target/profile 都必须有能力目录、FFat `builtin.default` 资源变体、SD 主题兼容规则、输入/内存预算和实机验证证据。第 23 章补充 Linux 设备独立的目标标识、存储位置、签名和验证流程，前文的刷写规则仅适用于 ESP32。nRF52 不在这两个范围内。
 
 “完整”约束固件架构和官方默认主题：启动、菜单、仪表盘、所有 AppCatalog/`PageKind` 页面、设置/蜂窝子页面、表盘、屏保、顶栏、通知、输入、确认、overlay、故障回退都必须纳入契约与资源清单。第三方主题可以只声明适配的 ESP32 profile；但它在每个已声明 profile 中必须覆盖该 profile 的完整 route 集合，不能通过遗漏页面形成混合 UI。
 

@@ -10,11 +10,13 @@
 #include "chat/usecase/contact_service.h"
 #include "platform/ui/reticulum_directory_runtime.h"
 #include "ui/app_runtime.h"
-#include "ui/screens/chat/chat_conversation_components.h"
+#include "ui/localization.h"
+#include "ui/presentation_sources/contacts_broadcast_source.h"
 #include "ui/screens/contacts/contacts_page_components.h"
 #include "ui/screens/contacts/contacts_page_input.h"
 #include "ui/screens/contacts/contacts_page_layout.h"
 #include "ui/screens/contacts/contacts_state.h"
+#include "ui/screens/contacts/contacts_team_snapshot_source.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
@@ -28,7 +30,6 @@
 #include <string>
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "platform/ui/aprs_runtime.h"
-#include <cctype>
 #endif
 
 #define CONTACTS_DEBUG 0
@@ -57,16 +58,6 @@ bool contacts_initial_hydration_pending()
 
 void destroy_contacts_page_runtime()
 {
-    if (g_contacts_state.conversation_screen)
-    {
-        delete g_contacts_state.conversation_screen;
-        g_contacts_state.conversation_screen = nullptr;
-    }
-    if (g_contacts_state.conversation_timer != nullptr)
-    {
-        lv_timer_del(g_contacts_state.conversation_timer);
-        g_contacts_state.conversation_timer = nullptr;
-    }
     if (g_contacts_state.discover_scan_timer != nullptr)
     {
         lv_timer_del(g_contacts_state.discover_scan_timer);
@@ -181,6 +172,33 @@ static uint32_t hash_node_list(uint32_t hash,
 static uint32_t compute_contacts_data_signature()
 {
     uint32_t hash = 2166136261U;
+    hash = hash_step(hash, static_cast<uint8_t>(app::configFacade().readConfig().mesh_protocol));
+    if (g_contacts_state.current_mode == ContactsMode::Team)
+    {
+        ContactsTeamSnapshot current;
+        ContactsTeamSnapshotSource source(::team::ui::team_ui_snapshot_store());
+        if (!source.load(current)) return hash;
+        hash = hash_bytes(hash, current.team_id.data(), current.team_id.size());
+        hash = hash_step(hash, current.can_send);
+        return hash_string(hash, current.team_name);
+    }
+    if (g_contacts_state.current_mode == ContactsMode::Broadcast)
+    {
+        namespace sources = ::ui::presentation_sources;
+        const auto protocol = app::configFacade().readConfig().mesh_protocol;
+        const auto count = sources::broadcastTargetCount(protocol);
+        // Only changed display facts invalidate the rows. Never copy keys
+        // or retain references into the editable configuration.
+        for (size_t i = 0; i < count; ++i)
+        {
+            sources::BroadcastTargetSpec slot;
+            if (!sources::readBroadcastTarget(static_cast<int>(i), slot)) break;
+            hash = hash_step(hash, static_cast<uint8_t>(slot.status));
+            hash = hash_step(hash, static_cast<uint8_t>(slot.role));
+            hash = hash_text(hash, sources::broadcastTargetName(slot));
+        }
+        return hash;
+    }
     hash = hash_node_list(hash, g_contacts_state.reticulum_group_list);
     hash = hash_step(hash, g_contacts_state.reticulum_group_storage_supported ? 1U : 0U);
     hash = hash_step(hash, g_contacts_state.reticulum_group_storage_ready ? 1U : 0U);
@@ -251,11 +269,6 @@ void contacts_top_bar_back(void*)
         lv_timer_del(g_contacts_state.refresh_timer);
         g_contacts_state.refresh_timer = nullptr;
     }
-    if (g_contacts_state.conversation_timer != nullptr)
-    {
-        lv_timer_del(g_contacts_state.conversation_timer);
-        g_contacts_state.conversation_timer = nullptr;
-    }
     if (g_contacts_state.discover_scan_timer != nullptr)
     {
         lv_timer_del(g_contacts_state.discover_scan_timer);
@@ -268,7 +281,8 @@ void contacts_refresh_timer_cb(lv_timer_t*)
 {
     const auto& state = g_contacts_state;
     if (state.exiting || !state.root || state.node_info_root || state.action_menu_modal ||
-        state.add_edit_modal || state.del_confirm_modal || state.search_box.overlay) return;
+        state.add_edit_modal || state.del_confirm_modal || state.reticulum_group_modal ||
+        state.search_box.overlay || state.lxmf_address_box.overlay) return;
     const auto revision = state.contacts_data_revision;
     refresh_contacts_data();
     g_contacts_state.contacts_data_hydration_pending = contacts_initial_hydration_pending();
@@ -317,10 +331,8 @@ void refresh_reticulum_groups_data()
         char fallback[chat::kReticulumGroupNameMaxLen] = {};
         if (!name)
         {
-            std::snprintf(fallback,
-                          sizeof(fallback),
-                          "Group %u",
-                          static_cast<unsigned>(index + 1));
+            const auto label = ::ui::i18n::format("Group %u", static_cast<unsigned>(index + 1));
+            std::snprintf(fallback, sizeof(fallback), "%s", label.c_str());
             name = fallback;
         }
         std::strncpy(item.long_name, name, sizeof(item.long_name) - 1);
@@ -346,7 +358,8 @@ void refresh_contacts_data_impl_internal()
     if (uses_node_card()) refresh_node_card_data();
     else
     {
-        refresh_reticulum_groups_data();
+        if (g_contacts_state.current_mode == ContactsMode::Groups) refresh_reticulum_groups_data();
+        else g_contacts_state.reticulum_group_list.clear();
         mark_contacts_data_refreshed();
     }
 }
@@ -376,60 +389,38 @@ void refresh_node_card_data()
 {
     auto& state = g_contacts_state;
     auto& service = app::messagingFacade().getContactService();
-    service.setActiveProtocol(app::configFacade().readConfig().mesh_protocol);
+    const auto active = chat::infra::canonicalMeshProtocol(app::configFacade().readConfig().mesh_protocol);
     const bool same_context = state.card_context_valid && state.card_mode == state.current_mode &&
                               std::strcmp(state.card_query, state.search_query) == 0;
+    const bool same_mesh = same_context && state.card_protocol == active;
+    if (!state.card_context_valid || state.card_protocol != active) service.setActiveProtocol(active);
     chat::contacts::PeerBrowseEntry selected{};
 #if defined(TRAIL_MATE_LINUX_APRS)
-    communication::AprsStationId selected_aprs;
-    bool keep_aprs = false;
-    if (same_context)
-        if (const auto* contact = selected_aprs_contact())
-            if (const auto* id = std::get_if<communication::AprsStationId>(&contact->address.value))
-            {
-                selected_aprs = *id;
-                keep_aprs = true;
-            }
+    const auto* contact = same_context ? selected_aprs_contact() : nullptr;
+    const auto selected_aprs = contact ? ::ui::aprs_runtime::stationKey(contact->address)
+                                       : communication::business::PeerKey{};
 #endif
-    const bool keep_selection = same_context && state.card_index < state.card_entries.size();
+    const bool keep_selection = same_mesh && state.card_index < state.card_entries.size();
     if (keep_selection) selected = state.card_entries[state.card_index];
     std::vector<chat::contacts::PeerBrowseEntry> next;
     const auto view = state.current_mode == ContactsMode::Contacts ? chat::MeshPeerDirectoryView::Contacts : state.current_mode == ContactsMode::Ignored ? chat::MeshPeerDirectoryView::Ignored
                                                                                                                                                          : chat::MeshPeerDirectoryView::Nearby;
     const auto status = service.browsePeers(view, state.search_query, next);
-    if (!status.succeeded()) return; // A busy directory must not erase the current card.
-    state.card_entries.swap(next);
+    // A busy source can keep its last good page only for the exact same
+    // filter and owner. Independent stations can still refresh below.
+    if (status.succeeded()) state.card_entries.swap(next);
+    else if (!same_mesh) state.card_entries.clear();
 #if defined(TRAIL_MATE_LINUX_APRS)
-    state.aprs_entries.clear();
-    if (auto* aprs = ::platform::ui::aprs::service())
+    const auto visible = [mode = state.current_mode](const communication::ContactView& item)
     {
-        std::array<communication::ContactView, 256> contacts{};
-        ::aprs::PageResult page;
-        if (aprs->contacts({0, 256}, contacts.data(), contacts.size(), page) == radio_link::Error::None)
-        {
-            std::string query(state.search_query);
-            std::transform(query.begin(), query.end(), query.begin(), [](unsigned char c)
-                           { return static_cast<char>(std::tolower(c)); });
-            for (std::size_t i = 0; i < page.written; ++i)
-            {
-                const auto& contact = contacts[i];
-                const auto* id = std::get_if<communication::AprsStationId>(&contact.address.value);
-                if (!id) continue;
-                const bool visible = state.current_mode == ContactsMode::Contacts ? contact.favorite && !contact.ignored : state.current_mode == ContactsMode::Ignored ? contact.ignored
-                                                                                                                                                                       : !contact.ignored;
-                if (!visible) continue;
-                std::string name(contact.display_name.bytes.data(), contact.display_name.size);
-                name += ' ';
-                name.append(id->callsign.bytes.data(), id->callsign.size);
-                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c)
-                               { return static_cast<char>(std::tolower(c)); });
-                if (!query.empty() && name.find(query) == std::string::npos) continue;
-                state.aprs_entries.push_back(contact);
-            }
-        }
-    }
+        const auto peer = ::ui::aprs_runtime::resolvePeer(item);
+        if (!peer.key.isValid()) return false;
+        if (mode == ContactsMode::Ignored) return peer.relationship.ignored;
+        return !peer.relationship.ignored && peer.relationship.saved == (mode == ContactsMode::Contacts);
+    };
+    state.aprs_cards.refresh(::platform::ui::aprs::service(), same_context, state.search_query, visible, state.aprs_entries);
 #endif
-    if (!same_context) state.card_index = 0;
+    state.card_index = 0;
     if (keep_selection)
     {
         for (size_t i = 0; i < state.card_entries.size(); ++i)
@@ -440,11 +431,10 @@ void refresh_node_card_data()
             }
     }
 #if defined(TRAIL_MATE_LINUX_APRS)
-    if (keep_aprs)
+    if (selected_aprs.isValid())
         for (std::size_t i = 0; i < state.aprs_entries.size(); ++i)
         {
-            const auto& id = std::get<communication::AprsStationId>(state.aprs_entries[i].address.value);
-            if (id.ssid == selected_aprs.ssid && id.callsign.size == selected_aprs.callsign.size && std::equal(id.callsign.bytes.begin(), id.callsign.bytes.begin() + id.callsign.size, selected_aprs.callsign.bytes.begin()))
+            if (::ui::aprs_runtime::stationKey(state.aprs_entries[i].address) == selected_aprs)
             {
                 state.card_index = state.card_entries.size() + i;
                 break;
@@ -453,11 +443,13 @@ void refresh_node_card_data()
 #endif
     if (state.card_index >= node_card_count()) state.card_index = 0;
     state.card_mode = state.current_mode;
+    state.card_protocol = active;
     state.card_context_valid = true;
     std::snprintf(state.card_query, sizeof(state.card_query), "%.*s",
                   static_cast<int>(sizeof(state.card_query) - 1), state.search_query);
     // Release full projections left by another mode; only one peer is hydrated.
     state.total_items = node_card_count();
+    if (!status.succeeded() && keep_selection && state.card_peer_valid) return;
     hydrate_node_card();
     ++state.contacts_data_revision;
 }
@@ -520,7 +512,6 @@ void enter(const shell::Host* host, lv_obj_t* parent)
 
     g_contacts_state.current_mode = ContactsMode::Contacts;
     g_contacts_state.last_action_mode = ContactsMode::Contacts;
-    g_contacts_state.current_page = 0;
     g_contacts_state.selected_index = -1;
     g_contacts_state.rendered_mode_valid = false;
     g_contacts_state.rendered_search_query[0] = '\0';

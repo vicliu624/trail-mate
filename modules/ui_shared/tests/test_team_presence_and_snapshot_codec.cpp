@@ -153,7 +153,8 @@ void testPresenceModel()
 
 void testSnapshotV2RoundTrip()
 {
-    const auto input = makeV2Snapshot();
+    auto input = makeV2Snapshot();
+    input.team_chat_received = 173;
     std::vector<uint8_t> bytes;
     assert(ui::team_persistence::encodeTeamUiSnapshot(input, 1234, bytes));
 
@@ -169,6 +170,10 @@ void testSnapshotV2RoundTrip()
     assert(decoded.last_event_seq == 33);
     assert(decoded.last_update_s == 1234);
     assert(decoded.team_chat_unread == 4);
+    assert(decoded.team_chat_received == 173);
+    bytes.resize(bytes.size() - sizeof(uint32_t));
+    assert(ui::team_persistence::decodeTeamUiSnapshot(bytes.data(), bytes.size(), decoded));
+    assert(decoded.team_chat_received == 0 && decoded.team_chat_unread == 4);
     assert(decoded.members.size() == 2);
     assert(decoded.members[0].node_id == 0);
     assert(decoded.members[0].leader);

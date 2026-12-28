@@ -16,6 +16,7 @@
 #include "ui/input/pager_navigation.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/top_bar_power_presenter.h"
@@ -139,6 +140,7 @@ void top_bar_init(TopBar& bar, lv_obj_t* parent, const TopBarConfig& config)
 #endif
 
     bar.container = lv_obj_create(parent);
+    ::ui::skin::mark_header(bar.container);
     lv_obj_set_size(bar.container, LV_PCT(100), resolved_height);
     lv_obj_set_style_bg_color(bar.container, ui::theme::accent(), 0);
     lv_obj_set_style_bg_opa(bar.container, LV_OPA_COVER, 0);

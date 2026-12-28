@@ -1,0 +1,1304 @@
+{
+  "profile": "pager_compact_sx1262",
+  "theme": "dispatch.950",
+  "version": "1.1.5",
+  "appearance": "custom",
+  "display": "rgb",
+  "palette": {
+    "canvas": "#C6CEAA",
+    "panel": "#C6CEAA",
+    "selected": "#182820",
+    "rule": "#485840",
+    "ink": "#182820",
+    "muted": "#384830",
+    "accent": "#182820",
+    "warning": "#182820",
+    "error": "#182820",
+    "link": "#182820"
+  },
+  "layouts": {
+    "shell.dashboard": {
+      "type": "rail",
+      "columns": 8,
+      "rows": 1,
+      "gap": 0,
+      "fixed": [
+        "shell.status",
+        "shell.notification"
+      ],
+      "children": [
+        {
+          "slot": "shell.menu.items"
+        }
+      ]
+    },
+    "map.workspace": {
+      "type": "row",
+      "children": [
+        {
+          "slot": "map.controls.zoom"
+        },
+        {
+          "slot": "map.controls"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "map.canvas",
+        "map.status",
+        "map.back"
+      ],
+      "interaction": "rail"
+    },
+    "chat.inbox": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "chat.inbox.title",
+            "chat.inbox.back"
+          ]
+        },
+        {
+          "group": [
+            "chat.inbox.items",
+            "chat.inbox.empty_state"
+          ]
+        }
+      ],
+      "gap": 0,
+      "interaction": "ledger"
+    },
+    "chat.conversation": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "chat.conversation.messages"
+        },
+        {
+          "slot": "chat.conversation.compose"
+        }
+      ],
+      "gap": 0,
+      "fixed": [
+        "chat.conversation.title",
+        "chat.conversation.back"
+      ],
+      "interaction": "thread"
+    },
+    "chat.compose": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "chat.compose.editor"
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "slot": "chat.compose.send"
+            },
+            {
+              "slot": "chat.compose.cancel"
+            }
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "chat.compose.title",
+        "chat.compose.delivery_status"
+      ],
+      "interaction": "focus"
+    },
+    "settings.option_list": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "settings.options.title",
+            "settings.options.back"
+          ]
+        },
+        {
+          "slot": "settings.options.items"
+        }
+      ],
+      "gap": 0,
+      "interaction": "ledger"
+    },
+    "settings.filters": {
+      "type": "row",
+      "children": [
+        {
+          "slot": "settings.filters.items"
+        },
+        {
+          "slot": "settings.filters.menu"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "settings.filters.title",
+        "settings.filters.back"
+      ],
+      "interaction": "commands"
+    },
+    "extensions.list": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "extensions.list.filters"
+        },
+        {
+          "slot": "extensions.list.items"
+        }
+      ],
+      "gap": 0,
+      "fixed": [
+        "extensions.list.title",
+        "extensions.list.back"
+      ],
+      "interaction": "ledger"
+    },
+    "extensions.detail": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "extensions.detail.identity",
+            "extensions.detail.compatibility"
+          ]
+        },
+        {
+          "group": [
+            "extensions.detail.signature",
+            "extensions.detail.primary_action"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "extensions.detail.back"
+      ],
+      "interaction": "pages"
+    },
+    "themes.activate": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "themes.activate.compatibility"
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "slot": "themes.activate.confirm"
+            },
+            {
+              "slot": "themes.activate.cancel"
+            }
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "themes.activate.title"
+      ],
+      "interaction": "pages"
+    },
+    "shell.status_bar": {
+      "type": "row",
+      "children": [
+        {
+          "group": [
+            "shell.status.title",
+            "shell.status.back"
+          ]
+        },
+        {
+          "slot": "shell.status.items"
+        }
+      ],
+      "gap": 2
+    },
+    "shell.boot": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "shell.boot.status"
+        },
+        {
+          "slot": "shell.boot.diagnostic"
+        }
+      ],
+      "gap": 2
+    },
+    "shell.navigation": "native",
+    "shell.screen_saver": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "shell.time",
+            "shell.power"
+          ]
+        },
+        {
+          "slot": "shell.unlock_hint"
+        }
+      ],
+      "gap": 2
+    },
+    "feedback.message": {
+      "type": "row",
+      "children": [
+        {
+          "slot": "feedback.severity"
+        },
+        {
+          "slot": "feedback.message"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "feedback.dismiss"
+      ]
+    },
+    "overlay.progress": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "overlay.progress.title"
+        },
+        {
+          "slot": "overlay.progress.value"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "overlay.progress.cancel"
+      ]
+    },
+    "overlay.pairing": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "overlay.pairing.status"
+        },
+        {
+          "slot": "overlay.pairing.identity"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "overlay.pairing.confirm",
+        "overlay.pairing.cancel"
+      ]
+    },
+    "overlay.call": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "overlay.call.identity"
+        },
+        {
+          "slot": "overlay.call.status"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "overlay.call.accept",
+        "overlay.call.reject"
+      ]
+    },
+    "input.ime": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "input.editor"
+        },
+        {
+          "slot": "input.keys"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "input.commit",
+        "input.cancel"
+      ],
+      "interaction": "shortcuts"
+    },
+    "input.candidates": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "input.candidates.cancel"
+        },
+        {
+          "group": [
+            "input.candidates.items",
+            "input.candidates.select"
+          ]
+        }
+      ],
+      "gap": 2,
+      "interaction": "ribbon"
+    },
+    "input.secret": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "input.secret.submit",
+            "input.secret.cancel"
+          ]
+        },
+        {
+          "slot": "input.secret.editor"
+        }
+      ],
+      "gap": 2,
+      "interaction": "inline"
+    },
+    "contacts.list": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "contacts.list.title",
+            "contacts.list.back"
+          ]
+        },
+        {
+          "group": [
+            "contacts.list.items",
+            "contacts.list.empty_state"
+          ]
+        }
+      ],
+      "gap": 0,
+      "interaction": "ledger"
+    },
+    "contacts.detail": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "contacts.detail.identity",
+            "contacts.detail.back"
+          ]
+        },
+        {
+          "slot": "contacts.detail.summary"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "contacts.detail.open_chat"
+      ],
+      "interaction": "pages"
+    },
+    "team.status": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "team.status.summary",
+            "team.status.members"
+          ]
+        },
+        {
+          "slot": "team.status.actions"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "team.status.title",
+        "team.status.back"
+      ],
+      "interaction": "preview"
+    },
+    "team.member_detail": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "team.member.status"
+        },
+        {
+          "slot": "team.member.actions"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "team.member.identity",
+        "team.member.back"
+      ],
+      "interaction": "pages"
+    },
+    "team.compose": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "team.compose.editor"
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "slot": "team.compose.send"
+            },
+            {
+              "slot": "team.compose.cancel"
+            }
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "team.compose.title",
+        "team.compose.delivery_status"
+      ],
+      "interaction": "review"
+    },
+    "team.confirm": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "team.confirm.summary"
+        },
+        {
+          "group": [
+            "team.confirm.confirm",
+            "team.confirm.cancel"
+          ]
+        }
+      ],
+      "gap": 5,
+      "fixed": [
+        "team.confirm.title"
+      ]
+    },
+    "map.route_detail": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "map.route.summary",
+            "map.route.elevation"
+          ]
+        },
+        {
+          "slot": "map.route.images"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "map.route.back"
+      ],
+      "interaction": "inline"
+    },
+    "gps.status": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "gps.status.summary"
+        },
+        {
+          "group": [
+            "gps.status.position",
+            "gps.status.satellites"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "gps.status.back"
+      ],
+      "interaction": "console"
+    },
+    "gps.sky_plot": {
+      "type": "row",
+      "children": [
+        {
+          "group": [
+            "gps.sky_plot.canvas",
+            "gps.sky_plot.legend"
+          ]
+        },
+        {
+          "slot": "gps.sky_plot.summary"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "gps.sky_plot.back"
+      ],
+      "interaction": "signals"
+    },
+    "tracker.status": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "tracker.status.summary"
+        },
+        {
+          "slot": "tracker.status.primary_action"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "tracker.status.back"
+      ],
+      "interaction": "commands"
+    },
+    "tracker.confirm_stop": "native",
+    "network.status": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "network.status.summary"
+        },
+        {
+          "slot": "network.status.items"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "network.status.back"
+      ],
+      "interaction": "ledger"
+    },
+    "network.detail": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "network.detail.title"
+        },
+        {
+          "slot": "network.detail.fields"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "network.detail.back"
+      ],
+      "interaction": "reading"
+    },
+    "protocol_probe.overview": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "protocol_probe.title",
+            "protocol_probe.back"
+          ]
+        },
+        {
+          "group": [
+            "protocol_probe.items",
+            "protocol_probe.status"
+          ]
+        }
+      ],
+      "gap": 2,
+      "interaction": "numbered"
+    },
+    "protocol_probe.detail": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "protocol_probe.detail"
+        },
+        {
+          "group": [
+            "protocol_probe.apply",
+            "protocol_probe.back"
+          ]
+        }
+      ],
+      "gap": 2,
+      "interaction": "pages"
+    },
+    "protocol_probe.confirm_apply": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "protocol_probe.confirm.summary"
+        },
+        {
+          "group": [
+            "protocol_probe.confirm.confirm",
+            "protocol_probe.confirm.cancel"
+          ]
+        }
+      ],
+      "gap": 5,
+      "fixed": [
+        "protocol_probe.confirm.title"
+      ]
+    },
+    "settings.option_detail": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "settings.detail.fields"
+        },
+        {
+          "group": [
+            "settings.detail.edit",
+            "settings.detail.back"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "settings.detail.title"
+      ],
+      "interaction": "pages"
+    },
+    "settings.editor": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "settings.editor.control",
+            "settings.editor.validation"
+          ]
+        },
+        {
+          "group": [
+            "settings.editor.apply",
+            "settings.editor.cancel"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "settings.editor.title"
+      ],
+      "interaction": "commands"
+    },
+    "settings.wifi_scan": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "settings.wifi.items",
+            "settings.wifi.editor"
+          ]
+        },
+        {
+          "group": [
+            "settings.wifi.apply",
+            "settings.wifi.cancel"
+          ]
+        }
+      ],
+      "gap": 0,
+      "fixed": [
+        "settings.wifi.title"
+      ],
+      "interaction": "numbered"
+    },
+    "settings.wifi_connect": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "settings.wifi.items",
+            "settings.wifi.editor"
+          ]
+        },
+        {
+          "group": [
+            "settings.wifi.apply",
+            "settings.wifi.cancel"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "settings.wifi.title"
+      ],
+      "interaction": "review"
+    },
+    "settings.maintenance": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "settings.maintenance.title"
+        },
+        {
+          "slot": "settings.maintenance.items"
+        }
+      ],
+      "gap": 2
+    },
+    "settings.confirm": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "settings.confirm.title"
+        },
+        {
+          "group": [
+            "settings.confirm.confirm",
+            "settings.confirm.cancel"
+          ]
+        }
+      ],
+      "gap": 5
+    },
+    "extensions.install_progress": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "extensions.progress.title"
+        },
+        {
+          "group": [
+            "extensions.progress.value",
+            "extensions.progress.status"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "extensions.progress.cancel"
+      ]
+    },
+    "themes.preview": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "themes.preview.content"
+        },
+        {
+          "group": [
+            "themes.preview.activate",
+            "themes.preview.cancel"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "themes.preview.title"
+      ],
+      "interaction": "inspect"
+    },
+    "themes.revert_builtin": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "themes.revert.summary"
+        },
+        {
+          "group": [
+            "themes.revert.confirm",
+            "themes.revert.cancel"
+          ]
+        }
+      ],
+      "gap": 5,
+      "fixed": [
+        "themes.revert.title"
+      ],
+      "interaction": "inspect"
+    },
+    "usb_storage.status": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "usb_storage.title",
+            "usb_storage.back"
+          ]
+        },
+        {
+          "group": [
+            "usb_storage.status",
+            "usb_storage.primary_action"
+          ]
+        }
+      ],
+      "gap": 2,
+      "interaction": "inspect"
+    },
+    "usb_storage.confirm": "native",
+    "walkie.status": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "walkie.status.title",
+            "walkie.status.back"
+          ]
+        },
+        {
+          "group": [
+            "walkie.status.content",
+            "walkie.status.primary_action",
+            "walkie.status.status"
+          ]
+        }
+      ],
+      "gap": 2,
+      "interaction": "pages"
+    },
+    "sstv.status": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "sstv.status.title",
+            "sstv.status.back"
+          ]
+        },
+        {
+          "group": [
+            "sstv.status.content",
+            "sstv.status.primary_action",
+            "sstv.status.status"
+          ]
+        }
+      ],
+      "gap": 2,
+      "interaction": "numbered"
+    },
+    "calculator.main": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "calculator.main.editor"
+        },
+        {
+          "slot": "calculator.main.primary_action"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "calculator.main.title",
+        "calculator.main.status",
+        "calculator.main.back"
+      ],
+      "interaction": "banks"
+    },
+    "device.shutdown.confirm": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "device.shutdown.summary"
+        },
+        {
+          "group": [
+            "device.shutdown.confirm",
+            "device.shutdown.cancel"
+          ]
+        }
+      ],
+      "gap": 5,
+      "fixed": [
+        "device.shutdown.title"
+      ]
+    },
+    "node_info.summary": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "node_info.identity"
+        },
+        {
+          "slot": "node_info.location"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "node_info.radio"
+      ],
+      "interaction": "pages"
+    },
+    "agenda.list": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "agenda.list.title",
+            "agenda.list.back"
+          ]
+        },
+        {
+          "slot": "agenda.list.items"
+        }
+      ],
+      "gap": 0,
+      "interaction": "day"
+    },
+    "music.player": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "music.player.content"
+        },
+        {
+          "slot": "music.player.controls"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "music.player.title",
+        "music.player.back"
+      ],
+      "interaction": "transport"
+    },
+    "geocaching.list": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "geocaching.list.items"
+        },
+        {
+          "slot": "geocaching.list.actions"
+        }
+      ],
+      "gap": 0,
+      "fixed": [
+        "geocaching.list.title",
+        "geocaching.list.back"
+      ],
+      "interaction": "commands"
+    },
+    "overlay.toast": "native",
+    "overlay.ping": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "overlay.ping.status"
+        },
+        {
+          "slot": "overlay.ping.value"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "overlay.ping.cancel"
+      ]
+    },
+    "overlay.busy": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "overlay.busy.message"
+        },
+        {
+          "slot": "overlay.busy.indicator"
+        }
+      ],
+      "gap": 2
+    },
+    "team.members": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "team.members.title",
+            "team.members.back"
+          ]
+        },
+        {
+          "slot": "team.members.items"
+        }
+      ],
+      "gap": 0,
+      "interaction": "ledger"
+    },
+    "tracker.confirm_delete": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "tracker.delete.summary"
+        },
+        {
+          "group": [
+            "tracker.delete.confirm",
+            "tracker.delete.cancel"
+          ]
+        }
+      ],
+      "gap": 5,
+      "fixed": [
+        "tracker.delete.title"
+      ]
+    }
+  },
+  "alternate": {
+    "shell.dashboard": {
+      "type": "list",
+      "columns": 1,
+      "rows": 4,
+      "gap": 0,
+      "fixed": [
+        "shell.status",
+        "shell.notification"
+      ],
+      "children": [
+        {
+          "slot": "shell.menu.items"
+        }
+      ]
+    },
+    "map.workspace": {
+      "type": "row",
+      "children": [
+        {
+          "slot": "map.controls"
+        },
+        {
+          "slot": "map.controls.zoom"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "map.canvas",
+        "map.status",
+        "map.back"
+      ],
+      "interaction": "rail"
+    },
+    "chat.compose": {
+      "type": "column",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            {
+              "slot": "chat.compose.send"
+            },
+            {
+              "slot": "chat.compose.cancel"
+            }
+          ]
+        },
+        {
+          "slot": "chat.compose.editor"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "chat.compose.title",
+        "chat.compose.delivery_status"
+      ],
+      "interaction": "focus"
+    },
+    "team.compose": {
+      "type": "column",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            {
+              "slot": "team.compose.send"
+            },
+            {
+              "slot": "team.compose.cancel"
+            }
+          ]
+        },
+        {
+          "slot": "team.compose.editor"
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "team.compose.title",
+        "team.compose.delivery_status"
+      ],
+      "interaction": "review"
+    },
+    "settings.editor": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "settings.editor.apply",
+            "settings.editor.cancel"
+          ]
+        },
+        {
+          "group": [
+            "settings.editor.control",
+            "settings.editor.validation"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "settings.editor.title"
+      ],
+      "interaction": "commands"
+    },
+    "settings.option_detail": {
+      "type": "column",
+      "children": [
+        {
+          "slot": "settings.detail.fields"
+        },
+        {
+          "group": [
+            "settings.detail.edit",
+            "settings.detail.back"
+          ]
+        }
+      ],
+      "gap": 2,
+      "fixed": [
+        "settings.detail.title"
+      ],
+      "interaction": "pages",
+      "choice_layout": "list"
+    },
+    "settings.wifi_scan": {
+      "type": "column",
+      "children": [
+        {
+          "group": [
+            "settings.wifi.items",
+            "settings.wifi.editor"
+          ]
+        },
+        {
+          "group": [
+            "settings.wifi.apply",
+            "settings.wifi.cancel"
+          ]
+        }
+      ],
+      "gap": 0,
+      "fixed": [
+        "settings.wifi.title"
+      ],
+      "interaction": "numbered",
+      "choice_layout": "reference"
+    }
+  },
+  "design": {
+    "surfaces": {
+      "panel": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 0,
+        "sides": 15
+      },
+      "card": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 0,
+        "sides": 15
+      },
+      "focus": {
+        "fill": "selected",
+        "ink": "canvas",
+        "stroke": "canvas",
+        "radius": 0,
+        "width": 0,
+        "sides": 15
+      },
+      "pressed": {
+        "fill": "selected",
+        "ink": "canvas",
+        "stroke": "canvas",
+        "radius": 0,
+        "width": 3,
+        "sides": 15
+      },
+      "bar": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 1,
+        "sides": 1
+      },
+      "map": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 1,
+        "sides": 15
+      },
+      "incoming": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 1,
+        "sides": 2
+      },
+      "outgoing": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 1,
+        "sides": 10
+      },
+      "unverified": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 3,
+        "sides": 12
+      },
+      "failed": {
+        "fill": "panel",
+        "ink": "ink",
+        "stroke": "ink",
+        "radius": 0,
+        "width": 2,
+        "sides": 15
+      },
+      "header": {
+        "fill": "selected",
+        "ink": "canvas",
+        "stroke": "canvas",
+        "radius": 0,
+        "width": 0,
+        "sides": 15
+      }
+    },
+    "launcher": {
+      "panel": "bottom",
+      "percent": 48,
+      "dashboard": "hide",
+      "orientation": "column",
+      "padding": 2,
+      "icon": 50,
+      "decoration": "plain",
+      "art": "none",
+      "meter": false
+    },
+    "alternate_launcher": {
+      "panel": "none",
+      "orientation": "row",
+      "icon": 32,
+      "decoration": "pointer"
+    },
+    "chat": {
+      "shape": "plain",
+      "meta": "above",
+      "align": "left",
+      "avatar": "none",
+      "sender": "inverted",
+      "gap": 1,
+      "padding_x": 4,
+      "padding_y": 2,
+      "width": 94
+    }
+  }
+}

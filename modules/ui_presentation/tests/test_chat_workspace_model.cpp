@@ -42,10 +42,9 @@ int main()
     reset_probe.messages[0].ref.origin = ui::chat::MessageOrigin::RemoteStored;
     reset_probe.messages[0].delivery = ui::chat::MessageDeliveryState::Delivered;
     ui::copyText(reset_probe.messages[0].text, "stale");
-    reset_probe.messages[0].has_team_rich_payload = true;
-    reset_probe.messages[0].team_rich_payload.kind =
-        ui::chat::TeamMessageRichPayloadKind::Location;
-    ui::copyText(reset_probe.messages[0].team_rich_payload.summary, "stale rich");
+    reset_probe.messages[0].ref.kind = ui::chat::MessageKind::SharedLocation;
+    ui::copyText(reset_probe.messages[0].content_title, "stale title");
+    ui::copyText(reset_probe.messages[0].content_badge, "stale badge");
     ui::chat::resetChatWorkspaceSnapshot(reset_probe);
     assert(!reset_probe.header.valid);
     assert(reset_probe.conversation_count == 0);
@@ -58,10 +57,9 @@ int main()
     assert(reset_probe.messages[0].delivery ==
            ui::chat::MessageDeliveryState::Unknown);
     assert(reset_probe.messages[0].text.empty());
-    assert(!reset_probe.messages[0].has_team_rich_payload);
-    assert(reset_probe.messages[0].team_rich_payload.kind ==
-           ui::chat::TeamMessageRichPayloadKind::None);
-    assert(reset_probe.messages[0].team_rich_payload.summary.empty());
+    assert(reset_probe.messages[0].ref.kind == ui::chat::MessageKind::Text);
+    assert(reset_probe.messages[0].content_title.empty());
+    assert(reset_probe.messages[0].content_badge.empty());
 
     ui::tests::FakeChatPresentationSource source;
     source.snapshot_value.header.valid = true;
@@ -130,10 +128,10 @@ int main()
     assert(std::strcmp(sink.last_message.text, "on my way") == 0);
     assert(sink.last_message.text_len == 9);
 
-    const auto marked = model.markRead(ada);
+    const auto marked = model.markVisibleRead(selected_snapshot);
     assert(marked.ok);
     assert(sink.mark_read_count == 1);
-    assert(sink.last_mark_read == ada);
+    assert(sink.last_mark_read == ada && sink.last_sequence == 42);
 
     const auto team_id = team(1234);
     assert(ada != team_id);
@@ -155,17 +153,18 @@ int main()
     assert(!invalid_select.ok);
     assert(invalid_select.failure == ui::UiActionFailure::InvalidInput);
 
-    const auto invalid_mark = model.markRead({});
+    const auto invalid_mark = model.markVisibleRead(selected_snapshot);
     assert(!invalid_mark.ok);
     assert(invalid_mark.failure == ui::UiActionFailure::InvalidInput);
+    assert(!empty_model.markVisibleRead(selected_snapshot).ok && sink.mark_read_count == 1);
 
     const auto before_rejected = model.selectedConversation();
     sink.select_result = ui::UiActionResult::fail(ui::UiActionFailure::Rejected);
     const auto rejected = model.selectConversation(ada);
     assert(!rejected.ok);
     assert(rejected.failure == ui::UiActionFailure::Rejected);
-    assert(model.selectedConversation() == ada);
-    assert(model.selectedConversation() != before_rejected);
+    assert(model.selectedConversation() == before_rejected);
+    assert(model.selectedConversation() != ada);
 
     source.available = false;
     const auto invalid_snapshot = model.snapshot();

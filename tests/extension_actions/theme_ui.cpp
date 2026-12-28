@@ -21,7 +21,24 @@ ThemePreview sample{};
 bool reviewing = false;
 int last_direction = 0;
 const ThemePreview* preview() { return reviewing ? &sample : nullptr; }
-void browse(int direction) { last_direction = direction; }
+void browse(int direction)
+{
+    last_direction = direction;
+    sample.confirming = false;
+}
+int catalog_writes = 0;
+const char* manage()
+{
+    if (!sample.confirming)
+    {
+        sample.confirming = true;
+        return sample.offered ? "Install theme?" : "Uninstall theme? Files stay on card.";
+    }
+    ++catalog_writes;
+    sample.confirming = false;
+    sample.offered = !sample.offered;
+    return sample.offered ? "Available to install" : "Installed";
+}
 const char* toggle_layout()
 {
     ++layout_writes;
@@ -30,7 +47,12 @@ const char* toggle_layout()
     saved = true;
     return grid ? "Term Grid on restart" : "Term List on restart";
 }
-const char* selection_label() { return saved ? "Use Default" : "Use Term"; }
+const char* selection_label()
+{
+    if (reviewing && sample.confirming) return "Confirm";
+    if (reviewing && sample.offered) return "Install";
+    return saved ? "Use Default" : "Use Term";
+}
 const char* toggle()
 {
     ++writes;
@@ -61,6 +83,7 @@ const char* tr(const char* key)
     if (std::strcmp(key, "Default") == 0) return "标准";
     if (std::strcmp(key, "Previous") == 0) return "上一版";
     if (std::strcmp(key, "Verified") == 0) return "已验证";
+    if (std::strcmp(key, "Installed") == 0) return "已安装";
     if (std::strcmp(key, "SD unavailable") == 0) return "SD 卡不可用";
     if (std::strcmp(key, "%s | %ux%u | %u routes") == 0) return "%s | %ux%u | %u 个页面";
     if (std::strcmp(key, "%s\nNext: %s") == 0) return "%s\n下次：%s";
@@ -150,22 +173,23 @@ struct State
 {
     Menu menu;
     MainView view = MainView::List;
-    int *primary_action_btn, *theme_btn, *body_panel, *detail_back_btn;
+    int *primary_action_btn, *theme_btn, *body_panel, *detail_back_btn, *uninstall_btn;
 } s_runtime;
 using lv_event_t = int;
 int* lv_event_get_target(lv_event_t* target) { return target; }
 std::string status, next, apply;
 void set_status_text(const char* text) { status = text; }
 void set_header_title(const char*) {}
-void clear_body() {}
+void clear_body() { s_runtime.uninstall_btn = nullptr; }
 void sync_focus_group(int* which) { assert(which == s_runtime.detail_back_btn); }
 void on_detail_back_clicked(int*) {}
 int lv_color_hex(int c) { return c; }
 void create_wrapped_label(int*, const char* text, int) { next = text; }
 int* create_action_button(int*, const char* label, void (*clicked)(int*), void*, bool)
 {
-    static int back, action;
-    if (clicked == on_detail_back_clicked) return &back;
+    static int back, action, uninstall;
+    if (clicked == on_detail_back_clicked || std::strcmp(label, "Cancel") == 0) return &back;
+    if (std::strcmp(label, "Uninstall") == 0) return &uninstall;
     apply = label;
     return &action;
 }
@@ -249,7 +273,7 @@ int main()
     color::on_theme_apply(state.primary_action_btn);
     assert(!skin::saved && skin::writes == 6);
     skin::reviewing = true;
-    skin::sample = {"trailmate.term 1.0.0 List", "Default", "2/2 ridge.night 1.0.0", 1, 4, 61, false, false, true, true};
+    skin::sample = skin::ThemePreview{"trailmate.term 1.0.0 List", "Default", "2/2 ridge.night 1.0.0", 1, 4, 61, false, false, true, true};
     assert(handle_extensions_action(Action::ExtensionsTheme));
     configure_extensions_actions();
     render_extensions();
@@ -266,10 +290,10 @@ int main()
     assert(last_layout == skin::Route::Restore);
 #endif
     color::show_theme(nullptr);
-    assert(color::status == "Verified | 1x4 | 61 routes" && color::next == "2/2 ridge.night 1.0.0\nNext: Default");
+    assert(color::status == "Installed | 1x4 | 61 routes" && color::next == "2/2 ridge.night 1.0.0\nNext: Default");
     ui::i18n::translated = true;
     color::show_theme(nullptr);
-    assert(color::status == "已验证 | 1x4 | 61 个页面" && color::next == "2/2 ridge.night 1.0.0\n下次：标准");
+    assert(color::status == "已安装 | 1x4 | 61 个页面" && color::next == "2/2 ridge.night 1.0.0\n下次：标准");
     skin::sample.previous = true;
     skin::sample.columns = 3;
     skin::sample.rows = 2;
@@ -279,6 +303,38 @@ int main()
     std::strcpy(skin::sample.release, "SD unavailable");
     color::show_theme("SD unavailable");
     assert(color::status == "SD 卡不可用" && color::next == "SD 卡不可用\n下次：标准");
+    skin::sample.previous = skin::sample.selected = false;
+    skin::sample.offered = true;
+    color::show_theme(nullptr);
+    assert(color::apply == "Install" && !state.uninstall_btn);
+    color::on_theme_apply(state.primary_action_btn);
+    assert(color::apply == "Confirm" && skin::catalog_writes == 0);
+    color::on_theme_cancel(state.detail_back_btn);
+    assert(color::apply == "Install" && !skin::sample.confirming);
+    color::on_theme_apply(state.primary_action_btn);
+    color::on_theme_apply(state.primary_action_btn);
+    assert(skin::catalog_writes == 1 && !skin::sample.offered && state.uninstall_btn);
+    color::on_theme_remove(&stale);
+    assert(!skin::sample.confirming);
+    color::on_theme_remove(state.uninstall_btn);
+    assert(skin::sample.confirming && !state.uninstall_btn);
+    color::on_theme_apply(state.primary_action_btn);
+    assert(skin::catalog_writes == 2 && skin::sample.offered && !state.uninstall_btn);
+    configure_extensions_actions();
+    assert(!visible[2] && !visible[5]);
+    assert(handle_extensions_action(actions[1]));
+    configure_extensions_actions();
+    assert(!visible[3] && !visible[4] && !visible[5] && skin::sample.confirming);
+    assert(handle_extensions_action(actions[0]) && !skin::sample.confirming);
+    assert(handle_extensions_action(actions[1]) && handle_extensions_action(actions[1]));
+    configure_extensions_actions();
+    assert(visible[5] && visible[2] && skin::catalog_writes == 3);
+    skin::sample.locked = true;
+    configure_extensions_actions();
+    assert(!visible[5] && handle_extensions_action(Action::ExtensionsRemove) && !skin::sample.confirming);
+    skin::sample.locked = false;
+    assert(handle_extensions_action(actions[5]) && handle_extensions_action(actions[1]));
+    assert(skin::catalog_writes == 4 && skin::sample.offered);
     skin::reviewing = false;
     color::show_theme(nullptr);
     assert(color::next == "下次启动：标准");

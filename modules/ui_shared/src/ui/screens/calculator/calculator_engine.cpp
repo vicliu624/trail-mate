@@ -623,6 +623,14 @@ void Engine::moveCursorRight()
     }
 }
 
+void Engine::moveCursorTo(bool end)
+{
+    if (error_) return;
+    showing_result_ = false;
+    replace_on_next_input_ = false;
+    cursor_ = end ? expression_length_ : 0;
+}
+
 void Engine::inputDigit(char digit)
 {
     if (digit < '0' || digit > '9')
@@ -728,6 +736,9 @@ void Engine::equals()
     answer_ = result;
     showing_result_ = true;
     replace_on_next_input_ = false;
+    // Commit the source before a subsequent key can replace the editor.
+    // Recall must work even if the caller did not draw the result first.
+    std::snprintf(history_, sizeof(history_), "%s =", expression_);
 }
 
 void Engine::beginFunction(Function function)
@@ -805,10 +816,39 @@ const char* Engine::historyText() const
     }
     if (showing_result_)
     {
-        std::snprintf(history_, sizeof(history_), "%s =", expression_);
+        // Direct apply() also exposes the formatted value as its history.
+        if (!lastCalculation()) std::snprintf(history_, sizeof(history_), "%s =", expression_);
         return history_;
     }
     return "EDIT  |  < > MOVE  |  = CALCULATE";
+}
+
+bool Engine::previewText(char* output, size_t size) const
+{
+    if (!output || !size || !editingExpression()) return false;
+    double result = 0.0;
+    if (!evaluateExpression(&result)) return false;
+    formatValue(result, output, size);
+    return true;
+}
+
+const char* Engine::lastCalculation() const
+{
+    // The existing history slot holds exactly one evaluated expression.
+    // Status and error messages never carry the trailing " =" marker.
+    const size_t length = std::strlen(history_);
+    if (length <= 2 || length - 2 >= sizeof(expression_)) return nullptr;
+    return std::strcmp(history_ + length - 2, " =") == 0 ? history_ : nullptr;
+}
+
+void Engine::recallExpression()
+{
+    const char* previous = lastCalculation();
+    if (!previous) return;
+    expression_length_ = std::strlen(previous) - 2;
+    std::memcpy(expression_, previous, expression_length_);
+    expression_[expression_length_] = '\0';
+    moveCursorTo(true);
 }
 
 const char* Engine::angleModeText() const

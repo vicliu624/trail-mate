@@ -222,5 +222,29 @@ int main()
         assert(store.reservePrivateControl(first) == Result::Ready);
     }
     assert(scalar(legacy, "SELECT schema FROM linux_vmp_voice_snapshot") == 2);
+    const auto independent = root / "protocols.sqlite3";
+    constexpr auto other = static_cast<vmp::VoicePresentationProtocol>(5U);
+    uint64_t mc_id = 0, other_id = 0;
+    {
+        Store store(independent);
+        assert(store.open() == Result::Ready);
+        assert(store.append(offer(1), clip, false, 100, protocol, 0, mc_id) == Result::Ready);
+        assert(store.append(offer(1), clip, false, 101, other, 0, other_id) == Result::Ready);
+        assert(mc_id != other_id);
+        assert(store.markRead(protocol, 0, 42, false) == Result::Ready);
+    }
+    {
+        Store store(independent);
+        assert(store.open() == Result::Ready);
+        std::array<vmp::VoiceMessageMetadata, 2> rows;
+        assert(store.list(rows.data(), rows.size()) == 2);
+        assert(rows[0].local_id == other_id && !vmp::voiceMessageRead(rows[0]));
+        assert(rows[1].local_id == mc_id && vmp::voiceMessageRead(rows[1]));
+        uint64_t duplicate = 0;
+        assert(store.append(offer(1), clip, false, 102, other, 0, duplicate) == Result::Duplicate && duplicate == other_id);
+        auto changed = offer(1);
+        changed.conversation_channel = 1;
+        assert(store.append(changed, clip, false, 103, protocol, 1, duplicate) == Result::Conflict);
+    }
     std::filesystem::remove_all(root);
 }

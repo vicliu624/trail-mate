@@ -59,7 +59,14 @@ struct LifecycleConfig
     char node_name[32] = "device", short_name[8] = "test";
     bool net_duty_cycle = false;
     uint8_t net_channel_util = 0, privacy_encrypt_mode = 0;
-    chat::MeshConfig activeMeshConfig() const { return {}; }
+    chat::MeshConfig mesh{};
+    chat::MeshProtocol unavailable{};
+    const chat::MeshConfig* meshConfigFor(chat::MeshProtocol protocol) const
+    {
+        const auto owner = chat::infra::canonicalMeshProtocol(protocol);
+        return owner != unavailable && chat::infra::protocolTraits(owner) ? &mesh : nullptr;
+    }
+    const chat::MeshConfig& activeMeshConfig() const { return mesh; }
 };
 static void sync_reticulum_group_config(const LifecycleConfig&) {}
 struct AppConfigChangeSet { static int mesh() { return 1; } };
@@ -97,6 +104,28 @@ class AppContext
 };
 }
 #include "lifecycle_actual.inc"
+// Configuration admission does not require a call or radio session.
+static void configurationSwitchControls()
+{
+    using Protocol = chat::MeshProtocol;
+    auto owned = std::make_unique<chat::MeshAdapterRouter>();
+    auto& router = *owned;
+    check(router.installBackend(Protocol::Meshtastic, std::make_unique<chat::LifecycleAdapter>()));
+    app::AppContext context(std::move(owned));
+    auto* original = router.backendForProtocol(Protocol::Meshtastic);
+    const auto factories = factory_calls;
+    context.config_.unavailable = Protocol::MeshCore;
+    check(!context.switchMeshProtocol(Protocol::MeshCore, true));
+    check(context.config_.mesh_protocol == Protocol::Meshtastic && router.backendProtocol() == Protocol::Meshtastic);
+    check(router.backendForProtocol(Protocol::Meshtastic) == original);
+    check(factory_calls == factories && context.saves == 0 && !app::AppTasks::paused);
+
+    context.config_.unavailable = {};
+    check(context.switchMeshProtocol(Protocol::MeshCore, true));
+    check(context.config_.mesh_protocol == Protocol::MeshCore && router.backendProtocol() == Protocol::MeshCore);
+    check(factory_calls == factories + 1 && context.saves == 1 && !app::AppTasks::paused);
+}
+
 static void lifecycleControls()
 {
     using Protocol = chat::MeshProtocol;

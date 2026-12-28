@@ -326,34 +326,32 @@ struct AppConfig
         return rnode_config;
     }
 
-    chat::MeshConfig& activeMeshConfig()
+    const chat::MeshConfig* meshConfigFor(chat::MeshProtocol protocol) const
     {
-        switch (mesh_protocol)
+        switch (chat::infra::canonicalMeshProtocol(protocol))
         {
-        case chat::MeshProtocol::MeshCore:
-            return meshcore_config;
-        case chat::MeshProtocol::Reticulum:
-        case chat::MeshProtocol::RNode:
-            return reticulumConfig();
         case chat::MeshProtocol::Meshtastic:
+            return &meshtastic_config;
+        case chat::MeshProtocol::MeshCore:
+            return &meshcore_config;
+        case chat::MeshProtocol::Reticulum:
+            return &reticulumConfig();
         default:
-            return meshtastic_config;
+            return nullptr;
         }
     }
 
+    // Legacy reference access is only for an already selected configuration.
+    // Selection and runtime apply must check meshConfigFor before mutating state.
     const chat::MeshConfig& activeMeshConfig() const
     {
-        switch (mesh_protocol)
-        {
-        case chat::MeshProtocol::MeshCore:
-            return meshcore_config;
-        case chat::MeshProtocol::Reticulum:
-        case chat::MeshProtocol::RNode:
-            return reticulumConfig();
-        case chat::MeshProtocol::Meshtastic:
-        default:
-            return meshtastic_config;
-        }
+        const auto* selected = meshConfigFor(mesh_protocol);
+        return selected ? *selected : meshtastic_config;
+    }
+
+    chat::MeshConfig& activeMeshConfig()
+    {
+        return const_cast<chat::MeshConfig&>(static_cast<const AppConfig&>(*this).activeMeshConfig());
     }
 };
 

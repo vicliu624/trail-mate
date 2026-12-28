@@ -34,7 +34,8 @@ class LinuxVoiceStore
     Result append(const ::chat::voice::vmp::ControlFrame&, const VoiceClip&, bool outgoing,
                   uint32_t time, ::chat::voice::vmp::VoicePresentationProtocol, uint8_t channel, uint64_t& local_id);
     Result delivery(uint64_t local_id, ::chat::voice::vmp::VoiceDeliveryState);
-    Result markRead(::chat::voice::vmp::VoicePresentationProtocol, uint8_t channel, uint32_t peer, bool broadcast);
+    Result markRead(::chat::voice::vmp::VoicePresentationProtocol, uint8_t channel, uint32_t peer, bool broadcast,
+                    const ::chat::voice::vmp::VisibleClips* visible = nullptr);
     Result erase(uint64_t local_id);
     size_t list(::chat::voice::vmp::VoiceMessageMetadata*, size_t capacity) const;
     bool media(uint64_t local_id, VoiceClip&) const;

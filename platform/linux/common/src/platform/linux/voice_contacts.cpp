@@ -75,32 +75,17 @@ bool LinuxVoiceContacts::refresh(uint32_t self, Protocol protocol, ::chat::IMesh
         explicit Visitor(Snapshot& value) : snapshot(value) {}
         bool visit(const ::chat::MeshPeerRecord& record) override
         {
-            if (!record.valid || record.flags.ignored || record.identity.protocol != snapshot.protocol) return true;
+            if (!record.valid || record.identity.protocol != snapshot.protocol) return true;
             Entry entry;
             entry.node = ::chat::meshPeerProjectedNodeId(record);
             if (!entry.node || entry.node == 0xffffffffu || entry.node == snapshot.self) return true;
-            if (snapshot.protocol == Protocol::Meshtastic)
-            {
-                if (!record.meshtastic.has_public_key || !record.meshtastic.key_manually_verified) return true;
-                std::copy_n(record.meshtastic.public_key, 32, entry.key.data());
-            }
-            else if (snapshot.protocol == Protocol::MeshCore)
-            {
-                if (!record.meshcore.public_key_verified) return true;
-                if (record.meshcore.has_public_key) std::copy_n(record.meshcore.public_key, 32, entry.key.data());
-                else if (record.identity.kind == ::chat::MeshPeerIdentityKind::PublicKey && record.identity.public_key_len == 32)
-                    std::copy_n(record.identity.public_key, 32, entry.key.data());
-                else return true;
-                if (record.meshcore.has_public_key && record.identity.kind == ::chat::MeshPeerIdentityKind::PublicKey &&
-                    (record.identity.public_key_len != 32 || !std::equal(entry.key.begin(), entry.key.end(), record.identity.public_key)))
-                {
-                    valid = false;
-                    return false;
-                }
-            }
-            else return true;
-            if (std::all_of(entry.key.begin(), entry.key.end(), [](uint8_t byte)
-                            { return byte == 0; })) return true;
+            // A second unverified or ignored owner still makes a short
+            // address ambiguous. Keep its empty slot until after grouping.
+            const bool verified = snapshot.protocol == Protocol::Meshtastic ? record.meshtastic.key_manually_verified
+                                                                            : record.meshcore.public_key_verified;
+            const auto* key = verified && !record.flags.ignored ? ::chat::meshPeerVerificationKey(record) : nullptr;
+            if (key) std::copy_n(key, entry.key.size(), entry.key.begin());
+            else if (snapshot.protocol != Protocol::MeshCore) return true;
             if (snapshot.entries.size() >= 1024)
             {
                 valid = false;
@@ -115,13 +100,17 @@ bool LinuxVoiceContacts::refresh(uint32_t self, Protocol protocol, ::chat::IMesh
         if (!directory.visit(protocol, ::chat::MeshPeerDirectoryView::All, visitor).succeeded() || !visitor.valid) next->entries.clear();
         std::sort(next->entries.begin(), next->entries.end(), [](const Entry& a, const Entry& b)
                   { return a.node < b.node; });
-        for (size_t i = 1; i < next->entries.size(); ++i)
-            if (next->entries[i - 1].node == next->entries[i].node && !(next->entries[i - 1] == next->entries[i]))
-            {
-                next->entries.clear();
-                break;
-            }
-        next->entries.erase(std::unique(next->entries.begin(), next->entries.end()), next->entries.end());
+        size_t retained = 0;
+        for (size_t first = 0; first < next->entries.size();)
+        {
+            const auto& candidate = next->entries[first];
+            size_t end = first + 1;
+            while (end < next->entries.size() && next->entries[end].node == candidate.node) ++end;
+            if (end == first + 1 && ::chat::meshPeerHasNonZeroBytes(candidate.key.data(), candidate.key.size()))
+                next->entries[retained++] = candidate;
+            first = end;
+        }
+        next->entries.resize(retained);
     }
     const auto previous = std::atomic_load(&snapshot_);
     if (previous->self == next->self && previous->protocol == next->protocol && previous->entries == next->entries) return false;

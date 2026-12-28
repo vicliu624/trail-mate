@@ -3,6 +3,7 @@
 #include "chat/runtime/user_identity_policy.h"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <unistd.h>
 
@@ -10,6 +11,10 @@ int main()
 {
     const auto path = std::filesystem::temp_directory_path() / ("trailmate-name-wire-" + std::to_string(getpid()));
     std::filesystem::create_directory(path);
+    // Announcements persist a per-destination clock alongside user settings.
+    // Keep the real Linux store inside this isolated fixture.
+    assert(setenv("TRAIL_MATE_SETTINGS_ROOT", path.c_str(), 1) == 0);
+    assert(setenv("TRAIL_MATE_CACHE_ROOT", path.c_str(), 1) == 0);
     {
         platform::linux_runtime::LinuxReticulumIdentity identity(path / "identity.sqlite3");
         assert(identity.begin());

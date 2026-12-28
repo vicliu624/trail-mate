@@ -56,7 +56,9 @@ for start, end in [
     ("void set_install_action_buttons_disabled(", "void mark_package_installed("),
     ("void on_primary_action_clicked(", "lv_obj_t* create_action_button("),
 ]:
-    begin = source.index(start)
+    # The directory can forward-declare an action predicate before the
+    # renderer. Extract its implementation, without pulling in the page.
+    begin = source.rindex(start, 0, source.index(end))
     program += source[begin:source.index(end, begin)]
 program += r"""
 int main() {

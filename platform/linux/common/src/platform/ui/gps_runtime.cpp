@@ -527,6 +527,7 @@ bool runtime_active()
 GpsState make_default_state()
 {
     GpsState state{};
+    state.simulated = true;
     state.lat = env_double_or_default(kGpsLatEnv, kDefaultLat);
     state.lng = env_double_or_default(kGpsLngEnv, kDefaultLng);
     state.alt_m = env_double_or_default(kGpsAltEnv, kDefaultAltM);
@@ -545,6 +546,7 @@ GpsState make_default_state()
 GpsState make_env_state()
 {
     GpsState state{};
+    state.simulated = true;
     const bool has_lat = env_configured(kGpsLatEnv);
     const bool has_lng = env_configured(kGpsLngEnv);
 
@@ -1771,6 +1773,8 @@ bool external_source_active_locked()
 GpsState make_external_state_locked()
 {
     GpsState state = s_runtime.data;
+    // NMEA files are replay input, even with fresh parser timestamps.
+    state.simulated = !s_runtime.source_is_serial;
     if (s_runtime.last_fix_ms != 0)
     {
         state.age = now_ms() - s_runtime.last_fix_ms;

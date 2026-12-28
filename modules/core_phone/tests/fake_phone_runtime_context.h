@@ -35,10 +35,9 @@ class FakePhoneRuntimeContext final : public IPhoneAppFacade
     }
 
     chat::NodeId getSelfNodeId() const override { return self_node_id; }
-    bool sendPhoneText(chat::ChannelId,
+    bool sendPhoneText(const PhoneTextTarget&,
                        const std::string&,
                        chat::MessageId forced_msg_id,
-                       chat::NodeId,
                        chat::MessageId& out_msg_id) override
     {
         send_text_count++;

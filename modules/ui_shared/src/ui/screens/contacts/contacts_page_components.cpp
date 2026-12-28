@@ -11,27 +11,29 @@
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/peer_actions.h"
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/reticulum_directory_runtime.h"
 #include "platform/ui/team_ui_store_runtime.h"
 #include "sys/clock.h"
 #include "ui/app_runtime.h"
+#include "ui/assets/fonts/font_utils.h"
 #include "ui/components/bottom_bar.h"
 #include "ui/components/floating_search_box.h"
 #include "ui/components/info_card.h"
 #include "ui/components/shortcut_help_modal.h"
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
-#include "ui/menu/menu_layout.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/contact_conversation.h"
 #include "ui/presentation_sources/contacts_broadcast_source.h"
+#include "ui/presentation_sources/contacts_directory.h"
+#include "ui/presentation_sources/peer_commands.h"
 #include "ui/presentation_sources/runtime_contacts_commands.h"
 #include "ui/presentation_sources/runtime_peer_source.h"
-#include "ui/presentation_sources/team_chat_presentation_source.h"
+#include "ui/presentation_sources/team_identity.h"
 #include "ui/runtime/ui_feedback.h"
-#include "ui/screens/chat/chat_conversation_components.h"
 #include "ui/screens/chat/chat_page_runtime.h"
-#include "ui/screens/chat/chat_page_shell.h"
 #include "ui/screens/chat/chat_protocol_support.h"
 #include "ui/screens/contacts/contacts_filter_profile.h"
 #include "ui/screens/contacts/contacts_node_card_view.h"
@@ -41,11 +43,14 @@
 #include "ui/screens/contacts/contacts_state.h"
 #include "ui/screens/contacts/contacts_team_snapshot_source.h"
 #include "ui/screens/node_info/node_info_page_components.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/theme/design_style.h"
+#endif
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/busy_overlay.h"
-#include "ui/widgets/reticulum_ping_overlay.h"
 #include "ui/widgets/top_bar.h"
+#include "ui_presentation/position/position_policy.h"
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "platform/ui/aprs_runtime.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
@@ -57,6 +62,7 @@
 #endif
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -78,8 +84,6 @@ using namespace contacts::ui;
 namespace chat_support = chat::ui::support;
 namespace rtdir = ::platform::ui::reticulum_directory;
 
-static constexpr int kItemsPerPage = 4;
-static constexpr intptr_t kBackListItemUserData = -2;
 static constexpr intptr_t kAddReticulumGroupUserData = -3;
 
 // UI color tokens (must align with docs/skyplot.md)
@@ -96,35 +100,8 @@ static lv_coord_t page_button_height()
     return ::ui::page_profile::resolve_control_button_height();
 }
 
-static lv_group_t* s_conv_group = nullptr;
-static lv_group_t* s_conv_prev_group = nullptr;
-static std::unique_ptr<::ui::presentation_sources::TeamChatPresentationSource> s_team_chat_source;
-static std::unique_ptr<contacts::ui::ContactsTeamSnapshotSource> s_team_snapshot_source;
 static ::ui::components::shortcut_help_modal::State s_help_modal{};
 static ::ui::widgets::TopBar s_reticulum_node_info_top_bar{};
-
-static void format_reticulum_hash_prefix(const chat::ReticulumPeerIdentity& identity,
-                                         char* out,
-                                         size_t out_len)
-{
-    if (!out || out_len == 0)
-    {
-        return;
-    }
-    out[0] = '\0';
-    if (!chat::hasReticulumDestinationIdentity(identity) || out_len < 9)
-    {
-        std::snprintf(out, out_len, "-");
-        return;
-    }
-    std::snprintf(out,
-                  out_len,
-                  "%02X%02X%02X%02X",
-                  static_cast<unsigned>(identity.destination_hash[0]),
-                  static_cast<unsigned>(identity.destination_hash[1]),
-                  static_cast<unsigned>(identity.destination_hash[2]),
-                  static_cast<unsigned>(identity.destination_hash[3]));
-}
 
 static void format_reticulum_hash_text(const uint8_t* hash, char* out, size_t out_len)
 {
@@ -165,43 +142,11 @@ static bool show_second_column_back()
 
 static bool filter_mode_for_button(lv_obj_t* target, ContactsMode* out_mode)
 {
-    if (!target || !out_mode)
+    if (!target || !out_mode || lv_obj_has_flag(target, LV_OBJ_FLAG_HIDDEN)) return false;
+    for (const auto& entry : kFilters)
     {
-        return false;
-    }
-    if (target == g_contacts_state.contacts_btn)
-    {
-        *out_mode = ContactsMode::Contacts;
-        return true;
-    }
-    if (target == g_contacts_state.nearby_btn)
-    {
-        *out_mode = ContactsMode::Nearby;
-        return true;
-    }
-    if (target == g_contacts_state.groups_btn)
-    {
-        *out_mode = ContactsMode::Groups;
-        return true;
-    }
-    if (target == g_contacts_state.ignored_btn)
-    {
-        *out_mode = ContactsMode::Ignored;
-        return true;
-    }
-    if (target == g_contacts_state.broadcast_btn)
-    {
-        *out_mode = ContactsMode::Broadcast;
-        return true;
-    }
-    if (target == g_contacts_state.team_btn)
-    {
-        *out_mode = ContactsMode::Team;
-        return true;
-    }
-    if (target == g_contacts_state.discover_btn)
-    {
-        *out_mode = ContactsMode::Discover;
+        if (filterButton(entry) != target) continue;
+        *out_mode = entry.mode;
         return true;
     }
     return false;
@@ -218,8 +163,6 @@ static std::string format_time_status(uint32_t last_seen);
 static void on_filter_focused(lv_event_t* e);
 static void on_list_item_clicked(lv_event_t* e);
 static void on_list_item_focused(lv_event_t* e);
-static void on_prev_clicked(lv_event_t* e);
-static void on_next_clicked(lv_event_t* e);
 static void on_back_clicked(lv_event_t* e);
 static void open_action_menu_modal();
 static void on_action_menu_item_clicked(lv_event_t* e);
@@ -239,14 +182,18 @@ static void toggle_filter_panel_visibility();
 static void contacts_handle_page_shortcut(lv_event_t* event);
 static const chat::contacts::PeerDirectoryItem* get_selected_node();
 static const chat::contacts::PeerDirectoryItem* get_selected_reticulum_group();
-static const chat::contacts::PeerDirectoryItem* find_node_by_id(uint32_t node_id);
 using ::ui::presentation_sources::BroadcastTargetSpec;
-static bool get_selected_broadcast_target(BroadcastTargetSpec* out_spec,
-                                          std::string* out_title);
+static bool get_selected_broadcast_target(BroadcastTargetSpec& out);
 static void open_add_edit_modal(bool is_edit);
 static void open_reticulum_group_config_modal();
 static void open_delete_confirm_modal();
-static void open_node_info_screen_for_node(uint32_t node_id);
+static void open_node_info_screen_for_node(const chat::contacts::PeerBrowseEntry& entry);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+namespace directory_ui
+{
+static bool enter_detail(const chat::contacts::PeerBrowseEntry* expected = nullptr);
+}
+#endif
 static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryItem& node,
                                             lv_obj_t* parent);
 static void close_node_info_screen();
@@ -264,12 +211,6 @@ static void on_del_cancel_clicked(lv_event_t* e);
 static void on_discovery_scan_done(lv_timer_t* timer);
 static void execute_discovery_command(uint8_t command_index);
 static void on_node_info_key(lv_event_t* e);
-static void open_chat_compose();
-[[maybe_unused]] static void open_team_conversation();
-static void close_team_conversation();
-static void refresh_team_conversation();
-static void on_team_conversation_action(chat::ui::ChatConversationScreen::ActionIntent intent, void* user_data);
-static void on_team_conversation_back(void* user_data);
 static void send_team_position();
 static void refresh_filter_checked_state();
 
@@ -285,62 +226,12 @@ static void apply_primary_text(lv_obj_t* label)
 
 static void refresh_filter_checked_state()
 {
-    if (g_contacts_state.contacts_btn == nullptr ||
-        g_contacts_state.nearby_btn == nullptr ||
-        g_contacts_state.ignored_btn == nullptr)
+    for (const auto& entry : kFilters)
     {
-        return;
-    }
-
-    lv_obj_clear_state(g_contacts_state.contacts_btn, LV_STATE_CHECKED);
-    lv_obj_clear_state(g_contacts_state.nearby_btn, LV_STATE_CHECKED);
-    if (g_contacts_state.groups_btn)
-    {
-        lv_obj_clear_state(g_contacts_state.groups_btn, LV_STATE_CHECKED);
-    }
-    lv_obj_clear_state(g_contacts_state.ignored_btn, LV_STATE_CHECKED);
-    if (g_contacts_state.broadcast_btn)
-    {
-        lv_obj_clear_state(g_contacts_state.broadcast_btn, LV_STATE_CHECKED);
-    }
-    if (g_contacts_state.team_btn)
-    {
-        lv_obj_clear_state(g_contacts_state.team_btn, LV_STATE_CHECKED);
-    }
-    if (g_contacts_state.discover_btn)
-    {
-        lv_obj_clear_state(g_contacts_state.discover_btn, LV_STATE_CHECKED);
-    }
-
-    if (g_contacts_state.current_mode == ContactsMode::Contacts)
-    {
-        lv_obj_add_state(g_contacts_state.contacts_btn, LV_STATE_CHECKED);
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Nearby)
-    {
-        lv_obj_add_state(g_contacts_state.nearby_btn, LV_STATE_CHECKED);
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Ignored)
-    {
-        lv_obj_add_state(g_contacts_state.ignored_btn, LV_STATE_CHECKED);
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Groups &&
-             g_contacts_state.groups_btn)
-    {
-        lv_obj_add_state(g_contacts_state.groups_btn, LV_STATE_CHECKED);
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Broadcast &&
-             g_contacts_state.broadcast_btn)
-    {
-        lv_obj_add_state(g_contacts_state.broadcast_btn, LV_STATE_CHECKED);
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Team && g_contacts_state.team_btn)
-    {
-        lv_obj_add_state(g_contacts_state.team_btn, LV_STATE_CHECKED);
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Discover && g_contacts_state.discover_btn)
-    {
-        lv_obj_add_state(g_contacts_state.discover_btn, LV_STATE_CHECKED);
+        auto* button = filterButton(entry);
+        if (!button) continue;
+        if (entry.mode == g_contacts_state.current_mode) lv_obj_add_state(button, LV_STATE_CHECKED);
+        else lv_obj_clear_state(button, LV_STATE_CHECKED);
     }
 }
 
@@ -433,21 +324,6 @@ static std::string format_time_status(uint32_t last_seen)
     return ::ui::i18n::tr("Offline");
 }
 
-static bool node_protocol_to_mesh(chat::contacts::NodeProtocolType protocol, chat::MeshProtocol* out)
-{
-    if (!out)
-    {
-        return false;
-    }
-    if (!chat::infra::isValidNodeProtocol(protocol) ||
-        protocol == chat::contacts::NodeProtocolType::Unknown)
-    {
-        return false;
-    }
-    *out = chat::infra::meshProtocolFromNodeProtocol(protocol);
-    return true;
-}
-
 enum class DiscoveryActionCommand : uint8_t
 {
     ScanLocal = 0,
@@ -470,83 +346,6 @@ static constexpr DiscoveryActionSpec kDiscoveryActionSpecs[] = {
     {"Cancel", "Back", DiscoveryActionCommand::Cancel},
 };
 
-static const char* broadcast_chat_unavailable_message(const BroadcastTargetSpec& spec)
-{
-    if (spec.protocol == chat::MeshProtocol::Meshtastic)
-    {
-        return "MT send uses slot 0/1 only";
-    }
-    if (chat::infra::isReticulumMeshProtocol(spec.protocol))
-    {
-        return "Reticulum group send unavailable";
-    }
-    if (!spec.enabled)
-    {
-        return "MC channel disabled";
-    }
-    return "MC channel key missing";
-}
-
-static size_t get_broadcast_target_count()
-{
-    return ::ui::presentation_sources::broadcastTargetCount(chat_support::active_mesh_protocol());
-}
-
-static bool get_broadcast_target_spec(int index, BroadcastTargetSpec* out)
-{
-    return out && ::ui::presentation_sources::readBroadcastTarget(index, *out);
-}
-
-static std::string format_broadcast_target_label(const BroadcastTargetSpec& spec)
-{
-    if (chat::infra::isReticulumMeshProtocol(spec.protocol))
-    {
-        return ::ui::i18n::tr("Primary Group");
-    }
-    const char* name = ::ui::presentation_sources::broadcastTargetName(spec);
-    if (name[0]) return name;
-    char fallback[16] = {};
-    std::snprintf(fallback, sizeof(fallback), "Slot %u", static_cast<unsigned>(spec.channel_index));
-    return fallback;
-}
-
-static std::string format_broadcast_target_status(const BroadcastTargetSpec& spec)
-{
-    if (spec.protocol == chat::MeshProtocol::Meshtastic)
-    {
-        if (!spec.enabled)
-        {
-            return ::ui::i18n::tr("Disabled");
-        }
-        if (spec.channel_index == 0)
-        {
-            return ::ui::i18n::tr("Primary");
-        }
-        if (spec.channel_index == 1)
-        {
-            return ::ui::presentation_sources::broadcastTargetName(spec);
-        }
-        return spec.chat_supported ? ::ui::i18n::tr("Ready") : ::ui::i18n::tr("Slot");
-    }
-    if (chat::infra::isReticulumMeshProtocol(spec.protocol))
-    {
-        return ::ui::i18n::tr("Group destination");
-    }
-    if (!spec.enabled)
-    {
-        return ::ui::i18n::tr("Disabled");
-    }
-    if (spec.channel_index == 0)
-    {
-        return ::ui::i18n::tr("Public");
-    }
-    if (!spec.chat_supported)
-    {
-        return ::ui::i18n::tr("Key missing");
-    }
-    return ::ui::i18n::tr("Ready");
-}
-
 static bool get_discovery_action_spec(int index, DiscoveryActionSpec* out)
 {
     if (!out)
@@ -561,75 +360,26 @@ static bool get_discovery_action_spec(int index, DiscoveryActionSpec* out)
     return true;
 }
 
-static contacts::ui::ContactsTeamSnapshotSource& contacts_team_snapshot_source()
+static bool local_discovery_available()
 {
-    if (!s_team_snapshot_source)
-    {
-        s_team_snapshot_source =
-            std::unique_ptr<contacts::ui::ContactsTeamSnapshotSource>(
-                new contacts::ui::ContactsTeamSnapshotSource(
-                    team::ui::team_ui_snapshot_store()));
-    }
-    return *s_team_snapshot_source;
+    using Intent = chat::peer_discovery::DiscoveryIntent;
+    const auto caps = ::ui::presentation_sources::discoveryCapabilities();
+    // Only expose "Scan Local" on a bearer with local advertisement support.
+    // A broadcast query must not be mislabeled as a local scan.
+    return caps.supports(Intent::ScanNeighbors) && caps.supports(Intent::AdvertiseLocal) &&
+           caps.supports(Intent::AdvertiseFlood);
 }
 
-static bool load_contacts_team_snapshot(
-    contacts::ui::ContactsTeamSnapshot& snapshot)
+static bool load_contacts_team_snapshot(contacts::ui::ContactsTeamSnapshot& snapshot)
 {
-    // Team chat should be reachable once we know a team_id (e.g. after receiving TEAM_CHAT).
-    return contacts_team_snapshot_source().load(snapshot) && snapshot.available;
+    contacts::ui::ContactsTeamSnapshotSource source(team::ui::team_ui_snapshot_store());
+    return source.load(snapshot);
 }
 
 static bool is_team_available()
 {
-    return contacts_team_snapshot_source().isAvailable();
-}
-
-static std::string contacts_team_title()
-{
     contacts::ui::ContactsTeamSnapshot snapshot;
-    (void)load_contacts_team_snapshot(snapshot);
-    return contacts::ui::contactsTeamDisplayName(snapshot, "Team");
-}
-
-static void reset_contacts_team_chat_runtime()
-{
-    s_team_snapshot_source.reset();
-    s_team_chat_source.reset();
-}
-
-static void delete_static_group(lv_group_t*& group)
-{
-    if (!group)
-    {
-        return;
-    }
-    if (lv_group_get_default() == group)
-    {
-        set_default_group(nullptr);
-    }
-    lv_group_remove_all_objs(group);
-    lv_group_del(group);
-    group = nullptr;
-}
-
-static void reset_conversation_runtime_state()
-{
-    delete_static_group(s_conv_group);
-    s_conv_prev_group = nullptr;
-}
-
-static ::ui::presentation_sources::TeamChatPresentationSource& contacts_team_chat_source()
-{
-    if (!s_team_chat_source)
-    {
-        s_team_chat_source =
-            std::unique_ptr<::ui::presentation_sources::TeamChatPresentationSource>(
-                new ::ui::presentation_sources::TeamChatPresentationSource(
-                    team::ui::team_ui_snapshot_store(),
-                    team::ui::team_ui_chat_log_store()));
-    }
-    return *s_team_chat_source;
+    return load_contacts_team_snapshot(snapshot);
 }
 
 static uint32_t current_timestamp_seconds()
@@ -734,12 +484,6 @@ static void make_lxmf_short_name(const chat::ReticulumPeerIdentity& identity,
         return;
     }
     std::snprintf(out, out_len, "%04X", static_cast<unsigned>(node_id & 0xFFFF));
-}
-
-static bool existing_contact_matches(uint32_t node_id)
-{
-    return g_contacts_state.card_peer_valid && g_contacts_state.card_peer.node_id == node_id &&
-           g_contacts_state.card_peer.is_contact;
 }
 
 static bool contains_ci(const char* text, const char* query)
@@ -886,7 +630,7 @@ class ScopedReticulumContactSaveOverlay
         {
             return;
         }
-        ::ui::widgets::busy_overlay::show("Saving contact...", detail);
+        ::ui::widgets::busy_overlay::show(::ui::i18n::tr("Saving contact..."), detail ? ::ui::i18n::tr(detail) : nullptr);
     }
 
     ~ScopedReticulumContactSaveOverlay()
@@ -972,42 +716,11 @@ void create_filter_panel(lv_obj_t* parent)
     contacts::ui::layout::create_filter_panel(parent);
     g_contacts_state.filter_panel_visible = true;
 
-    // Bind focus-only events here. Actual filter activation is routed through
-    // page_navigation so focus movement stays cheap on low-power targets.
-    if (g_contacts_state.contacts_btn)
+    for (const auto& entry : kFilters)
     {
-        lv_obj_add_event_cb(g_contacts_state.contacts_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.contacts_btn);
-    }
-    if (g_contacts_state.nearby_btn)
-    {
-        lv_obj_add_event_cb(g_contacts_state.nearby_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.nearby_btn);
-    }
-    if (g_contacts_state.groups_btn)
-    {
-        lv_obj_add_event_cb(g_contacts_state.groups_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.groups_btn);
-    }
-    if (g_contacts_state.ignored_btn)
-    {
-        lv_obj_add_event_cb(g_contacts_state.ignored_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.ignored_btn);
-    }
-    if (g_contacts_state.broadcast_btn)
-    {
-        lv_obj_add_event_cb(g_contacts_state.broadcast_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.broadcast_btn);
-    }
-    if (g_contacts_state.team_btn)
-    {
-        lv_obj_add_event_cb(g_contacts_state.team_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.team_btn);
-    }
-    if (g_contacts_state.discover_btn)
-    {
-        lv_obj_add_event_cb(g_contacts_state.discover_btn, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(g_contacts_state.discover_btn);
+        auto* button = filterButton(entry);
+        lv_obj_add_event_cb(button, on_filter_focused, LV_EVENT_FOCUSED, nullptr);
+        bind_page_shortcuts(button);
     }
     bind_page_shortcuts(g_contacts_state.root);
     bind_page_shortcuts(g_contacts_state.top_bar.back_btn);
@@ -1051,9 +764,9 @@ bool activate_contacts_filter(lv_obj_t* filter_button)
             g_contacts_state.last_action_mode = g_contacts_state.current_mode;
         }
         g_contacts_state.current_mode = new_mode;
-        g_contacts_state.current_page = 0;
         g_contacts_state.selected_index = -1;
         clear_search_query();
+        if (!g_contacts_state.node_card && !uses_node_card()) refresh_contacts_data();
         refresh_ui();
         if (g_contacts_state.refresh_timer)
         {
@@ -1067,12 +780,6 @@ static void on_list_item_clicked(lv_event_t* e)
 {
     lv_obj_t* item = (lv_obj_t*)lv_event_get_target(e);
     g_contacts_state.selected_index = (int)(intptr_t)lv_obj_get_user_data(item);
-    if (g_contacts_state.selected_index == static_cast<int>(kBackListItemUserData))
-    {
-        g_contacts_state.selected_index = -1;
-        contacts_focus_to_filter();
-        return;
-    }
     if (g_contacts_state.current_mode == ContactsMode::Groups &&
         g_contacts_state.selected_index == static_cast<int>(kAddReticulumGroupUserData))
     {
@@ -1087,19 +794,17 @@ static void on_list_item_clicked(lv_event_t* e)
     if (g_contacts_state.current_mode == ContactsMode::Broadcast)
     {
         BroadcastTargetSpec spec{};
-        if (get_selected_broadcast_target(&spec, nullptr) && !spec.chat_supported)
+        if (!get_selected_broadcast_target(spec))
         {
-            ::ui::feedback::show_notice(broadcast_chat_unavailable_message(spec), 2200);
+            ::ui::feedback::show_notice("Contacts unavailable", 1800);
+            refresh_ui();
             return;
         }
-    }
-    if (g_contacts_state.current_mode == ContactsMode::Groups &&
-        !chat_support::supports_reticulum_destination_text())
-    {
-        ::ui::feedback::show_notice(
-            chat_support::reticulum_destination_text_unavailable_message(),
-            2200);
-        return;
+        if (!spec.chat_supported)
+        {
+            ::ui::feedback::show_notice(::ui::presentation_sources::broadcastTargetFailure(spec), 2200);
+            return;
+        }
     }
     open_action_menu_modal();
 }
@@ -1121,39 +826,6 @@ static void on_list_item_focused(lv_event_t* e)
         g_contacts_state.selected_index = static_cast<int>(user_data);
     }
     lv_obj_scroll_to_view(item, LV_ANIM_OFF);
-}
-
-static void on_prev_clicked(lv_event_t* /*e*/)
-{
-    if (lv_obj_has_state(g_contacts_state.prev_btn, LV_STATE_DISABLED)) return;
-    g_contacts_state.current_page--;
-    if (g_contacts_state.current_page < 0)
-    {
-        // Wrap-around: jump to the last page.
-        int total_pages = (g_contacts_state.total_items + kItemsPerPage - 1) / kItemsPerPage;
-        if (total_pages <= 0) total_pages = 1;
-        g_contacts_state.current_page = total_pages - 1;
-    }
-    g_contacts_state.selected_index = -1;
-    refresh_ui();
-    contacts_focus_to_list();
-}
-
-static void on_next_clicked(lv_event_t* /*e*/)
-{
-    if (lv_obj_has_state(g_contacts_state.next_btn, LV_STATE_DISABLED)) return;
-    int total_pages = (g_contacts_state.total_items + kItemsPerPage - 1) / kItemsPerPage;
-    if (total_pages <= 0) total_pages = 1;
-
-    g_contacts_state.current_page++;
-    if (g_contacts_state.current_page >= total_pages)
-    {
-        // Wrap-around: go back to the first page.
-        g_contacts_state.current_page = 0;
-    }
-    g_contacts_state.selected_index = -1;
-    refresh_ui();
-    contacts_focus_to_list();
 }
 
 static void on_back_clicked(lv_event_t* /*e*/)
@@ -1182,90 +854,33 @@ static const chat::contacts::PeerDirectoryItem* get_selected_reticulum_group()
     return &(*list)[g_contacts_state.selected_index];
 }
 
-static const chat::contacts::PeerDirectoryItem* find_node_by_id(uint32_t node_id)
+static const chat::contacts::PeerBrowseEntry* selected_mesh_entry()
 {
-    return g_contacts_state.card_peer_valid && g_contacts_state.card_peer.node_id == node_id ? &g_contacts_state.card_peer : nullptr;
+    const auto& state = g_contacts_state;
+    if (!uses_node_card() || !state.card_context_valid || state.card_mode != state.current_mode ||
+        state.card_protocol != chat::infra::canonicalMeshProtocol(chat_support::active_mesh_protocol()) ||
+        std::strcmp(state.card_query, state.search_query) || state.card_index >= state.card_entries.size())
+        return nullptr;
+    return &state.card_entries[state.card_index];
 }
 
-static bool reticulum_identity_hash_present(
-    const chat::ReticulumPeerIdentity& identity)
+// The displayed number is only a hint. Always hydrate the selected key again
+// before opening details or applying an action, even while a modal is open.
+static bool resolve_card(const chat::contacts::PeerBrowseEntry& entry, ::communication::business::Peer& peer)
 {
-    if (!chat::hasReticulumDestinationIdentity(identity))
-    {
-        return false;
-    }
-    for (std::size_t index = 0; index < chat::kReticulumPeerHashSize; ++index)
-    {
-        if (identity.identity_hash[index] != 0)
-        {
-            return true;
-        }
-    }
-    return false;
+    auto& state = g_contacts_state;
+    const auto* selected = selected_mesh_entry();
+    if (!state.contact_service || !selected || !entry.samePeer(*selected)) return false;
+    state.card_peer_valid = chat::contacts::resolvePeer(*state.contact_service, entry, state.card_peer, peer);
+    return state.card_peer_valid;
 }
 
-static void merge_reticulum_projection_for_details(
-    chat::contacts::PeerDirectoryItem& target,
-    const chat::contacts::PeerDirectoryItem& projection)
+static bool get_selected_broadcast_target(BroadcastTargetSpec& out)
 {
-    if (!is_reticulum_node(projection))
-    {
-        return;
-    }
-
-    if (target.protocol != chat::contacts::NodeProtocolType::Reticulum)
-    {
-        target.protocol = chat::contacts::NodeProtocolType::Reticulum;
-    }
-    if (!reticulum_identity_hash_present(target.reticulum_identity) &&
-        chat::hasReticulumDestinationIdentity(projection.reticulum_identity))
-    {
-        target.reticulum_identity = projection.reticulum_identity;
-    }
-    if (target.last_seen == 0 && projection.last_seen != 0)
-    {
-        target.last_seen = projection.last_seen;
-    }
-    if (std::isnan(target.snr) && !std::isnan(projection.snr))
-    {
-        target.snr = projection.snr;
-    }
-    if (std::isnan(target.rssi) && !std::isnan(projection.rssi))
-    {
-        target.rssi = projection.rssi;
-    }
-    if (target.hops_away == 0xFF && projection.hops_away != 0xFF)
-    {
-        target.hops_away = projection.hops_away;
-    }
-    if (target.long_name[0] == '\0' && projection.long_name[0] != '\0')
-    {
-        lv_strlcpy(target.long_name, projection.long_name, sizeof(target.long_name));
-    }
-    if (target.display_name.empty() && !projection.display_name.empty())
-    {
-        target.display_name = projection.display_name;
-    }
-}
-
-static bool get_selected_broadcast_target(BroadcastTargetSpec* out_spec,
-                                          std::string* out_title)
-{
-    if (g_contacts_state.current_mode != ContactsMode::Broadcast || !out_spec)
-    {
-        return false;
-    }
-    BroadcastTargetSpec spec{};
-    if (!get_broadcast_target_spec(g_contacts_state.selected_index, &spec))
-    {
-        return false;
-    }
-    *out_spec = spec;
-    if (out_title)
-    {
-        *out_title = format_broadcast_target_label(spec);
-    }
-    return true;
+    const auto& state = g_contacts_state;
+    return state.current_mode == ContactsMode::Broadcast &&
+           ::ui::presentation_sources::readBroadcastTarget(state.selected_index, out) &&
+           out.protocol == state.list_protocol && out.channel_index == state.selected_index;
 }
 
 static void modal_prepare_group()
@@ -1370,7 +985,6 @@ static void on_search_apply(const char* text, void* /*user_data*/)
                   sizeof(g_contacts_state.search_query),
                   "%s",
                   text ? text : "");
-    g_contacts_state.current_page = 0;
     g_contacts_state.selected_index = -1;
     refresh_ui();
     contacts_focus_to_list();
@@ -1379,7 +993,6 @@ static void on_search_apply(const char* text, void* /*user_data*/)
 static void on_search_clear(void* /*user_data*/)
 {
     g_contacts_state.search_query[0] = '\0';
-    g_contacts_state.current_page = 0;
     g_contacts_state.selected_index = -1;
     refresh_ui();
     contacts_focus_to_list();
@@ -1423,7 +1036,7 @@ static void open_search_modal()
 
 static void on_lxmf_address_apply(const char* text, void* /*user_data*/)
 {
-    if (!g_contacts_state.contact_service)
+    if (!g_contacts_state.contact_service || !chat::infra::isReticulumMeshProtocol(chat_support::active_mesh_protocol()))
     {
         ::ui::feedback::show_notice("Contacts unavailable", 1800);
         contacts_focus_to_list();
@@ -1464,7 +1077,14 @@ static void on_lxmf_address_apply(const char* text, void* /*user_data*/)
         node_id = chat::reticulum::nodeIdFromDestinationHash(identity.destination_hash);
     }
 
-    const chat::contacts::PeerDirectoryItem* existing_node = find_node_by_id(node_id);
+    chat::contacts::PeerBrowseEntry entry{};
+    entry.protocol = chat::MeshProtocol::Reticulum;
+    entry.kind = chat::MeshPeerIdentityKind::ReticulumDestination;
+    entry.node_id = node_id;
+    entry.identity_size = chat::kReticulumPeerHashSize;
+    std::memcpy(entry.identity_bytes.data(), identity.destination_hash, entry.identity_size);
+    chat::contacts::PeerDirectoryItem existing{};
+    const auto* existing_node = g_contacts_state.contact_service->readPeer(entry, existing).succeeded() ? &existing : nullptr;
     char short_name[10] = {};
     char nickname[13] = {};
     char generated_nickname[13] = {};
@@ -1517,12 +1137,11 @@ static void on_lxmf_address_apply(const char* text, void* /*user_data*/)
         has_full_address ? "Updating SD address book" : "Saving local contact");
     g_contacts_state.contact_service->applyNodeUpdate(node_id, update);
 
-    refresh_contacts_data();
-    const bool was_contact = existing_contact_matches(node_id);
-    bool added = was_contact || g_contacts_state.contact_service->addContact(node_id, nickname);
+    const bool was_contact = existing_node && existing_node->is_contact;
+    bool added = was_contact || g_contacts_state.contact_service->editContact(entry, nickname);
     if (!added && std::strcmp(nickname, generated_nickname) != 0)
     {
-        added = g_contacts_state.contact_service->addContact(node_id, generated_nickname);
+        added = g_contacts_state.contact_service->editContact(entry, generated_nickname);
     }
     if (!added)
     {
@@ -1547,7 +1166,6 @@ static void on_lxmf_address_apply(const char* text, void* /*user_data*/)
 
     clear_search_query();
     g_contacts_state.current_mode = ContactsMode::Contacts;
-    g_contacts_state.current_page = 0;
     g_contacts_state.selected_index = -1;
     refresh_contacts_data();
     refresh_ui();
@@ -1576,7 +1194,7 @@ static void open_lxmf_address_modal()
         ::ui::components::floating_search_box::focus(g_contacts_state.lxmf_address_box);
         return;
     }
-    if (!uses_reticulum_filter_profile())
+    if (!g_contacts_state.sections.import_address)
     {
         ::ui::feedback::show_notice("LXMF address is Reticulum only", 1800);
         return;
@@ -1654,7 +1272,7 @@ static void open_contacts_help_modal()
     ::ui::components::shortcut_help_modal::Row rows[7] = {};
     std::size_t row_count = 0;
     rows[row_count++] = {"S", "/", "Search names"};
-    if (uses_reticulum_filter_profile())
+    if (g_contacts_state.sections.import_address)
     {
         rows[row_count++] = {"A", nullptr, "Add LXMF address"};
     }
@@ -1662,7 +1280,7 @@ static void open_contacts_help_modal()
     rows[row_count++] = {"Enter", nullptr, "Open selected item"};
     rows[row_count++] = {"Back", nullptr, "Return or close"};
     rows[row_count++] = {"H", nullptr, "Close help"};
-    if (uses_reticulum_filter_profile())
+    if (g_contacts_state.sections.groups)
     {
         rows[row_count++] = {"Groups", nullptr, "Add opens group config"};
     }
@@ -1693,7 +1311,6 @@ static void open_add_edit_modal(bool is_edit)
     }
 
     g_contacts_state.modal_is_edit = is_edit;
-    g_contacts_state.modal_node_id = node->node_id;
 
     modal_prepare_group();
     lv_obj_t* win = create_modal_root(g_contacts_state.add_edit_modal, 280, 160);
@@ -1765,7 +1382,7 @@ static void show_reticulum_group_error(const char* message)
     }
     ::ui::i18n::set_label_text(g_contacts_state.reticulum_group_error_label,
                                message ? message : "Save failed");
-    lv_obj_clear_flag(g_contacts_state.reticulum_group_error_label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_color(g_contacts_state.reticulum_group_error_label, lv_color_hex(kColorWarn), 0);
 }
 
 static bool reticulum_group_storage_ready_for_edit()
@@ -1803,81 +1420,101 @@ static void open_reticulum_group_config_modal()
         return;
     }
 
+    const bool creating = g_contacts_state.selected_index == static_cast<int>(kAddReticulumGroupUserData);
+    const auto* selected = get_selected_reticulum_group();
+    if (g_contacts_state.current_mode != ContactsMode::Groups ||
+        (!creating && (!selected || !chat::hasReticulumDestinationIdentity(selected->reticulum_identity))))
+    {
+        ::ui::feedback::show_notice("Group not found", 1800);
+        contacts_focus_to_list();
+        return;
+    }
+    g_contacts_state.modal_reticulum_group = creating ? chat::ReticulumPeerIdentity{} : selected->reticulum_identity;
     modal_prepare_group();
-    lv_obj_t* win = create_modal_root(g_contacts_state.reticulum_group_modal, 280, 210);
+    const auto bounds = ::ui::page_profile::resolve_modal_size(320, 244, lv_screen_active());
+    lv_obj_t* win = create_modal_root(g_contacts_state.reticulum_group_modal, bounds.width, bounds.height);
     if (!win)
     {
         modal_close(g_contacts_state.reticulum_group_modal);
         return;
     }
 
-    lv_obj_t* title = lv_label_create(win);
+    const bool compact = bounds.height < 210;
+    lv_obj_set_flex_flow(win, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(win, compact ? 2 : 8, 0);
+    lv_obj_set_style_pad_row(win, compact ? 1 : 4, 0);
+
+    // Validation replaces the title in place. Even at 320x170 a failed
+    // save leaves the fields and both actions reachable in the same order.
+    auto* title = lv_label_create(win);
     apply_primary_text(title);
     ::ui::i18n::set_label_text(title, "Reticulum Group");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_width(title, LV_PCT(100));
+    lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    g_contacts_state.reticulum_group_error_label = title;
 
-    lv_obj_t* form = lv_obj_create(win);
-    lv_obj_set_size(form, LV_PCT(100), 126);
-    lv_obj_align(form, LV_ALIGN_TOP_MID, 0, 24);
+    auto* form = lv_obj_create(win);
+    lv_obj_set_size(form, LV_PCT(100), 0);
+    lv_obj_set_flex_grow(form, 1);
+    lv_obj_set_scroll_dir(form, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(form, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_style_bg_opa(form, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(form, 0, 0);
     lv_obj_set_style_pad_all(form, 0, 0);
     lv_obj_set_flex_flow(form, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(form, 2, 0);
+    lv_obj_set_style_pad_row(form, compact ? 0 : 3, 0);
 
-    lv_obj_t* name_label = lv_label_create(form);
-    apply_primary_text(name_label);
-    ::ui::i18n::set_label_text(name_label, "Name");
-
-    g_contacts_state.reticulum_group_name_textarea = lv_textarea_create(form);
-    ::ui::widgets::attach_touch_text_editor(g_contacts_state.reticulum_group_name_textarea);
-    lv_textarea_set_one_line(g_contacts_state.reticulum_group_name_textarea, true);
-    lv_textarea_set_max_length(g_contacts_state.reticulum_group_name_textarea,
-                               chat::kReticulumGroupNameMaxLen - 1);
-    lv_obj_set_width(g_contacts_state.reticulum_group_name_textarea, LV_PCT(100));
-    lv_obj_set_height(g_contacts_state.reticulum_group_name_textarea, 28);
-
-    lv_obj_t* destination_label = lv_label_create(form);
-    apply_primary_text(destination_label);
-    ::ui::i18n::set_label_text(destination_label, "Destination hash");
-
-    g_contacts_state.reticulum_group_destination_textarea = lv_textarea_create(form);
-    ::ui::widgets::attach_touch_text_editor(g_contacts_state.reticulum_group_destination_textarea);
-    lv_textarea_set_one_line(g_contacts_state.reticulum_group_destination_textarea, true);
-    lv_textarea_set_max_length(g_contacts_state.reticulum_group_destination_textarea, 48);
-    lv_obj_set_width(g_contacts_state.reticulum_group_destination_textarea, LV_PCT(100));
-    lv_obj_set_height(g_contacts_state.reticulum_group_destination_textarea, 28);
-
-    lv_obj_t* key_label = lv_label_create(form);
-    apply_primary_text(key_label);
-    ::ui::i18n::set_label_text(key_label, "Shared key: 64 or 128 hex digits");
-    g_contacts_state.reticulum_group_key_textarea = lv_textarea_create(form);
-    ::ui::widgets::attach_touch_text_editor(g_contacts_state.reticulum_group_key_textarea);
-    lv_textarea_set_one_line(g_contacts_state.reticulum_group_key_textarea, true);
-    lv_textarea_set_password_mode(g_contacts_state.reticulum_group_key_textarea, true);
-    lv_textarea_set_max_length(g_contacts_state.reticulum_group_key_textarea, 128);
-    lv_obj_set_width(g_contacts_state.reticulum_group_key_textarea, LV_PCT(100));
-    lv_obj_set_height(g_contacts_state.reticulum_group_key_textarea, 28);
-    lv_textarea_set_placeholder_text(g_contacts_state.reticulum_group_key_textarea,
-                                     "Blank keeps an existing key");
-    if (const auto* selected = get_selected_reticulum_group())
+    const auto field = [form, compact](const char* caption, uint32_t limit, bool editable)
     {
+        auto* label = lv_label_create(form);
+        apply_primary_text(label);
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        if (compact) lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_body_font(), 0);
+        ::ui::i18n::set_label_text(label, caption);
+        auto* input = lv_textarea_create(form);
+        if (editable) ::ui::widgets::attach_touch_text_editor(input);
+        lv_textarea_set_one_line(input, true);
+        lv_obj_set_scrollbar_mode(input, LV_SCROLLBAR_MODE_OFF);
+        lv_textarea_set_max_length(input, limit);
+        lv_obj_set_size(input, LV_PCT(100), compact ? 19 : 28);
+        lv_obj_add_flag(input, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+        if (compact)
+        {
+            lv_obj_set_style_pad_ver(input, 1, 0);
+            lv_obj_set_style_pad_hor(input, 4, 0);
+            lv_obj_set_style_text_font(input, ::ui::page_profile::resolve_body_font(), 0);
+        }
+        return input;
+    };
+    g_contacts_state.reticulum_group_name_textarea = field("Name", chat::kReticulumGroupNameMaxLen - 1, true);
+    ::ui::fonts::apply_localized_font(g_contacts_state.reticulum_group_name_textarea, ::ui::i18n::tr("Name"),
+                                      ::ui::page_profile::resolve_body_font());
+    g_contacts_state.reticulum_group_destination_textarea = field("Destination hash", 48, creating);
+    g_contacts_state.reticulum_group_key_textarea = field("Shared key: 64 or 128 hex digits", 128, true);
+    lv_textarea_set_password_mode(g_contacts_state.reticulum_group_key_textarea, true);
+    if (!creating)
+    {
+        const auto* hint = ::ui::i18n::tr("Blank keeps an existing key");
+        lv_textarea_set_placeholder_text(g_contacts_state.reticulum_group_key_textarea, hint);
+        lv_obj_set_style_text_font(g_contacts_state.reticulum_group_key_textarea,
+                                   ::ui::fonts::localized_font(hint, ::ui::page_profile::resolve_body_font()),
+                                   LV_PART_TEXTAREA_PLACEHOLDER);
         lv_textarea_set_text(g_contacts_state.reticulum_group_name_textarea, selected->long_name);
         char destination[33]{};
         chat::formatReticulumDestinationHashText(selected->reticulum_identity,
                                                  destination, sizeof(destination));
         lv_textarea_set_text(g_contacts_state.reticulum_group_destination_textarea, destination);
+        // LVGL adds editable widgets to the default group on creation.
+        // Lock the original address for touch and keyboard users alike.
+        lv_group_remove_obj(g_contacts_state.reticulum_group_destination_textarea);
+        lv_obj_add_state(g_contacts_state.reticulum_group_destination_textarea, LV_STATE_DISABLED);
+        lv_obj_clear_flag(g_contacts_state.reticulum_group_destination_textarea, LV_OBJ_FLAG_CLICKABLE);
     }
-
-    g_contacts_state.reticulum_group_error_label = lv_label_create(win);
-    lv_label_set_text(g_contacts_state.reticulum_group_error_label, "");
-    lv_obj_set_style_text_color(g_contacts_state.reticulum_group_error_label, lv_color_hex(kColorWarn), 0);
-    lv_obj_align(g_contacts_state.reticulum_group_error_label, LV_ALIGN_TOP_MID, 0, 148);
-    lv_obj_add_flag(g_contacts_state.reticulum_group_error_label, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t* btn_row = lv_obj_create(win);
     lv_obj_set_size(btn_row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_align(btn_row, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_flex_flow(btn_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(btn_row, LV_FLEX_ALIGN_SPACE_EVENLY,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1909,7 +1546,7 @@ static void open_reticulum_group_config_modal()
     lv_obj_add_event_cb(cancel_btn, on_reticulum_group_cancel_clicked, LV_EVENT_CLICKED, nullptr);
 
     lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_name_textarea);
-    lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_destination_textarea);
+    if (creating) lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_destination_textarea);
     lv_group_add_obj(g_contacts_state.modal_group, g_contacts_state.reticulum_group_key_textarea);
     lv_group_add_obj(g_contacts_state.modal_group, save_btn);
     lv_group_add_obj(g_contacts_state.modal_group, cancel_btn);
@@ -1929,7 +1566,6 @@ static void open_delete_confirm_modal()
         return;
     }
 
-    g_contacts_state.modal_node_id = node ? node->node_id : 0;
     g_contacts_state.modal_reticulum_group = group ? group->reticulum_identity : chat::ReticulumPeerIdentity{};
     modal_prepare_group();
     lv_obj_t* win = create_modal_root(g_contacts_state.del_confirm_modal, 280, 140);
@@ -1979,36 +1615,6 @@ static void open_delete_confirm_modal()
     lv_group_focus_obj(cancel_btn);
 }
 
-static bool reticulum_hash_is_zero(const uint8_t* hash)
-{
-    if (!hash)
-    {
-        return true;
-    }
-    for (std::size_t index = 0; index < chat::kReticulumPeerHashSize; ++index)
-    {
-        if (hash[index] != 0)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-static void format_reticulum_hash_or_empty(const uint8_t* hash, char* out, size_t out_len)
-{
-    if (!out || out_len == 0)
-    {
-        return;
-    }
-    if (!hash || reticulum_hash_is_zero(hash))
-    {
-        std::snprintf(out, out_len, "--");
-        return;
-    }
-    format_reticulum_hash_text(hash, out, out_len);
-}
-
 static void add_reticulum_detail_row(lv_obj_t* parent,
                                      const char* label_text,
                                      const char* value_text)
@@ -2031,11 +1637,11 @@ static void add_reticulum_detail_row(lv_obj_t* parent,
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* label = lv_label_create(row);
-    ::ui::i18n::set_label_text(label, label_text);
     contacts::ui::style::apply_label_muted(label);
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(label, ::ui::page_profile::resolve_caption_font(), 0);
+    ::ui::i18n::set_label_text(label, label_text);
 
     lv_obj_t* value = lv_label_create(row);
     ::ui::i18n::set_content_label_text_raw(value,
@@ -2057,7 +1663,7 @@ static const char* reticulum_node_status_text(const chat::contacts::PeerDirector
     std::snprintf(out,
                   out_len,
                   "%s%s%s",
-                  node.is_contact ? "Contact" : "Nearby",
+                  ::ui::i18n::tr(node.is_contact ? "Contact" : "Nearby"),
                   seen.empty() ? "" : " / ",
                   seen.empty() ? "" : seen.c_str());
     return out;
@@ -2074,7 +1680,7 @@ static const char* reticulum_link_text(const chat::contacts::PeerDirectoryItem& 
     std::string text;
     if (node.hops_away != 0xFF)
     {
-        text = std::to_string(static_cast<unsigned>(node.hops_away)) + " hops";
+        text = ::ui::i18n::format("%u hops", static_cast<unsigned>(node.hops_away));
     }
     else
     {
@@ -2168,22 +1774,7 @@ static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryI
     lv_obj_set_width(title, LV_PCT(100));
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
 
-    char destination_hash[chat::kReticulumPeerHashSize * 2U + 1U] = {};
-    char identity_hash[chat::kReticulumPeerHashSize * 2U + 1U] = {};
-    if (chat::hasReticulumDestinationIdentity(node.reticulum_identity))
-    {
-        format_reticulum_hash_or_empty(node.reticulum_identity.destination_hash,
-                                       destination_hash,
-                                       sizeof(destination_hash));
-        format_reticulum_hash_or_empty(node.reticulum_identity.identity_hash,
-                                       identity_hash,
-                                       sizeof(identity_hash));
-    }
-    else
-    {
-        std::snprintf(destination_hash, sizeof(destination_hash), "--");
-        std::snprintf(identity_hash, sizeof(identity_hash), "--");
-    }
+    const ::ui::presentation_sources::peer_commands::AddressLabels address(node.reticulum_identity);
 
     char node_id[16] = {};
     char status[64] = {};
@@ -2191,8 +1782,8 @@ static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryI
     std::snprintf(node_id, sizeof(node_id), "%08lX", static_cast<unsigned long>(node.node_id));
 
     add_reticulum_detail_row(content, "Display Name", display_name.c_str());
-    add_reticulum_detail_row(content, "LXMF Address", destination_hash);
-    add_reticulum_detail_row(content, "Identity Hash", identity_hash);
+    add_reticulum_detail_row(content, "LXMF Address", address.destination);
+    add_reticulum_detail_row(content, "Identity Hash", address.identity);
     add_reticulum_detail_row(content, "Node ID", node_id);
     add_reticulum_detail_row(content, "Status", reticulum_node_status_text(node, status, sizeof(status)));
     add_reticulum_detail_row(content, "Link", reticulum_link_text(node, link, sizeof(link)));
@@ -2225,10 +1816,10 @@ static void open_reticulum_node_info_screen(const chat::contacts::PeerDirectoryI
     }
 }
 
-static void open_node_info_screen_for_node(uint32_t node_id)
+static void open_node_info_screen_for_node(const chat::contacts::PeerBrowseEntry& entry)
 {
     CONTACTS_NODE_INFO_LOG("open request node=%08lX existing_root=%p contacts_root=%p active=%p\n",
-                           static_cast<unsigned long>(node_id),
+                           static_cast<unsigned long>(entry.node_id),
                            g_contacts_state.node_info_root,
                            g_contacts_state.root,
                            lv_screen_active());
@@ -2238,16 +1829,13 @@ static void open_node_info_screen_for_node(uint32_t node_id)
         return;
     }
 
-    const chat::contacts::PeerDirectoryItem* node = find_node_by_id(node_id);
-    if (!node && g_contacts_state.contact_service)
+    ::communication::business::Peer peer{};
+    if (!resolve_card(entry, peer) || !peer.capabilities.details)
     {
-        node = g_contacts_state.contact_service->getPeerByNodeId(node_id);
-    }
-    if (!node)
-    {
-        CONTACTS_NODE_INFO_LOG("open aborted: node not found\n");
+        ::ui::feedback::show_notice("Contacts unavailable", 1800);
         return;
     }
+    const auto* node = &g_contacts_state.card_peer;
 
     CONTACTS_NODE_INFO_LOG("resolved node=%08lX display='%s' long='%s' short='%s' pos_valid=%d\n",
                            static_cast<unsigned long>(node->node_id),
@@ -2271,20 +1859,7 @@ static void open_node_info_screen_for_node(uint32_t node_id)
                            static_cast<int>(lv_obj_get_height(parent)),
                            lv_obj_has_flag(parent, LV_OBJ_FLAG_HIDDEN) ? 1 : 0);
 
-    chat::contacts::PeerDirectoryItem detail_info = *node;
-    if (g_contacts_state.contact_service)
-    {
-        const auto* latest = g_contacts_state.contact_service->getPeerByNodeId(node->node_id);
-        if (latest)
-        {
-            detail_info = *latest;
-            merge_reticulum_projection_for_details(detail_info, *node);
-            CONTACTS_NODE_INFO_LOG("using latest contact_service snapshot node=%08lX pos_valid=%d\n",
-                                   static_cast<unsigned long>(latest->node_id),
-                                   latest->position.valid ? 1 : 0);
-        }
-    }
-
+    const auto& detail_info = *node;
     if (is_reticulum_node(detail_info))
     {
         open_reticulum_node_info_screen(detail_info, parent);
@@ -2314,6 +1889,22 @@ static void open_node_info_screen_for_node(uint32_t node_id)
                            widgets.back_btn);
 
     node_info::ui::set_node_info(detail_info);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (plan.interaction())
+    {
+        // Map tiles can be lighter or darker than the theme's foreground.
+        // Keep the existing overlay dimensions and give each line its own paper.
+        if (widgets.info_panel) lv_obj_set_style_bg_opa(widgets.info_panel, LV_OPA_COVER, 0);
+        for (auto* label : {widgets.id_label, widgets.lon_label, widgets.lat_label})
+        {
+            if (!label) continue;
+            ::ui::skin::mark_data_color(label);
+            lv_obj_set_style_bg_color(label, ::ui::skin::pigment(0), 0);
+            lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+            lv_obj_set_style_text_color(label, ::ui::skin::pigment(4), 0);
+        }
+    }
+#endif
     CONTACTS_NODE_INFO_LOG("set_node_info done root=%p hidden=%d size=%dx%d\n",
                            widgets.root,
                            widgets.root ? (lv_obj_has_flag(widgets.root, LV_OBJ_FLAG_HIDDEN) ? 1 : 0) : -1,
@@ -2415,323 +2006,16 @@ static void close_node_info_screen()
     CONTACTS_NODE_INFO_LOG("close complete\n");
 }
 
-static void open_chat_compose()
-{
-    const auto* node = get_selected_node();
-    const auto* group = get_selected_reticulum_group();
-    if (g_contacts_state.current_mode != ContactsMode::Broadcast &&
-        g_contacts_state.current_mode != ContactsMode::Team &&
-        g_contacts_state.current_mode != ContactsMode::Groups &&
-        !node)
-    {
-        return;
-    }
-    if (g_contacts_state.current_mode == ContactsMode::Groups && !group)
-    {
-        return;
-    }
-    if (g_contacts_state.current_mode == ContactsMode::Team && !is_team_available())
-    {
-        return;
-    }
-
-    lv_obj_t* parent = g_contacts_state.root
-                           ? lv_obj_get_parent(g_contacts_state.root)
-                           : lv_screen_active();
-    if (lv_obj_t* chat_parent = chat::ui::shell::get_container())
-    {
-        if (lv_obj_is_valid(chat_parent))
-        {
-            parent = chat_parent;
-        }
-    }
-
-    chat::ChannelId channel = chat::ChannelId::PRIMARY;
-    uint32_t peer_id = 0;
-    chat::MeshProtocol protocol = chat_support::active_mesh_protocol();
-    std::string title;
-    chat::ReticulumPeerIdentity reticulum_destination{};
-    if (g_contacts_state.current_mode == ContactsMode::Broadcast)
-    {
-        BroadcastTargetSpec target_spec{};
-        std::string target_title;
-        if (!get_selected_broadcast_target(&target_spec, &target_title))
-        {
-            return;
-        }
-        if (!target_spec.chat_supported)
-        {
-            ::ui::feedback::show_notice(broadcast_chat_unavailable_message(target_spec), 2200);
-            return;
-        }
-        protocol = target_spec.protocol;
-        channel = target_spec.channel;
-        peer_id = 0;
-        title = target_title.empty() ? "Broadcast" : target_title;
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Groups)
-    {
-        if (!chat_support::supports_reticulum_destination_text())
-        {
-            ::ui::feedback::show_notice(
-                chat_support::reticulum_destination_text_unavailable_message(),
-                2200);
-            return;
-        }
-        protocol = chat::MeshProtocol::Reticulum;
-        channel = chat::ChannelId::PRIMARY;
-        peer_id = 0;
-        reticulum_destination = group->reticulum_identity;
-        title = group->display_name.empty() ? "Group" : group->display_name;
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Team)
-    {
-        if (!chat_support::supports_team_chat())
-        {
-            ::ui::feedback::show_notice(chat_support::team_chat_unavailable_message(), 2200);
-            return;
-        }
-        // Preserve the virtual Team identity for Chat's workflow selection.
-        // The Team workflow separately chooses its physical bearer channel.
-        channel = chat::ChannelId::TEAM;
-        peer_id = 0;
-        title = contacts_team_title();
-    }
-    else
-    {
-        channel = chat::ChannelId::PRIMARY;
-        peer_id = node->node_id;
-        chat::MeshProtocol node_protocol = protocol;
-        if (node_protocol_to_mesh(node->protocol, &node_protocol) &&
-            node_protocol != protocol)
-        {
-            const std::string msg =
-                ::ui::i18n::format("Switch to %s to chat",
-                                   chat::infra::meshProtocolName(node_protocol));
-            ::ui::feedback::show_notice(msg.c_str(), 2200);
-            return;
-        }
-        const bool use_reticulum_destination =
-            protocol == chat::MeshProtocol::Reticulum &&
-            chat::hasReticulumDestinationIdentity(node->reticulum_identity);
-        const bool text_supported =
-            use_reticulum_destination
-                ? chat_support::supports_reticulum_destination_text()
-                : chat_support::supports_local_text_chat();
-        if (!text_supported)
-        {
-            ::ui::feedback::show_notice(
-                use_reticulum_destination
-                    ? chat_support::reticulum_destination_text_unavailable_message()
-                    : chat_support::local_text_chat_unavailable_message(),
-                2200);
-            return;
-        }
-        if (use_reticulum_destination)
-        {
-            peer_id = 0;
-            reticulum_destination = node->reticulum_identity;
-        }
-        if (g_contacts_state.contact_service)
-        {
-            title = g_contacts_state.contact_service->getContactName(node->node_id);
-        }
-        if (title.empty())
-        {
-            title = node_display_name_for_contacts(*node);
-        }
-    }
-
-    chat::ConversationId conv(channel, peer_id, protocol);
-    if (chat::hasReticulumDestinationIdentity(reticulum_destination))
-    {
-        conv.reticulum_identity = reticulum_destination;
-    }
-    else if (node && protocol == chat::MeshProtocol::Reticulum &&
-             chat::hasReticulumDestinationIdentity(node->reticulum_identity))
-    {
-        conv.reticulum_identity = node->reticulum_identity;
-    }
-
-    // Contacts owns target selection only.  Compose, its focus group, VMP
-    // affordances, durable voice state, and post-send return behaviour are
-    // all owned by the Chat app.  Never construct a second Compose tree here.
-    if (!chat::ui::runtime::requestCompose(conv))
-    {
-        std::printf("[Contacts][Route] chat_compose rejected reason=chat_runtime_unavailable\n");
-        ::ui::feedback::show_notice("Chat unavailable", 1800);
-        return;
-    }
-    if (!::ui::menu_layout::launchAppByStableId("chat"))
-    {
-        chat::ui::runtime::clearRequestedCompose();
-        std::printf("[Contacts][Route] chat_compose rejected reason=chat_app_unavailable\n");
-        ::ui::feedback::show_notice("Chat unavailable", 1800);
-        return;
-    }
-    char routed_dest_hash[12] = {};
-    format_reticulum_hash_prefix(conv.reticulum_identity,
-                                 routed_dest_hash,
-                                 sizeof(routed_dest_hash));
-    std::printf("[Contacts][Route] chat_compose protocol=%s group=%u target=\"%s\" ch=%u peer=%08lX dest=%s\n",
-                chat::infra::meshProtocolName(protocol),
-                g_contacts_state.current_mode == ContactsMode::Groups ? 1U : 0U,
-                title.c_str(),
-                static_cast<unsigned>(channel),
-                static_cast<unsigned long>(peer_id),
-                routed_dest_hash);
-}
-
-static void refresh_team_conversation()
-{
-    if (!g_contacts_state.conversation_screen || !is_team_available())
-    {
-        return;
-    }
-    g_contacts_state.conversation_screen->clearMessages();
-
-    ::ui::chat::ChatWorkspaceRequest request;
-    ::ui::chat::ChatWorkspaceSnapshot snapshot;
-    if (contacts_team_chat_source().buildChatWorkspaceSnapshot(request, snapshot) &&
-        snapshot.conversation_count > 0)
-    {
-        request.selected = snapshot.conversations[0].id;
-        if (contacts_team_chat_source().buildChatWorkspaceSnapshot(request, snapshot))
-        {
-            for (size_t index = 0; index < snapshot.message_count; ++index)
-            {
-                g_contacts_state.conversation_screen->addMessage(
-                    snapshot.messages[index]);
-            }
-        }
-    }
-    g_contacts_state.conversation_screen->scrollToBottom();
-}
-
-static void on_team_conversation_action(chat::ui::ChatConversationScreen::ActionIntent intent, void* /*user_data*/)
-{
-    if (intent == chat::ui::ChatConversationScreen::ActionIntent::Reply)
-    {
-        open_chat_compose();
-    }
-}
-
-static void on_team_conversation_back(void* /*user_data*/)
-{
-    close_team_conversation();
-}
-
-[[maybe_unused]] static void open_team_conversation()
-{
-    if (g_contacts_state.conversation_screen)
-    {
-        return;
-    }
-    if (!is_team_available())
-    {
-        return;
-    }
-
-    lv_obj_t* parent = g_contacts_state.root
-                           ? lv_obj_get_parent(g_contacts_state.root)
-                           : lv_screen_active();
-    if (lv_obj_t* chat_parent = chat::ui::shell::get_container())
-    {
-        if (lv_obj_is_valid(chat_parent))
-        {
-            parent = chat_parent;
-        }
-    }
-
-    s_conv_prev_group = lv_group_get_default();
-    if (!s_conv_group)
-    {
-        s_conv_group = lv_group_create();
-    }
-    lv_group_remove_all_objs(s_conv_group);
-    set_default_group(s_conv_group);
-
-    const chat::MeshProtocol protocol = chat_support::active_mesh_protocol();
-    chat::ConversationId conv(chat::ChannelId::PRIMARY, 0, protocol);
-    g_contacts_state.conversation_screen = new chat::ui::ChatConversationScreen(parent, conv);
-    g_contacts_state.conversation_screen->setActionCallback(on_team_conversation_action, nullptr);
-    g_contacts_state.conversation_screen->setBackCallback(on_team_conversation_back, nullptr);
-
-    const std::string title = contacts_team_title();
-    g_contacts_state.conversation_screen->setHeaderText(title.c_str(), nullptr);
-    g_contacts_state.conversation_screen->updateBatteryFromBoard();
-    refresh_team_conversation();
-
-    if (g_contacts_state.root)
-    {
-        lv_obj_add_flag(g_contacts_state.root, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (g_contacts_state.refresh_timer)
-    {
-        lv_timer_pause(g_contacts_state.refresh_timer);
-    }
-    if (!g_contacts_state.conversation_timer)
-    {
-        g_contacts_state.conversation_timer = lv_timer_create([](lv_timer_t* timer)
-                                                              {
-            (void)timer;
-            refresh_team_conversation(); },
-                                                              1000, nullptr);
-        lv_timer_set_repeat_count(g_contacts_state.conversation_timer, -1);
-    }
-    else
-    {
-        lv_timer_resume(g_contacts_state.conversation_timer);
-    }
-}
-
-static void close_team_conversation()
-{
-    if (g_contacts_state.conversation_timer)
-    {
-        lv_timer_pause(g_contacts_state.conversation_timer);
-    }
-    if (g_contacts_state.conversation_screen)
-    {
-        delete g_contacts_state.conversation_screen;
-        g_contacts_state.conversation_screen = nullptr;
-    }
-
-    if (g_contacts_state.root)
-    {
-        lv_obj_clear_flag(g_contacts_state.root, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (g_contacts_state.refresh_timer)
-    {
-        lv_timer_resume(g_contacts_state.refresh_timer);
-    }
-
-    if (s_conv_prev_group)
-    {
-        set_default_group(s_conv_prev_group);
-    }
-    else if (lv_group_t* contacts_group = contacts_input_get_group())
-    {
-        set_default_group(contacts_group);
-    }
-    s_conv_prev_group = nullptr;
-    contacts_focus_to_list();
-    refresh_ui();
-}
-
 static void send_team_position()
 {
-    contacts::ui::ContactsTeamSnapshot team_snapshot;
-    if (!load_contacts_team_snapshot(team_snapshot))
-    {
-        return;
-    }
     using ::ui::presentation_sources::PositionSendResult;
-    const auto result = ::ui::presentation_sources::shareTeamPosition(team_snapshot.team_id, current_timestamp_seconds);
-    if (result == PositionSendResult::NoFix)
-        CONTACTS_LOG("[Contacts] team position: no gps fix\n");
-    else if (result == PositionSendResult::EncodingFailed)
-        CONTACTS_LOG("[Contacts] team position: encode fail\n");
+    const auto result = ::ui::presentation_sources::shareTeamPosition(g_contacts_state.modal_team, current_timestamp_seconds);
+    const auto* notice = result == PositionSendResult::Sent              ? "Sent"
+                         : result == PositionSendResult::NoFix           ? "No GPS fix"
+                         : result == PositionSendResult::Unavailable     ? "Team chat unavailable"
+                         : result == PositionSendResult::SentNotRecorded ? "Sent, but history was not saved"
+                                                                         : "Send failed";
+    ::ui::feedback::show_notice(notice, 2200);
 }
 
 static void on_add_edit_save_clicked(lv_event_t* /*e*/)
@@ -2759,21 +2043,17 @@ static void on_add_edit_save_clicked(lv_event_t* /*e*/)
     {
         return;
     }
-    chat::ReticulumPeerIdentity reticulum_identity{};
-    bool add_reticulum_contact = false;
-    if (!g_contacts_state.modal_is_edit)
+    ::communication::business::Peer peer;
+    if (!resolve_card(g_contacts_state.modal_peer, peer) ||
+        !(g_contacts_state.modal_is_edit ? peer.capabilities.rename : peer.capabilities.save))
     {
-        if (const auto* node = find_node_by_id(g_contacts_state.modal_node_id))
-        {
-            add_reticulum_contact =
-                is_reticulum_node(*node) &&
-                chat::hasReticulumDestinationIdentity(node->reticulum_identity);
-            if (add_reticulum_contact)
-            {
-                reticulum_identity = node->reticulum_identity;
-            }
-        }
+        ::ui::i18n::set_label_text(g_contacts_state.add_edit_error_label, "Contacts unavailable");
+        lv_obj_clear_flag(g_contacts_state.add_edit_error_label, LV_OBJ_FLAG_HIDDEN);
+        return;
     }
+    const auto& reticulum_identity = g_contacts_state.card_peer.reticulum_identity;
+    const bool add_reticulum_contact = !g_contacts_state.modal_is_edit &&
+                                       g_contacts_state.modal_peer.kind == chat::MeshPeerIdentityKind::ReticulumDestination;
 
     std::vector<chat::contacts::PeerBrowseEntry> matches;
     if (!g_contacts_state.contact_service->browsePeers(chat::MeshPeerDirectoryView::Contacts, nickname, matches).succeeded())
@@ -2785,8 +2065,7 @@ static void on_add_edit_save_clicked(lv_event_t* /*e*/)
     chat::contacts::PeerDirectoryItem candidate{};
     for (const auto& entry : matches)
     {
-        if (g_contacts_state.card_index < g_contacts_state.card_entries.size() &&
-            entry.samePeer(g_contacts_state.card_entries[g_contacts_state.card_index]))
+        if (entry.samePeer(g_contacts_state.modal_peer))
         {
             continue;
         }
@@ -2801,27 +2080,15 @@ static void on_add_edit_save_clicked(lv_event_t* /*e*/)
     ScopedReticulumContactSaveOverlay save_overlay(
         !g_contacts_state.modal_is_edit && add_reticulum_contact,
         "Updating SD address book");
-    bool ok = false;
-    if (g_contacts_state.modal_is_edit)
-    {
-        ok = g_contacts_state.contact_service->editContact(g_contacts_state.modal_node_id, nickname);
-    }
-    else
-    {
-        ok = g_contacts_state.contact_service->addContact(g_contacts_state.modal_node_id, nickname);
-    }
+    const bool ok = g_contacts_state.contact_service->editContact(g_contacts_state.modal_peer, nickname);
 
     chat::MeshActionResult reticulum_persist_result{};
     bool reticulum_persist_attempted = false;
-    if (!g_contacts_state.modal_is_edit && add_reticulum_contact)
+    if (ok && add_reticulum_contact)
     {
         reticulum_persist_attempted = true;
         reticulum_persist_result =
             persist_reticulum_contact_peer(reticulum_identity, true);
-        if (reticulum_persist_result.ok)
-        {
-            ok = true;
-        }
     }
 
     if (!ok)
@@ -2838,7 +2105,6 @@ static void on_add_edit_save_clicked(lv_event_t* /*e*/)
     if (!g_contacts_state.modal_is_edit)
     {
         g_contacts_state.current_mode = ContactsMode::Contacts;
-        g_contacts_state.current_page = 0;
     }
     g_contacts_state.selected_index = -1;
     refresh_contacts_data();
@@ -2889,17 +2155,13 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
     }
 
     chat::ReticulumPeerIdentity identity{};
-    char error[96] = {};
-    if (!chat::parseReticulumDestinationHashText(destination,
-                                                 &identity,
-                                                 error,
-                                                 sizeof(error)))
+    if (!chat::parseReticulumDestinationHashText(destination, &identity, nullptr, 0))
     {
-        show_reticulum_group_error(error[0] != '\0' ? error : "Invalid destination");
+        show_reticulum_group_error("Invalid destination");
         return;
     }
 
-    if (!reticulum_group_storage_ready_for_edit())
+    if (g_contacts_state.current_mode != ContactsMode::Groups || !reticulum_group_storage_ready_for_edit())
     {
         show_reticulum_group_error(
             g_contacts_state.reticulum_group_storage_message[0] != '\0'
@@ -2910,7 +2172,8 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
 
     using ::ui::presentation_sources::GroupCommandResult;
     const auto result = ::ui::presentation_sources::saveContactGroup(
-        identity, name, lv_textarea_get_text(g_contacts_state.reticulum_group_key_textarea));
+        identity, name, lv_textarea_get_text(g_contacts_state.reticulum_group_key_textarea),
+        g_contacts_state.modal_reticulum_group);
     switch (result)
     {
     case GroupCommandResult::Busy:
@@ -2923,12 +2186,21 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
         return show_reticulum_group_error("Key needs 64 or 128 hex digits");
     case GroupCommandResult::MissingKey:
         return show_reticulum_group_error("Shared key required");
+    case GroupCommandResult::AlreadyExists:
+        return show_reticulum_group_error("Group address already in use");
+    case GroupCommandResult::NotFound:
+        return show_reticulum_group_error("Group not found");
+    case GroupCommandResult::InvalidDestination:
+        return show_reticulum_group_error("Invalid destination");
+    case GroupCommandResult::InvalidName:
+        return show_reticulum_group_error("Name needs valid UTF-8, max 31 bytes");
     case GroupCommandResult::StorageError:
         return show_reticulum_group_error("Cannot save Reticulum group");
     case GroupCommandResult::Saved:
         break;
     }
 
+    g_contacts_state.modal_reticulum_group = {};
     g_contacts_state.reticulum_group_name_textarea = nullptr;
     g_contacts_state.reticulum_group_destination_textarea = nullptr;
     lv_textarea_set_text(g_contacts_state.reticulum_group_key_textarea, "");
@@ -2937,7 +2209,6 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
     modal_close(g_contacts_state.reticulum_group_modal);
 
     g_contacts_state.current_mode = ContactsMode::Groups;
-    g_contacts_state.current_page = 0;
     g_contacts_state.selected_index = -1;
     refresh_contacts_data();
     refresh_ui();
@@ -2947,6 +2218,7 @@ static void on_reticulum_group_save_clicked(lv_event_t* /*e*/)
 
 static void on_reticulum_group_cancel_clicked(lv_event_t* /*e*/)
 {
+    g_contacts_state.modal_reticulum_group = {};
     g_contacts_state.reticulum_group_name_textarea = nullptr;
     g_contacts_state.reticulum_group_destination_textarea = nullptr;
     if (g_contacts_state.reticulum_group_key_textarea)
@@ -2961,6 +2233,13 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
 {
     if (chat::hasReticulumDestinationIdentity(g_contacts_state.modal_reticulum_group))
     {
+        if (g_contacts_state.current_mode != ContactsMode::Groups || !reticulum_group_storage_ready_for_edit())
+        {
+            modal_close(g_contacts_state.del_confirm_modal);
+            ::ui::feedback::show_notice("Contacts unavailable", 1800);
+            contacts_focus_to_list();
+            return;
+        }
         using ::ui::presentation_sources::GroupCommandResult;
         const auto result = ::ui::presentation_sources::removeContactGroup(
             g_contacts_state.modal_reticulum_group);
@@ -2968,6 +2247,8 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
         {
             const char* reason = result == GroupCommandResult::Busy              ? "Configuration busy"
                                  : result == GroupCommandResult::RecoveryPending ? "Group recovery pending; check storage"
+                                 : result == GroupCommandResult::NotFound        ? "Group not found"
+                                 : result == GroupCommandResult::AlreadyExists   ? "Group address already in use"
                                                                                  : "Cannot remove Reticulum group";
             ::ui::feedback::show_notice(reason, 1800);
             return;
@@ -2980,25 +2261,25 @@ static void on_del_confirm_clicked(lv_event_t* /*e*/)
         contacts_focus_to_list();
         return;
     }
-    // Removing the contact may invalidate the node. Only its address is needed afterwards.
     uint8_t removed_address[rtdir::kReticulumHashSize]{};
-    bool reticulum_contact = false;
-    if (const auto* node = find_node_by_id(g_contacts_state.modal_node_id))
+    const auto& entry = g_contacts_state.modal_peer;
+    ::communication::business::Peer peer;
+    if (g_contacts_state.modal_mode != g_contacts_state.current_mode ||
+        g_contacts_state.modal_protocol != chat_support::active_mesh_protocol() ||
+        !resolve_card(entry, peer) || !peer.capabilities.remove)
     {
-        reticulum_contact =
-            is_reticulum_node(*node) &&
-            chat::hasReticulumDestinationIdentity(node->reticulum_identity);
-        if (reticulum_contact)
-        {
-            std::memcpy(removed_address, node->reticulum_identity.destination_hash, sizeof(removed_address));
-        }
+        modal_close(g_contacts_state.del_confirm_modal);
+        ::ui::feedback::show_notice("Contacts unavailable", 1800);
+        contacts_focus_to_list();
+        return;
     }
-
-    ScopedReticulumContactSaveOverlay save_overlay(reticulum_contact,
-                                                   "Updating SD address book");
-    if (g_contacts_state.contact_service)
+    const bool reticulum_contact = entry.kind == chat::MeshPeerIdentityKind::ReticulumDestination;
+    if (reticulum_contact) std::memcpy(removed_address, entry.identity_bytes.data(), sizeof(removed_address));
+    ScopedReticulumContactSaveOverlay save_overlay(reticulum_contact, "Updating SD address book");
+    if (!g_contacts_state.contact_service->removeContact(entry))
     {
-        g_contacts_state.contact_service->removeContact(g_contacts_state.modal_node_id);
+        ::ui::feedback::show_notice("Save failed", 1800);
+        return;
     }
     if (reticulum_contact)
     {
@@ -3099,19 +2380,24 @@ static void execute_discovery_command(uint8_t command_index)
             fallback = ContactsMode::Contacts;
         }
         g_contacts_state.current_mode = fallback;
-        g_contacts_state.current_page = 0;
         g_contacts_state.selected_index = -1;
         refresh_ui();
         contacts_focus_to_filter();
         return;
     }
 
-    if (chat_support::active_mesh_protocol() != chat::MeshProtocol::MeshCore || !g_contacts_state.chat_service)
+    if (!local_discovery_available() ||
+        g_contacts_state.list_protocol != chat::infra::canonicalMeshProtocol(chat_support::active_mesh_protocol()))
     {
-        ::ui::feedback::show_notice("MeshCore only", 2000);
+        ::ui::feedback::show_notice("Radio not ready", 2000);
         return;
     }
 
+    using Intent = chat::peer_discovery::DiscoveryIntent;
+    const auto submit = [](Intent intent)
+    {
+        return ::ui::presentation_sources::submitDiscovery(g_contacts_state.list_protocol, intent);
+    };
     if (spec.command == DiscoveryActionCommand::ScanLocal)
     {
         refresh_contacts_data();
@@ -3121,9 +2407,7 @@ static void execute_discovery_command(uint8_t command_index)
             lv_timer_del(g_contacts_state.discover_scan_timer);
             g_contacts_state.discover_scan_timer = nullptr;
         }
-        const chat::MeshActionResult result =
-            g_contacts_state.chat_service->triggerDiscoveryActionDetailed(
-                chat::MeshDiscoveryAction::ScanLocal);
+        const auto result = submit(Intent::ScanNeighbors);
         if (!result.ok)
         {
             ::ui::feedback::show_notice(
@@ -3137,12 +2421,9 @@ static void execute_discovery_command(uint8_t command_index)
         return;
     }
 
-    const chat::MeshDiscoveryAction action =
-        (spec.command == DiscoveryActionCommand::SendIdLocal)
-            ? chat::MeshDiscoveryAction::SendIdLocal
-            : chat::MeshDiscoveryAction::SendIdBroadcast;
-    const chat::MeshActionResult result =
-        g_contacts_state.chat_service->triggerDiscoveryActionDetailed(action);
+    const auto result = submit(spec.command == DiscoveryActionCommand::SendIdLocal
+                                   ? Intent::AdvertiseLocal
+                                   : Intent::AdvertiseFlood);
     if (result.ok)
     {
         ::ui::feedback::show_notice(
@@ -3197,172 +2478,13 @@ enum class ActionMenuCommand : uint8_t
     Cancel = 10,
 };
 
-static const char* reticulum_ping_failure_message(const chat::MeshActionResult& result)
+static void execute_peer_command(::ui::presentation_sources::peer_commands::Command command)
 {
-    if (result.failure == chat::MeshOperationFailure::NotReady && result.detail == 1)
-    {
-        return "Path requested";
-    }
-    if (result.failure == chat::MeshOperationFailure::NotReady && result.detail == 2)
-    {
-        return "Path pending";
-    }
-    switch (result.failure)
-    {
-    case chat::MeshOperationFailure::InvalidInput:
-        return "Ping unavailable";
-    case chat::MeshOperationFailure::Unsupported:
-        return "Ping unsupported";
-    case chat::MeshOperationFailure::NotReady:
-        return "Radio not ready";
-    case chat::MeshOperationFailure::PeerKeyMissing:
-        return "Peer identity missing";
-    case chat::MeshOperationFailure::CryptoFailed:
-        return "Ping setup failed";
-    case chat::MeshOperationFailure::RadioTxFailed:
-        return "Ping send failed";
-    case chat::MeshOperationFailure::TxDisabled:
-        return "TX disabled";
-    case chat::MeshOperationFailure::RadioOffline:
-        return "Radio offline";
-    case chat::MeshOperationFailure::DutyCycleLimited:
-        return "TX rate limited";
-    case chat::MeshOperationFailure::Busy:
-        return "Radio busy";
-    case chat::MeshOperationFailure::ChannelKeyMissing:
-        return "Key missing";
-    case chat::MeshOperationFailure::EncodeFailed:
-    case chat::MeshOperationFailure::LocalIdentityMissing:
-    case chat::MeshOperationFailure::None:
-    case chat::MeshOperationFailure::Unknown:
-        break;
-    }
-    return "Ping failed";
-}
-
-static const char* reticulum_call_failure_message(const chat::MeshActionResult& result)
-{
-    if (result.failure == chat::MeshOperationFailure::NotReady && result.detail == 1)
-    {
-        return "Path requested";
-    }
-    switch (result.failure)
-    {
-    case chat::MeshOperationFailure::InvalidInput:
-        return "Invalid peer";
-    case chat::MeshOperationFailure::Unsupported:
-        return "Call unsupported";
-    case chat::MeshOperationFailure::NotReady:
-        return "Wi-Fi gateway unavailable";
-    case chat::MeshOperationFailure::LocalIdentityMissing:
-        return "Identity missing";
-    case chat::MeshOperationFailure::PeerKeyMissing:
-        return "Peer identity missing";
-    case chat::MeshOperationFailure::Busy:
-        return "Call already active";
-    case chat::MeshOperationFailure::EncodeFailed:
-    case chat::MeshOperationFailure::CryptoFailed:
-        return "Call setup failed";
-    case chat::MeshOperationFailure::RadioTxFailed:
-        return "Gateway send failed";
-    case chat::MeshOperationFailure::TxDisabled:
-        return "TX disabled";
-    case chat::MeshOperationFailure::RadioOffline:
-        return "Radio offline";
-    case chat::MeshOperationFailure::DutyCycleLimited:
-        return "TX rate limited";
-    case chat::MeshOperationFailure::ChannelKeyMissing:
-        return "Key missing";
-    case chat::MeshOperationFailure::None:
-    case chat::MeshOperationFailure::Unknown:
-        break;
-    }
-    return "Call failed";
-}
-
-static bool selected_node_supports_reticulum_call(const chat::contacts::PeerDirectoryItem* node)
-{
-    if (!node || chat_support::active_mesh_protocol() != chat::MeshProtocol::Reticulum)
-    {
-        return false;
-    }
-    if (g_contacts_state.current_mode != ContactsMode::Contacts &&
-        g_contacts_state.current_mode != ContactsMode::Nearby &&
-        g_contacts_state.current_mode != ContactsMode::Ignored)
-    {
-        return false;
-    }
-    return chat_support::supports_reticulum_audio_call() &&
-           chat::hasReticulumDestinationIdentity(node->reticulum_identity);
-}
-
-static bool selected_node_supports_reticulum_ping(const chat::contacts::PeerDirectoryItem* node)
-{
-    if (!node || chat_support::active_mesh_protocol() != chat::MeshProtocol::Reticulum)
-    {
-        return false;
-    }
-    if (g_contacts_state.current_mode != ContactsMode::Contacts &&
-        g_contacts_state.current_mode != ContactsMode::Nearby &&
-        g_contacts_state.current_mode != ContactsMode::Ignored)
-    {
-        return false;
-    }
-    return chat_support::supports_reticulum_destination_ping() &&
-           chat::hasReticulumDestinationIdentity(node->reticulum_identity);
-}
-
-static void start_reticulum_ping_for_selected_node()
-{
+    namespace commands = ::ui::presentation_sources::peer_commands;
     const auto* node = get_selected_node();
-    if (!selected_node_supports_reticulum_ping(node) || !g_contacts_state.chat_service)
-    {
-        ::ui::feedback::show_notice("Ping unavailable", 1800);
-        contacts_focus_to_list();
-        return;
-    }
-
-    ::ui::widgets::reticulum_ping::show_loading(
-        node->reticulum_identity.destination_hash,
-        node->display_name.empty() ? node->long_name : node->display_name.c_str());
-    const chat::MeshActionResult result =
-        g_contacts_state.chat_service->pingReticulumDestination(node->reticulum_identity);
-    if (!result.ok)
-    {
-        ::ui::widgets::reticulum_ping::show_send_failure(
-            reticulum_ping_failure_message(result));
-    }
-    contacts_focus_to_list();
-}
-
-static void start_reticulum_call_for_selected_node()
-{
-    const auto* node = get_selected_node();
-    if (!selected_node_supports_reticulum_call(node) || !g_contacts_state.chat_service)
-    {
-        ::ui::feedback::show_notice("Call unavailable", 1800);
-        contacts_focus_to_list();
-        return;
-    }
-
-    const chat::MeshActionResult result =
-        g_contacts_state.chat_service->startReticulumAudioCall(node->reticulum_identity);
-    if (result.ok)
-    {
-        const std::string name = node_display_name_for_contacts(*node);
-        const std::string msg = name.empty()
-                                    ? std::string("Calling")
-                                    : ::ui::i18n::format("Calling %s", name.c_str());
-        ::ui::feedback::show_notice(msg.c_str(), 1600);
-    }
-    else if (result.failure == chat::MeshOperationFailure::NotReady && result.detail == 1)
-    {
-        ::ui::feedback::show_notice("Path requested", 2200);
-    }
-    else
-    {
-        ::ui::feedback::show_notice(reticulum_call_failure_message(result), 2200);
-    }
+    const auto name = node ? node_display_name_for_contacts(*node) : std::string{};
+    if (!node || !commands::execute({g_contacts_state.modal_peer}, command, name.c_str()))
+        ::ui::feedback::show_notice(command == commands::Command::Ping ? "Ping unavailable" : "Call unavailable", 1800);
     contacts_focus_to_list();
 }
 
@@ -3376,9 +2498,9 @@ static void toggle_selected_node_ignore()
         return;
     }
 
-    const bool ignored = !node->is_ignored;
+    const bool ignored = !g_contacts_state.modal_ignored;
     const bool node_is_contact = node->is_contact;
-    if (!g_contacts_state.contact_service->setNodeIgnored(node->node_id, ignored))
+    if (!g_contacts_state.contact_service->setNodeIgnored(g_contacts_state.modal_peer, ignored))
     {
         ::ui::feedback::show_notice("Ignore update failed", 1800);
         contacts_focus_to_list();
@@ -3410,8 +2532,8 @@ static lv_obj_t* create_action_menu_button(lv_obj_t* parent, const char* text)
     lv_obj_set_style_bg_color(btn, lv_color_hex(kColorAmberDark), selector_for_state(LV_STATE_PRESSED));
 
     lv_obj_t* label = lv_label_create(btn);
-    ::ui::i18n::set_label_text(label, text);
     apply_primary_text(label);
+    ::ui::i18n::set_label_text(label, text);
     lv_obj_center(label);
     return btn;
 }
@@ -3426,32 +2548,133 @@ static void on_action_menu_key(lv_event_t* e)
     }
 }
 
+struct ContactActions
+{
+    struct Item
+    {
+        ActionMenuCommand command;
+        const char* label;
+    };
+    Item items[10]{};
+    size_t count = 0;
+    ::ui::chat::ConversationRequest conversation{};
+
+    void offerChat(const ::ui::chat::ConversationRequest& request)
+    {
+        if (!request.isValid()) return;
+        conversation = request;
+        add(ActionMenuCommand::Chat, "Chat");
+    }
+
+    void add(ActionMenuCommand command, const char* label)
+    {
+        if (count < sizeof(items) / sizeof(items[0])) items[count++] = {command, label};
+    }
+    bool contains(ActionMenuCommand command) const
+    {
+        for (size_t i = 0; i < count; ++i)
+            if (items[i].command == command) return true;
+        return false;
+    }
+};
+
+// Re-evaluate the same action set on activation. A stale menu can close, but
+// cannot operate on a replacement at the same list offset or short address.
+static bool contact_actions(ContactActions& actions, bool opening)
+{
+    auto& state = g_contacts_state;
+    const auto active = chat_support::active_mesh_protocol();
+    if (opening)
+    {
+        state.modal_mode = state.current_mode;
+        state.modal_protocol = active;
+    }
+    if (state.current_mode != state.modal_mode || active != state.modal_protocol) return false;
+    if (uses_node_card())
+    {
+        const auto* selected = selected_mesh_entry();
+        if (!selected) return false;
+        if (opening) state.modal_peer = *selected;
+        ::communication::business::Peer peer;
+        if (!resolve_card(state.modal_peer, peer)) return false;
+        if (opening) state.modal_ignored = peer.relationship.ignored;
+        if (state.modal_ignored != peer.relationship.ignored) return false;
+        const auto& caps = peer.capabilities;
+        const auto* node = get_selected_node();
+        if (node) actions.offerChat(::ui::presentation_sources::contactConversation(peer, *node, active));
+        const auto commands = ::ui::presentation_sources::peer_commands::available({state.modal_peer});
+        if (commands.ping) actions.add(ActionMenuCommand::Ping, "Ping");
+        if (commands.call) actions.add(ActionMenuCommand::Call, "Call");
+        if (caps.rename) actions.add(ActionMenuCommand::Edit, "Edit");
+        if (caps.remove) actions.add(ActionMenuCommand::Delete, "Delete");
+        if (caps.save) actions.add(ActionMenuCommand::Add, "Add");
+        if (caps.details) actions.add(ActionMenuCommand::Info, "Info");
+        if (caps.ignore) actions.add(ActionMenuCommand::ToggleIgnore, state.modal_ignored ? "Unignore" : "Ignore");
+    }
+    else if (state.current_mode == ContactsMode::Team)
+    {
+        ContactsTeamSnapshot team;
+        if (opening) state.modal_team = state.displayed_team;
+        if (!load_contacts_team_snapshot(team) || state.modal_team != team.team_id) return false;
+        actions.offerChat(::ui::presentation_sources::teamConversation(team.team_id, team.can_send));
+        if (actions.conversation.mode == ::ui::chat::ConversationMode::Compose)
+            actions.add(ActionMenuCommand::Position, "Position");
+    }
+    else if (state.current_mode == ContactsMode::Groups)
+    {
+        const auto* group = get_selected_reticulum_group();
+        if (!group || !chat::infra::isReticulumMeshProtocol(active)) return false;
+        if (opening) state.modal_reticulum_group = group->reticulum_identity;
+        if (!chat::sameReticulumDestinationHash(group->reticulum_identity, state.modal_reticulum_group)) return false;
+        actions.offerChat(::ui::presentation_sources::groupConversation(group->reticulum_identity, active));
+        actions.add(ActionMenuCommand::Edit, "Settings");
+        actions.add(ActionMenuCommand::Delete, "Delete");
+    }
+    else if (state.current_mode == ContactsMode::Broadcast)
+    {
+        BroadcastTargetSpec target{};
+        if (!get_selected_broadcast_target(target) || !target.chat_supported || target.protocol != active) return false;
+        if (opening) state.modal_channel = target.channel;
+        if (target.channel != state.modal_channel) return false;
+        actions.offerChat(::ui::presentation_sources::channelConversation(target.protocol, target.channel));
+    }
+    else return false;
+    actions.add(ActionMenuCommand::Cancel, "Cancel");
+    return true;
+}
+
 static void on_action_menu_item_clicked(lv_event_t* e)
 {
     ActionMenuCommand cmd = static_cast<ActionMenuCommand>(
         reinterpret_cast<uintptr_t>(lv_event_get_user_data(e)));
 
-    uint32_t selected_node_id = 0;
-    if (const auto* node = get_selected_node())
-    {
-        selected_node_id = node->node_id;
-    }
-
+    ContactActions actions;
+    const bool allowed = cmd == ActionMenuCommand::Cancel ||
+                         (contact_actions(actions, false) && actions.contains(cmd));
     modal_close(g_contacts_state.action_menu_modal);
+    if (!allowed)
+    {
+        ::ui::feedback::show_notice("Contacts unavailable", 1800);
+        refresh_contacts_data();
+        refresh_ui();
+        contacts_focus_to_list();
+        return;
+    }
 
     switch (cmd)
     {
     case ActionMenuCommand::Chat:
-        open_chat_compose();
+        if (!chat::ui::runtime::openChat(actions.conversation))
+            ::ui::feedback::show_notice("Chat unavailable", 1800);
         break;
     case ActionMenuCommand::Position:
         send_team_position();
         break;
     case ActionMenuCommand::Info:
-        if (selected_node_id != 0)
-        {
-            open_node_info_screen_for_node(selected_node_id);
-        }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (directory_ui::enter_detail(&g_contacts_state.modal_peer)) break;
+#endif
+        open_node_info_screen_for_node(g_contacts_state.modal_peer);
         break;
     case ActionMenuCommand::Edit:
         if (g_contacts_state.current_mode == ContactsMode::Groups)
@@ -3469,10 +2692,10 @@ static void on_action_menu_item_clicked(lv_event_t* e)
         toggle_selected_node_ignore();
         break;
     case ActionMenuCommand::Ping:
-        start_reticulum_ping_for_selected_node();
+        execute_peer_command(::ui::presentation_sources::peer_commands::Command::Ping);
         break;
     case ActionMenuCommand::Call:
-        start_reticulum_call_for_selected_node();
+        execute_peer_command(::ui::presentation_sources::peer_commands::Command::Call);
         break;
     case ActionMenuCommand::Cancel:
     default:
@@ -3487,8 +2710,7 @@ static void open_action_menu_modal()
     {
         return;
     }
-    if (g_contacts_state.current_mode == ContactsMode::Discover ||
-        g_contacts_state.current_mode == ContactsMode::Public)
+    if (g_contacts_state.current_mode == ContactsMode::Discover)
     {
         return;
     }
@@ -3497,58 +2719,21 @@ static void open_action_menu_modal()
         return;
     }
 
-    const chat::contacts::PeerDirectoryItem* node = get_selected_node();
-    const bool show_ignore = (node != nullptr) &&
-                             (g_contacts_state.current_mode == ContactsMode::Contacts ||
-                              g_contacts_state.current_mode == ContactsMode::Nearby);
-    const bool allow_reticulum_call = selected_node_supports_reticulum_call(node);
-    const bool allow_reticulum_ping = selected_node_supports_reticulum_ping(node);
-
-    const bool allow_chat_action =
-        (g_contacts_state.current_mode == ContactsMode::Team)
-            ? chat_support::supports_team_chat()
-        : (g_contacts_state.current_mode == ContactsMode::Groups)
-            ? chat_support::supports_reticulum_destination_text()
-        : (node && chat_support::active_mesh_protocol() == chat::MeshProtocol::Reticulum &&
-           chat::hasReticulumDestinationIdentity(node->reticulum_identity))
-            ? chat_support::supports_reticulum_destination_text()
-            : chat_support::supports_local_text_chat();
-    int action_count = allow_chat_action ? 2 : 1; // Chat + Cancel
-    if (allow_reticulum_call)
+    ContactActions actions;
+    if (!contact_actions(actions, true))
     {
-        action_count += 1;
+        ::ui::feedback::show_notice("Contacts unavailable", 1800);
+        return;
     }
-    if (allow_reticulum_ping)
-    {
-        action_count += 1;
-    }
-    if (g_contacts_state.current_mode == ContactsMode::Contacts)
-    {
-        action_count += 3; // Edit/Delete/Info
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Nearby ||
-             g_contacts_state.current_mode == ContactsMode::Ignored)
-    {
-        action_count += 2; // Add/Info
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Team)
-    {
-        action_count += 1; // Position
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Groups)
-    {
-        action_count += 2; // Shared-key settings and deletion.
-    }
-    if (show_ignore)
-    {
-        action_count += 1;
-    }
-
+    const int action_count = static_cast<int>(actions.count);
     int modal_h = (::ui::page_profile::current().large_touch_hitbox ? 84 : 62) + action_count * (page_button_height() + (::ui::page_profile::current().large_touch_hitbox ? 8 : 2));
     if (modal_h > 216)
     {
         modal_h = 216;
     }
+    // Keep the title and focusable scroll area on compact landscape displays.
+    const auto available = lv_obj_get_height(lv_screen_active()) - 8;
+    if (available > 0 && modal_h > available) modal_h = available;
 
     modal_prepare_group();
     lv_obj_t* win = create_modal_root(g_contacts_state.action_menu_modal, 190, modal_h);
@@ -3617,10 +2802,25 @@ static void open_action_menu_modal()
     lv_obj_set_style_min_height(list, page_button_height() + (::ui::page_profile::current().large_touch_hitbox ? 10 : 4), LV_PART_MAIN);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
 
+    // Fit complete keyboard rows where the available height permits.
+    // Preserve scrolling and comfortable targets on large-touch profiles.
+    int row_height = page_button_height();
+    if (!::ui::page_profile::current().large_touch_hitbox && action_count > 0)
+    {
+        lv_obj_update_layout(win);
+        const auto available_rows = lv_obj_get_content_height(list);
+        const int fitted = (available_rows - (action_count - 1) * 2) / action_count;
+        if (fitted >= 18 && fitted < row_height) row_height = fitted;
+    }
     lv_obj_t* first_focus = nullptr;
     auto add_action = [&](ActionMenuCommand cmd, const char* text)
     {
         lv_obj_t* btn = create_action_menu_button(list, text);
+        if (row_height < page_button_height())
+        {
+            lv_obj_set_style_pad_ver(btn, 0, LV_PART_MAIN);
+            lv_obj_set_height(btn, row_height);
+        }
         lv_obj_add_event_cb(
             btn,
             on_action_menu_item_clicked,
@@ -3634,45 +2834,8 @@ static void open_action_menu_modal()
         }
     };
 
-    if (allow_chat_action)
-    {
-        add_action(ActionMenuCommand::Chat, "Chat");
-    }
-    if (allow_reticulum_ping)
-    {
-        add_action(ActionMenuCommand::Ping, "Ping");
-    }
-    if (allow_reticulum_call)
-    {
-        add_action(ActionMenuCommand::Call, "Call");
-    }
-    if (g_contacts_state.current_mode == ContactsMode::Contacts)
-    {
-        add_action(ActionMenuCommand::Edit, "Edit");
-        add_action(ActionMenuCommand::Delete, "Delete");
-        add_action(ActionMenuCommand::Info, "Info");
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Nearby ||
-             g_contacts_state.current_mode == ContactsMode::Ignored)
-    {
-        add_action(ActionMenuCommand::Add, "Add");
-        add_action(ActionMenuCommand::Info, "Info");
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Team)
-    {
-        add_action(ActionMenuCommand::Position, "Position");
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Groups)
-    {
-        add_action(ActionMenuCommand::Edit, "Settings");
-        add_action(ActionMenuCommand::Delete, "Delete");
-    }
-    if (show_ignore)
-    {
-        add_action(ActionMenuCommand::ToggleIgnore,
-                   (node && node->is_ignored) ? "Unignore" : "Ignore");
-    }
-    add_action(ActionMenuCommand::Cancel, "Cancel");
+    for (size_t i = 0; i < actions.count; ++i)
+        add_action(actions.items[i].command, actions.items[i].label);
 
     if (first_focus)
     {
@@ -3693,29 +2856,60 @@ static void step_node_card(int direction)
     refresh_ui();
 }
 
-static void on_card_step(lv_event_t* event)
+#if defined(TRAIL_MATE_LINUX_APRS)
+static bool open_station_card(bool details)
 {
-    step_node_card(static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event))));
+    const auto* selected = selected_aprs_contact();
+    if (!selected) return false;
+    auto& state = g_contacts_state;
+    auto* service = ::platform::ui::aprs::service();
+    communication::ContactView current;
+    if (service && state.aprs_cards.readContact(*service, selected->address, current))
+    {
+        const auto peer = ::ui::aprs_runtime::resolvePeer(current);
+        if (peer.key == ::ui::aprs_runtime::stationKey(selected->address) && peer.capabilities.details)
+        {
+            if (details)
+            {
+                if (const auto* station = std::get_if<communication::AprsStationId>(&current.address.value))
+                    if (::ui::aprs_runtime::openNodeInfo(state.root, *station)) return true;
+            }
+            else if (::ui::aprs_runtime::openContactActions(state.root, current)) return true;
+        }
+    }
+    ::ui::feedback::show_notice("Contacts unavailable", 1800);
+    refresh_contacts_data();
+    refresh_ui();
+    return true;
 }
+#endif
 
 static void on_card_details(lv_event_t*)
 {
 #if defined(TRAIL_MATE_LINUX_APRS)
-    if (const auto* contact = selected_aprs_contact())
-        if (const auto* station = std::get_if<communication::AprsStationId>(&contact->address.value))
-        {
-            ::ui::aprs_runtime::openNodeInfo(g_contacts_state.root, *station);
-            return;
-        }
+    if (open_station_card(true)) return;
 #endif
-    const auto* peer = get_selected_node();
-    if (!peer) return;
-    if (is_reticulum_node(*peer)) open_reticulum_node_info_screen(*peer, g_contacts_state.root);
-    else open_node_info_screen_for_node(peer->node_id);
+    if (const auto* entry = selected_mesh_entry()) open_node_info_screen_for_node(*entry);
+}
+
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "contacts_interaction.inc"
+#endif
+
+static void on_card_step(lv_event_t* event)
+{
+    const int delta = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::step_detail(delta)) return;
+#endif
+    step_node_card(delta);
 }
 
 static void on_card_navigation(lv_event_t* event)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::navigate(event)) return;
+#endif
     if (lv_event_get_code(event) == LV_EVENT_KEY)
     {
         const uint32_t key = lv_event_get_key(event);
@@ -3743,20 +2937,21 @@ static void on_card_navigation(lv_event_t* event)
 
 static void on_card_actions(lv_event_t* event)
 {
-#if defined(TRAIL_MATE_LINUX_APRS)
-    if (lv_event_get_target(event) == g_contacts_state.node_card)
-        if (const auto* contact = selected_aprs_contact())
-        {
-            ::ui::aprs_runtime::openContactActions(g_contacts_state.root, *contact);
-            return;
-        }
+    if (lv_event_get_target(event) != g_contacts_state.node_card) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::activate(event)) return;
 #endif
-    if (lv_event_get_target(event) == g_contacts_state.node_card && g_contacts_state.card_peer_valid)
-        on_list_item_clicked(event);
+#if defined(TRAIL_MATE_LINUX_APRS)
+    if (open_station_card(false)) return;
+#endif
+    if (g_contacts_state.card_peer_valid) on_list_item_clicked(event);
 }
 
 static void on_footer_back(lv_event_t*)
 {
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::leave_detail()) return;
+#endif
     if (g_contacts_state.top_bar.back_btn)
         lv_obj_send_event(g_contacts_state.top_bar.back_btn, LV_EVENT_CLICKED, nullptr);
 }
@@ -3765,6 +2960,7 @@ static void refresh_node_card_ui()
 {
     auto& state = g_contacts_state;
     if (!state.card_context_valid || state.card_mode != state.current_mode ||
+        state.card_protocol != chat::infra::canonicalMeshProtocol(chat_support::active_mesh_protocol()) ||
         std::strcmp(state.card_query, state.search_query) != 0) refresh_node_card_data();
     const bool created = !state.node_card;
     if (created)
@@ -3805,12 +3001,26 @@ static void refresh_node_card_ui()
         bind_page_shortcuts(card);
         lv_obj_add_event_cb(state.prev_btn, on_card_step, LV_EVENT_CLICKED, reinterpret_cast<void*>(-1));
         lv_obj_add_event_cb(state.next_btn, on_card_step, LV_EVENT_CLICKED, reinterpret_cast<void*>(1));
-        lv_obj_add_event_cb(details, on_card_details, LV_EVENT_CLICKED, nullptr);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (directory_ui::enabled())
+            directory_ui::bind(card, details);
+        else
+#endif
+            lv_obj_add_event_cb(details, on_card_details, LV_EVENT_CLICKED, nullptr);
         state.back_btn = create_bottom_bar_button(state.bottom_container, "Back", kColorPanelBg, on_footer_back);
         bind_page_shortcuts(state.back_btn);
         state.list_items = {card, state.prev_btn, state.next_btn, details};
         arrange_footer_actions();
     }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (directory_ui::prepare())
+    {
+        refresh_filter_checked_state();
+        state.rendered_data_revision = state.contacts_data_revision;
+        if (created) contacts_input_on_ui_refreshed();
+        return;
+    }
+#endif
     char text[96]{};
     const auto& peer = state.card_peer;
 #if defined(TRAIL_MATE_LINUX_APRS)
@@ -3826,11 +3036,7 @@ static void refresh_node_card_ui()
         if (aprs) aprs->settings(display_settings, display_revision);
         const auto& station = std::get<communication::AprsStationId>(contact->address.value);
         std::string name(contact->display_name.bytes.data(), contact->display_name.size);
-        if (name.empty())
-        {
-            name.assign(station.callsign.bytes.data(), station.callsign.size);
-            if (station.ssid) name += "-" + std::to_string(station.ssid);
-        }
+        if (name.empty()) name = ::ui::aprs_runtime::chatStationName(station);
         ::ui::i18n::set_content_label_text_raw(state.card_name, name.c_str());
         ::ui::i18n::set_label_text(state.card_identity, "APRS / RF");
         if (display_settings.presentation.show_distance) ::ui::i18n::set_label_text(state.card_distance, "Distance unknown");
@@ -3845,21 +3051,15 @@ static void refresh_node_card_ui()
             ::ui::i18n::set_label_text_raw(state.card_status, summary.c_str());
         }
         else ::ui::i18n::set_label_text(state.card_status, "APRS / RF");
-        for (std::uint32_t offset = 0; aprs && offset < 256; ++offset)
+        if (const auto* selected = state.aprs_cards.position(aprs, contact->address))
         {
-            ::aprs::PageResult result;
-            auto& position = state.aprs_position_scratch;
-            if (aprs->stations({offset, 1}, &position, 1, result) != radio_link::Error::None || !result.written) break;
-            const auto* id = std::get_if<communication::AprsStationId>(&position.station.value);
-            if (position.entity_kind != communication::AprsEntityKind::Station || !id || id->ssid != station.ssid || id->callsign.size != station.callsign.size ||
-                !std::equal(id->callsign.bytes.begin(), id->callsign.bytes.begin() + id->callsign.size, station.callsign.bytes.begin())) continue;
-            if (!position.valid) break;
+            const auto& position = *selected;
             std::snprintf(text, sizeof(text), "%.5f, %.5f", position.latitude, position.longitude);
             ::ui::i18n::set_content_label_text_raw(state.card_region, text);
             if (display_settings.presentation.show_distance)
             {
                 const auto own = ::platform::ui::gps::get_data();
-                if (own.valid)
+                if (::ui::position::currentDevice(own))
                 {
                     const auto relative = weave::protocol::relative_position(own.lat, own.lng, position.latitude, position.longitude);
                     if (relative.distance_km.valid())
@@ -3867,7 +3067,6 @@ static void refresh_node_card_ui()
                 }
                 else ::ui::i18n::set_label_text(state.card_distance, "My position unknown");
             }
-            break;
         }
         if (contact->has_symbol)
         {
@@ -3933,15 +3132,21 @@ static void refresh_node_card_ui()
         ::ui::i18n::set_content_label_text_raw(state.card_name, layout::preferred_node_display_name(peer).c_str());
         const auto& entry = state.card_entries[state.card_index];
         if (entry.kind == chat::MeshPeerIdentityKind::NodeId)
-            std::snprintf(text, sizeof(text), "MT !%08lx", static_cast<unsigned long>(entry.node_id));
-        else
+            std::snprintf(text, sizeof(text), "%s !%08lx", chat::infra::meshProtocolShortName(entry.protocol),
+                          static_cast<unsigned long>(entry.node_id));
+        else if (entry.identity_size >= 3 && entry.identity_size <= entry.identity_bytes.size())
             std::snprintf(text, sizeof(text), "%s %02x%02x%02x...%02x%02x",
-                          entry.kind == chat::MeshPeerIdentityKind::PublicKey ? "MC Key" : "RT Dest",
+                          ::ui::i18n::tr(entry.kind == chat::MeshPeerIdentityKind::PublicKey ? "MC Key" : "RT Dest"),
                           entry.identity_bytes[0], entry.identity_bytes[1], entry.identity_bytes[2],
                           entry.identity_bytes[entry.identity_size - 2], entry.identity_bytes[entry.identity_size - 1]);
-        lv_label_set_text(state.card_identity, text);
+        else text[0] = '\0';
+        ::ui::i18n::set_label_text_raw(state.card_identity, text);
         namespace map_search = ::platform::ui::map_search;
-        if (peer.position.valid)
+        namespace policy = ::ui::position;
+        const double latitude = peer.position.latitude_i * 1e-7;
+        const double longitude = peer.position.longitude_i * 1e-7;
+        const bool located = policy::evaluate(policy::Basis::Report, policy::Purpose::Detail, latitude, longitude, peer.position.valid) == policy::Decision::Available;
+        if (located)
         {
             const bool moved = !state.card_region_coordinate_valid ||
                                state.card_region_latitude != peer.position.latitude_i ||
@@ -3982,11 +3187,8 @@ static void refresh_node_card_ui()
             ::ui::i18n::set_label_text(state.card_region, "Position unknown");
         }
         const auto own = ::platform::ui::gps::get_data();
-        const double latitude = peer.position.latitude_i * 1e-7;
-        const double longitude = peer.position.longitude_i * 1e-7;
-        if (peer.position.valid && std::abs(latitude) <= 90.0 && std::abs(longitude) <= 180.0 &&
-            own.valid && std::isfinite(own.lat) && std::isfinite(own.lng) &&
-            std::abs(own.lat) <= 90.0 && std::abs(own.lng) <= 180.0)
+        const bool own_available = policy::currentDevice(own);
+        if (located && own_available)
         {
             constexpr double rad = 3.14159265358979323846 / 180.0;
             const double dlat = (latitude - own.lat) * rad;
@@ -3999,17 +3201,25 @@ static void refresh_node_card_ui()
             std::snprintf(text, sizeof(text), "%s", distance.c_str());
             lv_label_set_text(state.card_distance, text);
         }
-        else ::ui::i18n::set_label_text(state.card_distance, own.valid ? "Distance unknown" : "My position unknown");
+        else ::ui::i18n::set_label_text(state.card_distance, own_available ? "Distance unknown" : "My position unknown");
         const auto age = format_time_status(peer.last_seen);
-        if (is_reticulum_node(peer))
-            std::snprintf(text, sizeof(text), "%s | %s", age.c_str(), ::ui::i18n::tr(peer.key_manually_verified ? "Verified" : "Unverified"));
+        using Trust = ::communication::business::PeerTrust;
+        const auto trust = chat::contacts::describePeer(peer, false).relationship.trust;
+        if (is_reticulum_node(peer) || trust != Trust::Unknown)
+        {
+            const auto* status = trust == Trust::VerifiedKey  ? "Verified"
+                                 : trust == Trust::LocalTrust ? "Local trust"
+                                 : trust == Trust::KeyKnown   ? "Key known"
+                                                              : "Unverified";
+            std::snprintf(text, sizeof(text), "%s | %s", age.c_str(), ::ui::i18n::tr(status));
+        }
         else if (peer.position.valid && peer.position.timestamp && sys::epoch_seconds_now() > peer.position.timestamp &&
                  sys::epoch_seconds_now() - peer.position.timestamp > 3600)
             std::snprintf(text, sizeof(text), "%s | %s", age.c_str(), ::ui::i18n::tr("Old position"));
         else if (peer.has_snr && std::isfinite(peer.snr))
             std::snprintf(text, sizeof(text), "%s | SNR %.1f dB", age.c_str(), peer.snr);
         else std::snprintf(text, sizeof(text), "%s", age.c_str());
-        lv_label_set_text(state.card_status, text);
+        ::ui::i18n::set_label_text_raw(state.card_status, text);
     }
     std::snprintf(text, sizeof(text), "%u / %u", !node_card_count() ? 0U : static_cast<unsigned>(state.card_index + 1),
                   static_cast<unsigned>(node_card_count()));
@@ -4018,68 +3228,42 @@ static void refresh_node_card_ui()
     else lv_obj_clear_state(state.prev_btn, LV_STATE_DISABLED);
     if (state.card_index + 1 >= node_card_count()) lv_obj_add_state(state.next_btn, LV_STATE_DISABLED);
     else lv_obj_clear_state(state.next_btn, LV_STATE_DISABLED);
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    directory_ui::detail_buttons();
+#endif
     refresh_filter_checked_state();
     state.rendered_data_revision = state.contacts_data_revision;
     if (created) contacts_input_on_ui_refreshed();
 }
 
-static void refresh_filter_availability()
+static bool refresh_filter_availability()
 {
-    const bool team_available = is_team_available() && chat_support::supports_team_chat();
-    const bool reticulum_profile = uses_reticulum_filter_profile();
-    const bool meshcore_mode = uses_meshcore_filter_profile();
-    if (g_contacts_state.team_btn)
+    auto& state = g_contacts_state;
+    const auto next = ::ui::presentation_sources::directorySections(
+        chat_support::active_mesh_protocol(), is_team_available(), local_discovery_available());
+    bool changed = next.announced != state.sections.announced;
+    if (changed && state.nearby_label)
+        ::ui::i18n::set_label_text(state.nearby_label, next.announced ? "Announced" : "Nearby");
+    for (const auto& entry : kFilters)
     {
-        if (team_available && !reticulum_profile)
-        {
-            lv_obj_clear_flag(g_contacts_state.team_btn, LV_OBJ_FLAG_HIDDEN);
-        }
-        else
-        {
-            lv_obj_add_flag(g_contacts_state.team_btn, LV_OBJ_FLAG_HIDDEN);
-        }
+        auto* button = filterButton(entry);
+        if (!button) continue;
+        const bool show = next.allows(entry.mode);
+        if (show != lv_obj_has_flag(button, LV_OBJ_FLAG_HIDDEN)) continue;
+        if (show) lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+        changed = true;
     }
-    if (g_contacts_state.discover_btn)
+    state.sections = next;
+    if (!next.allows(state.focused_filter_mode)) state.focused_filter_mode_valid = false;
+    if (!next.allows(state.current_mode))
     {
-        if (meshcore_mode)
-        {
-            lv_obj_clear_flag(g_contacts_state.discover_btn, LV_OBJ_FLAG_HIDDEN);
-        }
-        else
-        {
-            lv_obj_add_flag(g_contacts_state.discover_btn, LV_OBJ_FLAG_HIDDEN);
-        }
+        state.current_mode = next.retain(state.current_mode);
+        state.selected_index = -1;
+        clear_search_query();
+        changed = true;
     }
-    if ((!team_available || reticulum_profile) && g_contacts_state.current_mode == ContactsMode::Team)
-    {
-        g_contacts_state.current_mode = ContactsMode::Contacts;
-        g_contacts_state.current_page = 0;
-        g_contacts_state.selected_index = -1;
-    }
-    if (!meshcore_mode && g_contacts_state.current_mode == ContactsMode::Discover)
-    {
-        g_contacts_state.current_mode = ContactsMode::Contacts;
-        g_contacts_state.current_page = 0;
-        g_contacts_state.selected_index = -1;
-    }
-    if (!reticulum_profile && g_contacts_state.current_mode == ContactsMode::Groups)
-    {
-        g_contacts_state.current_mode = ContactsMode::Contacts;
-        g_contacts_state.current_page = 0;
-        g_contacts_state.selected_index = -1;
-    }
-    if (reticulum_profile && g_contacts_state.current_mode == ContactsMode::Broadcast)
-    {
-        g_contacts_state.current_mode = ContactsMode::Contacts;
-        g_contacts_state.current_page = 0;
-        g_contacts_state.selected_index = -1;
-    }
-    if (g_contacts_state.current_mode == ContactsMode::Public)
-    {
-        g_contacts_state.current_mode = ContactsMode::Contacts;
-        g_contacts_state.current_page = 0;
-        g_contacts_state.selected_index = -1;
-    }
+    return changed;
 }
 
 void refresh_ui()
@@ -4094,10 +3278,12 @@ void refresh_ui()
     }
     s_refreshing_ui = true;
     // Filters belong to the page, including when its content is a node card.
-    refresh_filter_availability();
+    const bool filters_changed = refresh_filter_availability();
     if (uses_node_card())
     {
+        const bool had_card = g_contacts_state.node_card != nullptr;
         refresh_node_card_ui();
+        if (filters_changed && had_card) contacts_input_on_ui_refreshed();
         s_refreshing_ui = false;
         return;
     }
@@ -4170,280 +3356,93 @@ void refresh_ui()
         }
     }
     g_contacts_state.list_items.clear();
-    // Choose list by mode (unchanged)
-    std::vector<chat::contacts::PeerDirectoryItem> broadcast_list;
-    std::vector<chat::contacts::PeerDirectoryItem> team_list;
-    std::vector<chat::contacts::PeerDirectoryItem> discover_list;
-    const std::vector<chat::contacts::PeerDirectoryItem>* current_list = nullptr;
-    if (g_contacts_state.current_mode == ContactsMode::Groups)
-    {
-        current_list = &g_contacts_state.reticulum_group_list;
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Team)
-    {
-        contacts::ui::ContactsTeamSnapshot team_snapshot;
-        (void)load_contacts_team_snapshot(team_snapshot);
-        chat::contacts::PeerDirectoryItem team_node{};
-        team_node.node_id = 0;
-        team_node.last_seen = 0;
-        team_node.snr = 0.0f;
-        team_node.is_contact = false;
-        team_node.protocol = chat::contacts::NodeProtocolType::Unknown;
-        team_node.display_name =
-            contacts::ui::contactsTeamDisplayName(team_snapshot,
-                                                  ::ui::i18n::tr("Team"));
-        team_list.push_back(team_node);
-        current_list = &team_list;
-    }
-    else if (g_contacts_state.current_mode == ContactsMode::Discover)
-    {
-        for (size_t i = 0; i < (sizeof(kDiscoveryActionSpecs) / sizeof(kDiscoveryActionSpecs[0])); ++i)
-        {
-            chat::contacts::PeerDirectoryItem item{};
-            item.node_id = static_cast<uint32_t>(i + 1);
-            item.display_name = ::ui::i18n::tr(kDiscoveryActionSpecs[i].label);
-            item.protocol = chat::contacts::NodeProtocolType::MeshCore;
-            discover_list.push_back(item);
-        }
-        current_list = &discover_list;
-    }
-    else
-    {
-        const size_t target_count = get_broadcast_target_count();
-        for (size_t i = 0; i < target_count; ++i)
-        {
-            BroadcastTargetSpec spec{};
-            if (!get_broadcast_target_spec(static_cast<int>(i), &spec))
-            {
-                continue;
-            }
-            chat::contacts::PeerDirectoryItem target{};
-            target.display_name = format_broadcast_target_label(spec);
-            target.protocol = (spec.protocol == chat::MeshProtocol::MeshCore)
-                                  ? chat::contacts::NodeProtocolType::MeshCore
-                                  : (chat::infra::isReticulumMeshProtocol(spec.protocol)
-                                         ? chat::contacts::NodeProtocolType::Reticulum
-                                         : chat::contacts::NodeProtocolType::Meshtastic);
-            target.channel = spec.channel_index;
-            broadcast_list.push_back(target);
-        }
-        current_list = &broadcast_list;
-    }
+    auto& state = g_contacts_state;
+    state.list_protocol = chat::infra::canonicalMeshProtocol(chat_support::active_mesh_protocol());
+    const auto mode = state.current_mode;
+    const bool use_scroll_list = mode != ContactsMode::Team;
+    const int target_scroll_y = std::max(0, saved_scroll_y);
+    state.display_list.clear();
 
-    if (current_list && use_search_display_list_for_mode(g_contacts_state.current_mode))
+    // Only a group owns a directory row. Other sections render their
+    // actual values directly, without fabricating full peer records.
+    auto append = [&](intptr_t slot, const char* title, const char* status)
     {
-        build_display_list(*current_list);
-        current_list = &g_contacts_state.display_list;
-    }
-    else
-    {
-        g_contacts_state.display_list.clear();
-    }
-
-    const bool show_reticulum_group_add_item =
-        g_contacts_state.current_mode == ContactsMode::Groups;
-    g_contacts_state.total_items = current_list->size();
-    if (show_reticulum_group_add_item)
-    {
-        g_contacts_state.total_items += 1;
-    }
-
-    const bool use_scroll_list =
-        (g_contacts_state.current_mode == ContactsMode::Contacts) ||
-        (g_contacts_state.current_mode == ContactsMode::Nearby) ||
-        (g_contacts_state.current_mode == ContactsMode::Groups) ||
-        (g_contacts_state.current_mode == ContactsMode::Ignored) ||
-        (g_contacts_state.current_mode == ContactsMode::Broadcast) ||
-        (g_contacts_state.current_mode == ContactsMode::Discover);
-    int target_scroll_y = same_render_context ? saved_scroll_y : 0;
-    if (target_scroll_y < 0)
-    {
-        target_scroll_y = 0;
-    }
-
-    if (g_contacts_state.selected_index >= static_cast<int>(g_contacts_state.total_items))
-    {
-        g_contacts_state.selected_index = -1;
-    }
-
-    // Pagination calc (unchanged)
-    int total_pages = use_scroll_list ? 1 : (static_cast<int>(g_contacts_state.total_items) + kItemsPerPage - 1) / kItemsPerPage;
-    if (total_pages == 0) total_pages = 1;
-
-    if (g_contacts_state.current_page >= total_pages)
-    {
-        g_contacts_state.current_page = total_pages - 1;
-    }
-    if (g_contacts_state.current_page < 0)
-    {
-        g_contacts_state.current_page = 0;
-    }
-
-    int start_idx = use_scroll_list ? 0 : (g_contacts_state.current_page * kItemsPerPage);
-    int end_idx = use_scroll_list ? static_cast<int>(current_list->size()) : (start_idx + kItemsPerPage);
-    if (end_idx > static_cast<int>(current_list->size()))
-    {
-        end_idx = static_cast<int>(current_list->size());
-    }
-    if (show_reticulum_group_add_item)
-    {
-        chat::contacts::PeerDirectoryItem add_node{};
-        add_node.protocol = chat::contacts::NodeProtocolType::Reticulum;
-        std::snprintf(add_node.long_name, sizeof(add_node.long_name), "%s", "Add Group");
-        add_node.display_name = add_node.long_name;
-        std::snprintf(add_node.short_name, sizeof(add_node.short_name), "%s", "+");
-        const char* add_status =
-            g_contacts_state.reticulum_group_storage_ready
-                ? "Configure"
-                : (g_contacts_state.reticulum_group_storage_message[0] != '\0'
-                       ? g_contacts_state.reticulum_group_storage_message
-                       : "SD card required");
-        lv_obj_t* add_item = contacts::ui::layout::create_list_item(
-            g_contacts_state.sub_container,
-            add_node,
-            g_contacts_state.current_mode,
-            add_status);
-        lv_obj_set_user_data(add_item, reinterpret_cast<void*>(kAddReticulumGroupUserData));
-        lv_obj_add_event_cb(add_item, on_list_item_clicked, LV_EVENT_CLICKED, nullptr);
-        lv_obj_add_event_cb(add_item, on_list_item_focused, LV_EVENT_FOCUSED, nullptr);
-        bind_page_shortcuts(add_item);
-    }
-
-    const bool searchable_mode =
-        is_searchable_contacts_mode(g_contacts_state.current_mode);
-    if (current_list->empty() && search_active() && searchable_mode)
-    {
-        const char* label_text = "No matches";
-        g_contacts_state.empty_label = lv_label_create(g_contacts_state.sub_container);
-        ::ui::i18n::set_label_text(g_contacts_state.empty_label, label_text);
-        contacts::ui::style::apply_label_muted(g_contacts_state.empty_label);
-        lv_obj_set_width(g_contacts_state.empty_label, LV_PCT(100));
-        lv_obj_set_style_pad_all(g_contacts_state.empty_label, 8, LV_PART_MAIN);
-        lv_obj_set_style_text_align(g_contacts_state.empty_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
-    }
-
-    // Create list items for current page (structure in layout; status string computed here)
-    for (int i = start_idx; i < end_idx; ++i)
-    {
-        const auto& node = (*current_list)[i];
-
-        std::string status_text;
-        if (g_contacts_state.current_mode == ContactsMode::Groups)
-        {
-            status_text = chat_support::supports_reticulum_destination_text()
-                              ? ::ui::i18n::tr("Ready")
-                              : ::ui::i18n::tr("Unavailable");
-        }
-        else if (g_contacts_state.current_mode == ContactsMode::Team)
-        {
-            status_text = ::ui::i18n::tr("Team");
-        }
-        else if (g_contacts_state.current_mode == ContactsMode::Discover)
-        {
-            DiscoveryActionSpec spec{};
-            if (get_discovery_action_spec(i, &spec))
-            {
-                status_text = spec.status;
-            }
-            else
-            {
-                status_text = ::ui::i18n::tr("Action");
-            }
-        }
-        else
-        {
-            BroadcastTargetSpec spec{};
-            if (get_broadcast_target_spec(i, &spec))
-            {
-                status_text = format_broadcast_target_status(spec);
-            }
-            else
-            {
-                status_text = ::ui::i18n::tr("Channel");
-            }
-        }
-
-        lv_obj_t* item = contacts::ui::layout::create_list_item(
-            g_contacts_state.sub_container,
-            node,
-            g_contacts_state.current_mode,
-            status_text.c_str());
-
-        // Store the global index on the item so click handlers know which entry was selected.
-        lv_obj_set_user_data(item, (void*)(intptr_t)i);
-
-        // Clicking a list row opens the action menu.
+        auto* item = layout::create_list_item(state.sub_container, title, status);
+        lv_obj_set_user_data(item, reinterpret_cast<void*>(slot));
         lv_obj_add_event_cb(item, on_list_item_clicked, LV_EVENT_CLICKED, nullptr);
         lv_obj_add_event_cb(item, on_list_item_focused, LV_EVENT_FOCUSED, nullptr);
         bind_page_shortcuts(item);
-    }
+    };
 
-    // Create bottom buttons (create once; width follows label text)
-    if (g_contacts_state.next_btn == nullptr)
+    size_t data_rows = 0;
+    if (mode == ContactsMode::Groups)
     {
-        g_contacts_state.next_btn = create_bottom_bar_button(
-            g_contacts_state.bottom_container,
-            "Next",
-            kColorAmber,
-            on_next_clicked);
-        bind_page_shortcuts(g_contacts_state.next_btn);
-    }
-
-    if (g_contacts_state.prev_btn == nullptr)
-    {
-        g_contacts_state.prev_btn = create_bottom_bar_button(
-            g_contacts_state.bottom_container,
-            "Prev",
-            kColorPanelBg,
-            on_prev_clicked);
-        bind_page_shortcuts(g_contacts_state.prev_btn);
-    }
-
-    if (show_second_column_back() && g_contacts_state.back_btn == nullptr)
-    {
-        g_contacts_state.back_btn = create_bottom_bar_button(
-            g_contacts_state.bottom_container,
-            "Back",
-            kColorAmber,
-            on_back_clicked);
-        bind_page_shortcuts(g_contacts_state.back_btn);
-    }
-
-    if (g_contacts_state.back_btn)
-    {
-        if (show_second_column_back())
+        const auto& groups = state.reticulum_group_list;
+        if (use_search_display_list_for_mode(mode)) build_display_list(groups);
+        const auto& visible = search_active() ? state.display_list : groups;
+        const char* add_status = state.reticulum_group_storage_ready
+                                     ? "Configure"
+                                     : (state.reticulum_group_storage_message[0] ? state.reticulum_group_storage_message : "SD card required");
+        append(kAddReticulumGroupUserData, ::ui::i18n::tr("Add Group"), add_status);
+        for (const auto& group : visible)
         {
-            lv_obj_clear_flag(g_contacts_state.back_btn, LV_OBJ_FLAG_HIDDEN);
-        }
-        else
-        {
-            lv_obj_add_flag(g_contacts_state.back_btn, LV_OBJ_FLAG_HIDDEN);
+            const auto request = ::ui::presentation_sources::groupConversation(group.reticulum_identity, state.list_protocol);
+            append(data_rows++, layout::preferred_node_display_name(group).c_str(), request.isValid() ? "Ready" : "Unavailable");
         }
     }
-
-    for (auto* button : {g_contacts_state.prev_btn, g_contacts_state.next_btn})
+    else if (mode == ContactsMode::Team)
     {
-        if (use_scroll_list) lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
+        ContactsTeamSnapshot team_snapshot;
+        if (load_contacts_team_snapshot(team_snapshot))
+        {
+            state.displayed_team = team_snapshot.team_id;
+            const auto name = contacts::ui::contactsTeamDisplayName(team_snapshot, ::ui::i18n::tr("Team"));
+            append(data_rows++, name.c_str(), "Team");
+        }
+    }
+    else if (mode == ContactsMode::Discover)
+    {
+        for (const auto& command : kDiscoveryActionSpecs)
+            append(data_rows++, ::ui::i18n::tr(command.label), command.status);
+    }
+    else if (mode == ContactsMode::Broadcast)
+    {
+        const auto count = ::ui::presentation_sources::broadcastTargetCount(state.list_protocol);
+        for (size_t slot = 0; slot < count; ++slot)
+        {
+            BroadcastTargetSpec channel{};
+            if (!::ui::presentation_sources::readBroadcastTarget(static_cast<int>(slot), channel) ||
+                channel.protocol != state.list_protocol) break;
+            const auto label = ::ui::presentation_sources::broadcastTargetLabel(channel);
+            const char* status = ::ui::presentation_sources::broadcastTargetStatus(channel);
+            if (channel.chat_supported && (label == status || label == ::ui::i18n::tr(status))) status = "Ready";
+            append(slot, label.c_str(), status);
+            ++data_rows;
+        }
+    }
+    state.total_items = state.list_items.size();
+    if (state.selected_index >= static_cast<int>(data_rows)) state.selected_index = -1;
+    if (!data_rows && search_active() && is_searchable_contacts_mode(mode))
+    {
+        state.empty_label = lv_label_create(state.sub_container);
+        ::ui::i18n::set_label_text(state.empty_label, "No matches");
+        style::apply_label_muted(state.empty_label);
+        lv_obj_set_width(state.empty_label, LV_PCT(100));
+        lv_obj_set_style_pad_all(state.empty_label, 8, LV_PART_MAIN);
+        lv_obj_set_style_text_align(state.empty_label, LV_TEXT_ALIGN_LEFT, 0);
+    }
+
+    if (show_second_column_back() && !state.back_btn)
+    {
+        state.back_btn = create_bottom_bar_button(state.bottom_container, "Back", kColorAmber, on_back_clicked);
+        bind_page_shortcuts(state.back_btn);
+    }
+    if (state.back_btn)
+    {
+        if (show_second_column_back()) lv_obj_clear_flag(state.back_btn, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(state.back_btn, LV_OBJ_FLAG_HIDDEN);
     }
     arrange_footer_actions();
-
-    // Enable/disable buttons based on pagination (unchanged from original)
-    if (!use_scroll_list && total_pages > 1)
-    {
-        lv_obj_clear_state(g_contacts_state.prev_btn, LV_STATE_DISABLED);
-        lv_obj_clear_state(g_contacts_state.next_btn, LV_STATE_DISABLED);
-    }
-    else
-    {
-        lv_obj_add_state(g_contacts_state.prev_btn, LV_STATE_DISABLED);
-        lv_obj_add_state(g_contacts_state.next_btn, LV_STATE_DISABLED);
-    }
-    if (g_contacts_state.back_btn)
-    {
-        lv_obj_clear_state(g_contacts_state.back_btn, LV_STATE_DISABLED);
-    }
-
     // Update filter highlights (visual-only, using CHECKED state).
     refresh_filter_checked_state();
 
@@ -4567,6 +3566,4 @@ void cleanup_modals()
         g_contacts_state.modal_group = nullptr;
     }
     g_contacts_state.prev_group = nullptr;
-    reset_conversation_runtime_state();
-    reset_contacts_team_chat_runtime();
 }

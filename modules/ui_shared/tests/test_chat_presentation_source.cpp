@@ -6,6 +6,7 @@
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/node_observations.h"
 #include "sys/clock.h"
 #include "ui/presentation_sources/chat_presentation_source.h"
 #include "ui/presentation_sources/runtime_chat_action_sink.h"
@@ -207,15 +208,9 @@ class PagingStore final : public ::chat::IChatStore
         return {meta};
     }
 
-    bool setUnread(const ::chat::ConversationId&, int unread) override
-    {
-        unread_ = unread;
-        return true;
-    }
-
     int getUnread(const ::chat::ConversationId&) const override
     {
-        return unread_;
+        return 0;
     }
 
     void clearConversation(const ::chat::ConversationId& conv) override
@@ -235,7 +230,6 @@ class PagingStore final : public ::chat::IChatStore
     void clearAll() override
     {
         messages_.clear();
-        unread_ = 0;
     }
 
     bool updateMessageStatus(::chat::MessageId msg_id,
@@ -304,7 +298,6 @@ class PagingStore final : public ::chat::IChatStore
 
   private:
     std::vector<::chat::ChatMessage> messages_;
-    int unread_ = 0;
     bool ready_ = true;
 };
 
@@ -392,7 +385,8 @@ void setNodePosition(::chat::contacts::ContactService& contacts,
     pos.latitude_i = lat_e7;
     pos.longitude_i = lon_e7;
     pos.timestamp = 1700000000U;
-    contacts.updateNodePosition(node_id, pos);
+    assert(::chat::contacts::observations::position(contacts, node_id, pos,
+                                                    ::chat::contacts::NodePositionOrigin::meshtastic()));
 }
 
 } // namespace
@@ -407,7 +401,8 @@ int main()
 
     ::chat::ChatModel model;
     FakeMeshAdapter mesh;
-    mesh.self_node_id = 0x01020304;
+    static ::chat::NodeId projected_self = 0x01020304;
+    mesh.self_node_id = projected_self;
     ::chat::RamStore store;
     ::chat::ChatService service(model, mesh, store);
     ::chat::delivery::ChatDeliveryReadModel delivery_read_model;
@@ -431,7 +426,8 @@ int main()
 
     ui::presentation_sources::RuntimeChatActionSink sink(service);
     ui::presentation_sources::ChatPresentationSource source(
-        service, &contacts, &delivery_read_model, &mesh);
+        service, &contacts, &delivery_read_model, []
+        { return projected_self; });
 
     const ui::chat::ConversationId ada = directPeer(1234);
     ui::chat::SendMessageView send;
@@ -444,6 +440,12 @@ int main()
     assert(mesh.send_count == 1);
     assert(mesh.last_peer == 1234);
     assert(mesh.last_text == "hello");
+    ui::presentation_sources::RuntimeChatActionSink blocked(service, &contacts,
+                                                            [](const ::chat::ConversationId&)
+                                                            { return ui::UiActionFailure::ChannelKeyMissing; });
+    const auto blocked_send = blocked.sendMessage(send);
+    assert(!blocked_send.ok && blocked_send.failure == ui::UiActionFailure::ChannelKeyMissing);
+    assert(mesh.send_count == 1);
 
     const ui::chat::ConversationId meshcore_channel = meshCoreBroadcastConversation();
     const int send_count_before_mismatch = mesh.send_count;
@@ -546,7 +548,21 @@ int main()
     assert(snapshot.messages[1].failure ==
            ui::chat::MessageFailureKind::ChannelKeyMissing);
 
-    assert(sink.markRead(ada).ok);
+    uint64_t read_ticket = 0;
+    assert(!sink.markReadThrough(ada, snapshot.messages[0].ref, read_ticket).ok);
+    ::chat::MeshIncomingText reply{};
+    reply.channel = ::chat::ChannelId::PRIMARY;
+    reply.from = 1234;
+    reply.to = mesh.self_node_id;
+    reply.msg_id = 899;
+    reply.text = "ada reply";
+    mesh.incoming.push_back(reply);
+    service.processIncoming();
+    assert(source.buildChatWorkspaceSnapshot(request, snapshot));
+    assert(snapshot.message_count == 3 && unreadForConversation(snapshot, ada) == 1);
+    const auto ada_ref = snapshot.messages[2].ref;
+    assert(sink.markReadThrough(ada, ada_ref, read_ticket).ok && !read_ticket);
+    assert(source.buildChatWorkspaceSnapshot(request, snapshot) && !unreadForConversation(snapshot, ada));
 
     ::chat::MeshIncomingText incoming{};
     incoming.channel = ::chat::ChannelId::PRIMARY;
@@ -583,7 +599,8 @@ int main()
     assert(snapshot.messages[0].sender_node_id == 0x648144D4);
     assert(std::strcmp(snapshot.messages[0].sender_label.c_str(), "Mother") == 0);
     assert(unreadForConversation(snapshot, broadcast) == 1);
-    assert(sink.markRead(broadcast).ok);
+    assert(!sink.markReadThrough(broadcast, ada_ref, read_ticket).ok);
+    assert(sink.markReadThrough(broadcast, snapshot.messages[0].ref, read_ticket).ok);
     assert(source.buildChatWorkspaceSnapshot(request, snapshot));
     assert(unreadForConversation(snapshot, broadcast) == 0);
 
@@ -605,7 +622,8 @@ int main()
     PagingStore paging_store;
     ::chat::ChatService paging_service(paging_model, paging_mesh, paging_store);
     ui::presentation_sources::ChatPresentationSource paging_source(
-        paging_service, &contacts, &delivery_read_model, &paging_mesh);
+        paging_service, &contacts, &delivery_read_model, []
+        { return projected_self; });
     const ui::chat::ConversationId paging = directPeer(paging_peer);
     for (::chat::MessageId id = 1; id <= 25; ++id)
     {
@@ -670,9 +688,58 @@ int main()
     assert(snapshot.messages[0].sender_node_id == 0);
     assert(std::strcmp(snapshot.messages[0].sender_label.c_str(), "Unknown") == 0);
 
+    unknown_meshcore_incoming.msg_id = 902;
+    unknown_meshcore_incoming.text = "Hill-2: packet";
+    mesh.incoming.push_back(unknown_meshcore_incoming);
+    service.processIncoming();
+    assert(source.buildChatWorkspaceSnapshot(request, snapshot));
+    assert(snapshot.message_count == 2 && snapshot.messages[1].sender_explicit);
+    assert(!std::strcmp(snapshot.messages[1].sender_label.c_str(), "Hill-2"));
+    assert(!std::strcmp(snapshot.messages[1].text.c_str(), "packet"));
+    assert(snapshot.messages[1].conversation == meshcore_broadcast && !snapshot.messages[1].sender_node_id);
+
+    // The same display number and slot can be reused by another MC key
+    // while the editor is open. Release of the UI must never retarget it.
+    contacts.setActiveProtocol(::chat::MeshProtocol::MeshCore);
+    ::chat::MeshPeerRecord mc{};
+    mc.valid = true;
+    mc.meshcore.has_public_key = true;
+    mc.meshcore.node_id_hint = 1234;
+    mc.meshcore.node.channel = 7;
+    mc.meshcore.public_key[0] = 0x77;
+    assert(::chat::makeMeshPeerPublicKeyIdentity(::chat::MeshProtocol::MeshCore, mc.meshcore.public_key, 32, mc.identity));
+    assert(contacts.recordPeer(mc));
+    ::chat::contacts::PeerBrowseEntry recipient;
+    assert(contacts.findEntry(1234, recipient));
+    auto addressed = directPeer(1234);
+    addressed.protocol = ui::chat::ChatProtocolKind::MeshCore;
+    addressed.secondary = 7;
+    ui::presentation_sources::RuntimeChatActionSink bound(service, &contacts);
+    auto other_key = recipient.key();
+    other_key.bytes.back() = 1;
+    assert(!bound.bindRecipient(addressed, other_key));
+    assert(bound.bindRecipient(addressed, recipient.key()));
+    assert(bound.selectConversation(addressed).ok && bound.stillAddresses(addressed));
+    const auto count_before = mesh.send_count;
+    mc.meshcore.public_key[31] = 1;
+    assert(::chat::makeMeshPeerPublicKeyIdentity(::chat::MeshProtocol::MeshCore, mc.meshcore.public_key, 32, mc.identity));
+    assert(contacts.recordPeer(mc));
+    assert(!bound.stillAddresses(addressed));
+    assert(contacts.removeNode(recipient));
+    assert(!bound.stillAddresses(addressed));
+    assert(!bound.bindRecipient(addressed, recipient.key()));
+    ui::chat::SendMessageView stale{};
+    stale.conversation = addressed;
+    stale.text = "must not dispatch";
+    stale.text_len = std::strlen(stale.text);
+    assert(!bound.sendMessage(stale).ok && mesh.send_count == count_before);
+    assert(bound.selectConversation(meshcore_broadcast).ok);
+    assert(bound.selectConversation(addressed).ok && !bound.stillAddresses(addressed));
+    contacts.setActiveProtocol(::chat::MeshProtocol::Meshtastic);
+
     const ui::chat::ConversationId team = teamConversation();
     assert(!sink.selectConversation(team).ok);
-    assert(!sink.markRead(team).ok);
+    assert(!sink.markReadThrough(team, ada_ref, read_ticket).ok);
     send.conversation = team;
     const auto team_send = sink.sendMessage(send);
     assert(!team_send.ok);
@@ -694,6 +761,33 @@ int main()
     const auto system_send = sink.sendMessage(send);
     assert(!system_send.ok);
     assert(system_send.failure == ui::UiActionFailure::Unsupported);
+
+    // Exercise the real ledger beyond the 16 visible rows without
+    // allocating a second workspace or conflating names with identities.
+    struct Count final : ui::chat::IConversationVisitor
+    {
+        size_t count = 0;
+        bool accept(const ui::chat::ConversationRow& row) override
+        {
+            assert(row.id.protocol == ui::chat::ChatProtocolKind::Meshtastic);
+            ++count;
+            return true;
+        }
+    } visitor;
+    for (unsigned i = 0; i < 18; ++i)
+    {
+        ::chat::ChatMessage message{};
+        message.protocol = ::chat::MeshProtocol::Meshtastic;
+        message.from = message.peer = 0x10000 + i;
+        message.text = "seen";
+        message.msg_id = 5000 + i;
+        message.status = ::chat::MessageStatus::Incoming;
+        message.timestamp = 1700000100U + i;
+        store.append(message);
+    }
+    assert(source.visitConversations(ui::chat::ChatProtocolKind::Meshtastic, snapshot, visitor));
+    assert(visitor.count >= 18);
+    assert(!source.visitConversations(ui::chat::ChatProtocolKind::MeshCore, snapshot, visitor));
 
     sys::set_epoch_seconds_provider(nullptr);
     sys::set_millis_provider(nullptr);

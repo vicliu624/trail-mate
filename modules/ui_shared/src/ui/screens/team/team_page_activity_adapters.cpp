@@ -15,7 +15,8 @@ bool TeamPageActivityStoreAdapter::appendPosition(const TeamId& team_id,
                                                   int32_t lon_e7,
                                                   int16_t alt_m,
                                                   uint16_t speed_dmps,
-                                                  uint32_t ts)
+                                                  uint32_t ts,
+                                                  PositionKind kind)
 {
     return team_ui_posring_append(team_id,
                                   member_id,
@@ -23,7 +24,8 @@ bool TeamPageActivityStoreAdapter::appendPosition(const TeamId& team_id,
                                   lon_e7,
                                   alt_m,
                                   speed_dmps,
-                                  ts);
+                                  ts,
+                                  kind);
 }
 
 bool TeamPageActivityStoreAdapter::appendMemberTrack(
@@ -41,20 +43,18 @@ bool TeamPageActivityStoreAdapter::memberTrackPath(const TeamId& team_id,
     return team_ui_get_member_track_path(team_id, member_id, out_path);
 }
 
-bool TeamPageActivityStoreAdapter::appendStructuredChat(
+TeamChatWrite TeamPageActivityStoreAdapter::appendStructuredChat(
     const TeamId& team_id,
     uint32_t peer_id,
     bool incoming,
     uint32_t ts,
     team::proto::TeamChatType type,
-    const std::vector<uint8_t>& payload)
+    const std::vector<uint8_t>& payload,
+    const TeamChatSource& source, uint32_t received)
 {
-    return team_ui_chatlog_append_structured(team_id,
-                                             peer_id,
-                                             incoming,
-                                             ts,
-                                             type,
-                                             payload);
+    if (incoming) return team_ui_chat_log_store().recordIncoming(team_id, peer_id, ts, type, payload, source, received);
+    const bool saved = team_ui_chatlog_append_structured(team_id, peer_id, false, ts, type, payload);
+    return {saved, saved, received};
 }
 
 uint32_t TeamPageGpsTrackLoaderAdapter::selectedMemberId() const
@@ -71,7 +71,7 @@ bool TeamPageGpsTrackLoaderAdapter::loadTrackFile(const char* path,
 void TeamPageUnreadPublisherAdapter::publishTeamUnread(uint32_t unread_count)
 {
     sys::EventBus::publish(new sys::ChatUnreadChangedEvent(
-                               2,
+                               static_cast<uint8_t>(::chat::ChannelId::TEAM),
                                static_cast<int>(unread_count)),
                            0);
 }

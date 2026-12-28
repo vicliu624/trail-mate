@@ -1,4 +1,5 @@
 #include "platform/esp/arduino_common/gps/track_recorder.h"
+#include "gps/domain/location_fix.h"
 #include "gps/gpx/track_writer.h"
 #include "platform/esp/arduino_common/gps/sd_gpx_output.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
@@ -454,6 +455,7 @@ void TrackRecorder::applyPendingSettings()
 
 void TrackRecorder::appendPoint(const TrackPoint& pt)
 {
+    if (!validLocationCoordinates(pt.lat, pt.lon)) return;
     bool force_flush_before_enqueue = false;
     bool should_flush_after_enqueue = false;
 

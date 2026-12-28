@@ -7,14 +7,6 @@ get_filename_component(TEAM_HISTORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOL
 find_package(SQLite3 REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(team_controller_source "${TEAM_HISTORY_ROOT}/modules/ui_shared/src/ui/screens/chat/chat_ui_controller.cpp")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${team_controller_source}")
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/extract_team_ui.py"
-    "${team_controller_source}" "${CMAKE_CURRENT_BINARY_DIR}/team_ui_branches.inc"
-    RESULT_VARIABLE team_branch_extraction)
-if(NOT team_branch_extraction EQUAL 0)
-    message(FATAL_ERROR "Unable to freeze exact Team controller branches")
-endif()
 option(TEAM_HISTORY_SANITIZERS "Instrument the standalone Team history tests" OFF)
 
 add_library(trailmate_team_history_test_core STATIC

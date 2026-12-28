@@ -28,6 +28,7 @@
 #include "ui/page/page_profile.h"
 #include "ui/presentation_sources/radio_profile_command.h"
 #include "ui/presentation_sources/runtime_peer_source.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/top_bar.h"
@@ -213,6 +214,8 @@ struct PacketProbeLayout
     lv_coord_t content_w = kPagerWidth - (kPagerOuterMargin * 2);
     bool pager = true;
     bool compact = true;
+    uint8_t detail_section = 0;
+    bool rows_dirty = true;
 };
 
 struct PacketProbeUi
@@ -333,8 +336,24 @@ int clamp_observation_index(int index)
     return std::clamp(index, 0, s_state.observation_count - 1);
 }
 
+uint8_t probe_overview_mode()
+{
+    return ::ui::skin::layout(::ui::skin::Route::Probe).interaction();
+}
+
+uint8_t probe_detail_mode()
+{
+    return ::ui::skin::layout(::ui::skin::Route::ProbeDetail).interaction();
+}
+
+bool interactive_probe()
+{
+    return probe_overview_mode() || probe_detail_mode();
+}
+
 int visible_result_capacity()
 {
+    if (s_page_state && probe_overview_mode()) return probe_overview_mode() == 1 ? 3 : 4;
     if (s_page_state && (!::ui::skin::layout(::ui::skin::Route::Probe).native() ||
                          !::ui::skin::layout(::ui::skin::Route::ProbeDetail).native()))
     {
@@ -964,11 +983,12 @@ void record_observation(const AirProfile& profile,
     observation.last_seen_ms = sys::millis_now();
     observation.last_rssi_dbm = packet.rssi_dbm;
     observation.last_snr_db = packet.snr_db;
+    s_layout.rows_dirty = true;
     if (s_state.observation_count == 1)
     {
         s_state.selected_observation = 0;
     }
-    if (is_new_observation && s_ui.root)
+    if (is_new_observation && s_ui.root && !s_state.confirmation_open && !s_layout.detail_section)
     {
         restore_page_focus();
     }
@@ -1298,6 +1318,8 @@ uint32_t total_protocol_evidence()
     return total;
 }
 
+#include "probe_interaction.inc"
+
 void refresh_rows()
 {
     if (s_state.iq_view)
@@ -1332,6 +1354,7 @@ void refresh_rows()
         return;
     }
     if (s_ui.iq_area) lv_obj_add_flag(s_ui.iq_area, LV_OBJ_FLAG_HIDDEN);
+    if (probe_show_rows()) return;
     const int visible_rows = visible_result_capacity();
     for (int visual_index = 0; visual_index < kMaxObservations; ++visual_index)
     {
@@ -1482,6 +1505,17 @@ void refresh_status()
         }
         color = kColorInfo;
     }
+    else if (s_state.observation_count > 0 && interactive_probe())
+    {
+        const auto mode = s_layout.detail_section ? probe_detail_mode() : probe_overview_mode();
+        const char* hint = s_layout.detail_section
+                               ? (mode == 1 ? "< >  Compare" : mode == 2 ? "< >  Change field"
+                                                                         : "1-3  Actions")
+                               : (mode == 1 ? "Up/Down  Inspect" : mode == 2 ? "< >  Turn page"
+                                                               : mode == 3   ? "1-8  Select"
+                                                                             : "Up/Down  Select");
+        snprintf(text, sizeof(text), "Idle   %d/%d     %s", s_state.selected_observation + 1, s_state.observation_count, hint);
+    }
     else
     {
         snprintf(text, sizeof(text), "READY TO PROBE KNOWN PROFILES");
@@ -1592,11 +1626,12 @@ void stop_text_runtime()
 
 void restore_page_focus()
 {
-    if (!::app_g)
+    if (!::app_g || s_state.confirmation_open)
     {
         return;
     }
 
+    if (probe_restore_group()) return;
     lv_group_remove_all_objs(::app_g);
     if (s_ui.top_bar.back_btn)
     {
@@ -1697,19 +1732,23 @@ void open_confirmation()
     lv_obj_clear_flag(s_ui.confirmation, LV_OBJ_FLAG_SCROLLABLE);
 
     const auto plan = ::ui::skin::layout(::ui::skin::Route::Apply);
-    const lv_coord_t requested_panel_w = plan.native() && s_layout.pager ? 236 : 340;
+    // A custom reader may leave confirmation placement unspecified.
+    // Reserve the full evidence line on Pager and keep both buttons inside.
+    const bool native = plan.native() && !interactive_probe();
+    const lv_coord_t gap = !native && plan.native() ? 4 : plan.gap();
+    const lv_coord_t requested_panel_w = native && s_layout.pager ? 236 : 340;
     const lv_coord_t panel_w =
         std::min<lv_coord_t>(requested_panel_w, s_layout.screen_w - (s_layout.compact ? 20 : 32));
     const lv_coord_t original_h = s_layout.pager ? 126 : (s_layout.compact ? 148 : 168);
-    const lv_coord_t panel_h = plan.native() ? original_h : std::min<lv_coord_t>(original_h, s_layout.screen_h);
+    const lv_coord_t panel_h = native ? original_h : std::min<lv_coord_t>(original_h, s_layout.screen_h);
     const lv_coord_t button_h = s_layout.compact ? 24 : 34;
     // Keep the title and the cancel-first focus order fixed. The summary's
     // three lines and the action pair move as units inside the panel border.
     const lv_coord_t summary_h = 54;
-    const lv_coord_t first_y = 28 + (panel_h - 4 - 28 - summary_h - button_h - plan.gap()) / 2;
-    const lv_coord_t summary_y = plan.native() ? 30 : first_y + (plan.reverse() ? button_h + plan.gap() : 0);
-    const lv_coord_t button_y = plan.native() ? panel_h - (s_layout.compact ? 32 : 46)
-                                              : first_y + (plan.reverse() ? 0 : summary_h + plan.gap());
+    const lv_coord_t first_y = 28 + (panel_h - 4 - 28 - summary_h - button_h - gap) / 2;
+    const lv_coord_t summary_y = native ? 30 : first_y + (plan.reverse() ? button_h + gap : 0);
+    const lv_coord_t button_y = native ? panel_h - (s_layout.compact ? 32 : 46)
+                                       : first_y + (plan.reverse() ? 0 : summary_h + gap);
     lv_obj_t* panel = lv_obj_create(s_ui.confirmation);
     lv_obj_set_size(panel, panel_w, panel_h);
     lv_obj_center(panel);
@@ -1718,13 +1757,14 @@ void open_confirmation()
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_border_color(panel, lv_color_hex(kColorAmberDark), 0);
     lv_obj_set_style_radius(panel, 8, 0);
-    const lv_coord_t padding = plan.native() ? (s_layout.compact ? 8 : 14) : 0;
+    const lv_coord_t padding = native ? (s_layout.compact ? 8 : 14) : 0;
     lv_obj_set_style_pad_all(panel, padding, 0);
     // The action row is positioned from the panel edge, not the padded origin.
     if (button_y + button_h > panel_h - 4 - 2 * padding)
     {
         lv_obj_set_style_pad_ver(panel, 0, 0);
     }
+    if (interactive_probe()) ::ui::skin::mark_card(panel);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_update_layout(panel);
     const lv_coord_t inner_w = lv_obj_get_content_width(panel);
@@ -1863,7 +1903,9 @@ void handle_confirmation_key(uint32_t key)
     }
     if (key == LV_KEY_LEFT || key == LV_KEY_RIGHT)
     {
-        s_state.confirm_apply_selected = !s_state.confirm_apply_selected;
+        s_state.confirm_apply_selected = interactive_probe() && ::app_g
+                                             ? lv_group_get_focused(::app_g) != s_ui.confirm_apply
+                                             : !s_state.confirm_apply_selected;
         if (::app_g)
         {
             lv_group_focus_obj(s_state.confirm_apply_selected ? s_ui.confirm_apply
@@ -1893,6 +1935,7 @@ void select_observation(int index)
     const int visible_rows = visible_result_capacity();
     s_state.visible_page_start =
         (s_state.selected_observation / visible_rows) * visible_rows;
+    s_layout.rows_dirty = true;
     refresh_all_ui();
 }
 
@@ -1900,6 +1943,7 @@ void on_result_row_clicked(lv_event_t* event)
 {
     const auto visual_index =
         static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+    if (probe_activate(visual_index)) return;
     select_observation(s_state.visible_page_start + visual_index);
 }
 
@@ -1915,11 +1959,21 @@ void on_stop_clicked(lv_event_t*)
         start_probe();
     }
     refresh_all_ui();
+    if (interactive_probe()) restore_page_focus();
 }
 
 void on_set_clicked(lv_event_t*)
 {
     if (s_state.iq_view) return;
+    if (interactive_probe())
+    {
+        if (s_state.radio_error || !s_state.observation_count) return;
+        if (probe_detail_mode() && !s_layout.detail_section)
+        {
+            probe_view(s_state.selected_observation, 1);
+            return;
+        }
+    }
     open_confirmation();
 }
 
@@ -1928,6 +1982,8 @@ void on_iq_clicked(lv_event_t*)
     if (s_state.confirmation_open || !platform::ui::radio_iq::is_supported() ||
         platform::ui::radio_iq::snapshot().phase == platform::ui::radio_iq::Phase::Capturing) return;
     stop_probe();
+    s_layout.detail_section = 0;
+    s_layout.rows_dirty = true;
     s_state.iq_view = true;
     if (s_ui.iq_area) lv_obj_scroll_to_y(s_ui.iq_area, 0, LV_ANIM_OFF);
     platform::ui::radio_iq::start();
@@ -1939,6 +1995,11 @@ void on_back_requested(lv_event_t*)
     if (s_state.confirmation_open)
     {
         close_confirmation();
+        return;
+    }
+    if (probe_detail_mode() && s_layout.detail_section)
+    {
+        probe_view(s_state.selected_observation, 0);
         return;
     }
     request_exit();
@@ -1962,6 +2023,7 @@ void handle_key_common(uint32_t key)
         on_back_requested(nullptr);
         return;
     }
+    if (probe_move(key)) return;
     if (key == LV_KEY_UP)
     {
         if (s_state.iq_view && s_ui.iq_area)
@@ -2004,6 +2066,9 @@ void control_key_event_cb(lv_event_t* event)
     const uint32_t key = lv_event_get_key(event);
     if (key == LV_KEY_ENTER)
     {
+        // LVGL delivers CLICKED on release. Acting on the key as well would
+        // also activate the newly focused control in the destination view.
+        if (interactive_probe()) return;
         lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(event));
         if (target == s_ui.top_bar.back_btn)
         {
@@ -2121,6 +2186,8 @@ void build_work_area(lv_obj_t* root)
                             LV_EVENT_CLICKED,
                             reinterpret_cast<void*>(static_cast<intptr_t>(index)));
         lv_obj_add_event_cb(row, control_key_event_cb, LV_EVENT_KEY, nullptr);
+        if (probe_overview_mode())
+            lv_obj_add_event_cb(row, probe_row_focus, LV_EVENT_FOCUSED, reinterpret_cast<void*>(static_cast<intptr_t>(index)));
         s_ui.result_rows[index] = row;
 
         s_ui.result_primary[index] = create_text(row,
@@ -2344,7 +2411,8 @@ void build_bottom_bar(lv_obj_t* root)
     s_ui.set_button = create_bottom_control(s_ui.bottom_bar,
                                             x,
                                             action_width,
-                                            short_screen ? "Set" : "ENTER  SET",
+                                            interactive_probe() ? "Review" : short_screen ? "Set"
+                                                                                          : "ENTER  SET",
                                             on_set_clicked,
                                             &s_ui.set_label);
     x += action_width + gap;

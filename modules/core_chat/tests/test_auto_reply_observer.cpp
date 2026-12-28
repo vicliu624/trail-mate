@@ -2,6 +2,8 @@
 #include "chat/infra/store/ram_store.h"
 #include "chat/ports/i_mesh_adapter.h"
 #include "chat/usecase/auto_reply_observer.h"
+#include "chat/usecase/native_conversation.h"
+#include "chat/usecase/visible_history.h"
 #include <cassert>
 #include <cstring>
 
@@ -69,7 +71,9 @@ int main()
         Adapter adapter;
         chat::ChatService service(model, adapter, store);
         service.setActiveProtocol(protocol);
-        chat::auto_reply::Observer observer(service, {readReply, isSleeping, selfNode, 171});
+        const auto submit = [](chat::ChatService& source, const chat::ConversationId& id, const std::string& text)
+        { (void)source.sendTextToConversationDetailed(id, text); };
+        chat::auto_reply::Observer observer(service, {readReply, isSleeping, selfNode, 171, submit});
         adapter.incoming.from = 456;
         adapter.incoming.to = selfNode();
         adapter.incoming.text = "hello";
@@ -89,9 +93,18 @@ int main()
         sleeping = false;
         receive(10);
         assert(adapter.sent == 0);
+        assert(service.getStorePersistence() == chat::ChatStorePersistence::Volatile);
+        chat::ConversationId thread(chat::ChannelId::PRIMARY, adapter.incoming.from, protocol);
+        thread.reticulum_identity = adapter.incoming.reticulum_identity;
+        const auto first = chat::native::history(service, thread, 12);
+        assert(first.size() == 1 && first.front().store_sequence);
         sleeping = true;
         receive(11);
         assert(adapter.sent == 1 && adapter.last_text == reply);
+        assert(chat::read::acknowledgeVisible(service, thread, &first.front(), false));
+        assert(store.getUnread(thread) == 2);
+        assert(chat::read::acknowledgeVisible(service, thread, &first.front(), true));
+        assert(store.getUnread(thread) == 1); // Pending automatic replies never advance the incoming cursor.
         if (protocol == chat::MeshProtocol::Reticulum)
             assert(std::memcmp(adapter.last_destination.destination_hash,
                                adapter.incoming.reticulum_identity.destination_hash, 16) == 0);
@@ -109,5 +122,11 @@ int main()
         adapter.incoming.to = 0xFFFFFFFFU;
         receive(15);
         assert(adapter.sent == 1);
+        adapter.incoming.to = selfNode();
+        {
+            chat::auto_reply::Observer no_submitter(service, {readReply, isSleeping, selfNode, 171});
+            receive(16);
+            assert(adapter.sent == 2);
+        }
     }
 }

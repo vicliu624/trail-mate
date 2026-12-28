@@ -11,6 +11,7 @@
 #include "../ports/i_mesh_adapter.h"
 #include "chat/delivery/chat_delivery_event_port.h"
 #include "chat/delivery/chat_message_ledger.h"
+#include "chat/infra/mesh_protocol_traits.h"
 #include "chat/read/chat_read_state_ledger.h"
 #include <array>
 #include <cstddef>
@@ -27,18 +28,12 @@ namespace chat
 class ChatService
 {
   public:
-    class IncomingTextObserver
-    {
-      public:
-        virtual ~IncomingTextObserver() = default;
-        virtual void onIncomingText(const MeshIncomingText& msg) = 0;
-    };
-
     class IncomingMessageObserver
     {
       public:
         virtual ~IncomingMessageObserver() = default;
-        virtual void onIncomingMessage(const ChatMessage& msg, const RxMeta* rx_meta) = 0;
+        // Only the original envelope can identify the owner after a deferred commit.
+        virtual void onCommittedMessage(const ChatMessage& message, const MeshIncomingText& incoming) = 0;
     };
 
     class OutgoingTextObserver
@@ -97,11 +92,8 @@ class ChatService
      */
     void switchChannel(ChannelId channel);
 
-    /**
-     * @brief Mark conversation as read
-     * @param conv Conversation ID
-     */
-    bool markConversationRead(const ConversationId& conv);
+    // Commit through the incoming store row presented in the latest page.
+    bool markConversationReadThrough(const ConversationId& conv, uint64_t store_sequence);
 
     /**
      * @brief Resend failed message
@@ -146,15 +138,13 @@ class ChatService
      * @brief Clear one conversation from model and backing store
      */
     void clearConversation(const ConversationId& conv);
+    bool tryClearConversation(const ConversationId& conv);
 
     /**
      * @brief Process incoming messages (call from mesh task)
      */
     void processIncoming();
     void flushStore();
-
-    void addIncomingTextObserver(IncomingTextObserver* observer);
-    void removeIncomingTextObserver(IncomingTextObserver* observer);
 
     void addIncomingMessageObserver(IncomingMessageObserver* observer);
     void removeIncomingMessageObserver(IncomingMessageObserver* observer);
@@ -202,7 +192,7 @@ class ChatService
 
     void setActiveProtocol(MeshProtocol protocol)
     {
-        active_protocol_ = protocol;
+        if (infra::protocolTraits(protocol)) active_protocol_ = infra::canonicalMeshProtocol(protocol);
     }
 
     MeshProtocol getActiveProtocol() const
@@ -235,6 +225,15 @@ class ChatService
         uint8_t reticulum_destination_hash[kReticulumPeerHashSize] = {};
         bool has_reticulum_lxmf_hash = false;
         uint8_t reticulum_lxmf_hash[kReticulumLxmfHashSize] = {};
+
+        bool belongsTo(const ConversationId& conversation) const
+        {
+            if (protocol != conversation.protocol || channel != conversation.channel) return false;
+            const bool keyed = protocol == MeshProtocol::Reticulum && hasReticulumDestinationIdentity(conversation.reticulum_identity);
+            if (keyed != has_reticulum_destination) return false;
+            return keyed ? std::memcmp(reticulum_destination_hash, conversation.reticulum_identity.destination_hash, kReticulumPeerHashSize) == 0
+                         : peer == conversation.peer;
+        }
 
         bool operator==(const IncomingIdentity& other) const
         {
@@ -276,6 +275,7 @@ class ChatService
     struct RecentIncomingWindow
     {
         void clear();
+        void eraseConversation(const ConversationId& conversation);
         [[nodiscard]] bool contains(const IncomingIdentity& identity) const;
         void remember(const IncomingIdentity& identity);
 
@@ -310,8 +310,9 @@ class ChatService
         };
 
         void clear();
+        void eraseConversation(const ConversationId& conversation);
         [[nodiscard]] bool empty() const { return count == 0; }
-        [[nodiscard]] bool contains(const IncomingIdentity& identity) const;
+        [[nodiscard]] bool contains(const IncomingIdentity& identity, const std::string& text, bool& conflict) const;
         bool push(const MeshIncomingText& incoming,
                   MeshProtocol protocol,
                   const IncomingIdentity& identity);
@@ -335,20 +336,20 @@ class ChatService
     RecentIncomingWindow recent_incoming_{};
     DeferredIncomingQueue deferred_incoming_{};
 
-    std::vector<IncomingTextObserver*> incoming_text_observers_;
     std::vector<IncomingMessageObserver*> incoming_message_observers_;
     std::vector<OutgoingTextObserver*> outgoing_text_observers_;
     std::vector<IncomingDataObserver*> incoming_data_observers_;
 
     [[nodiscard]] bool isDuplicateIncoming(const ChatMessage& msg) const;
-    [[nodiscard]] bool isDeferredIncoming(const ChatMessage& msg) const;
+    [[nodiscard]] bool isDeferredIncoming(const ChatMessage& msg, bool& conflict) const;
     [[nodiscard]] static IncomingIdentity incomingIdentityForMessage(
         const ChatMessage& msg);
     void rememberIncoming(const ChatMessage& msg);
     static ChatMessage incomingChatMessage(const MeshIncomingText& incoming,
                                            MeshProtocol protocol);
     void commitIncoming(const MeshIncomingText& incoming,
-                        const ChatMessage& message);
+                        const ChatMessage& message,
+                        IncomingWriteResult result);
     void reportIncomingAcceptance(const MeshIncomingText& incoming,
                                   MeshProtocol protocol,
                                   bool accepted);

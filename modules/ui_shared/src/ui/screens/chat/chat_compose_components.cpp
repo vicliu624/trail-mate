@@ -3,6 +3,7 @@
 #include "ui/support/queued_chat_action.h"
 
 #include "ui/input/keyboard_shortcuts.h"
+#include "ui/page/page_profile.h"
 #include "ui/screens/chat/chat_compose_input.h"
 #include "ui/screens/chat/chat_compose_layout.h"
 #include "ui/screens/chat/chat_compose_route.h"
@@ -10,10 +11,12 @@
 
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/localization.h"
+#include "ui/runtime/ui_feedback.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/ime/ime_widget.h"
 #include "ui/widgets/text_candidate_picker.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio> // snprintf
 #include <cstring>
@@ -56,6 +59,8 @@ struct ChatComposeScreen::Impl
     lv_obj_t* sym_btn = nullptr;
     lv_obj_t* emoji_btn = nullptr;
 };
+
+#include "compose_interaction.inc"
 
 static void set_btn_label_text(lv_obj_t* btn, const char* text)
 {
@@ -121,8 +126,8 @@ void ChatComposeScreen::on_root_deleted(lv_event_t* e)
     }
 }
 
-ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv)
-    : conv_(conv)
+ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv, ::ui::chat::ConversationKind kind)
+    : conv_{compose::editor_kind(conv, kind), conv.peer}
 {
     lv_obj_t* active = lv_screen_active();
     if (!active)
@@ -187,6 +192,7 @@ ChatComposeScreen::ChatComposeScreen(lv_obj_t* parent, chat::ConversationId conv
     }
 
     init_topbar();
+    prepare_editor();
 
     input::bind_textarea_events(impl_->w, this, on_key, on_text_changed);
     lv_obj_add_event_cb(
@@ -329,6 +335,14 @@ void ChatComposeScreen::setVoiceButton(const char* label, bool visible)
     }
 }
 
+void ChatComposeScreen::setMaxInputBytes(size_t bytes)
+{
+    if (!impl_ || !impl_->w.textarea) return;
+    const auto limit = bytes && bytes < kMaxInputBytes ? bytes : kMaxInputBytes;
+    lv_textarea_set_max_length(impl_->w.textarea, static_cast<uint32_t>(limit));
+    refresh_len();
+}
+
 std::string ChatComposeScreen::getText() const
 {
     if (!impl_ || !impl_->w.textarea) return "";
@@ -428,6 +442,15 @@ void ChatComposeScreen::attachImeWidget(::ui::widgets::ImeWidget* widget)
         2);
     syncFocusOrder();
     lv_group_focus_obj(impl_->w.textarea);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    // During construction LVGL scrolls the caret against a temporary
+    // editor height. Cancel that animation once the IME owns its row.
+    if (!lv_textarea_get_text(impl_->w.textarea)[0])
+    {
+        lv_obj_update_layout(impl_->w.container);
+        lv_obj_scroll_to_y(impl_->w.textarea, 0, LV_ANIM_OFF);
+    }
+#endif
 }
 
 void ChatComposeScreen::syncFocusOrder(bool focus_ime)
@@ -460,6 +483,9 @@ void ChatComposeScreen::syncFocusOrder(bool focus_ime)
             lv_group_remove_obj(object);
         }
     };
+    const auto plan = compose::editor_layout(conv_);
+    auto* control = plan.interaction() ? lv_obj_get_parent(impl_->w.len_label) : nullptr;
+    remove(control);
     remove(impl_->w.textarea);
     remove(focus_proxy);
     remove(ime_toggle);
@@ -478,19 +504,28 @@ void ChatComposeScreen::syncFocusOrder(bool focus_ime)
             lv_group_add_obj(group, object);
         }
     };
-    add_visible(impl_->w.textarea);
+    if (!lv_obj_has_flag(impl_->w.content, LV_OBJ_FLAG_HIDDEN))
+    {
+        add_visible(impl_->w.textarea);
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-    // The hardware keyboard's next stop after typing is the primary action.
-    add_visible(impl_->w.send_btn);
+        // The hardware keyboard's next stop after typing is the primary action.
+        if (!control) add_visible(impl_->w.send_btn);
 #endif
-    add_visible(ime_toggle);
-    add_visible(impl_->sym_btn);
-    add_visible(impl_->emoji_btn);
-#if !defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-    add_visible(impl_->w.send_btn);
+        add_visible(ime_toggle);
+        add_visible(impl_->sym_btn);
+        add_visible(impl_->emoji_btn);
+    }
+    add_visible(control);
+    if (!lv_obj_has_flag(impl_->w.action_bar, LV_OBJ_FLAG_HIDDEN))
+    {
+        const bool swap = control && plan.rank(2) > plan.rank(3);
+#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+        if (control)
 #endif
-    add_visible(impl_->w.position_btn);
-    add_visible(impl_->w.cancel_btn);
+            add_visible(swap ? impl_->w.cancel_btn : impl_->w.send_btn);
+        add_visible(impl_->w.position_btn);
+        add_visible(swap ? impl_->w.send_btn : impl_->w.cancel_btn);
+    }
     add_visible(impl_->w.top_bar.back_btn);
 
     if (focus_ime && ime_toggle)
@@ -520,8 +555,25 @@ void ChatComposeScreen::refresh_len()
 
     const char* text = lv_textarea_get_text(impl_->w.textarea);
     size_t len = text ? strlen(text) : 0;
-    size_t remaining = (len < kMaxInputBytes) ? (kMaxInputBytes - len) : 0;
+    const auto limit = lv_textarea_get_max_length(impl_->w.textarea);
+    size_t remaining = (len < limit) ? (limit - len) : 0;
 
+    const auto mode = DraftMode(compose::editor_layout(conv_).interaction());
+    const bool closed = lv_obj_has_flag(impl_->w.action_bar, LV_OBJ_FLAG_HIDDEN);
+    if (mode != DraftMode::Standard)
+    {
+        auto counter = ::ui::i18n::format("Remain: %u", static_cast<unsigned int>(remaining));
+        if (mode == DraftMode::Commands)
+            counter = LV_SYMBOL_KEYBOARD "   " + std::to_string(remaining);
+        else
+        {
+            const char* action = mode == DraftMode::Focus ? (closed ? "Actions" : "Close")
+                                                          : (closed ? "Review" : "Edit");
+            counter = std::string(::ui::i18n::tr(action)) + "    " + counter;
+        }
+        ::ui::i18n::set_label_text_raw(impl_->w.len_label, counter.c_str());
+        return;
+    }
     char buf[32];
     snprintf(buf,
              sizeof(buf),
@@ -575,6 +627,18 @@ void ChatComposeScreen::schedule_action_async(ActionIntent intent)
     {
         return;
     }
+    if (intent == ActionIntent::Send)
+    {
+        // LVGL limits characters. A multibyte draft may still exceed the
+        // tighter wire limit. Keep it editable instead of cutting UTF-8.
+        const auto limit = lv_textarea_get_max_length(impl_->w.textarea);
+        const auto* text = lv_textarea_get_text(impl_->w.textarea);
+        if (limit < kMaxInputBytes && text && std::strlen(text) > limit)
+        {
+            ::ui::feedback::show_notice(::ui::i18n::tr("Text exceeds the UTF-8 byte limit"), 2200);
+            return;
+        }
+    }
     auto* payload = new (std::nothrow) ActionPayload();
     if (!payload) return;
     payload->guard = impl_->guard;
@@ -616,6 +680,9 @@ void ChatComposeScreen::on_action_click(lv_event_t* e)
     }
     // A voice hold has already begun on LV_EVENT_PRESSED. Ignore the synthetic
     // click emitted after release so it cannot begin a second recording.
+    auto* button = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    if (compose::editor_layout(screen->conv_).interaction() &&
+        (!lv_obj_is_visible(button) || lv_obj_has_state(button, LV_STATE_DISABLED))) return;
     if (ctx->intent == ActionIntent::VoiceStart)
     {
         return;
@@ -680,6 +747,13 @@ void ChatComposeScreen::on_back(void* user_data)
     {
         return;
     }
+    const auto mode = DraftMode(compose::editor_layout(screen->conv_).interaction());
+    if ((mode == DraftMode::Focus || mode == DraftMode::Review) &&
+        !lv_obj_has_flag(screen->impl_->w.action_bar, LV_OBJ_FLAG_HIDDEN))
+    {
+        screen->show_editor_tools(false);
+        return;
+    }
     if (screen->back_cb_)
     {
         screen->schedule_back_async();
@@ -698,6 +772,12 @@ void ChatComposeScreen::on_key(lv_event_t* e)
     lv_obj_t* const target = static_cast<lv_obj_t*>(lv_event_get_target(e));
     lv_indev_t* indev = lv_indev_get_act();
     const bool is_encoder = indev && lv_indev_get_type(indev) == LV_INDEV_TYPE_ENCODER;
+    if (screen->editor_key(target, key))
+    {
+        lv_event_stop_bubbling(e);
+        lv_event_stop_processing(e);
+        return;
+    }
     if (key == ::ui::input::kControlEnter)
     {
         lv_event_stop_bubbling(e);
@@ -716,6 +796,15 @@ void ChatComposeScreen::on_key(lv_event_t* e)
         return;
     }
 
+    const auto& w = screen->impl_->w;
+    if (compose::editor_layout(screen->conv_).interaction() &&
+        (target == w.send_btn || target == w.cancel_btn || target == w.position_btn ||
+         target == lv_obj_get_parent(w.len_label)))
+    {
+        // LVGL generates CLICKED on release. Do not also insert the key
+        // into the draft or synthesize a second Send on key-down.
+        return;
+    }
     if (key == LV_KEY_ENTER && screen->impl_->w.send_btn)
     {
         lv_obj_t* focused = nullptr;
@@ -725,15 +814,10 @@ void ChatComposeScreen::on_key(lv_event_t* e)
         }
         if (target == screen->impl_->w.send_btn || focused == screen->impl_->w.send_btn)
         {
-#if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-            // Keypad ENTER emits CLICKED on release. Injecting it here as
-            // well schedules a second send for the same physical key press.
-            return;
-#else
+            if (::ui::support::enter_generates_click()) return;
             lv_obj_send_event(screen->impl_->w.send_btn, LV_EVENT_CLICKED, nullptr);
             lv_event_stop_processing(e);
             return;
-#endif
         }
     }
 
@@ -757,7 +841,9 @@ void ChatComposeScreen::on_key(lv_event_t* e)
     {
         if (lv_group_get_default())
         {
-            lv_group_focus_obj(screen->impl_->w.send_btn);
+            lv_group_focus_obj(compose::editor_layout(screen->conv_).interaction()
+                                   ? lv_obj_get_parent(w.len_label)
+                                   : w.send_btn);
         }
     }
 }

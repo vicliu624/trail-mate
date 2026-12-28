@@ -553,13 +553,14 @@ Error AprsFileStore::compareExchange(std::uint64_t expected, const radio_link::R
     if (result == Error::None) revision = actual + 1;
     return result;
 }
-Error AprsFileStore::append(aprs::MessageView& value)
+Error AprsFileStore::append(aprs::MessageView& value, bool allocate_aprs_id)
 {
     auto& p = *impl_;
     if (!p.ready) return Error::StorageUnavailable;
     if (p.next_id == UINT64_MAX) return Error::NoCapacity;
     auto candidate = value;
-    candidate.local_id = p.next_id;
+    const auto prepared = prepareAppend(candidate, p.next_id, allocate_aprs_id);
+    if (prepared != Error::None) return prepared;
     auto all = p.messages;
     if (all.size() == 4096) all.erase(all.begin());
     all.push_back(candidate);

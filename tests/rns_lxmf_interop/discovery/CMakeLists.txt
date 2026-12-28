@@ -22,9 +22,8 @@ extract_discovery("${ADAPTER}" "bool LxmfAdapter::sendPathRequest(PeerInfo&" "bo
 extract_discovery("${ADAPTER}" "void LxmfAdapter::pumpNetworkStampEgress(" "reticulum::NetworkEgressState LxmfAdapter::prepareNetworkLinkKeys(" stamp_pump.inc)
 extract_discovery("${ADAPTER}" "bool LxmfAdapter::routeAndSendPacket(" "bool LxmfAdapter::sendCachedAnnounceResponse(" route.inc)
 extract_discovery("${CHAT_UI}" "void UiController::handleComposeSendDone(" "void UiController::refreshUnreadCounts()" compose_done.inc)
-extract_discovery("${CHAT_UI}" "const char* local_text_send_failure_message(" "const char* reticulum_ping_failure_message(" send_feedback.inc)
 extract_discovery("${ACTION_SINK}" "ui::UiActionFailure mapMeshFailure(" "\n} // namespace" failure_map.inc)
-extract_discovery("${ACTION_SINK}" "ui::UiActionResult RuntimeChatActionSink::sendMessage(" "ui::UiActionResult RuntimeChatActionSink::markRead(" send_action.inc)
+extract_discovery("${ACTION_SINK}" "ui::UiActionResult RuntimeChatActionSink::sendMessage(" "ui::UiActionResult RuntimeChatActionSink::markReadThrough(" send_action.inc)
 find_package(OpenSSL REQUIRED)
 add_executable(discovery_probe discovery_probe.cpp
     "${REPO}/modules/core_chat/src/infra/lxmf/lxmf_destination_registry.cpp"
@@ -36,6 +35,7 @@ target_compile_definitions(discovery_probe PRIVATE TRAIL_MATE_HAS_OPENSSL=1)
 target_link_libraries(discovery_probe PRIVATE OpenSSL::Crypto)
 add_executable(compose_retry compose_retry.cpp
     "${REPO}/modules/chat_presentation_adapters/src/chat_conversation_mapper.cpp")
+target_include_directories(compose_retry PRIVATE "${REPO}/modules/ui_shared/include")
 foreach(target IN ITEMS discovery_probe compose_retry)
     target_compile_features(${target} PRIVATE cxx_std_17)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"

@@ -98,7 +98,6 @@ class FakeChatStore final : public chat::IChatStore
         }
         return {};
     }
-    bool setUnread(const chat::ConversationId&, int) override { return true; }
     int getUnread(const chat::ConversationId&) const override { return 0; }
     void clearConversation(const chat::ConversationId&) override {}
     void clearAll() override {}
@@ -297,7 +296,13 @@ void testTeamServiceReceivesTeamChatAfterChatServiceTick()
     FakeRuntime runtime;
     FakeTeamSink sink;
     team::TeamService team_service(crypto, mesh, sink, runtime);
+    assert(!team_service.hasKeysFor(testTeamId(), 7));
     team_service.setKeys(testKeys());
+    auto replacement = testTeamId();
+    replacement[7] ^= 0x80;
+    assert(team_service.hasKeysFor(testTeamId(), 7));
+    assert(!team_service.hasKeysFor(replacement, 7));
+    assert(!team_service.hasKeysFor(testTeamId(), 8));
 
     chat_service.processIncoming();
     team_service.processIncoming();

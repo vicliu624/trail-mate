@@ -1,7 +1,10 @@
 #if !defined(ARDUINO_T_WATCH_S3)
 #include "ui/screens/chat/chat_conversation_styles.h"
+#include "chat_interaction.h"
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/design_style.h"
+#include <algorithm>
 
 namespace chat::ui::conversation::styles
 {
@@ -159,12 +162,26 @@ void apply_msg_list(lv_obj_t* msg_list)
 {
     init_once();
     lv_obj_add_style(msg_list, &s_msg_list, 0);
+    if (const auto* style = ::ui::skin::design())
+    {
+        ::ui::skin::mark_data_color(msg_list);
+        lv_obj_set_style_bg_color(msg_list, ::ui::skin::pigment(0), 0);
+        lv_obj_set_style_pad_row(msg_list, style->chat.gap, 0);
+    }
+    const auto mode = interaction::conversation();
+    if (mode == interaction::Conversation::Cards || mode == interaction::Conversation::Log)
+    {
+        lv_obj_set_style_pad_row(msg_list, 0, 0);
+        lv_obj_set_style_pad_ver(msg_list, 0, 0);
+    }
 }
 
 void apply_action_bar(lv_obj_t* action_bar)
 {
     init_once();
     lv_obj_add_style(action_bar, &s_action_bar, 0);
+    if (const auto* style = ::ui::skin::design())
+        ::ui::skin::style_surface(action_bar, style->bar);
 }
 
 void apply_reply_btn(lv_obj_t* btn)
@@ -184,7 +201,86 @@ void apply_message_row(lv_obj_t* row)
 {
     init_once();
     lv_obj_add_style(row, &s_row, 0);
+    if (::ui::skin::design())
+    {
+        lv_obj_set_style_pad_ver(row, 0, 0);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE); // Keep keyboard focus visible outside the row.
+    }
 }
+
+namespace
+{
+// Decorative pixels never own input, a timer, or a message reference.
+void draw_edge(lv_event_t* event)
+{
+    const auto code = lv_event_get_code(event);
+    if (code != LV_EVENT_REFR_EXT_DRAW_SIZE && code != LV_EVENT_DRAW_MAIN_END) return;
+    const auto* style = ::ui::skin::design();
+    if (!style) return;
+    if (code == LV_EVENT_REFR_EXT_DRAW_SIZE)
+    {
+        if (style->chat.shape == 2) lv_event_set_ext_draw_size(event, kTailWidth);
+        return;
+    }
+    auto* bubble = lv_event_get_current_target_obj(event);
+    auto* layer = lv_event_get_layer(event);
+    lv_area_t box;
+    lv_obj_get_coords(bubble, &box);
+    if (style->chat.shape == 2)
+    {
+        const bool self = lv_event_get_user_data(event) != nullptr;
+        const auto edge = self ? box.x2 : box.x1;
+        const auto mid = (box.y1 + box.y2) / 2;
+        lv_draw_triangle_dsc_t arrow;
+        lv_draw_triangle_dsc_init(&arrow);
+        arrow.color = lv_obj_get_style_border_width(bubble, LV_PART_MAIN) ? lv_obj_get_style_border_color(bubble, LV_PART_MAIN)
+                                                                          : lv_obj_get_style_bg_color(bubble, LV_PART_MAIN);
+        arrow.p[0].x = arrow.p[2].x = edge;
+        arrow.p[0].y = mid - 5;
+        arrow.p[2].y = mid + 5;
+        arrow.p[1].x = edge + (self ? kTailWidth : -kTailWidth);
+        arrow.p[1].y = mid + 4;
+        lv_draw_triangle(layer, &arrow);
+        return;
+    }
+    lv_draw_fill_dsc_t cut;
+    lv_draw_fill_dsc_init(&cut);
+    cut.color = ::ui::skin::pigment(0);
+    for (int dx : {-1, 1})
+    {
+        for (int dy : {-1, 1})
+        {
+            const auto x = dx > 0 ? box.x1 : box.x2;
+            const auto y = dy > 0 ? box.y1 : box.y2;
+            lv_area_t nib{std::min(x, x + dx * 2), std::min(y, y + dy * 2),
+                          std::max(x, x + dx * 2), std::max(y, y + dy * 2)};
+            lv_draw_fill(layer, &cut, &nib);
+        }
+    }
+}
+
+void bubble_finish(lv_obj_t* bubble, const ::ui::skin::Design& style, const ::ui::skin::Surface& surface)
+{
+    ::ui::skin::style_surface(bubble, surface);
+    if (style.chat.shape == 1) lv_obj_set_style_radius(bubble, 0, 0);
+    lv_obj_set_style_outline_color(bubble, ::ui::skin::pigment(style.focus.stroke), 0);
+}
+
+void style_text(lv_obj_t* label)
+{
+    if (const auto* style = ::ui::skin::design())
+    {
+        ::ui::skin::mark_data_color(label);
+        lv_obj_set_style_text_color(label, lv_obj_get_style_text_color(lv_obj_get_parent(label), LV_PART_MAIN), 0);
+        if (style->chat.align)
+        {
+            const auto align = style->chat.align == 3 ? LV_TEXT_ALIGN_CENTER : style->chat.align == 2 ? LV_TEXT_ALIGN_RIGHT
+                                                                                                      : LV_TEXT_ALIGN_LEFT;
+            lv_obj_set_style_text_align(label, align, 0);
+        }
+    }
+}
+} // namespace
 
 void apply_bubble(lv_obj_t* bubble, bool is_self, bool source_unverified)
 {
@@ -194,6 +290,40 @@ void apply_bubble(lv_obj_t* bubble, bool is_self, bool source_unverified)
         is_self ? &s_bubble_self
                 : (source_unverified ? &s_bubble_unverified : &s_bubble_other);
     lv_obj_add_style(bubble, message_style, LV_PART_MAIN);
+    if (const auto* style = ::ui::skin::design())
+    {
+        bubble_finish(bubble, *style, source_unverified ? style->unverified : is_self ? style->outgoing
+                                                                                      : style->incoming);
+        lv_obj_set_style_pad_hor(bubble, style->chat.padding_x, 0);
+        lv_obj_set_style_pad_ver(bubble, style->chat.padding_y, 0);
+        lv_obj_set_style_pad_row(bubble, style->chat.gap, 0);
+        if (style->chat.shape)
+        {
+            // LVGL's post border would paint over the stepped cutouts.
+            lv_obj_set_style_border_post(bubble, false, 0);
+            if (style->chat.shape == 2)
+                lv_obj_set_style_pad_hor(lv_obj_get_parent(bubble), kTailWidth, 0);
+            lv_obj_add_event_cb(bubble, draw_edge, LV_EVENT_ALL, is_self ? bubble : nullptr);
+            lv_obj_refresh_ext_draw_size(bubble);
+        }
+    }
+}
+
+void set_delivery_failed(lv_obj_t* bubble, bool failed, bool source_unverified)
+{
+    if (const auto* style = ::ui::skin::design(); style && bubble)
+    {
+        // Status changes also recolor existing rich-payload titles and badges.
+        // Metadata is a separate row with independently styled chips.
+        bubble_finish(bubble, *style, failed ? style->failed : source_unverified ? style->unverified
+                                                                                 : style->outgoing);
+        const auto count = lv_obj_get_child_count(bubble);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            auto* child = lv_obj_get_child(bubble, i);
+            if (lv_obj_check_type(child, &lv_label_class)) style_text(child);
+        }
+    }
 }
 
 void set_bubble_selected(lv_obj_t* bubble, bool selected)
@@ -213,12 +343,14 @@ void apply_bubble_text(lv_obj_t* label)
 {
     init_once();
     lv_obj_add_style(label, &s_bubble_text, 0);
+    style_text(label);
 }
 
 void apply_bubble_time(lv_obj_t* label)
 {
     init_once();
     lv_obj_add_style(label, &s_bubble_time, 0);
+    style_text(label);
 }
 
 } // namespace chat::ui::conversation::styles

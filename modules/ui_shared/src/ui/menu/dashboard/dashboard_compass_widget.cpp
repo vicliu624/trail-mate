@@ -6,13 +6,12 @@
 #include <string>
 
 #include "app/app_facade_access.h"
-#include "chat/domain/contact_types.h"
-#include "chat/usecase/contact_service.h"
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/orientation_runtime.h"
 #include "platform/ui/team_ui_store_runtime.h"
 #include "ui/localization.h"
 #include "ui/menu/dashboard/dashboard_style.h"
+#include "ui/presentation_sources/team_map_overlay_source.h"
 
 #if !defined(LV_FONT_MONTSERRAT_12) || !LV_FONT_MONTSERRAT_12
 #define lv_font_montserrat_12 lv_font_montserrat_14
@@ -25,6 +24,7 @@ namespace
 
 struct CompassWidgetUi : WidgetLifetime
 {
+    ::ui::presentation_sources::TeamMapOverlaySource positions{team::ui::team_ui_snapshot_store()};
     bool heading_lease = false;
     ~CompassWidgetUi()
     {
@@ -71,19 +71,6 @@ void set_label_text_if_changed(lv_obj_t* label, const char* english)
     {
         ::ui::i18n::set_label_text_raw(label, localized);
     }
-}
-
-std::string best_name_for(const chat::contacts::PeerDirectoryItem& info)
-{
-    if (!info.display_name.empty())
-    {
-        return info.display_name;
-    }
-    if (info.short_name[0] != '\0')
-    {
-        return info.short_name;
-    }
-    return ::ui::i18n::tr("Unknown");
 }
 
 void update_needle(CompassWidgetUi& compass, float bearing)
@@ -208,7 +195,7 @@ void refresh_compass_widget(void* context)
     const auto self = platform::ui::gps::get_data();
     const auto heading = platform::ui::orientation::get_heading();
     const bool has_heading_sensor = platform::ui::orientation::heading_supported();
-    const bool self_valid = self.valid;
+    const bool self_valid = ::ui::position::currentDevice(self);
 
     double best_distance = 0.0;
     float best_bearing = 0.0f;
@@ -218,36 +205,16 @@ void refresh_compass_widget(void* context)
 
     if (self_valid)
     {
-        team::ui::TeamUiSnapshot team_snap;
-        if (team::ui::team_ui_snapshot_store().load(team_snap))
-        {
-            auto& contacts = app::messagingFacade().getContactService();
-            const uint32_t self_id = app::messagingFacade().getSelfNodeId();
-            for (const auto& member : team_snap.members)
-            {
-                if (member.node_id == 0 || member.node_id == self_id)
-                {
-                    continue;
-                }
-
-                const chat::contacts::PeerDirectoryItem* info = contacts.getPeerByNodeId(member.node_id);
-                if (info == nullptr || !info->position.valid)
-                {
-                    continue;
-                }
-
-                const double lat = static_cast<double>(info->position.latitude_i) / 1e7;
-                const double lon = static_cast<double>(info->position.longitude_i) / 1e7;
-                const double distance = haversine_m(self.lat, self.lng, lat, lon);
-                if (!found_target || distance < best_distance)
-                {
-                    found_target = true;
-                    best_distance = distance;
-                    best_bearing = bearing_between(self.lat, self.lng, lat, lon);
-                    best_name = best_name_for(*info);
-                }
-            }
-        }
+        compass.positions.visitMemberPositions(app::messagingFacade().getSelfNodeId(),
+                                               [&](const std::string& name, double lat, double lon)
+                                               {
+                                                   const double distance = haversine_m(self.lat, self.lng, lat, lon);
+                                                   if (found_target && distance >= best_distance) return;
+                                                   found_target = true;
+                                                   best_distance = distance;
+                                                   best_bearing = bearing_between(self.lat, self.lng, lat, lon);
+                                                   best_name = name.empty() ? ::ui::i18n::tr("Unknown") : name;
+                                               });
     }
 
     if (!self_valid)

@@ -22,6 +22,7 @@ class LinuxSqliteChatStore final : public ::chat::IChatStore
     void append(const ::chat::ChatMessage& msg) override;
     bool appendDurably(const ::chat::ChatMessage& msg) override;
     bool appendIncomingDurably(const ::chat::ChatMessage& msg) override;
+    ::chat::IncomingWriteResult recordIncoming(const ::chat::ChatMessage& msg, bool recently_seen) override;
     bool hasReticulumLxmfMessageHash(const uint8_t* hash) const override;
     std::vector<::chat::ChatMessage> loadRecent(
         const ::chat::ConversationId& conv,
@@ -35,9 +36,10 @@ class LinuxSqliteChatStore final : public ::chat::IChatStore
         std::size_t offset,
         std::size_t limit,
         std::size_t* total) override;
-    bool setUnread(const ::chat::ConversationId& conv, int unread) override;
+    bool markReadThrough(const ::chat::ConversationId& conv, uint64_t sequence, int& remaining) override;
     int getUnread(const ::chat::ConversationId& conv) const override;
     void clearConversation(const ::chat::ConversationId& conv) override;
+    bool tryClearConversation(const ::chat::ConversationId& conv) override;
     void clearAll() override;
     bool updateMessageStatus(::chat::MessageId msg_id,
                              ::chat::MessageStatus status) override;
@@ -52,6 +54,7 @@ class LinuxSqliteChatStore final : public ::chat::IChatStore
     void flush() override;
 
   private:
+    ::chat::IncomingWriteResult appendRecord(const ::chat::ChatMessage& msg);
     mutable std::mutex mutex_;
 };
 

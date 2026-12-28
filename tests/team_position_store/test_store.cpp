@@ -49,6 +49,17 @@ int main()
         return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     };
     const auto first_record = contents();
+    // Old PSR2 rows carried no kind. They remain readable as history,
+    // but never as an observation of the member's position.
+    auto legacy = first_record;
+    legacy[24 + 3] = 0;
+    {
+        std::ofstream file(ring, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(legacy.data()), legacy.size());
+    }
+    assert(!team::ui::team_ui_posring_load_latest(id, samples) && samples.empty());
+    assert(team::ui::team_ui_posring_load_latest(id, samples, team::PositionKind::Legacy));
+    assert(samples.size() == 1 && has(0x4BE5DDEF, 1700000000) && contents() == legacy);
     std::filesystem::resize_file(ring, 24 + 24);
     assert(!team::ui::team_ui_posring_load_latest(id, samples));
     assert(samples.empty());
@@ -66,6 +77,14 @@ int main()
     assert(std::filesystem::file_size(ring) == 24 + 3 * 28);
     assert(team::ui::team_ui_posring_load_latest(id, samples));
     assert(samples.size() == 3 && has(0xA1B3B57C, 1700000060));
+    for (const auto kind : {team::PositionKind::Waypoint, team::PositionKind::Track, team::PositionKind::ChatLocation})
+    {
+        assert(team::ui::team_ui_posring_append(id, 0x4BE5DDEF, 1000, 2000, 0, 0, 1700100000, kind));
+        assert(team::ui::team_ui_posring_load_latest(id, samples, kind));
+        assert(samples.size() == 1 && samples[0].lat_e7 == 1000);
+        assert(team::ui::team_ui_posring_load_latest(id, samples));
+        assert(samples.size() == 3 && has(0x4BE5DDEF, 1700000000));
+    }
     for (uint32_t index = 1; index <= 520; ++index) assert(append(0x4BE5DDEF, 1700000090 + 30 * index));
     assert(std::filesystem::file_size(ring) == 24 + 512 * 28);
     assert(team::ui::team_ui_posring_load_latest(id, samples));

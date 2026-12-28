@@ -9,12 +9,16 @@
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
 #include "platform/esp/arduino_common/app_runtime_support.h"
+#if defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
+#include "platform/esp/arduino_common/hostlink/hostlink_bridge_radio.h"
+#endif
 #include "platform/esp/arduino_common/notification_runtime.h"
 #include "sys/event_bus.h"
 #include "team/protocol/team_chat.h"
 #include "ui/chat_ui_runtime.h"
 #include "ui/localization.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/screens/team/team_page_activity_sink.h"
 #include "ui/screens/team/team_page_shell.h"
 #include "ui/widgets/reticulum_ping_overlay.h"
 #include "ui/widgets/top_bar_power_presenter.h"
@@ -87,16 +91,16 @@ std::string resolveContactName(app::IAppFacade& app_context, chat::NodeId node_i
     return fallback;
 }
 
-void handleTeamChatNotification(app::IAppFacade& app_context, const sys::TeamChatEvent& team_event)
+void handleTeamChatNotification(void* context, const team::TeamChatEvent& team_event)
 {
-    if (!messageAlertsEnabled())
+    if (!context || !messageAlertsEnabled())
     {
         return;
     }
-    triggerMessageFeedback(app_context);
+    triggerMessageFeedback(*static_cast<app::IAppFacade*>(context));
 
     std::string notice = ::ui::i18n::tr("Team: ");
-    const auto& msg = team_event.data.msg;
+    const auto& msg = team_event.msg;
     if (msg.header.type == team::proto::TeamChatType::Text)
     {
         std::string text(msg.payload.begin(), msg.payload.end());
@@ -219,6 +223,9 @@ bool handleUiEvent(app::IAppFacade& app_context, sys::Event* event)
         break;
     case sys::EventType::ChatNewMessage:
     {
+#if defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
+        hostlink::bridge::on_event(*event);
+#endif
         auto* msg_event = static_cast<sys::ChatNewMessageEvent*>(event);
         const bool voice_message =
             msg_event->content_kind == sys::ChatMessageContentKind::Voice;
@@ -250,9 +257,6 @@ bool handleUiEvent(app::IAppFacade& app_context, sys::Event* event)
         }
         break;
     }
-    case sys::EventType::TeamChat:
-        handleTeamChatNotification(app_context, *static_cast<sys::TeamChatEvent*>(event));
-        break;
     case sys::EventType::KeyVerificationNumberRequest:
     {
         chat::ui::IChatUiRuntime* chat_ui_runtime = app_context.getChatUiRuntime();
@@ -314,7 +318,19 @@ bool handleUiEvent(app::IAppFacade& app_context, sys::Event* event)
     const bool team_runtime_event = isTeamRuntimeEvent(event->type);
     if (team_runtime_event || event->type == sys::EventType::SystemTick)
     {
-        team::ui::shell::handle_event(nullptr, event);
+        // The sink borrows the facade only during synchronous Team dispatch.
+        // Its arrival callback runs after both history and unread commit.
+        const bool team_chat = event->type == sys::EventType::TeamChat;
+        bool committed = false;
+        if (team_chat) team::ui::bindTeamChatArrival(handleTeamChatNotification, &app_context, true, &committed);
+        const bool handled = team::ui::shell::handle_event(nullptr, event);
+        if (team_chat) team::ui::bindTeamChatArrival(nullptr, nullptr);
+#if defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
+        if (handled && team_runtime_event && (!team_chat || committed))
+            hostlink::bridge::on_team_state_changed();
+#else
+        (void)handled;
+#endif
         delete event;
         return true;
     }

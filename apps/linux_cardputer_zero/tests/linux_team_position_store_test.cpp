@@ -20,6 +20,8 @@ int main()
     append(0x4be5ddef, 399000000, 101);
     append(member.node_id, 399100000, 102);
     append(member.node_id, 240000000, 99); // Delayed relays cannot move the marker backwards.
+    for (const auto kind : {team::PositionKind::ChatLocation, team::PositionKind::Waypoint, team::PositionKind::Track})
+        assert(team::ui::team_ui_posring_append(snapshot.team_id, member.node_id, 111, 222, 0, 0, 999, kind));
     std::vector<team::ui::TeamPosSample> latest;
     assert(team::ui::team_ui_posring_load_latest(snapshot.team_id, latest));
     assert(latest.size() == 2 && latest[0].member_id == member.node_id && latest[0].ts == 102 && latest[0].lat_e7 == 399100000);
@@ -28,6 +30,7 @@ int main()
     ui::presentation_sources::TeamMapLocation location;
     assert(source.loadMemberLocation(member.node_id, location) && location.lat_e7 == 399100000 && location.ts == 102);
     ui::map_overlay::IMapOverlayTeamSource::TeamPoint points[4]{};
-    assert(source.latestTeamPoints(points, 4) == 2 && points[0].valid && points[0].lat == 39.91);
+    assert(source.latestTeamPoints(points, 4) == 1 && points[0].valid && points[0].lat == 39.91);
+    assert(!source.loadMemberLocation(0x4be5ddef, location));
     team::ui::team_ui_snapshot_store().clear();
 }

@@ -1,3 +1,4 @@
+#include "chat/usecase/peer_actions.h"
 #include "screen_app_internal.h"
 #include "ui/presentation_sources/runtime_peer_source.h"
 #include "ui/screens/chat/chat_protocol_support.h"
@@ -262,29 +263,16 @@ bool handle_contacts_action(Action action)
             return true;
         }
         const auto& peer = peers[state.selected_index];
-        const ::chat::MeshProtocol configured_protocol =
-            ::chat::infra::normalizeMeshProtocol(
-                ::chat::ui::support::active_mesh_protocol());
-        const ::chat::MeshProtocol protocol = ::chat::infra::meshProtocolFromNodeProtocol(
-            peer.protocol,
-            configured_protocol);
-
-        if (protocol != configured_protocol)
+        ::chat::ConversationId core_id;
+        if (!::chat::contacts::resolvePeerChat(app::messagingFacade().getContactService(), ::chat::contacts::browseEntry(peer),
+                                               ::chat::ui::support::active_mesh_protocol(), core_id))
         {
-            set_notice("SWITCH PROTOCOL BEFORE CHAT");
+            set_notice("CHAT ROUTE UNAVAILABLE");
             return true;
-        }
-
-        ::chat::ConversationId core_id(::chat::ChannelId::PRIMARY, peer.node_id, protocol);
-        if (protocol == ::chat::MeshProtocol::Reticulum &&
-            ::chat::hasReticulumDestinationIdentity(peer.reticulum_identity))
-        {
-            core_id.peer = 0;
-            core_id.reticulum_identity = peer.reticulum_identity;
         }
         const ::ui::chat::ConversationId conversation =
             ::chat_presentation_adapters::toUiConversationId(core_id);
-        if (!queue_chat_conversation(conversation) ||
+        if (!queue_chat_conversation({conversation, ::ui::chat::ConversationMode::History, state.selected_peer.key}) ||
             !::ui::menu_layout::launchAppByStableId("chat"))
         {
             cancel_queued_chat_conversation();

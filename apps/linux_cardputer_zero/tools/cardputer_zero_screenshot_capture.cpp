@@ -2,8 +2,14 @@
 #include "ui/app_runtime.h"
 #include "ui/shell_ui_runner.h"
 #if defined(TRAIL_MATE_LINUX_APRS)
+#include "platform/linux/aprs_notification.h"
 #include "platform/linux/aprs_runtime.h"
-#include "ui/aprs/notification.h"
+#include "ui/input/keyboard_shortcuts.h"
+#include "ui/screens/chat/chat_page_runtime.h"
+#include "ui/ui_status.h"
+#include "ui/widgets/system_notification.h"
+#include "ui_aprs_runtime/chat_adapter.h"
+#include "ui_aprs_runtime/contact_adapter.h"
 #include "ui_aprs_runtime/pages.h"
 #endif
 
@@ -117,14 +123,17 @@ void capture_current(const CanvasLvglHost& host, const std::filesystem::path& ou
 
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "aprs_editor_interaction_check.h"
+#include "aprs_station_interaction_check.h"
 #endif
 
 void press_action(ShellSession& shell,
                   CanvasLvglHost& host,
-                  const std::string& action)
+                  const std::string& action,
+                  [[maybe_unused]] const std::filesystem::path& output_dir)
 {
 #if defined(TRAIL_MATE_LINUX_APRS)
     if (aprsEditorInteractionCheck(shell, host, action)) return;
+    if (aprsStationInteractionCheck(shell, host, action)) return;
     auto check_menu_toggle = [&](lv_obj_t* anchor, lv_obj_t* item)
     {
         if (!anchor || !item) throw std::runtime_error("Missing APRS menu controls");
@@ -141,6 +150,191 @@ void press_action(ShellSession& shell,
                 throw std::runtime_error("Repeated M did not close APRS menu and restore focus");
         }
     };
+    if (action == "aprs-live-thread" || action == "aprs-live-list")
+    {
+        const char* ready = std::getenv("TRAIL_MATE_TEST_CHAT_READY");
+        auto* service = ::platform::ui::aprs::service();
+        ::aprs::Settings config;
+        uint64_t revision = 0;
+        if (!ready || !std::getenv("TRAIL_MATE_SETTINGS_ROOT") || !service ||
+            service->settings(config, revision) != radio_link::Error::None || config.radio_tx_permitted)
+            throw std::runtime_error("Expected private receive-only live Chat fixture");
+        const bool thread = action == "aprs-live-thread";
+        auto count_labels = [](auto&& self, lv_obj_t* object, const char* text) -> unsigned
+        {
+            unsigned found = lv_obj_check_type(object, &lv_label_class) && !std::strcmp(lv_label_get_text(object), text);
+            for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+                found += self(self, lv_obj_get_child(object, i), text);
+            return found;
+        };
+        auto count = [&](const char* text)
+        { return count_labels(count_labels, lv_screen_active(), text); };
+        ::aprs::ConversationView row;
+        ::aprs::PageResult result;
+        auto received = [&]
+        {
+            if (service->conversations({0, 1}, &row, 1, result) != radio_link::Error::None || result.written != 1) return 0U;
+            return static_cast<unsigned>(row.latest.local_id);
+        };
+        for (unsigned i = 0; i < 200 && !received(); ++i)
+            tick_for(shell, host, std::chrono::milliseconds(50));
+        if (received() != 1) throw std::runtime_error("Missing initial APRS message");
+        if (thread)
+        {
+            if (!::chat::ui::runtime::openConversation(::ui::aprs_runtime::chatId(row.key)))
+                throw std::runtime_error("Could not enter the private APRS conversation");
+        }
+        else
+        {
+            for (unsigned i = 0; i < 80 && !::ui::SystemNotification::isIncomingVisible(); ++i)
+                tick_for(shell, host, std::chrono::milliseconds(50));
+            tick_for(shell, host, std::chrono::milliseconds(350));
+            if (!::ui::SystemNotification::isIncomingVisible() || received() != 1 || row.unread != 1 ||
+                ::ui::status::get_total_unread() != 1 || ::chat::ui::runtime::get_container())
+                throw std::runtime_error("Incoming preview must leave the message unread");
+            capture_current(host, output_dir, "notice-incoming.png");
+            press(shell, InputKey::Enter);
+        }
+        tick_for(shell, host, std::chrono::milliseconds(600));
+        ::ui::SystemNotification::dismissIncoming();
+        tick_for(shell, host, std::chrono::milliseconds(450));
+        if (!thread)
+        {
+            if (!::chat::ui::runtime::get_container() || !count("PRIVATE DBUS RX TEST") ||
+                received() != 1 || row.unread || ::ui::status::get_total_unread())
+                throw std::runtime_error("Preview did not open and acknowledge the visible message");
+            capture_current(host, output_dir, "notice-open.png");
+            press(shell, InputKey::Backspace);
+            tick_for(shell, host, std::chrono::milliseconds(450));
+        }
+        if (!count("PRIVATE DBUS RX TEST") || received() != 1 || row.unread != 0)
+            throw std::runtime_error("Missing initial Chat row or read state");
+        std::ofstream(ready) << "ready";
+        for (unsigned i = 0; i < 100; ++i)
+        {
+            tick_for(shell, host, std::chrono::milliseconds(50));
+            // The last two texts are identical. The preview alone cannot
+            // prove that the UI has consumed the most recent model revision.
+            if (received() == 4 && count("pinq1") == (thread ? 2U : 1U) &&
+                row.unread == (thread ? 0 : 3) && (thread || count("3")) &&
+                ::ui::status::get_total_unread() == row.unread && ::ui::SystemNotification::isIncomingVisible()) break;
+        }
+        if (received() != 4 || !::ui::SystemNotification::isIncomingVisible())
+            throw std::runtime_error("Missing committed arrivals or incoming notification");
+        if (count("pinq1") != (thread ? 2U : 1U) || count("pinq") != (thread ? 1U : 0U))
+            throw std::runtime_error("Four messages committed and notification visible, but Chat did not refresh");
+        if (row.unread != (thread ? 0 : 3) || ::ui::status::get_total_unread() != row.unread || (!thread && !count("3")))
+        {
+            std::cerr << "Unread row=" << row.unread << " app=" << ::ui::status::get_total_unread() << " badge=" << count("3") << "\n";
+            throw std::runtime_error("Live Chat unread state did not match visible conversation");
+        }
+        std::cout << "Live " << (thread ? "thread" : "list") << " updated with 3 new frames, unread=" << row.unread << "\n";
+        const auto* release = std::getenv("TRAIL_MATE_CAPTURE_RELEASE_CHECK");
+        if (!release || std::strcmp(release, "1")) ::ui::SystemNotification::dismissIncoming();
+        tick_for(shell, host, std::chrono::milliseconds(500));
+        return;
+    }
+    if (action == "aprs-inbox-receive")
+    {
+        auto* service = ::platform::ui::aprs::service();
+        ::aprs::Settings config;
+        uint64_t revision = 0;
+        if (!std::getenv("TRAIL_MATE_SETTINGS_ROOT") || !service ||
+            service->settings(config, revision) != radio_link::Error::None || config.radio_tx_permitted)
+            throw std::runtime_error("Expected isolated receive-only APRS fixture");
+        for (unsigned i = 0; i < 200 && !::ui::SystemNotification::isIncomingVisible(); ++i)
+            tick_for(shell, host, std::chrono::milliseconds(50));
+        tick_for(shell, host, std::chrono::milliseconds(1250));
+        ::aprs::ConversationView conversation;
+        ::aprs::PageResult result;
+        if (service->conversations({0, 1}, &conversation, 1, result) != radio_link::Error::None ||
+            result.total != 1 || result.written != 1 || conversation.unread != 1 ||
+            ::ui::status::get_total_unread() != 1 || ui_is_overlay_active() || !::ui::SystemNotification::isIncomingVisible())
+            throw std::runtime_error("Committed message, unread count and notification did not agree");
+        auto find = [&](auto&& self, lv_obj_t* object, const char* text) -> bool
+        {
+            if (lv_obj_check_type(object, &lv_label_class) && lv_obj_is_visible(object) &&
+                std::strcmp(lv_label_get_text(object), text) == 0) return true;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+                if (self(self, lv_obj_get_child(object, i), text)) return true;
+            return false;
+        };
+        if (!find(find, lv_layer_top(), "[APRS] BI8TCX-15\nPRIVATE DBUS RX TEST") || !find(find, lv_screen_active(), "1"))
+            throw std::runtime_error("Missing shared message preview or Chat badge");
+        return;
+    }
+    if (action == "aprs-contact-identity")
+    {
+        auto* service = ::platform::ui::aprs::service();
+        ::aprs::Settings settings;
+        std::uint64_t revision = 0;
+        if (!std::getenv("TRAIL_MATE_SETTINGS_ROOT") || !service ||
+            service->settings(settings, revision) != radio_link::Error::None || settings.radio_tx_permitted)
+            throw std::runtime_error("Expected isolated receive-only contact fixture");
+        auto peer = settings.local_station;
+        peer.ssid = 15;
+        const communication::Address expected{communication::Protocol::Aprs, peer};
+        ::ui::aprs_runtime::ContactAdapter contacts;
+        communication::ContactView contact;
+        if (!contacts.readContact(*service, expected, contact) || !contact.favorite || contact.ignored ||
+            !::ui::aprs_runtime::openContactActions(lv_screen_active(), contact))
+            throw std::runtime_error("Missing selected station");
+        tick_for(shell, host, std::chrono::milliseconds(200));
+        auto find = [](auto&& self, lv_obj_t* root, const char* title) -> lv_obj_t*
+        {
+            if (lv_obj_check_type(root, &lv_label_class) && !std::strcmp(lv_label_get_text(root), title)) return root;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+                if (auto* hit = self(self, lv_obj_get_child(root, i), title)) return hit;
+            return nullptr;
+        };
+        const auto check_station_menu = [&]()
+        {
+            auto* overlay = lv_obj_get_child(lv_screen_active(), -1);
+            check_menu_toggle(find(find, overlay, ::ui::i18n::tr("Menu")),
+                              find(find, overlay, ::ui::i18n::tr("Station status")));
+        };
+        check_station_menu();
+        auto* info = find(find, lv_obj_get_child(lv_screen_active(), -1), ::ui::i18n::tr("Info"));
+        if (!info) throw std::runtime_error("Missing station info");
+        lv_obj_send_event(lv_obj_get_parent(info), LV_EVENT_CLICKED, nullptr);
+        tick_for(shell, host, std::chrono::milliseconds(250));
+        check_station_menu();
+        press(shell, InputKey::Backspace);
+        tick_for(shell, host, std::chrono::milliseconds(250));
+        const auto change = [&](const char* action_label, const char* next, bool favorite, bool ignored)
+        {
+            auto* overlay = lv_obj_get_child(lv_screen_active(), -1);
+            auto* label = find(find, overlay, ::ui::i18n::tr(action_label));
+            if (!label) throw std::runtime_error(std::string("Missing contact action ") + action_label);
+            lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
+            for (unsigned i = 0; i < 60; ++i)
+            {
+                tick_for(shell, host, std::chrono::milliseconds(50));
+                if (contacts.readContact(*service, expected, contact) &&
+                    contact.favorite == favorite && contact.ignored == ignored &&
+                    find(find, overlay, ::ui::i18n::tr(next))) return;
+            }
+            throw std::runtime_error("Contact update not reflected in the selected station");
+        };
+        const auto before = ui::status::get_total_unread();
+        change("Ignore", "Unignore", true, true);
+        if (find(find, lv_obj_get_child(lv_screen_active(), -1), ::ui::i18n::tr("Message")))
+            throw std::runtime_error("Ignored station still offers a message action");
+        change("Unignore", "Ignore", true, false);
+        change("Remove from Contacts", "Add to Contacts", false, false);
+        change("Add to Contacts", "Remove from Contacts", true, false);
+        if (ui::status::get_total_unread() != before) throw std::runtime_error("Contact edit changed read state");
+        auto* message = find(find, lv_obj_get_child(lv_screen_active(), -1), ::ui::i18n::tr("Message"));
+        if (!message) throw std::runtime_error("Contact cannot reopen its current conversation");
+        lv_obj_send_event(lv_obj_get_parent(message), LV_EVENT_CLICKED, nullptr);
+        tick_for(shell, host, std::chrono::milliseconds(950));
+        auto* chat_root = ::chat::ui::runtime::get_container();
+        if (!chat_root || !find(find, chat_root, "NEW SSID") || find(find, chat_root, "OLD SSID") ||
+            before != 2 || ui::status::get_total_unread() != 1)
+            throw std::runtime_error("Contact opened or acknowledged the wrong local identity");
+        std::cout << "Station edit round trip preserved SSID and message status\n";
+        return;
+    }
     if (action == "aprs-ssid-history")
     {
         auto* service = ::platform::ui::aprs::service();
@@ -164,45 +358,136 @@ void press_action(ShellSession& shell,
             lv_obj_send_event(object, LV_EVENT_CLICKED, nullptr);
             tick_for(shell, host, std::chrono::milliseconds(350));
         };
-        auto check = [&](const char* selected, const char* other, unsigned unread)
+        auto check_badge = [](int expected)
+        {
+            if (ui::status::get_total_unread() != expected)
+                throw std::runtime_error("Chat badge disagrees with unread APRS messages");
+        };
+        check_badge(2);
+        auto check = [&](const char* selected, const char* other, int unread)
         {
             click(lv_screen_active(), selected);
-            auto* overlay = lv_obj_get_child(lv_screen_active(), -1);
-            click(overlay, "Message");
-            if (!find(find, overlay, selected) || find(find, overlay, other) || find(find, overlay, "No messages"))
-                throw std::runtime_error(std::string("Wrong APRS thread: ") + selected);
-            ::aprs::ConversationView rows[2]{};
-            ::aprs::PageResult result;
-            if (service->conversations({0, 2}, rows, 2, result) != radio_link::Error::None || result.written != 2 ||
-                rows[0].unread + rows[1].unread != unread)
-                throw std::runtime_error("Read state leaked between APRS identities");
+            auto* root = lv_screen_active();
+            const auto before = unread + 1;
+            auto menu_root = [&]() -> lv_obj_t*
+            {
+                // Resolve controls inside the focused modal. The permanent
+                // filter bar also contains an Info entry.
+                auto* group = lv_group_get_default();
+                auto* focused = group ? lv_group_get_focused(group) : nullptr;
+                if (!focused || !find(find, focused, "Chat")) throw std::runtime_error("Chat menu lost focus");
+                return lv_obj_get_parent(focused);
+            };
+            auto check_menu = [&]
+            {
+                auto* menu = menu_root();
+                if (!find(find, menu, "Chat") || !find(find, menu, "Info") || !find(find, menu, "Cancel") ||
+                    find(find, menu, "Ping") || find(find, menu, "Delete"))
+                    throw std::runtime_error("Conversation menu does not match the address capabilities");
+                check_badge(before);
+            };
+            check_menu();
+            if (before == 2)
+            {
+                const auto directory = std::filesystem::path(std::getenv("TRAIL_MATE_SETTINGS_ROOT")).parent_path();
+                render_now(host);
+                capture_current(host, directory, "station-menu.png");
+                click(menu_root(), "Cancel");
+                check_badge(before);
+                // Exercise the real keypad press AND release. Creating the
+                // modal on key-down can deliver key-up to the first action.
+                auto* selected_row = find(find, root, selected);
+                while (selected_row && !lv_obj_get_group(selected_row))
+                    selected_row = lv_obj_get_parent(selected_row);
+                if (!selected_row) throw std::runtime_error("Selected row is not keyboard reachable");
+                lv_group_focus_obj(selected_row);
+                press(shell, InputKey::Enter);
+                tick_for(shell, host, std::chrono::milliseconds(350));
+                check_menu();
+                click(menu_root(), "Info");
+                render_now(host);
+                capture_current(host, directory, "station-details.png");
+                if (!ui_is_overlay_active() || !find(find, root, "BI8TCX-15"))
+                    throw std::runtime_error("Station details did not use the selected peer");
+                check_badge(before);
+                ::ui::aprs_runtime::close();
+                tick_for(shell, host, std::chrono::milliseconds(300));
+                if (ui_is_overlay_active()) throw std::runtime_error("Station details kept the overlay");
+                click(root, selected);
+                check_menu();
+            }
+            click(menu_root(), "Chat");
+            if (ui_is_overlay_active() || !find(find, root, selected) || find(find, root, other) ||
+                !find(find, root, "Send") || find(find, root, "No messages"))
+                throw std::runtime_error(std::string("Wrong Chat thread: ") + selected);
+            // The read is committed on the radio worker. An aggregate of one
+            // cannot distinguish a late commit from clearing the wrong SSID.
+            const auto started = std::chrono::steady_clock::now();
+            for (;;)
+            {
+                ::aprs::ConversationView rows[2]{};
+                ::aprs::PageResult result;
+                int old_count = -1;
+                int new_count = -1;
+                const auto status = service->conversations({0, 2}, rows, 2, result);
+                if (status == radio_link::Error::None && result.written == 2)
+                {
+                    for (const auto& row : rows)
+                    {
+                        const auto* station = std::get_if<communication::AprsStationId>(&row.key.local.value);
+                        if (station && station->ssid == 0) old_count = row.unread;
+                        if (station && station->ssid == 7) new_count = row.unread;
+                    }
+                    if (old_count < 0 || old_count > unread || new_count < unread || new_count > 1)
+                        throw std::runtime_error("Read state leaked between APRS identities");
+                }
+                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - started);
+                if (old_count == 0 && new_count == unread && ui::status::get_total_unread() == unread)
+                {
+                    std::cout << "SSID read " << selected << " old=" << old_count << " new=" << new_count
+                              << " extra_wait_ms=" << elapsed.count() << '\n';
+                    break;
+                }
+                if (elapsed >= std::chrono::seconds(3))
+                    throw std::runtime_error("APRS read timeout old=" + std::to_string(old_count) +
+                                             " new=" + std::to_string(new_count) + " status=" + std::to_string(int(status)));
+                tick_for(shell, host, std::chrono::milliseconds(25));
+            }
+            check_badge(unread);
         };
         check("OLD SSID", "NEW SSID", 1);
-        auto* history = lv_obj_get_child(lv_screen_active(), -1);
-        check_menu_toggle(find(find, history, "Menu"), find(find, history, "Latest messages"));
-        click(history, "Compose message (BI8TCX-7)");
+        press_char(shell, 's');
+        tick_for(shell, host, std::chrono::milliseconds(250));
         press_char(shell, 'm');
         tick_for(shell, host, std::chrono::milliseconds(150));
         auto* editor = lv_group_get_focused(lv_group_get_default());
-        if (!editor || !lv_obj_check_type(editor, &lv_textarea_class) || std::strcmp(lv_textarea_get_text(editor), "m") != 0)
-            throw std::runtime_error("APRS menu shortcut consumed draft text");
-        click(history, "Cancel");
-        if (!find(find, history, "OLD SSID") || find(find, history, "NEW SSID"))
-            throw std::runtime_error("Cancelling a draft switched APRS identities");
-        click(history, "Compose message (BI8TCX-7)");
-        press_char(shell, 'x');
-        tick_for(shell, host, std::chrono::milliseconds(150));
-        click(history, "Send");
-        for (unsigned i = 0; i < 40 && !find(find, history, "Message request rejected"); ++i)
-            tick_for(shell, host, std::chrono::milliseconds(50));
-        if (!find(find, history, "Message request rejected") || !find(find, history, "OLD SSID"))
-            throw std::runtime_error("Rejected send lost the historical APRS thread");
-        for (int i = 0; i < 2; ++i)
+        if (!editor || !lv_obj_check_type(editor, &lv_textarea_class) || std::strcmp(lv_textarea_get_text(editor), "m") != 0 ||
+            lv_textarea_get_max_length(editor) != 67)
+            throw std::runtime_error("APRS Chat editor lost focus, text or byte limit");
+        // Tray and review layouts start with actions hidden. Exercise the
+        // editor shortcut and never synthesize a click on a hidden button.
+        auto* send = find(find, lv_screen_active(), "Send");
+        if (send && !lv_obj_is_visible(send))
         {
-            press(shell, InputKey::Backspace);
-            tick_for(shell, host, std::chrono::milliseconds(250));
+            uint32_t key = ::ui::input::kControlEnter;
+            lv_obj_send_event(editor, LV_EVENT_KEY, &key);
+            tick_for(shell, host, std::chrono::milliseconds(200));
         }
-        if (ui_is_overlay_active()) throw std::runtime_error("Message overlay did not return to the list");
+        auto* cancel = find(find, lv_screen_active(), "Cancel");
+        if (!send || !cancel || !lv_obj_is_visible(send) || !lv_obj_is_visible(cancel))
+            throw std::runtime_error("Compose actions did not become visible");
+        render_now(host);
+        capture_current(host, std::filesystem::path(std::getenv("TRAIL_MATE_SETTINGS_ROOT")).parent_path(),
+                        "ssid-editor.png");
+        click(lv_screen_active(), "Send");
+        if (!lv_obj_is_valid(editor) || std::strcmp(lv_textarea_get_text(editor), "m") != 0)
+            throw std::runtime_error("Disabled RF discarded the draft");
+        click(lv_screen_active(), "Cancel");
+        if (!find(find, lv_screen_active(), "OLD SSID") || find(find, lv_screen_active(), "NEW SSID"))
+            throw std::runtime_error("Cancelling a draft switched APRS identities");
+        press(shell, InputKey::Backspace);
+        tick_for(shell, host, std::chrono::milliseconds(350));
         check("NEW SSID", "OLD SSID", 0);
         return;
     }
@@ -319,6 +604,7 @@ void press_action(ShellSession& shell,
         if (callsign != "BI8TCX") throw std::runtime_error("Locale fixture callsign missing");
         auto peer = settings.local_station;
         peer.ssid = 15;
+        const auto thread = ::ui::aprs_runtime::chatId({{communication::Protocol::Aprs, settings.local_station}, {communication::Protocol::Aprs, peer}});
         auto find = [](auto&& self, lv_obj_t* object, const char* text) -> lv_obj_t*
         {
             if (lv_obj_check_type(object, &lv_label_class) && std::strcmp(lv_label_get_text(object), text) == 0) return object;
@@ -413,23 +699,23 @@ void press_action(ShellSession& shell,
             check_rows(check_rows, root);
             save_screen("identity");
             close_page();
-            remember_owner();
-            if (!::ui::aprs_runtime::openConversation(lv_screen_active(), peer)) throw std::runtime_error("Cannot open localized conversation");
+            if (!::chat::ui::runtime::openConversation(thread)) throw std::runtime_error("Cannot open localized conversation");
             tick_for(shell, host, std::chrono::milliseconds(200));
-            root = lv_obj_get_child(lv_screen_active(), -1);
+            root = lv_screen_active();
             if (!find(find, root, "UI fixture: APRS source test") || !find(find, root, chinese ? "APRS / 射频" : "APRS / RF"))
                 throw std::runtime_error("Localized conversation changed raw text or retained English status");
-            if (!find(find, root, ::ui::i18n::tr("Back")) || !find(find, root, ::ui::i18n::tr("Menu")))
+            if (!find(find, root, ::ui::i18n::tr("Send")))
                 throw std::runtime_error("Localized footer missing");
             save_screen("conversation");
-            close_page();
+            press(shell, InputKey::Backspace);
+            tick_for(shell, host, std::chrono::milliseconds(300));
             ::aprs::Settings after;
             std::uint64_t after_revision = 0;
             service->settings(after, after_revision);
             if (after_revision != revision || after.local_station.callsign.bytes != settings.local_station.callsign.bytes)
                 throw std::runtime_error("Locale switch modified APRS identity/settings");
         }
-        if (!::ui::aprs_runtime::openConversation(lv_screen_active(), peer)) throw std::runtime_error("Cannot capture localized conversation");
+        if (!::chat::ui::runtime::openConversation(thread)) throw std::runtime_error("Cannot capture localized conversation");
         tick_for(shell, host, std::chrono::milliseconds(200));
         std::cout << "Native en/zh-Hans locale roundtrip passed: radio, diagnostics, identity, content, footer and page ownership\n";
         return;
@@ -452,9 +738,9 @@ void press_action(ShellSession& shell,
         ::aprs::PageResult count;
         service->messages(conversation, {0, 0}, nullptr, 0, count);
         if (action == "aprs-message-pages" && count.total != 70) throw std::runtime_error("Expected 70 private fixture messages");
-        if (!::ui::aprs_runtime::openConversation(lv_screen_active(), conversation)) throw std::runtime_error("Cannot open conversation");
-        tick_for(shell, host, std::chrono::milliseconds(150));
-        auto* root = lv_obj_get_child(lv_screen_active(), -1);
+        if (!::chat::ui::runtime::openConversation(::ui::aprs_runtime::chatId(conversation))) throw std::runtime_error("Cannot open conversation");
+        tick_for(shell, host, std::chrono::milliseconds(350));
+        auto* root = lv_screen_active();
         auto find = [](auto&& self, lv_obj_t* object, const char* text) -> lv_obj_t*
         {
             if (lv_obj_check_type(object, &lv_label_class) && std::strcmp(lv_label_get_text(object), text) == 0) return object;
@@ -475,16 +761,16 @@ void press_action(ShellSession& shell,
         if (action == "aprs-message-rejected")
         {
             const auto before = count.total;
-            click("Compose message");
+            click("Send");
             press_char(shell, 'x');
             tick_for(shell, host, std::chrono::milliseconds(150));
+            auto* draft = lv_group_get_focused(lv_group_get_default());
             click("Send");
-            for (unsigned i = 0; i < 40 && !find(find, root, "Message request rejected"); ++i)
-                tick_for(shell, host, std::chrono::milliseconds(50));
             service->messages(conversation, {0, 0}, nullptr, 0, count);
-            if (!find(find, root, "Message request rejected") || find(find, root, "Message queued") || count.total != before)
+            if (!lv_obj_is_valid(draft) || !lv_obj_check_type(draft, &lv_textarea_class) ||
+                std::strcmp(lv_textarea_get_text(draft), "x") != 0 || find(find, root, "Message queued") || count.total != before)
                 throw std::runtime_error("Disabled RF must reject without a queued notice or a stored message");
-            std::cout << "Disabled RF rejection shown without a stale queued notice\n";
+            std::cout << "Disabled RF preserved the draft without a queued message\n";
             return;
         }
         std::array<bool, 70> seen{};
@@ -508,23 +794,21 @@ void press_action(ShellSession& shell,
                 for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i) self(self, lv_obj_get_child(object, i));
             };
             visit(visit, root);
-            if (!rows || rows > 3) throw std::runtime_error("Message widgets exceed compact viewport budget");
+            if (!rows || rows > ::ui::chat::ChatWorkspaceSnapshot::kMaxMessages) throw std::runtime_error("Message widgets exceed the shared page budget");
             maximum_rows = std::max(maximum_rows, rows);
-            click("Menu");
-            auto* older = find(find, root, "Older messages");
-            if (!older) throw std::runtime_error("Older message action missing");
-            if (lv_obj_has_state(lv_obj_get_parent(older), LV_STATE_DISABLED)) break;
-            click("Older messages");
+            if (seen.front()) break;
+            lv_group_send_data(lv_group_get_default(), LV_KEY_PREV);
+            tick_for(shell, host, std::chrono::milliseconds(250));
         }
         if (!std::all_of(seen.begin(), seen.end(), [](bool value)
                          { return value; })) throw std::runtime_error("History older than 64 messages is inaccessible");
-        click("Newer messages");
-        if (find(find, root, "UI message 0")) throw std::runtime_error("Newer action did not advance");
-        press_char(shell, 'm');
-        tick_for(shell, host, std::chrono::milliseconds(100));
-        click("Latest messages");
-        if (!find(find, root, "UI message 69")) throw std::runtime_error("Latest message action failed");
-        std::cout << "Native paging reached all 70 messages; maximum live message rows=" << maximum_rows << "; Older/Newer/Latest and keyboard Menu passed\n";
+        for (unsigned page = 0; page < seen.size() && !find(find, root, "UI message 69"); ++page)
+        {
+            lv_group_send_data(lv_group_get_default(), LV_KEY_NEXT);
+            tick_for(shell, host, std::chrono::milliseconds(250));
+        }
+        if (!find(find, root, "UI message 69")) throw std::runtime_error("Newer did not return to the latest message");
+        std::cout << "Shared Chat paging reached all 70 messages; maximum live message rows=" << maximum_rows << "\n";
         return;
     }
     if (action == "aprs-navigation-cycles")
@@ -767,7 +1051,7 @@ void press_action(ShellSession& shell,
             const auto original_source = settings.position.source;
             const auto original_age = settings.position.maximum_fix_age_ms;
             click("Position");
-            click(choice ? "Position source" : "Max fix age (ms)");
+            click(choice ? "Position source" : "Max fix age");
             tick_for(shell, host, std::chrono::milliseconds(250));
             auto* input = lv_group_get_focused(lv_group_get_default());
             if (choice)
@@ -794,7 +1078,7 @@ void press_action(ShellSession& shell,
                     tick_for(shell, host, std::chrono::milliseconds(60));
                 }
                 if (lv_textarea_get_text(input)[0]) throw std::runtime_error("Number backspace failed");
-                for (const char ch : std::string(invalid ? "0" : "25000"))
+                for (const char ch : std::string(invalid ? "0" : "25"))
                 {
                     press_char(shell, ch);
                     tick_for(shell, host, std::chrono::milliseconds(60));
@@ -802,6 +1086,14 @@ void press_action(ShellSession& shell,
             }
             press(shell, InputKey::Down);
             tick_for(shell, host, std::chrono::milliseconds(150));
+            if (number)
+            {
+                auto* unit = lv_group_get_focused(lv_group_get_default());
+                if (!unit || !lv_obj_check_type(unit, &lv_dropdown_class) || lv_dropdown_get_selected(unit) != 0)
+                    throw std::runtime_error("Max fix age should use seconds");
+                press(shell, InputKey::Down);
+                tick_for(shell, host, std::chrono::milliseconds(150));
+            }
             if (choice && (lv_dropdown_is_open(input) || lv_dropdown_get_selected(input) != 1))
                 throw std::runtime_error("Leaving dropdown changed its selection");
             if (cancel)
@@ -820,7 +1112,7 @@ void press_action(ShellSession& shell,
                 if (service->settings(settings, revision) != radio_link::Error::None || revision != before ||
                     settings.position.source != original_source || settings.position.maximum_fix_age_ms != original_age)
                     throw std::runtime_error("Cancel or rejection changed persisted settings");
-                if (invalid && (!lv_obj_is_valid(input) || !find(find, root, "Invalid Max fix age (ms)")))
+                if (invalid && (!lv_obj_is_valid(input) || !find(find, root, "Invalid value")))
                     throw std::runtime_error("Rejected number did not retain an editable error");
             }
             else
@@ -837,11 +1129,11 @@ void press_action(ShellSession& shell,
             }
             if (!invalid)
             {
-                auto* field_label = find(find, root, choice ? "Position source" : "Max fix age (ms)");
+                auto* field_label = find(find, root, choice ? "Position source" : "Max fix age");
                 if (find(find, root, "Cancel") || !field_label ||
                     lv_group_get_focused(lv_group_get_default()) != lv_obj_get_parent(field_label))
                     throw std::runtime_error("Editor did not close and restore field focus");
-                if (!cancel && (!find(find, root, "Saved") || !find(find, root, choice ? "Local GNSS" : "25000")))
+                if (!cancel && (!find(find, root, "Saved") || !find(find, root, choice ? "Local GNSS" : "25 s")))
                     throw std::runtime_error("Saved editor value was not presented");
             }
             if (settings.radio_tx_permitted) throw std::runtime_error("Editor test enabled RF TX");
@@ -1228,6 +1520,31 @@ void press_action(ShellSession& shell,
             throw std::runtime_error("Symbol footer must contain only Back and Menu");
         std::cout << "Native symbol browser action completed: " << action << '\n';
     }
+    else if (action == "aprs-node-chat")
+    {
+        auto find = [](auto&& self, lv_obj_t* root, const char* value) -> lv_obj_t*
+        {
+            if (lv_obj_check_type(root, &lv_label_class) && !std::strcmp(lv_label_get_text(root), value)) return root;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+                if (auto* found = self(self, lv_obj_get_child(root, i), value)) return found;
+            return nullptr;
+        };
+        auto* overlay = lv_screen_active();
+        auto* message = find(find, overlay, "Message");
+        if (!message || !find(find, overlay, "BI8TCX-15"))
+            throw std::runtime_error("Missing message action for the selected map station");
+        // The private peer sends one text followed by a separate position.
+        // Inspecting the map must neither acknowledge the text nor count the report.
+        if (ui::status::get_total_unread() != 1)
+            throw std::runtime_error("Position or its details mutated Chat unread");
+        capture_current(host, output_dir, "map-station.png");
+        lv_obj_send_event(lv_obj_get_parent(message), LV_EVENT_CLICKED, nullptr);
+        tick_for(shell, host, std::chrono::milliseconds(1050));
+        auto* chat_root = ::chat::ui::runtime::get_container();
+        if (!chat_root || !find(find, chat_root, "[APRS] BI8TCX-15") ||
+            !find(find, chat_root, "PRIVATE DBUS RX TEST") || ui::status::get_total_unread())
+            throw std::runtime_error("Map to chat lost the selected APRS station");
+    }
     else if (action == "aprs-map-wait" || action == "aprs-map-open" || action == "aprs-map-report" || action == "aprs-map-keyboard")
     {
         bool position = false;
@@ -1242,7 +1559,7 @@ void press_action(ShellSession& shell,
         }
         if (!position) throw std::runtime_error("No APRS fixture position received");
         tick_for(shell, host, std::chrono::milliseconds(600));
-        if (action == "aprs-map-report" && !::ui::aprs::message_notice_visible())
+        if (action == "aprs-map-report" && !::ui::SystemNotification::isIncomingVisible())
             throw std::runtime_error("Expected APRS report notice is not visible");
         if (action == "aprs-map-open" || action == "aprs-map-keyboard")
         {
@@ -1296,53 +1613,112 @@ void press_action(ShellSession& shell,
     else
 #endif
 #if defined(TRAIL_MATE_LINUX_APRS)
-        if (action == "aprs-notice" || action == "aprs-notice-timeout" || action == "aprs-notice-preempt")
+        if (action == "aprs-notice" || action == "aprs-notice-timeout" || action == "aprs-notice-preempt" ||
+            action == "aprs-notice-dismiss" || action == "aprs-notice-report" || action == "aprs-notice-muted" ||
+            action == "mesh-notice-mt" || action == "mesh-notice-mc" || action == "mesh-notice-rt")
     {
         if (!std::getenv("TRAIL_MATE_SETTINGS_ROOT"))
-            throw std::runtime_error("APRS notice fixtures require private settings");
-        ::aprs::MessageView message;
+            throw std::runtime_error("Notice tests require private settings");
+        using ::trailmate::linux_app::IncomingNotice;
+        using ::ui::SystemNotification;
+        const bool timeout = action == "aprs-notice-timeout";
+        const bool preempt = action == "aprs-notice-preempt";
+        const bool muted = action == "aprs-notice-muted";
+        const bool report = action == "aprs-notice-report";
+        const bool mesh = action.starts_with("mesh-");
+        ::platform::linux_runtime::AprsNotification radio;
+        radio.popup = true;
+        radio.alert_seconds = timeout ? 1 : 0;
         communication::AprsStationId sender;
         sender.callsign.bytes = {'B', 'I', '8', 'T', 'C', 'X'};
         sender.callsign.size = 6;
-        sender.ssid = 15;
-        message.sender = {communication::Protocol::Aprs, sender};
-        const std::string body = "UI fixture: APRS received. Dismiss keeps the message unread.";
-        if (body.size() > message.text.bytes.size()) throw std::runtime_error("APRS fixture text too long");
-        message.text.size = static_cast<std::uint16_t>(body.size());
-        std::copy(body.begin(), body.end(), message.text.bytes.begin());
-        message.unread = true;
+        sender.ssid = preempt ? 15 : 0;
+        radio.message.sender = {communication::Protocol::Aprs, sender};
+        radio.is_report = report;
+        radio.report.station = sender;
+        radio.report.category = 1;
+        const std::string body = "TEST 183";
+        radio.message.text.size = static_cast<std::uint16_t>(body.size());
+        std::copy(body.begin(), body.end(), radio.message.text.bytes.begin());
+        auto notice = IncomingNotice::fromRadio(radio);
+        if (mesh)
+        {
+            ::chat::ChatMessage message;
+            message.protocol = action == "mesh-notice-mt"   ? ::chat::MeshProtocol::Meshtastic
+                               : action == "mesh-notice-mc" ? ::chat::MeshProtocol::MeshCore
+                                                            : ::chat::MeshProtocol::Reticulum;
+            message.from = 0x0123abcd;
+            message.text = "Back";
+            notice = IncomingNotice::fromMessage(message);
+        }
+        notice.sound = false;
+        const int unread = ::ui::status::get_total_unread();
         auto* previous_group = lv_group_get_default();
         auto* keypad = lv_indev_get_next(nullptr);
         while (keypad && lv_indev_get_type(keypad) != LV_INDEV_TYPE_KEYPAD)
             keypad = lv_indev_get_next(keypad);
         auto* bound = keypad ? lv_indev_get_group(keypad) : nullptr;
-        if (!bound) throw std::runtime_error("Expected keypad binding before APRS notice");
+        if (!bound) throw std::runtime_error("Expected keypad binding before incoming notice");
         auto* previous_focus = lv_group_get_focused(bound);
         const bool previous_editing = lv_group_get_editing(bound);
-        ::ui::aprs::queue_message_notice(message, action == "aprs-notice-timeout" ? 1 : 0);
-        if (action == "aprs-notice-preempt") ::ui::aprs::queue_message_notice(message, 0);
-        tick_for(shell, host, std::chrono::milliseconds(action == "aprs-notice-timeout" ? 1500 : 600));
-        if (action == "aprs-notice-preempt")
+        auto check_focus = [&]
+        {
+            if (ui_is_overlay_active() || lv_group_get_default() != previous_group || lv_indev_get_group(keypad) != bound ||
+                lv_group_get_focused(bound) != previous_focus || lv_group_get_editing(bound) != previous_editing)
+                throw std::runtime_error("Incoming notification changed the application's input state");
+            if (::ui::status::get_total_unread() != unread) throw std::runtime_error("Presentation mutated the unread count");
+        };
+        if (muted) ::platform::ui::settings_store::put_int("settings", "chat_message_alerts", 0);
+        shell.incomingNotices().deliver(notice);
+        if (preempt) shell.incomingNotices().deliver(notice);
+        tick_for(shell, host, std::chrono::milliseconds(600));
+        check_focus();
+        if (muted)
+        {
+            ::platform::ui::settings_store::put_int("settings", "chat_message_alerts", 1);
+            if (SystemNotification::isIncomingVisible()) throw std::runtime_error("Muted message became visible");
+            return;
+        }
+        auto check_visible = [&]
+        {
+            if (!SystemNotification::isIncomingVisible()) throw std::runtime_error("Shared SystemNotification did not present the message");
+            const auto expected = notice.title + (preempt ? " (+1)" : "") + "\n" +
+                                  (report ? ::ui::i18n::tr("Position report") : mesh ? "Back"
+                                                                                     : body);
+            auto find = [&](auto&& self, lv_obj_t* object) -> bool
+            {
+                if (lv_obj_check_type(object, &lv_label_class) && lv_obj_is_visible(object) &&
+                    expected == lv_label_get_text(object)) return true;
+                for (uint32_t i = 0; i < lv_obj_get_child_count(object); ++i)
+                    if (self(self, lv_obj_get_child(object, i))) return true;
+                return false;
+            };
+            if (!find(find, lv_layer_top())) throw std::runtime_error("Missing incoming preview: " + expected);
+        };
+        check_visible();
+        if (preempt)
         {
             auto* other_group = lv_group_create();
             set_default_group(other_group);
             ui_set_overlay_active(true);
-            ::ui::aprs::tick_message_notice();
-            if (::ui::aprs::message_notice_visible() || lv_group_get_default() != other_group || !ui_is_overlay_active())
-                throw std::runtime_error("APRS notice stole the preempting overlay");
+            tick_for(shell, host, std::chrono::milliseconds(400));
+            if (SystemNotification::isIncomingVisible() || lv_group_get_default() != other_group || !ui_is_overlay_active())
+                throw std::runtime_error("Message notification stole the preempting overlay");
             set_default_group(bound);
             lv_group_set_default(previous_group);
             lv_group_set_editing(bound, previous_editing);
             ui_set_overlay_active(false);
             lv_group_delete(other_group);
-            tick_for(shell, host, std::chrono::milliseconds(600));
+            tick_for(shell, host, std::chrono::milliseconds(650));
+            check_visible();
         }
-        if (::ui::aprs::message_notice_visible() != (action != "aprs-notice-timeout"))
-            throw std::runtime_error("APRS notice visibility/timeout failed");
-        if (action == "aprs-notice-timeout" &&
-            (lv_group_get_default() != previous_group || lv_indev_get_group(keypad) != bound ||
-             lv_group_get_focused(bound) != previous_focus || lv_group_get_editing(bound) != previous_editing))
-            throw std::runtime_error("APRS notice did not restore input focus/editing");
+        if (timeout || action == "aprs-notice-dismiss")
+        {
+            if (!timeout) press(shell, InputKey::Enter);
+            tick_for(shell, host, std::chrono::milliseconds(1100));
+            if (SystemNotification::isIncomingVisible()) throw std::runtime_error("Message did not expire or dismiss");
+        }
+        check_focus();
     }
     else
 #endif
@@ -1570,7 +1946,10 @@ int main(int argc, char** argv)
             wait_until_capture_ready(shell, host);
             if (!requested_locale.empty() && requested_locale != ::ui::i18n::current_locale_id())
                 throw std::runtime_error("Requested capture locale is unavailable");
-            if (target.menu_steps >= 0)
+            // The first Enter belongs to the visible notification. Opening
+            // Chat here would consume it before the unread assertion.
+            const bool from_notice = !actions.empty() && actions.front() == "aprs-live-list";
+            if (target.menu_steps >= 0 && !from_notice)
             {
                 for (int step = 0; step < target.menu_steps; ++step)
                 {
@@ -1580,7 +1959,7 @@ int main(int argc, char** argv)
             }
             for (const auto& action : actions)
             {
-                press_action(shell, host, action);
+                press_action(shell, host, action, output_dir);
             }
             capture_current(host, output_dir, target.filename);
 
@@ -1600,13 +1979,13 @@ int main(int argc, char** argv)
                     };
                     auto* parent = lv_screen_active();
                     auto* overlay = find(find, parent, "Node info / APRS");
-                    if (!overlay)
+                    if (!overlay && ::ui::SystemNotification::isIncomingVisible())
                     {
-                        parent = lv_layer_top();
-                        overlay = find(find, parent, "Dismiss");
-                        if (!overlay) overlay = find(find, parent, "Dismiss (keeps unread)");
+                        shell.releaseUiBindings();
+                        if (::ui::SystemNotification::isIncomingVisible()) throw std::runtime_error("Incoming notification survived release");
+                        return 0;
                     }
-                    if (!overlay) throw std::runtime_error("Release check needs an open APRS overlay");
+                    if (!overlay) throw std::runtime_error("Release check needs node details or an incoming notice");
                     while (lv_obj_get_parent(overlay) && lv_obj_get_parent(overlay) != parent)
                         overlay = lv_obj_get_parent(overlay);
                     aprs_release_observed = false;

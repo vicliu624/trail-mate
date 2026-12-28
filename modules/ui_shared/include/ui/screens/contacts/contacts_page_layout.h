@@ -40,8 +40,7 @@ void ensure_list_subcontainers();
 std::string preferred_node_display_name(const chat::contacts::PeerDirectoryItem& node);
 
 lv_obj_t* create_list_item(lv_obj_t* parent,
-                           const chat::contacts::PeerDirectoryItem& node,
-                           ContactsMode mode,
+                           const char* display_name,
                            const char* status_text);
 
 } // namespace layout

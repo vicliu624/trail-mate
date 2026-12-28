@@ -1,11 +1,43 @@
 #include "ui/screens/agenda/agenda_page_input.h"
 #include "ui/app_runtime.h"
 #include "ui/screens/agenda/agenda_page_runtime.h"
+#include "ui/theme/layout.h"
 
 namespace ui::agenda::page::input
 {
 namespace
 {
+bool agenda_key(uint32_t code)
+{
+    auto& s = *state();
+    if (s.view != View::Agenda || !s.snapshot.storage_ready || !s.snapshot.clock_valid ||
+        s.snapshot.result != ::agenda::StoreResult::Ok) return false;
+    const auto mode = ::ui::skin::layout(::ui::skin::Route::Agenda).interaction();
+    if (!mode) return false;
+    if (code == LV_KEY_LEFT) runtime::request(Action::PreviousPeriod);
+    else if (code == LV_KEY_RIGHT) runtime::request(Action::NextPeriod);
+    else if (code == 't' || code == 'T') runtime::request(Action::Today);
+    else if (code == 'd' || code == 'D') runtime::request(Action::JumpToDate);
+    else if (mode == 2 && code >= '1' && code <= '7') runtime::request(Action::Weekday, code - '1');
+    else if (mode == 3 && code >= '1' && code <= '9' && code - '1' < s.snapshot.page.count)
+        runtime::request(Action::OpenRow, code - '1');
+    else if (code == LV_KEY_HOME || code == LV_KEY_END)
+    {
+        lv_obj_t* target = nullptr;
+        for (unsigned i = 0; i < lv_obj_get_child_count(s.body); ++i)
+        {
+            auto* row = lv_obj_get_child(s.body, i);
+            const auto index = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(row));
+            if (!index || index > s.snapshot.page.count || !lv_obj_check_type(row, &lv_button_class)) continue;
+            target = row;
+            if (code == LV_KEY_HOME) break;
+        }
+        if (target) lv_group_focus_obj(target);
+    }
+    else return false;
+    return true;
+}
+
 void key(lv_event_t* event)
 {
     auto* s = state();
@@ -20,11 +52,14 @@ void key(lv_event_t* event)
     if (editor && lv_group_get_editing(s->group) && code != LV_KEY_ESC &&
         code != LV_KEY_NEXT && code != LV_KEY_PREV) return;
     if (code == LV_KEY_ESC || code == LV_KEY_BACKSPACE) runtime::request(Action::Back);
-    else if (code == LV_KEY_UP || code == LV_KEY_LEFT || code == LV_KEY_PREV || code == 19)
-        lv_group_focus_prev(s->group);
-    else if (code == LV_KEY_DOWN || code == LV_KEY_RIGHT || code == LV_KEY_NEXT || code == 20)
-        lv_group_focus_next(s->group);
-    else return;
+    else if (!agenda_key(code))
+    {
+        if (code == LV_KEY_UP || code == LV_KEY_LEFT || code == LV_KEY_PREV || code == 19)
+            lv_group_focus_prev(s->group);
+        else if (code == LV_KEY_DOWN || code == LV_KEY_RIGHT || code == LV_KEY_NEXT || code == 20)
+            lv_group_focus_next(s->group);
+        else return;
+    }
     lv_group_set_editing(s->group, false);
     lv_event_stop_bubbling(event);
     lv_event_stop_processing(event);

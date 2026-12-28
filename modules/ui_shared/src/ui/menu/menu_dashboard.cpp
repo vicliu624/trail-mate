@@ -3,6 +3,10 @@
 #include "platform/ui/orientation_runtime.h"
 #include "platform/ui/quick_controls_runtime.h"
 #include "ui/menu/menu_layout.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/theme/design.h"
+#include "ui/theme/layout.h"
+#endif
 #include "ui/ux_build_config.h"
 
 #if defined(TRAIL_MATE_ESP_BOARD_TAB5) || defined(TRAIL_MATE_UI_P4_TOUCH) || defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || defined(ARDUINO_T_LORA_PAGER) || defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
@@ -61,6 +65,14 @@ bool dashboard_enabled()
 #elif defined(ARDUINO_T_DECK) || defined(ARDUINO_WIO_TRACKER_L2) || defined(ARDUINO_T_LORA_PAGER) || defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     return true;
 #else
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (const auto* design = ui::skin::design())
+    {
+        const auto dock = design->launcher.dashboard;
+        if (dock == 1) return false;
+        if (dock == 2) return true;
+    }
+#endif
     return std::strcmp(ui::menu_profile::current().name, "t_display_p4") == 0;
 #endif
 }
@@ -357,6 +369,13 @@ void update_menu_pointer(lv_indev_t* input, lv_event_code_t code)
         lv_area_t area;
         lv_obj_get_coords(ui::menu_layout::menuPanel(), &area);
         if (point.x < area.x1 || point.x > area.x2 || point.y < area.y1 || point.y > area.y2) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+        // A horizontal launcher owns the body drag. Keep a left-edge
+        // gesture for widgets, and let an open feed handle its own closing.
+        if (!state->dock_right && !state->feed_open && point.x >= area.x1 + 16 &&
+            ui::skin::layout(ui::skin::Route::Dashboard).rail())
+            return;
+#endif
         lv_obj_get_coords(state->panel, &area);
         state->inside_dashboard = point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2;
         state->pointer = input;
@@ -521,7 +540,7 @@ bool handleEncoderButton(bool pressed)
 
 void init(lv_obj_t* menu_panel, lv_obj_t* grid_panel, const ui::menu_layout::InitOptions&)
 {
-    if (!dashboard_enabled() || !menu_panel || !grid_panel) return;
+    if (!menu_panel || !grid_panel) return;
     if (auto* previous = dashboard_state())
     {
         auto* panel = previous->panel;
@@ -530,6 +549,13 @@ void init(lv_obj_t* menu_panel, lv_obj_t* grid_panel, const ui::menu_layout::Ini
         dashboard_reset();
         if (panel && lv_obj_is_valid(panel)) lv_obj_delete(panel);
     }
+    if (!dashboard_enabled()) return;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto* design = ui::skin::design();
+    if (design && ui::menu_profile::current().max_columns &&
+        lv_obj_get_content_width(menu_panel) - lv_obj_get_width(grid_panel) < 304)
+        return;
+#endif
     if (!dashboard_create()) return; // PSRAM exhaustion never falls back to RAM.
     platform::ui::PsramUiLease allocation_scope;
     auto& state = *dashboard_state();
@@ -547,6 +573,9 @@ void init(lv_obj_t* menu_panel, lv_obj_t* grid_panel, const ui::menu_layout::Ini
     const auto screen_w = lv_obj_get_content_width(menu_panel);
     const auto screen_h = lv_obj_get_content_height(menu_panel);
     state.dock_right = std::strcmp(profile.name, "t_display_p4") == 0;
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (design && design->launcher.dashboard == 2 && profile.max_columns) state.dock_right = true;
+#endif
     const lv_coord_t width = state.dock_right ? screen_w - lv_obj_get_width(grid_panel) - 16 : screen_w;
     const lv_coord_t height = state.dock_right ? screen_h - profile.grid_top_offset - profile.top_bar_height - 8 : screen_h - profile.top_bar_height;
     state.panel = lv_obj_create(menu_panel);

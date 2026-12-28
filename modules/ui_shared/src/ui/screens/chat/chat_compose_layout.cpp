@@ -33,11 +33,13 @@
 #include "ui/screens/chat/chat_compose_layout.h"
 
 #include <algorithm>
+#include <string>
 
 #include "ui/assets/fonts/font_utils.h"
 #include "ui/input/cardputer_softkeys.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 
 namespace chat::ui::compose::layout
@@ -108,10 +110,31 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
     w.textarea = lv_textarea_create(w.content);
     lv_obj_set_width(w.textarea, LV_PCT(100));
     lv_obj_set_flex_grow(w.textarea, 1);
+    if (const auto* design = ::ui::skin::design(); design && !plan.native())
+    {
+        // LVGL draws the caret as the left border, independent of the
+        // textarea's text color. Keep it steady while the editor owns focus.
+        const auto cursor = LV_PART_CURSOR | LV_STATE_FOCUSED;
+        const int fill = lv_color_luminance(::ui::skin::pigment(design->focus.fill));
+        auto ink = ::ui::skin::pigment(design->focus.ink);
+        const int delta = lv_color_luminance(ink) - fill;
+        if (delta > -96 && delta < 96) ink = fill < 128 ? lv_color_white() : lv_color_black();
+        lv_obj_set_style_border_color(w.textarea, ink, cursor);
+        lv_obj_set_style_border_width(w.textarea, 2, cursor);
+        lv_obj_set_style_border_side(w.textarea, LV_BORDER_SIDE_LEFT, cursor);
+        lv_obj_set_style_anim_duration(w.textarea, 0, cursor);
+    }
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
     lv_obj_set_style_pad_all(w.textarea, 4, 0);
     auto* keyboard_hint = lv_label_create(w.content);
-    ::ui::i18n::set_label_text(keyboard_hint, "Ctrl+Enter Send / Tab controls");
+    const auto mode = DraftMode(plan.interaction());
+    if (mode == DraftMode::Standard)
+        ::ui::i18n::set_label_text(keyboard_hint, "Ctrl+Enter Send / Tab controls");
+    else
+    {
+        const auto* action = mode == DraftMode::Review ? ::ui::i18n::tr("Review") : ::ui::i18n::tr("Actions");
+        ::ui::i18n::set_label_text_raw(keyboard_hint, (std::string("Ctrl+Enter ") + action).c_str());
+    }
     lv_obj_set_style_text_font(keyboard_hint, ::ui::page_profile::resolve_tiny_font(), 0);
     lv_obj_set_style_text_color(keyboard_hint, lv_color_hex(0x6A5646), 0);
 #endif
@@ -130,7 +153,10 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
     lv_obj_set_style_pad_right(w.send_btn, button_gap, 0);
 
     w.position_btn = create_btn_with_label(w.action_bar, position_width, button_height, "Position");
-    lv_obj_set_style_pad_right(w.position_btn, button_gap, 0);
+    if (plan.interaction())
+        lv_obj_set_style_pad_hor(w.position_btn, 2, 0);
+    else
+        lv_obj_set_style_pad_right(w.position_btn, button_gap, 0);
 
     w.cancel_btn = create_btn_with_label(w.action_bar, cancel_width, button_height, "Cancel");
     if (plan.reverse())
@@ -172,8 +198,10 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
         // The optional Position/Voice button leaves little room at 320 px.
         // Let the counter occupy the spacer and wrap, preserving editor height.
         lv_obj_set_style_pad_column(w.action_bar, 4, 0);
+#if !defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
         lv_obj_set_width(w.len_label, 1);
         lv_obj_set_flex_grow(w.len_label, 1);
+#endif
         lv_label_set_long_mode(w.len_label, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_align(w.len_label, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_style_text_font(w.len_label, ::ui::page_profile::resolve_tiny_font(), 0);
@@ -185,6 +213,10 @@ void create(lv_obj_t* parent, const Spec& spec, Widgets& w, ::ui::skin::Layout p
     ::ui::input::cardputer::softkeys::bind_button(w.action_bar, w.cancel_btn, 4);
     // Length is information, outside the physical action-key row.
     lv_obj_set_parent(w.len_label, w.content);
+    // The editor stacks controls vertically. A horizontal spacer's width
+    // and grow factor would turn the counter into a one-pixel column.
+    lv_obj_set_size(w.len_label, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_label_set_long_mode(w.len_label, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(w.len_label, ::ui::page_profile::resolve_tiny_font(), 0);
 #endif
 }

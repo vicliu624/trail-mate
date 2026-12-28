@@ -1,11 +1,11 @@
 #include "boards/gat562_mesh_evb_pro/settings_store.h"
 
 #include "boards/gat562_mesh_evb_pro/gat562_board.h"
-#include "chat/infra/mesh_protocol_utils.h"
 #include "chat/infra/meshcore/mc_region_presets.h"
 #include "chat/infra/meshtastic/mt_region.h"
 #include "platform/nrf52/arduino_common/internal_fs_utils.h"
 #include "platform/nrf52/arduino_common/settings_file_store.h"
+#include "platform/nrf52/protocol/nrf52_protocol_factory.h"
 
 #include <Arduino.h>
 #include <InternalFileSystem.h>
@@ -314,6 +314,7 @@ bool saveToFsOnce()
 
 bool saveToFs()
 {
+    if (!::platform::nrf52::protocol::supportsProtocol(s_cache.config.mesh_protocol)) return false;
     if (s_save_in_progress)
     {
         Serial.printf("[gat562][settings] save skipped: already in progress\n");
@@ -347,6 +348,7 @@ bool saveToFs()
 
 void markDeferredSaveDirty()
 {
+    if (!::platform::nrf52::protocol::supportsProtocol(s_cache.config.mesh_protocol)) return;
     s_deferred_save_pending = true;
     s_last_dirty_ms = millis();
 }
@@ -360,6 +362,7 @@ void ensureCacheLoaded()
 
     resetCacheToDefaults();
     (void)loadFromFs();
+    s_cache.config.mesh_protocol = ::platform::nrf52::protocol::startupProtocol(s_last_load_status, s_cache.config.mesh_protocol);
     s_cache_loaded = true;
 }
 
@@ -379,10 +382,6 @@ void normalizeConfig(app::AppConfig& config)
                    config.meshtastic_config.config_ok_to_mqtt ? 1U : 0U,
                    config.meshtastic_config.ignore_mqtt ? 1U : 0U,
                    static_cast<unsigned long>(config.gps_interval_ms));
-    if (!chat::infra::isValidMeshProtocol(config.mesh_protocol))
-    {
-        config.mesh_protocol = chat::MeshProtocol::Meshtastic;
-    }
     Serial.printf("[gat562][settings] normalize post-proto proto=%u\n",
                   static_cast<unsigned>(config.mesh_protocol));
     Serial2.printf("[gat562][settings] normalize post-proto proto=%u\n",
@@ -534,6 +533,11 @@ bool saveMeshtasticBleState(const meshtastic_Config_BluetoothConfig& bluetooth,
 bool tickDeferredSave()
 {
     ensureCacheLoaded();
+    if (!::platform::nrf52::protocol::supportsProtocol(s_cache.config.mesh_protocol))
+    {
+        s_deferred_save_pending = false;
+        return false;
+    }
     if (!s_deferred_save_pending)
     {
         return false;

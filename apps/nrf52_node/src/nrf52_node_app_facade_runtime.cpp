@@ -9,6 +9,7 @@
 #include "chat/runtime/self_identity_provider.h"
 #include "chat/usecase/chat_service.h"
 #include "chat/usecase/contact_service.h"
+#include "chat/usecase/peer_discovery.h"
 #include "platform/nrf52/arduino_common/chat/infra/blob_file_store.h"
 #include "platform/nrf52/arduino_common/chat/infra/meshtastic/meshtastic_radio_adapter.h"
 #include "platform/nrf52/arduino_common/chat/infra/radio_packet_io.h"
@@ -104,25 +105,6 @@ void copyString(const char* src, T* dst, size_t dst_len)
     dst[copy_len] = '\0';
 }
 
-bool buildNodePositionFromGpsState(const ::gps::GpsState& gps_state,
-                                   ::chat::contacts::NodePosition* out_position)
-{
-    if (!out_position || !gps_state.valid)
-    {
-        return false;
-    }
-
-    ::chat::contacts::NodePosition position{};
-    position.valid = true;
-    position.latitude_i = static_cast<int32_t>(std::lround(gps_state.lat * 1e7));
-    position.longitude_i = static_cast<int32_t>(std::lround(gps_state.lng * 1e7));
-    position.has_altitude = gps_state.has_alt;
-    position.altitude = gps_state.has_alt ? static_cast<int32_t>(std::lround(gps_state.alt_m)) : 0;
-    position.timestamp = ::sys::epoch_seconds_now();
-    *out_position = position;
-    return true;
-}
-
 } // namespace
 
 AppFacadeRuntime& AppFacadeRuntime::instance()
@@ -171,7 +153,7 @@ bool AppFacadeRuntime::initialize()
     app::bindAppFacade(*this);
 #if !TRAILMATE_NRF52_BLE_DISABLED
     ble_manager_ = std::unique_ptr<ble::BleManager>(new ble::BleManager(*this));
-    if (config_.ble_enabled && ble_manager_)
+    if (config_.ble_enabled && ble_manager_ && mesh_router_->hasBackend())
     {
         ble_manager_->begin();
     }
@@ -186,29 +168,6 @@ bool AppFacadeRuntime::initialize()
 bool AppFacadeRuntime::isInitialized() const
 {
     return initialized_;
-}
-
-bool AppFacadeRuntime::installMeshBackend(chat::MeshProtocol protocol,
-                                          std::unique_ptr<chat::IMeshAdapter> backend)
-{
-    if (!mesh_router_ || !backend)
-    {
-        return false;
-    }
-
-    if (!mesh_router_->installBackend(protocol, std::move(backend)))
-    {
-        return false;
-    }
-
-    if (protocol == config_.mesh_protocol)
-    {
-        applyMeshConfig();
-        applyUserInfo();
-        applyNetworkLimits();
-        applyPrivacyConfig();
-    }
-    return true;
 }
 
 void AppFacadeRuntime::initializeStores()
@@ -246,7 +205,7 @@ void AppFacadeRuntime::initializeChatRuntime()
     chat_model_ = std::unique_ptr<chat::ChatModel>(new chat::ChatModel());
     chat_store_ = std::unique_ptr<chat::IChatStore>(
         new platform::nrf52::arduino_common::chat::infra::store::InternalFsStore());
-    mesh_router_ = std::unique_ptr<chat::IMeshAdapter>(new chat::MeshAdapterRouterCore());
+    mesh_router_ = std::make_unique<chat::MeshAdapterRouterCore>();
     chat_service_ = std::unique_ptr<chat::ChatService>(
         new chat::ChatService(*chat_model_, *mesh_router_, *chat_store_, config_.mesh_protocol));
 
@@ -255,15 +214,14 @@ void AppFacadeRuntime::initializeChatRuntime()
         chat_model_->setPolicy(config_.chat_policy);
     }
 
-    (void)installMeshBackend(chat::MeshProtocol::Meshtastic,
-                             platform::nrf52::protocol::createProtocolAdapter(chat::MeshProtocol::Meshtastic,
-                                                                              identityProvider(),
-                                                                              contact_service_.get()));
-    (void)installMeshBackend(chat::MeshProtocol::MeshCore,
-                             platform::nrf52::protocol::createProtocolAdapter(
-                                 chat::MeshProtocol::MeshCore,
-                                 identityProvider(),
-                                 contact_service_.get()));
+    if (!config_.meshConfigFor(config_.mesh_protocol) ||
+        !platform::nrf52::protocol::selectProtocol(*mesh_router_, config_.mesh_protocol, identityProvider(), contact_service_.get()))
+    {
+        // A saved but unavailable radio must remain offline. Keep settings
+        // reachable until the operator explicitly chooses a registered radio.
+        platform::nrf52::debug_console::println("[nrf52][app] radio unavailable, select protocol in settings");
+        return;
+    }
 
     applyMeshConfig();
     applyUserInfo();
@@ -306,6 +264,7 @@ chat::MeshProtocol AppFacadeRuntime::getMeshProtocol() const
 
 void AppFacadeRuntime::saveConfig()
 {
+    if (!mesh_router_ || !mesh_router_->backendForProtocol(config_.mesh_protocol)) return;
     ScopedGpsSuspend suspend_gps(board_);
     clearPostSaveApplySkips();
 #if TRAILMATE_NRF52_BLE_DISABLED
@@ -488,13 +447,16 @@ void AppFacadeRuntime::getEffectiveUserInfo(char* out_long, std::size_t long_len
 
 bool AppFacadeRuntime::switchMeshProtocol(chat::MeshProtocol protocol, bool persist)
 {
-    if (!chat::infra::isValidMeshProtocol(protocol))
+    protocol = chat::infra::normalizeMeshProtocol(protocol);
+    if (!config_.meshConfigFor(protocol) || !mesh_router_) return false;
+    const bool offline = !mesh_router_->hasBackend();
+    if (!platform::nrf52::protocol::selectProtocol(*mesh_router_, protocol, identityProvider(), contact_service_.get()))
     {
         return false;
     }
 
     ScopedGpsSuspend suspend_gps(board_);
-    const bool protocol_changed = (config_.mesh_protocol != protocol);
+    const bool protocol_changed = offline || config_.mesh_protocol != protocol;
     platform::nrf52::debug_console::printf("%s[cfg] switch proto=%u persist=%u changed=%u\n",
                                            target_board::kLogTag,
                                            static_cast<unsigned>(protocol),
@@ -595,10 +557,8 @@ void AppFacadeRuntime::setTeamModeActive(bool active)
 
 void AppFacadeRuntime::broadcastNodeInfo()
 {
-    if (mesh_router_)
-    {
-        (void)mesh_router_->requestNodeInfo(0xFFFFFFFFUL, false);
-    }
+    (void)chat::peer_discovery::submit(config_.mesh_protocol, config_, getMeshAdapter(),
+                                       chat::peer_discovery::DiscoveryIntent::BroadcastIdentity);
 }
 
 void AppFacadeRuntime::clearNodeDb()
@@ -660,6 +620,7 @@ bool AppFacadeRuntime::isBleEnabled() const
 
 void AppFacadeRuntime::setBleEnabled(bool enabled)
 {
+    if (!mesh_router_ || !mesh_router_->backendForProtocol(config_.mesh_protocol)) return;
 #if TRAILMATE_NRF52_BLE_DISABLED
     (void)enabled;
     if (config_.ble_enabled)
@@ -759,7 +720,6 @@ const BoardBase* AppFacadeRuntime::getBoard() const
 void AppFacadeRuntime::updateCoreServices()
 {
     clearPostSaveApplySkips();
-    syncSelfPositionFromGps();
     if (chat_service_)
     {
         chat_service_->processIncoming();
@@ -808,32 +768,6 @@ void AppFacadeRuntime::markPostSaveApplySkips(uint8_t mask)
 void AppFacadeRuntime::clearPostSaveApplySkips()
 {
     post_save_apply_skip_mask_ = 0;
-}
-
-void AppFacadeRuntime::syncSelfPositionFromGps()
-{
-    if (!contact_service_ || !board_ || effective_identity_.node_id == 0)
-    {
-        return;
-    }
-
-    ::chat::contacts::NodePosition position{};
-    if (!buildNodePositionFromGpsState(board_->gpsData(), &position))
-    {
-        return;
-    }
-
-    const ::chat::contacts::PeerDirectoryItem* existing = contact_service_->getPeerByNodeId(effective_identity_.node_id);
-    if (existing && existing->position.valid &&
-        existing->position.latitude_i == position.latitude_i &&
-        existing->position.longitude_i == position.longitude_i &&
-        existing->position.has_altitude == position.has_altitude &&
-        existing->position.altitude == position.altitude)
-    {
-        return;
-    }
-
-    contact_service_->updateNodePosition(effective_identity_.node_id, position);
 }
 
 void AppFacadeRuntime::tickEventRuntime()

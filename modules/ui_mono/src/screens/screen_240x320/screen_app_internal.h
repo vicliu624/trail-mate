@@ -139,6 +139,7 @@ struct ChatFlowState
     ::ui::chat::ChatWorkspaceSnapshot snapshot{};
     ChatRoute route = ChatRoute::ConversationList;
     size_t selected_index = 0;
+    uint64_t last_read_sequence = 0;
     char draft[121]{};
 };
 
@@ -235,7 +236,7 @@ void render_chat();
 void configure_chat_actions();
 void add_chat_actions();
 bool handle_chat_action(Action action);
-bool queue_chat_conversation(const ::ui::chat::ConversationId& conversation);
+bool queue_chat_conversation(const ::ui::chat::ConversationRequest& request);
 void cancel_queued_chat_conversation();
 ChatFlowState& direct_chat_flow();
 ChatFlowState& team_chat_flow();
@@ -243,7 +244,9 @@ bool ensure_team_chat_flow();
 void reset_direct_chat_flow();
 void reset_team_chat_flow();
 void reset_chat_conversation_page();
-void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix);
+void render_chat_conversation_page(ChatFlowState& flow, const char* title_prefix, ::ui::chat::ChatWorkspaceModel& model);
+void configure_history_actions(const ChatFlowState& flow);
+void step_chat_history(const ChatFlowState& flow, ::ui::chat::ChatWorkspaceModel& model, Action action);
 void render_chat_compose_page(ChatFlowState& flow, const char* title_prefix);
 void enter_chat_compose_page(ChatFlowState& flow);
 void leave_chat_compose_page(ChatFlowState& flow, bool preserve_draft);

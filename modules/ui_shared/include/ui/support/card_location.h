@@ -4,6 +4,7 @@
 #include "platform/ui/gps_runtime.h"
 #include "platform/ui/map_search_runtime.h"
 #include "ui/localization.h"
+#include "ui_presentation/position/position_policy.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -75,7 +76,7 @@ inline void updateCardLocation(CardLocation*& location, bool has_position, doubl
     }
     else i18n::set_label_text(region, "Region unknown");
     const auto own = platform::ui::gps::get_data();
-    if (!own.valid || !std::isfinite(own.lat) || !std::isfinite(own.lng) || std::abs(own.lat) > 90 || std::abs(own.lng) > 180)
+    if (!::ui::position::currentDevice(own))
     {
         i18n::set_label_text(distance, "My position unknown");
         return;

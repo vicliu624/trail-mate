@@ -5,6 +5,7 @@
 
 #include "chat/infra/store/ram_store.h"
 #include "chat/domain/conversation_name.h"
+#include "chat/read/visible_suffix.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -31,10 +32,8 @@ void RamStore::append(const ChatMessage& msg)
 
     ConversationId conv = conversationIdForMessage(msg);
     ConversationStorage& storage = getConversationStorage(conv);
-    StoredMessageEntry entry;
-    entry.message = msg;
-    entry.sequence = next_sequence_++;
-    storage.messages.push_back(entry);
+    storage.messages.push_back(msg);
+    storage.messages.back().store_sequence = next_sequence_++;
     total_message_count_++;
     if (msg.status == MessageStatus::Incoming)
     {
@@ -72,7 +71,7 @@ std::vector<ChatMessage> RamStore::loadPageFromLatest(const ConversationId& conv
 
     for (size_t i = start; i < end; i++)
     {
-        result.push_back(storage.messages[i].message);
+        result.push_back(storage.messages[i]);
     }
 
     return result;
@@ -93,7 +92,7 @@ std::vector<ConversationMeta> RamStore::loadConversationPage(size_t offset,
         {
             continue;
         }
-        const ChatMessage& latest = storage.messages.back().message;
+        const ChatMessage& latest = storage.messages.back();
         ConversationMeta meta;
         meta.id = conv;
         meta.preview = latest.text;
@@ -134,10 +133,13 @@ std::vector<ConversationMeta> RamStore::loadConversationPage(size_t offset,
     return list;
 }
 
-bool RamStore::setUnread(const ConversationId& conv, int unread)
+bool RamStore::markReadThrough(const ConversationId& conv, uint64_t sequence, int& remaining)
 {
-    ConversationStorage& storage = getConversationStorage(conv);
-    storage.unread_count = unread;
+    const auto it = conversations_.find(conv);
+    if (it == conversations_.end()) return false;
+    auto& data = it->second;
+    if (!read::unreadAfter(data.messages, data.unread_count, sequence, remaining)) return false;
+    data.unread_count = remaining;
     return true;
 }
 
@@ -160,7 +162,6 @@ void RamStore::clearAll()
 {
     conversations_.clear();
     total_message_count_ = 0;
-    next_sequence_ = 1;
 }
 
 bool RamStore::updateMessageStatus(MessageId msg_id, MessageStatus status)
@@ -172,7 +173,7 @@ bool RamStore::updateMessageStatus(MessageId msg_id, MessageStatus status)
         size_t count = storage.messages.size();
         for (size_t i = 0; i < count; ++i)
         {
-            ChatMessage* msg = &storage.messages[i].message;
+            ChatMessage* msg = &storage.messages[i];
             if (!msg) continue;
             if (msg->msg_id != msg_id) continue;
             if (msg->from != 0) continue; // only update outgoing messages
@@ -194,7 +195,7 @@ bool RamStore::updateMessageStatusForProtocol(MessageId msg_id,
         size_t count = storage.messages.size();
         for (size_t i = 0; i < count; ++i)
         {
-            ChatMessage* msg = &storage.messages[i].message;
+            ChatMessage* msg = &storage.messages[i];
             if (!msg) continue;
             if (msg->msg_id != msg_id || msg->protocol != protocol) continue;
             if (msg->from != 0) continue; // only update outgoing messages
@@ -217,13 +218,13 @@ bool RamStore::getMessage(MessageId msg_id, ChatMessage* out) const
         const ConversationStorage& storage = pair.second;
         for (const auto& entry : storage.messages)
         {
-            if (entry.message.msg_id != msg_id)
+            if (entry.msg_id != msg_id)
             {
                 continue;
             }
             if (out)
             {
-                *out = entry.message;
+                *out = entry;
             }
             return true;
         }
@@ -245,14 +246,14 @@ bool RamStore::getMessageForProtocol(MessageId msg_id,
         const ConversationStorage& storage = pair.second;
         for (const auto& entry : storage.messages)
         {
-            if (entry.message.msg_id != msg_id ||
-                entry.message.protocol != protocol)
+            if (entry.msg_id != msg_id ||
+                entry.protocol != protocol)
             {
                 continue;
             }
             if (out)
             {
-                *out = entry.message;
+                *out = entry;
             }
             return true;
         }
@@ -272,7 +273,7 @@ bool RamStore::hasReticulumLxmfMessageHash(const uint8_t* lxmf_hash) const
         const ConversationStorage& storage = pair.second;
         for (const auto& entry : storage.messages)
         {
-            const ChatMessage& message = entry.message;
+            const ChatMessage& message = entry;
             if (!chat::hasReticulumLxmfMessageHash(message))
             {
                 continue;
@@ -292,7 +293,7 @@ void RamStore::evictOldestMessage()
 {
     auto oldest_it = conversations_.end();
     size_t oldest_index = 0;
-    uint32_t oldest_sequence = 0;
+    uint64_t oldest_sequence = 0;
     bool found = false;
 
     for (auto it = conversations_.begin(); it != conversations_.end(); ++it)
@@ -300,11 +301,11 @@ void RamStore::evictOldestMessage()
         auto& messages = it->second.messages;
         for (size_t index = 0; index < messages.size(); ++index)
         {
-            if (!found || messages[index].sequence < oldest_sequence)
+            if (!found || messages[index].store_sequence < oldest_sequence)
             {
                 oldest_it = it;
                 oldest_index = index;
-                oldest_sequence = messages[index].sequence;
+                oldest_sequence = messages[index].store_sequence;
                 found = true;
             }
         }
@@ -317,11 +318,14 @@ void RamStore::evictOldestMessage()
     }
 
     ConversationStorage& storage = oldest_it->second;
-    const ChatMessage removed = storage.messages[oldest_index].message;
+    const auto removed = storage.messages[oldest_index].status;
     storage.messages.erase(storage.messages.begin() + static_cast<long>(oldest_index));
-    if (removed.status == MessageStatus::Incoming && storage.unread_count > 0)
+    if (removed == MessageStatus::Incoming && storage.unread_count > 0)
     {
-        storage.unread_count--;
+        const auto retained = std::count_if(storage.messages.begin(), storage.messages.end(),
+                                            [](const auto& entry)
+                                            { return entry.status == MessageStatus::Incoming; });
+        storage.unread_count = std::min(storage.unread_count, static_cast<int>(retained));
     }
     if (storage.messages.empty())
     {

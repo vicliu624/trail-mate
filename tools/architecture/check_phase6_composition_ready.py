@@ -52,12 +52,10 @@ def check_required_files() -> int:
         "modules/product_composition/include/product_composition/target_app_shell.h",
         "modules/product_composition/include/product_composition/composition_status.h",
         "modules/product_composition/tests/test_presentation_bundle_shape.cpp",
-        "legacy/app_implementations/linux_sim/src/linux_sim_composition_root.h",
-        "legacy/app_implementations/linux_sim/src/linux_sim_composition_root.cpp",
-        "legacy/app_implementations/linux_sim/tests/linux_sim_composition_root_smoke.cpp",
-        "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.h",
-        "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.cpp",
-        "legacy/app_implementations/linux_uconsole/tests/uconsole_composition_root_smoke.cpp",
+        "apps/linux_lvgl/CMakeLists.txt",
+        "cmake/TrailMateLinuxSources.cmake",
+        "apps/linux_sim_shell/CMakeLists.txt",
+        "apps/linux_uconsole_gtk/CMakeLists.txt",
         "tools/architecture/check_phase6_composition_ready.py",
         "tools/architecture/phase6_composition_legacy_baseline.json",
     ]
@@ -66,6 +64,9 @@ def check_required_files() -> int:
     for path in required:
         if not exists(path):
             failures += fail(f"missing required file: {path}")
+    removed = ROOT / "legacy/app_implementations"
+    if removed.is_dir() and any(iter_code_files(removed)):
+        failures += fail("retired application implementations must not be restored")
     return failures
 
 
@@ -223,103 +224,109 @@ def check_ui_presentation_does_not_import_composition() -> int:
     return failures
 
 
-def check_linux_sim_root_shape() -> int:
+def check_wiring(path, required, forbidden=()) -> int:
+    if not exists(path):
+        return fail(f"missing composition entry: {path}")
+    text = read_text(path)
+    if path.endswith((".cmake", "CMakeLists.txt")):
+        text = re.sub(r"#[^\n]*", "", text)
+        forbidden = (*forbidden, "legacy/app_implementations/")
+    else:
+        text = strip_cpp_comments(text)
     failures = 0
-    header = "legacy/app_implementations/linux_sim/src/linux_sim_composition_root.h"
-    source = "legacy/app_implementations/linux_sim/src/linux_sim_composition_root.cpp"
-    smoke = "legacy/app_implementations/linux_sim/tests/linux_sim_composition_root_smoke.cpp"
+    for token in required:
+        if token not in text:
+            failures += fail(f"{path} missing composition wiring: {token}")
+    for token in forbidden:
+        if token in text:
+            failures += fail(f"{path} contains forbidden composition dependency: {token}")
+    return failures
 
-    if exists(header):
-        text = read_text(header)
-        for token in [
-            "LinuxSimCompositionRoot",
-            "PresentationBundle",
-            "DeviceStatusModel",
-            "GpsStatusModel",
-            "MeshStatusModel",
-            "SettingsModel",
-            "ChatWorkspaceModel",
-            "MapWorkspaceModel",
-        ]:
-            if token not in text:
-                failures += fail(f"LinuxSimCompositionRoot missing token: {token}")
-    if exists(source):
-        text = read_text(source)
-        for token in [
-            "workspace.device",
-            "workspace.gps",
-            "workspace.mesh",
-            "workspace.settings",
-            "workspace.chat",
-            "workspace.team_chat",
-            "workspace.map",
-        ]:
-            if token not in text:
-                failures += fail(f"LinuxSimCompositionRoot does not wire: {token}")
-        for token in ["AppContext", "appFacade", "platform/ui/gps_runtime.h", "lvgl.h", "gtk"]:
-            if token in text:
-                failures += fail(f"LinuxSimCompositionRoot contains forbidden token: {token}")
-    if exists(smoke):
-        text = read_text(smoke)
-        for token in [
-            "root.initialize()",
-            "root.presentation()",
-            "hasCoreStatusModels",
-            "hasInteractivePresentation",
-        ]:
-            if token not in text:
-                failures += fail(f"linux_sim composition smoke missing token: {token}")
+
+def check_shell_bindings(app, stem, shell) -> int:
+    # The shell probes own the menu and binding registry. Runtime services
+    # and live workspace adapters are checked separately at their real owners.
+    root = f"apps/{app}"
+    probe = f"{stem}_runtime_entry_adoption_probe"
+    failures = check_wiring(f"{root}/CMakeLists.txt", (
+        f"{stem}_app_shell.cpp", f"{probe}.cpp", f"tests/{probe}_smoke.cpp",
+        f"add_test(NAME trailmate_{probe}_smoke",
+    ))
+    forbidden = ("AppContext", "appFacade", "LinuxAppServices", "MapTileCache",
+                 "platform/ui/gps_runtime.h", "lvgl.h", "gtk/gtk.h", "gtk_init")
+    failures += check_wiring(f"{root}/src/{probe}.h", (
+        "MenuModel menu_", "ScreenBindingRegistry screen_bindings_",
+        "PresentationBundle presentation_",
+    ), forbidden)
+    failures += check_wiring(f"{root}/src/{probe}.cpp", (
+        f"const {shell}& shell", "shell.validate()", "buildMenuForUxPack(shell.activeUxPackId(), menu_)",
+        "buildBindingsForMenu(menu_, screen_bindings_)", "presentation_.ux_menu = &menu_",
+        "presentation_.screen_bindings = &screen_bindings_", "adoption_.load(presentation_)",
+    ), forbidden)
+    failures += check_wiring(f"{root}/tests/{probe}_smoke.cpp", (
+        "probe.load(shell)", "probe.ready()", "probe.menuCount() > 0",
+        "probe.screenCount() > 0", "route.valid",
+    ))
+    return failures
+
+
+def check_linux_sim_root_shape() -> int:
+    failures = check_shell_bindings("linux_sim_shell", "linux_sim", "LinuxSimAppShell")
+    failures += check_wiring("modules/product_composition/tests/test_presentation_bundle_shape.cpp", (
+        "hasChatServices", "hasInteractivePresentation", "workspace.hasChat()",
+        "hasUxMenu", "hasScreenBindings",
+    ))
+    failures += check_wiring("apps/linux_lvgl/CMakeLists.txt", (
+        "trailmate_add_linux_ui_shell(", "add_executable(trailmate-linux src/main.cpp)",
+    ))
+    failures += check_wiring("apps/linux_lvgl/src/main.cpp", (
+        "facade.initialize()", "facade.updateCoreServices()", "facade.tickEventRuntime()",
+    ))
+    owners = {
+        "components/air_status_footer.cpp": ("DeviceStatusModel", "runtime_device_status_source()"),
+        "menu/dashboard/dashboard_gps_widget.cpp": ("GpsStatusModel", "runtime_gps_status_source()"),
+        "menu/dashboard/dashboard_mesh_widget.cpp": ("MeshStatusModel", "runtime_mesh_status_source()"),
+        "screens/settings/settings_page_components.cpp": ("SettingsModel", "runtime_settings_source()", "runtime_settings_action_sink()"),
+        "screens/chat/chat_page_runtime.cpp": ("ChatWorkspaceModel", "ChatPresentationSource", "RuntimeChatActionSink",
+                                              "TeamChatPresentationSource", "TeamChatActionSink", "ChatTeamWorkflow::provider("),
+        "screens/gps/gps_page_runtime.cpp": ("MapWorkspaceModel", "RuntimeMapWorkspaceSource", "RuntimeMapActionSink"),
+    }
+    failures += check_wiring("cmake/TrailMateLinuxSources.cmake", (
+        "app/linux_app_services.cpp", "app/linux_app_facade.cpp", "ui/shell_ui_runner.cpp",
+        *(f"ui/{owner}" for owner in owners),
+    ))
+    failures += check_wiring("platform/linux/common/src/ui/shell_ui_runner.cpp", (
+        "app_facade_.initialize()", "impl_->startup.begin()", "app_facade_.updateCoreServices()",
+    ))
+    failures += check_wiring("platform/linux/common/src/app/linux_app_facade.cpp", (
+        "services_.initialize()", "bindAppFacade(*this)", "services_.getChatService()", "services_.getContactService()",
+    ))
+    for path, tokens in owners.items():
+        failures += check_wiring(f"modules/ui_shared/src/ui/{path}", tokens)
     return failures
 
 
 def check_uconsole_root_shape() -> int:
-    failures = 0
-    header = "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.h"
-    source = "legacy/app_implementations/linux_uconsole/src/uconsole_composition_root.cpp"
-    smoke = "legacy/app_implementations/linux_uconsole/tests/uconsole_composition_root_smoke.cpp"
-
-    if exists(header):
-        text = read_text(header)
-        for token in [
-            "UConsoleCompositionRoot",
-            "LinuxAppServices",
-            "UConsoleChatWorkspaceModel",
-            "UConsoleMapWorkspaceModel",
-            "AppServicesBundle",
-            "PresentationBundle",
-        ]:
-            if token not in text:
-                failures += fail(f"UConsoleCompositionRoot header missing token: {token}")
-    if exists(source):
-        text = read_text(source)
-        for token in [
-            "services_.initialize()",
-            "app_services_.chat",
-            "app_services_.contacts",
-            "ChatPresentationSource",
-            "RuntimeChatActionSink",
-            "ChatWorkspaceModel",
-            "presentation_.workspace.chat",
-            "presentation_.workspace.map",
-            "map_model_.presentationModel()",
-        ]:
-            if token not in text:
-                failures += fail(f"UConsoleCompositionRoot source missing token: {token}")
-        for token in ["gtk", "lvgl.h", "MapTileCache", "platform/ui/gps_runtime.h"]:
-            if token in text:
-                failures += fail(f"UConsoleCompositionRoot source contains renderer/runtime token: {token}")
-    if exists(smoke):
-        text = read_text(smoke)
-        for token in [
-            "root.initialize()",
-            "root.presentation()",
-            "hasChatServices",
-            "hasInteractivePresentation",
-            "workspace.hasChat()",
-            "workspace.hasMap()",
-        ]:
-            if token not in text:
-                failures += fail(f"uConsole composition smoke missing token: {token}")
+    failures = check_shell_bindings("linux_uconsole_gtk", "linux_uconsole_gtk", "LinuxUConsoleGtkAppShell")
+    root = "apps/linux_uconsole_gtk"
+    failures += check_wiring(f"{root}/CMakeLists.txt", (
+        "add_library(trailmate_uconsole_runtime_models", "trailmate_uconsole_linux_common",
+        "uconsole_desktop_shell.cpp", "uconsole_chat_workspace_model.cpp", "uconsole_map_workspace_model.cpp",
+        "add_test(NAME trailmate_uconsole_chat_workspace_smoke", "add_test(NAME trailmate_uconsole_map_workspace_smoke",
+    ))
+    failures += check_wiring("platform/linux/uconsole/src/uconsole_desktop_shell.cpp", (
+        "LinuxAppServices services_", "services_.initialize()", "services_.tick()", "services_.shutdown()",
+        "dashboard_model_(services_)", "chat_model_(services_)", "map_model_(services_)",
+        "chat_model_.snapshot(", "map_model_.snapshot(",
+    ), ("AppContext", "appFacade", "MapTileCache", "new ChatService", "new ContactService"))
+    for workspace in ("chat", "map"):
+        model = f"UConsole{workspace.title()}WorkspaceModel"
+        failures += check_wiring(f"platform/linux/uconsole/src/uconsole_{workspace}_workspace_model.cpp", (
+            f"{model}::snapshot(", "services_.contacts()",
+        ), ("gtk/gtk.h", "lvgl.h", "AppContext", "appFacade"))
+        failures += check_wiring(f"{root}/tests/uconsole_{workspace}_workspace_smoke.cpp", (
+            f"{model} model(services)", "model.snapshot(",
+        ))
     return failures
 
 
@@ -339,13 +346,17 @@ def check_baseline() -> int:
 
     required_ids = {
         "esp-pio-app-context",
+        "esp-pio-runtime-access",
         "esp-idf-app-facade-runtime",
         "global-app-facade-access",
         "chat-page-runtime-presentation-bridge",
         "gps-page-runtime-presentation-bridge",
-        "gtk-uconsole-app-state-legacy",
+        "dashboard-status-widget-bridge",
+        "uconsole-desktop-shell-legacy",
     }
     seen = {item.get("id") for item in surfaces}
+    if seen != required_ids or len(surfaces) != len(required_ids):
+        failures += fail("legacy surface IDs must be unique and match the reviewed set")
     for required in sorted(required_ids):
         if required not in seen:
             failures += fail(f"phase6 baseline missing legacy surface id: {required}")
@@ -357,6 +368,13 @@ def check_baseline() -> int:
             continue
         if not exists(path):
             failures += fail(f"baseline path does not exist: {path}")
+        else:
+            text = strip_cpp_comments(read_text(path))
+            if not item.get("allowed_tokens"):
+                failures += fail(f"baseline path has no ownership evidence: {path}")
+            for token in item.get("allowed_tokens", []):
+                if token not in text:
+                    failures += fail(f"stale baseline ownership token in {path}: {token}")
         if not item.get("reason"):
             failures += fail(f"baseline item {item.get('id', path)} missing reason")
 

@@ -4,15 +4,9 @@
  */
 
 #include "ui/screens/chat/chat_ui_controller.h"
-#include "app/app_config.h"
-#include "app/app_facade_access.h"
-#include "chat/infra/mesh_protocol_utils.h"
-#include "chat/infra/meshtastic/mt_radio_config.h"
 #include "chat/infra/voice/vmp_wire.h"
 #include "chat/usecase/contact_service.h"
 #include "chat_presentation_adapters/chat_conversation_mapper.h"
-#include "platform/ui/reticulum_directory_runtime.h"
-#include "platform/ui/reticulum_receive_runtime.h"
 #include "platform/ui/screen_runtime.h"
 #include "sys/event_bus.h"
 #include "ui/app_runtime.h"
@@ -21,17 +15,18 @@
 #include "ui/components/widget_styles.h"
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
+#include "ui/presentation_sources/communication_providers.h"
+#include "ui/presentation_sources/draft_submission.h"
+#include "ui/presentation_sources/mesh_conversations.h"
 #include "ui/runtime/ui_feedback.h"
 #include "ui/screens/chat/chat_protocol_support.h"
-#include "ui/screens/chat/chat_team_workflow.h"
 #include "ui/ui_common.h"
 #include "ui/widgets/ime/ime_widget.h"
-#include "ui/widgets/reticulum_ping_overlay.h"
-#include "ui_chat_runtime/chat_delivery_action_port_adapter.h"
 #include "ui_lvgl_ux_packs/common/key_verification_modal_renderer.h"
 #include "ui_lvgl_ux_packs/common/team_position_picker_renderer.h"
 #include "ui_presentation/key_verification/key_verification_model.h"
 #include "ui_presentation/map/map_overlay_snapshot.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -56,223 +51,12 @@ namespace ui
 namespace
 {
 namespace chat_support = chat::ui::support;
-namespace rtdir = ::platform::ui::reticulum_directory;
 
-enum class ConversationScrollAnchor
-{
-    Top,
-    Bottom
-};
-
-constexpr uint8_t kTeamChatChannelRaw = static_cast<uint8_t>(chat::ChannelId::TEAM);
-constexpr chat::ChannelId kTeamChatChannel =
-    static_cast<chat::ChannelId>(kTeamChatChannelRaw);
 // While a local voice worker is encoding or sending, refresh the chat
 // projection promptly so the durable outgoing `Sending` bubble is visible as
 // soon as it exists.  Idle conversations retain the lower-frequency poll.
 constexpr uint32_t kVoiceProjectionBusyPollMs = 150U;
 constexpr uint32_t kVoiceProjectionIdlePollMs = 1000U;
-
-const char* protocol_short_label(chat::MeshProtocol protocol)
-{
-    return chat::infra::meshProtocolShortName(protocol);
-}
-
-const char* channel_display_name(chat::MeshProtocol protocol, chat::ChannelId channel)
-{
-    if (protocol == chat::MeshProtocol::Meshtastic)
-    {
-        return chat::meshtastic::channelName(app::configFacade().readConfig().meshtastic_config,
-                                             channel);
-    }
-    if (protocol == chat::MeshProtocol::MeshCore)
-    {
-        const chat::MeshConfig& config = app::configFacade().readConfig().meshcore_config;
-        const chat::MeshCoreChannelConfig& channel_config =
-            config.meshCoreChannel(chat::meshCoreChannelSlotFromId(channel));
-        if (channel_config.name[0] != '\0')
-        {
-            return channel_config.name;
-        }
-    }
-    switch (channel)
-    {
-    case chat::ChannelId::SECONDARY:
-        return "Secondary";
-    case chat::ChannelId::PRIMARY:
-    default:
-        return "Primary";
-    }
-}
-
-bool has_reticulum_destination(const chat::ConversationId& conv)
-{
-    return conv.protocol == chat::MeshProtocol::Reticulum &&
-           chat::hasReticulumDestinationIdentity(conv.reticulum_identity);
-}
-
-bool supports_text_for_conversation(const chat::ConversationId& conv)
-{
-    return has_reticulum_destination(conv)
-               ? chat_support::supports_reticulum_destination_text()
-               : chat_support::supports_local_text_chat();
-}
-
-const char* text_unavailable_message_for_conversation(
-    const chat::ConversationId& conv)
-{
-    return has_reticulum_destination(conv)
-               ? chat_support::reticulum_destination_text_unavailable_message()
-               : chat_support::local_text_chat_unavailable_message();
-}
-
-std::string reticulum_contact_display_name(const chat::ConversationId& conv)
-{
-    if (!has_reticulum_destination(conv))
-    {
-        return std::string();
-    }
-    std::string name = app::messagingFacade()
-                           .getContactService()
-                           .getReticulumContactName(conv.reticulum_identity);
-    if (!name.empty())
-    {
-        return name;
-    }
-
-    rtdir::LxmfAddressRecord record{};
-    const auto status =
-        rtdir::find_lxmf_address_by_destination(
-            conv.reticulum_identity.destination_hash,
-            &record);
-    if (status.loaded && record.valid && record.display_name[0] != '\0')
-    {
-        return record.display_name;
-    }
-    return std::string();
-}
-
-bool same_conversation_party(const chat::ConversationId& lhs,
-                             const chat::ConversationId& rhs)
-{
-    if (lhs.protocol != rhs.protocol)
-    {
-        return false;
-    }
-
-    const bool lhs_reticulum = has_reticulum_destination(lhs);
-    const bool rhs_reticulum = has_reticulum_destination(rhs);
-    if (lhs_reticulum || rhs_reticulum)
-    {
-        return lhs_reticulum && rhs_reticulum &&
-               chat::sameReticulumDestinationHash(lhs.reticulum_identity,
-                                                  rhs.reticulum_identity);
-    }
-
-    return lhs.peer == rhs.peer;
-}
-
-std::string base_conversation_name(const chat::ConversationId& conv)
-{
-    const std::string reticulum_name = reticulum_contact_display_name(conv);
-    if (!reticulum_name.empty())
-    {
-        return reticulum_name;
-    }
-
-    if (has_reticulum_destination(conv))
-    {
-        return "Anonymous Peer";
-    }
-
-    if (conv.peer == 0)
-    {
-        return ::ui::i18n::tr("Broadcast");
-    }
-
-    std::string contact_name = app::messagingFacade().getContactService().getContactName(conv.peer);
-    if (!contact_name.empty())
-    {
-        return contact_name;
-    }
-
-    char buf[16] = {};
-    std::snprintf(buf, sizeof(buf), "%08lX", static_cast<unsigned long>(conv.peer));
-    return buf;
-}
-
-void format_reticulum_hash(const uint8_t* hash, char* out, size_t out_len)
-{
-    if (!out || out_len == 0)
-    {
-        return;
-    }
-    out[0] = '\0';
-    if (!hash)
-    {
-        std::snprintf(out, out_len, "--");
-        return;
-    }
-
-    bool any = false;
-    size_t used = 0;
-    for (size_t index = 0;
-         index < chat::kReticulumPeerHashSize && used + 2U < out_len;
-         ++index)
-    {
-        any = any || hash[index] != 0;
-        const int written = std::snprintf(out + used,
-                                          out_len - used,
-                                          "%02X",
-                                          static_cast<unsigned>(hash[index]));
-        if (written != 2)
-        {
-            break;
-        }
-        used += 2U;
-    }
-    out[used < out_len ? used : out_len - 1U] = '\0';
-    if (!any)
-    {
-        std::snprintf(out, out_len, "--");
-    }
-}
-
-const chat::ReticulumPeerIdentity& conversation_reticulum_identity(
-    const chat::ConversationId& conv,
-    const chat::contacts::PeerDirectoryItem* node)
-{
-    if (chat::hasReticulumDestinationIdentity(conv.reticulum_identity))
-    {
-        return conv.reticulum_identity;
-    }
-    if (node && chat::hasReticulumDestinationIdentity(node->reticulum_identity))
-    {
-        return node->reticulum_identity;
-    }
-    return conv.reticulum_identity;
-}
-
-std::string node_display_name_for_info(const chat::ConversationId& conv,
-                                       const chat::contacts::PeerDirectoryItem* node)
-{
-    if (node)
-    {
-        if (!node->display_name.empty())
-        {
-            return node->display_name;
-        }
-        if (node->long_name[0] != '\0')
-        {
-            return node->long_name;
-        }
-        if (node->short_name[0] != '\0')
-        {
-            return node->short_name;
-        }
-    }
-    return base_conversation_name(conv);
-}
 
 void apply_info_label(lv_obj_t* label, bool muted = false)
 {
@@ -373,16 +157,6 @@ lv_obj_t* create_info_modal_root(lv_obj_t* parent, lv_obj_t*& backdrop, int widt
     return win;
 }
 
-chat::ConversationId teamConversationId()
-{
-    return chat::ConversationId(kTeamChatChannel, 0, chat_support::active_mesh_protocol());
-}
-
-bool isTeamConversationId(const chat::ConversationId& conv)
-{
-    return conv.channel == kTeamChatChannel && conv.peer == 0;
-}
-
 chat::ConversationMeta conversationMetaFromSnapshotRow(
     const ::ui::chat::ConversationRow& row)
 {
@@ -396,147 +170,6 @@ chat::ConversationMeta conversationMetaFromSnapshotRow(
     meta.unread = static_cast<int>(row.unread_count);
     meta.last_timestamp = row.last_timestamp;
     return meta;
-}
-
-void appendSnapshotConversationsToControllerList(
-    const ::ui::chat::ChatWorkspaceSnapshot& snapshot,
-    std::vector<chat::ConversationMeta>& out)
-{
-    for (size_t i = 0; i < snapshot.conversation_count; ++i)
-    {
-        chat::ConversationId core_id;
-        if (!chat_presentation_adapters::toCoreConversationId(snapshot.conversations[i].id, core_id))
-        {
-            continue;
-        }
-        chat::ConversationMeta meta = conversationMetaFromSnapshotRow(snapshot.conversations[i]);
-        meta.id = core_id;
-        out.push_back(meta);
-    }
-}
-
-bool conversationIdForVoiceMessage(const ::ui::chat_voice::MessageSummary& summary,
-                                   chat::ConversationId* out)
-{
-    if (!out || summary.presentation_protocol == 0U ||
-        summary.presentation_channel > 7U ||
-        (summary.presentation_protocol !=
-             static_cast<uint8_t>(chat::MeshProtocol::Meshtastic) &&
-         summary.presentation_protocol !=
-             static_cast<uint8_t>(chat::MeshProtocol::MeshCore) &&
-         summary.presentation_protocol !=
-             static_cast<uint8_t>(chat::MeshProtocol::Reticulum)))
-    {
-        return false;
-    }
-    const uint32_t peer = summary.private_message
-                              ? (summary.outgoing ? summary.target_id
-                                                  : summary.sender_id)
-                              : 0U;
-    if (summary.private_message && peer == 0U)
-    {
-        return false;
-    }
-    *out = chat::ConversationId(
-        static_cast<chat::ChannelId>(summary.presentation_channel),
-        peer,
-        static_cast<chat::MeshProtocol>(summary.presentation_protocol));
-    return true;
-}
-
-const char* voiceConversationPreview(const ::ui::chat_voice::MessageSummary& summary)
-{
-    if (!summary.outgoing)
-    {
-        return ::ui::i18n::tr("Voice message");
-    }
-    switch (summary.delivery)
-    {
-    case ::ui::chat_voice::DeliveryState::Sending:
-        return ::ui::i18n::tr("Voice message (Sending...)");
-    case ::ui::chat_voice::DeliveryState::Failed:
-        return ::ui::i18n::tr("Voice message (Failed)");
-    case ::ui::chat_voice::DeliveryState::Sent:
-        return ::ui::i18n::tr("Voice message");
-    case ::ui::chat_voice::DeliveryState::Received:
-    default:
-        return ::ui::i18n::tr("Voice message");
-    }
-}
-
-void appendVoiceConversationsToControllerList(
-    const ::ui::chat_voice::MessageSummary* voice_messages,
-    std::size_t voice_count,
-    std::vector<chat::ConversationMeta>& out)
-{
-    for (std::size_t index = 0U; voice_messages && index < voice_count; ++index)
-    {
-        const auto& summary = voice_messages[index];
-        chat::ConversationId voice_id;
-        if (!conversationIdForVoiceMessage(summary, &voice_id))
-        {
-            continue;
-        }
-
-        auto existing = out.end();
-        for (auto it = out.begin(); it != out.end(); ++it)
-        {
-            if (it->id == voice_id)
-            {
-                existing = it;
-                break;
-            }
-        }
-        if (existing == out.end())
-        {
-            chat::ConversationMeta created;
-            created.id = voice_id;
-            created.preview = voiceConversationPreview(summary);
-            created.last_timestamp = summary.received_at_seconds;
-            created.unread = (!summary.outgoing && !summary.read) ? 1 : 0;
-            out.push_back(std::move(created));
-            continue;
-        }
-
-        if (!summary.outgoing && !summary.read)
-        {
-            ++existing->unread;
-        }
-        if (summary.received_at_seconds >= existing->last_timestamp)
-        {
-            existing->preview = voiceConversationPreview(summary);
-            existing->last_timestamp = summary.received_at_seconds;
-        }
-    }
-}
-
-bool teamConversationMetaFromSnapshot(
-    const ::ui::chat::ChatWorkspaceSnapshot& snapshot,
-    chat::ConversationMeta& out)
-{
-    if (!snapshot.header.valid)
-    {
-        return false;
-    }
-
-    for (size_t i = 0; i < snapshot.conversation_count; ++i)
-    {
-        const auto& row = snapshot.conversations[i];
-        if (row.id.kind != ::ui::chat::ConversationKind::Team)
-        {
-            continue;
-        }
-
-        out = chat::ConversationMeta{};
-        out.id = teamConversationId();
-        out.name = row.title.c_str();
-        out.preview = row.subtitle.c_str();
-        out.unread = static_cast<int>(row.unread_count);
-        out.last_timestamp = row.last_timestamp;
-        return true;
-    }
-
-    return false;
 }
 
 ::ui::map::MapOverlaySnapshot buildConversationLocationOverlay(
@@ -570,9 +203,9 @@ bool teamConversationMetaFromSnapshot(
         item.point.valid = true;
         item.point.lat = participant.lat;
         item.point.lon = participant.lon;
-        item.stable_id = participant.node_id;
+        item.stable_id = participant.symbol_only ? i + 1 : participant.node_id;
         item.visible = true;
-        ::ui::copyText(item.label, participant.label.c_str());
+        if (!participant.symbol_only) ::ui::copyText(item.label, participant.label.c_str());
     }
 
     overlay.truncated =
@@ -582,25 +215,9 @@ bool teamConversationMetaFromSnapshot(
 
 bool voiceMessageMatchesConversation(
     const ::ui::chat_voice::MessageSummary& summary,
-    const chat::ConversationId& conversation)
+    const ::ui::chat_voice::SendRequest& conversation)
 {
-    const chat::MeshProtocol protocol =
-        chat::infra::normalizeMeshProtocol(conversation.protocol);
-    if (summary.presentation_protocol != static_cast<uint8_t>(protocol) ||
-        summary.presentation_channel != static_cast<uint8_t>(conversation.channel))
-    {
-        return false;
-    }
-    if (!summary.private_message)
-    {
-        return conversation.peer == 0U;
-    }
-    if (conversation.peer == 0U)
-    {
-        return false;
-    }
-    return summary.outgoing ? summary.target_id == conversation.peer
-                            : summary.sender_id == conversation.peer;
+    return ::ui::chat_voice::matchesConversation(summary, conversation);
 }
 
 uint32_t presentationRowTimestamp(const ::ui::chat::MessageRow& row)
@@ -621,7 +238,7 @@ void applyConversationProjection(
     const ::ui::chat::ChatWorkspaceSnapshot& snapshot,
     const ::ui::chat_voice::MessageSummary* voice_messages,
     std::size_t voice_count,
-    const chat::ConversationId& voice_conversation,
+    const ::ui::chat_voice::SendRequest& voice_conversation,
     ChatConversationScreen& conversation,
     ConversationScrollAnchor scroll_anchor = ConversationScrollAnchor::Bottom)
 {
@@ -684,7 +301,7 @@ void applyConversationProjection(
                     static_cast<unsigned>(std::strlen(row.text.c_str())));
         conversation.addMessage(row);
         CHAT_UI_LOG("[ChatUiTrace] stage=apply_message done index=%u elapsed_ms=%lu total_elapsed_ms=%lu\n",
-                    static_cast<unsigned>(i),
+                    static_cast<unsigned>(text_index),
                     static_cast<unsigned long>(lv_tick_elaps(item_started_ms)),
                     static_cast<unsigned long>(lv_tick_elaps(started_ms)));
         ++text_index;
@@ -728,7 +345,7 @@ void applySnapshotMessagesToConversation(
     applyConversationProjection(snapshot,
                                 nullptr,
                                 0U,
-                                chat::ConversationId{},
+                                {},
                                 conversation,
                                 scroll_anchor);
 }
@@ -737,7 +354,7 @@ void applySnapshotAndVoiceMessagesToConversation(
     const ::ui::chat::ChatWorkspaceSnapshot& snapshot,
     const ::ui::chat_voice::MessageSummary* voice_messages,
     std::size_t voice_count,
-    const chat::ConversationId& voice_conversation,
+    const ::ui::chat_voice::SendRequest& voice_conversation,
     ChatConversationScreen& conversation,
     ConversationScrollAnchor scroll_anchor = ConversationScrollAnchor::Bottom)
 {
@@ -766,107 +383,8 @@ const char* key_verification_action_failure_message(::ui::UiActionResult result)
     return "Key verification failed";
 }
 
-const char* local_text_send_failure_message(::ui::UiActionResult result)
-{
-    switch (result.failure)
-    {
-    case ::ui::UiActionFailure::ChannelKeyMissing:
-        return "Channel key missing";
-    case ::ui::UiActionFailure::PeerKeyMissing:
-        return "Peer key missing";
-    case ::ui::UiActionFailure::PeerUnresolved:
-        return "Peer unresolved; retry Send";
-    case ::ui::UiActionFailure::TxDisabled:
-        return "TX disabled";
-    case ::ui::UiActionFailure::RadioOffline:
-        return "Radio offline";
-    case ::ui::UiActionFailure::DutyCycleLimited:
-        return "TX rate limited";
-    case ::ui::UiActionFailure::RadioTxFailed:
-        return "Radio TX failed";
-    case ::ui::UiActionFailure::LocalIdentityMissing:
-        return "Identity missing";
-    case ::ui::UiActionFailure::Busy:
-        return "Radio busy";
-    case ::ui::UiActionFailure::Unsupported:
-        return "Conversation unsupported";
-    case ::ui::UiActionFailure::InvalidInput:
-        return "Message unavailable";
-    case ::ui::UiActionFailure::NotReady:
-        return "Radio not ready";
-    case ::ui::UiActionFailure::Rejected:
-    case ::ui::UiActionFailure::StorageError:
-    case ::ui::UiActionFailure::None:
-    default:
-        return "Send failed";
-    }
-}
-
-const char* reticulum_ping_failure_message(const chat::MeshActionResult& result)
-{
-    if (result.failure == chat::MeshOperationFailure::NotReady && result.detail == 1)
-    {
-        return "Path requested";
-    }
-    if (result.failure == chat::MeshOperationFailure::NotReady && result.detail == 2)
-    {
-        return "Path pending";
-    }
-    switch (result.failure)
-    {
-    case chat::MeshOperationFailure::InvalidInput:
-        return "Ping unavailable";
-    case chat::MeshOperationFailure::Unsupported:
-        return "Ping unsupported";
-    case chat::MeshOperationFailure::PeerKeyMissing:
-        return "Peer identity missing";
-    case chat::MeshOperationFailure::NotReady:
-        return "Radio not ready";
-    case chat::MeshOperationFailure::CryptoFailed:
-        return "Ping setup failed";
-    case chat::MeshOperationFailure::RadioTxFailed:
-        return "Ping send failed";
-    case chat::MeshOperationFailure::TxDisabled:
-        return "TX disabled";
-    case chat::MeshOperationFailure::RadioOffline:
-        return "Radio offline";
-    case chat::MeshOperationFailure::DutyCycleLimited:
-        return "TX rate limited";
-    case chat::MeshOperationFailure::Busy:
-        return "Radio busy";
-    case chat::MeshOperationFailure::ChannelKeyMissing:
-        return "Key missing";
-    case chat::MeshOperationFailure::EncodeFailed:
-    case chat::MeshOperationFailure::LocalIdentityMissing:
-    case chat::MeshOperationFailure::None:
-    case chat::MeshOperationFailure::Unknown:
-    default:
-        return "Ping failed";
-    }
-}
-
-const char* delivery_retry_failure_message(
-    ::chat::delivery::ChatDeliveryActionFailure failure)
-{
-    switch (failure)
-    {
-    case ::chat::delivery::ChatDeliveryActionFailure::InvalidRef:
-    case ::chat::delivery::ChatDeliveryActionFailure::NotFound:
-        return "Message unavailable";
-    case ::chat::delivery::ChatDeliveryActionFailure::Unsupported:
-        return "Retry unavailable";
-    case ::chat::delivery::ChatDeliveryActionFailure::NotRetryable:
-        return "Message not retryable";
-    case ::chat::delivery::ChatDeliveryActionFailure::Rejected:
-        return "Retry failed";
-    case ::chat::delivery::ChatDeliveryActionFailure::None:
-        return "Retry failed";
-    }
-    return "Retry failed";
-}
-
 void handle_message_list_action(chat::ui::ChatMessageListScreen::ActionIntent intent,
-                                const chat::ConversationId& conv,
+                                const UiController::ListId& conv,
                                 void* user_data)
 {
     auto* controller = static_cast<UiController*>(user_data);
@@ -929,18 +447,13 @@ void handle_conversation_back(void* user_data)
 UiController::UiController(lv_obj_t* parent,
                            chat::ChatService& service,
                            ::ui::chat::ChatWorkspaceModel& chat_model,
-                           ChatTeamWorkflow& team_workflow,
                            ::ui::key_verification::KeyVerificationModel*
                                key_verification_model,
-                           ::ui_chat_runtime::ChatDeliveryActionPortAdapter*
-                               delivery_action_adapter,
                            chat::ChannelId initial_channel,
                            ExitRequestCallback exit_request,
                            void* exit_request_user_data)
     : parent_(parent), service_(service), chat_model_(chat_model),
-      team_workflow_(team_workflow),
       key_verification_model_(key_verification_model),
-      delivery_action_adapter_(delivery_action_adapter),
       state_(State::ChannelList),
       current_channel_(initial_channel),
       current_conv_(chat::ConversationId(initial_channel, 0, chat_support::active_mesh_protocol())),
@@ -954,7 +467,6 @@ UiController::~UiController()
     team_position_picker_.reset();
     closeKeyVerificationModal(false);
     closeConversationInfoModal(false);
-    stopTeamConversationTimer();
     service_.setModelEnabled(false);
     channel_list_.reset();
     conversation_.reset();
@@ -998,6 +510,25 @@ void UiController::init()
 
 void UiController::update()
 {
+    // Eventless sources declare a refresh period at composition. A revoked
+    // conversation must not be silently replaced by the newly active one.
+    if ((state_ == State::Conversation || state_ == State::Compose) && !ui_is_overlay_active())
+    {
+        const auto period = chat_model_.refreshPeriod();
+        if (period && lv_tick_elaps(last_scope_refresh_ms_) >= period)
+        {
+            last_scope_refresh_ms_ = lv_tick_get();
+            const auto selected = chat_model_.selectedConversation();
+            if (!chat_model_.isCurrent(selected))
+            {
+                conversation_list_dirty_ = true;
+                switchToChannelList();
+                return;
+            }
+            if (conversation_) (void)onWorkspaceChanged(selected.protocol);
+        }
+    }
+
     // Voice attachments do not pass through the text-event bus. Poll their
     // fixed metadata projection while the list is visible so received clips
     // create/update an IM thread preview and unread count even before that
@@ -1017,18 +548,20 @@ void UiController::update()
     }
     // Refresh UI only when an event or the typed attachment projection marks
     // the conversation list dirty.
-    refreshUnreadCounts(false);
+    if (channel_list_ && (conversation_list_dirty_ ||
+                          (!retry_list_sources_.empty() && lv_tick_elaps(last_list_attempt_ms_) >= 500)))
+        refreshUnreadCounts(false);
     updateVoiceComposeSession();
     if (state_ == State::Conversation && conversation_ &&
-        !team_conv_active_ && !conversation_view_loaded_)
+        !conversation_view_loaded_ && lv_tick_elaps(last_thread_attempt_ms_) >= 500)
     {
         // A visible thread has its own projection state. Do not let a
         // temporary not-ready result during page entry become a permanent
         // empty message list just because the conversation list has loaded.
         reloadConversationView();
     }
-    if (state_ == State::Conversation && conversation_ && !team_conv_active_ &&
-        ::ui::chat_voice::isAvailable())
+    if (state_ == State::Conversation && conversation_ && mesh_bound_ &&
+        ::ui::chat_voice::isAvailable() && chat_model_.messageOffset() == 0)
     {
         const uint32_t projection_poll_ms = ::ui::chat_voice::isOutboundActive()
                                                 ? kVoiceProjectionBusyPollMs
@@ -1042,59 +575,61 @@ void UiController::update()
             }
         }
     }
-    const auto receive = ::platform::ui::reticulum_receive::snapshot();
+    const auto receive = mesh::receiveProgress();
     if (state_ == State::Conversation && conversation_ &&
-        (receive.active || receive_status_visible_))
+        mesh_bound_ && (receive.active || receive_status_visible_))
     {
-        char status[40] = {};
-        if (receive.active)
-        {
-            std::snprintf(status,
-                          sizeof(status),
-                          "RX %d%% C:cancel",
-                          receive.progress_percent >= 0
-                              ? receive.progress_percent
-                              : 0);
-        }
-        const std::string title = resolveConversationDisplayName(current_conv_);
-        conversation_->setHeaderText(title.c_str(), status);
+        const auto status = receive.active ? ::ui::i18n::format("RX %d%% C:cancel", std::max(0, static_cast<int>(receive.progress_percent)))
+                                           : std::string{};
+        const auto title = conversationTitle();
+        conversation_->setHeaderText(title.c_str(), status.c_str());
         receive_status_visible_ = receive.active;
-    }
-}
-
-void UiController::onChannelClicked(chat::ConversationId conv)
-{
-    if (channel_list_)
-    {
-        handleChannelSelected(conv);
     }
 }
 
 void UiController::handleMessageListAction(
     ChatMessageListScreen::ActionIntent intent,
-    const chat::ConversationId& conv)
+    const ListId& target)
 {
+    using Intent = ChatMessageListScreen::ActionIntent;
+    if (intent == Intent::Back)
+    {
+        exitToMenu();
+        return;
+    }
+    if (intent == Intent::SelectConversation)
+    {
+        if (!openWorkspaceRoute({target}))
+            ::ui::feedback::show_notice("Chat destination unavailable", 2000);
+        return;
+    }
+#if !defined(ARDUINO_T_WATCH_S3)
+    using Command = ::ui::chat::ConversationCommand;
+    if (!channel_list_) return;
     switch (intent)
     {
-    case ChatMessageListScreen::ActionIntent::SelectConversation:
-        onChannelClicked(conv);
+    case Intent::ShowInfo:
+        if (!chat_model_.invoke(target, Command::Details).ok)
+            ::ui::feedback::show_notice("Chat destination unavailable", 1800);
         break;
-#if !defined(ARDUINO_T_WATCH_S3)
-    case ChatMessageListScreen::ActionIntent::ShowInfo:
-        openConversationInfoModal(conv);
+    case Intent::PingDestination:
+        if (!chat_model_.invoke(target, Command::Ping).ok)
+            ::ui::feedback::show_notice("Ping unavailable", 1800);
         break;
-    case ChatMessageListScreen::ActionIntent::PingDestination:
-        handlePingDestination(conv);
+    case Intent::DeleteConversation:
+        closeConversationInfoModal(true);
+        if (!chat_model_.invoke(target, Command::DeleteHistory).ok)
+        {
+            ::ui::feedback::show_notice("Delete failed", 2000);
+            return;
+        }
+        refreshUnreadCounts();
+        ::ui::feedback::show_notice("Chat deleted", 1400);
         break;
-    case ChatMessageListScreen::ActionIntent::DeleteConversation:
-        handleDeleteConversation(conv);
-        break;
-#endif
-    case ChatMessageListScreen::ActionIntent::Back:
     default:
-        exitToMenu();
-        break;
+        return;
     }
+#endif
 }
 
 void UiController::backToList()
@@ -1128,11 +663,11 @@ void UiController::onInput(const sys::InputEvent& event)
         break;
 
     case State::Conversation:
-        if (event.input_type == sys::InputEvent::KeyPress &&
+        if (mesh_bound_ && event.input_type == sys::InputEvent::KeyPress &&
             (event.value == 'c' || event.value == 'C') &&
-            ::platform::ui::reticulum_receive::snapshot().active)
+            mesh::receiveProgress().active)
         {
-            const bool cancelled = ::platform::ui::reticulum_receive::cancel();
+            const bool cancelled = mesh::cancelIncoming();
             ::ui::feedback::show_notice(
                 cancelled ? "Incoming message cancelled"
                           : "Unable to cancel incoming message",
@@ -1148,8 +683,7 @@ void UiController::onInput(const sys::InputEvent& event)
     case State::Compose:
         if (event.input_type == sys::InputEvent::KeyPress && event.value == 27)
         {
-            // ESC - cancel compose
-            switchToConversation(current_conv_);
+            handleComposeAction(ChatComposeScreen::ActionIntent::Cancel);
         }
         break;
 
@@ -1158,57 +692,94 @@ void UiController::onInput(const sys::InputEvent& event)
     }
 }
 
-void UiController::onRuntimeMessageArrived(chat::MessageId msg_id)
+void UiController::onRuntimeMessageArrived(uint8_t source_protocol)
 {
-    CHAT_UI_LOG("[UiController::onRuntimeMessageArrived] msg_id=%lu, state=%d, current_channel=%d\n",
-                static_cast<unsigned long>(msg_id), (int)state_, (int)current_channel_);
-
-    const ChatMessage* latest = service_.getMessage(msg_id);
-    if (latest)
-    {
-        const chat::ConversationId latest_conv = chat::conversationIdForMessage(*latest);
-        const bool is_current_conversation =
-            (state_ == State::Conversation) &&
-            (current_conv_ == latest_conv);
-        updateConversationMetaForMessage(*latest, !is_current_conversation);
-        if (is_current_conversation)
-        {
-            reloadConversationView();
-            (void)chat_model_.markRead(
-                chat_presentation_adapters::toUiConversationId(current_conv_));
-        }
-        else
-        {
-            conversation_list_dirty_ = true;
-        }
-    }
+    if (source_protocol && source_protocol != static_cast<uint8_t>(service_.getActiveProtocol())) return;
+    // Native event IDs alone do not identify a row across providers.
+    conversation_list_dirty_ = true;
+    if (mesh_bound_) (void)onWorkspaceChanged(chat_model_.selectedConversation().protocol);
     refreshUnreadCounts(false);
 }
 
-void UiController::onRuntimeSendResult(chat::MessageId msg_id,
-                                       bool has_protocol,
-                                       chat::MeshProtocol protocol)
+void UiController::onRuntimeSendResult(chat::MessageId, bool has_protocol, chat::MeshProtocol protocol)
 {
-    if (state_ == State::Conversation && conversation_)
-    {
-        const ChatMessage* msg =
-            has_protocol ? service_.getMessageForProtocol(msg_id, protocol)
-                         : service_.getMessage(msg_id);
-        if (!msg ||
-            !conversation_->updateMessageStatus(msg_id,
-                                                msg->status,
-                                                has_protocol,
-                                                protocol))
-        {
-            reloadConversationView();
-        }
-    }
+    if (has_protocol && protocol != service_.getActiveProtocol()) return;
+    conversation_list_dirty_ = true;
+    if (mesh_bound_) (void)onWorkspaceChanged(chat_model_.selectedConversation().protocol);
 }
 
 void UiController::onRuntimeUnreadChanged()
 {
     conversation_list_dirty_ = true;
     refreshUnreadCounts(false);
+}
+
+bool UiController::onWorkspaceChanged(::ui::chat::ChatProtocolKind source)
+{
+    conversation_list_dirty_ = true;
+    const auto target = chat_model_.selectedConversation();
+    if (!conversation_ || target.protocol != source || chat_model_.messageOffset() != 0) return true;
+
+    // A receipt may change an older visible row. Compare scoped identifiers,
+    // without copying bodies, attachments or allocating another workspace.
+    const auto& snapshot = chat_snapshot_buffer_;
+    const auto previous_count = snapshot.message_count;
+    struct Visible
+    {
+        ::ui::chat::MessageRef ref;
+        uint32_t sender;
+        ::ui::chat::MessageDeliveryState delivery;
+        bool outgoing;
+    };
+    Visible previous[::ui::chat::ChatWorkspaceSnapshot::kMaxMessages]{};
+    for (size_t i = 0; i < previous_count; ++i)
+    {
+        const auto& row = snapshot.messages[i];
+        previous[i] = {row.ref, row.sender_node_id, row.delivery, row.outgoing};
+    }
+    if (!loadChatSnapshot())
+    {
+        conversation_view_loaded_ = false;
+        last_thread_attempt_ms_ = lv_tick_get();
+        return false;
+    }
+    if (!conversation_view_loaded_)
+    {
+        reloadConversationView();
+        return conversation_view_loaded_;
+    }
+    bool changed = previous_count != snapshot.message_count;
+    bool incoming = false;
+    for (size_t i = 0; i < snapshot.message_count; ++i)
+    {
+        const auto& row = snapshot.messages[i];
+        const auto& old = previous[i];
+        const communication::business::Message before{old.ref, target, old.outgoing, false, old.sender};
+        const bool same = row.sameRecord(before);
+        changed |= !same || old.delivery != row.delivery || old.ref.protocol_id != row.ref.protocol_id;
+        incoming |= !same && !row.outgoing;
+    }
+    if (changed)
+    {
+        appendVoiceMessagesToConversation();
+        conversation_view_loaded_ = true;
+        if (incoming) markVisibleConversationRead();
+    }
+#if !defined(ARDUINO_T_WATCH_S3)
+    else conversation_->setLocationOverlay(buildConversationLocationOverlay(snapshot));
+#endif
+    return true;
+}
+
+void UiController::onWorkspaceSendResult(bool stored)
+{
+    if (state_ != State::Compose) return;
+    if (!stored)
+    {
+        ::ui::feedback::show_notice("Message request rejected", 2000);
+        return;
+    }
+    handleComposeSendDone(true, false);
 }
 
 void UiController::showKeyVerification(
@@ -1222,8 +793,8 @@ void UiController::switchToChannelList()
     closeConversationInfoModal(true);
     closeTeamPositionPicker(true);
     state_ = State::ChannelList;
-    stopTeamConversationTimer();
-    team_conv_active_ = false;
+    chat_model_.cancelPending();
+    mesh_bound_ = false;
     CHAT_UI_LOG("[UiController] switchToChannelList: parent=%p active=%p sleeping=%d\n",
                 parent_, lv_screen_active(), platform::ui::screen::is_sleeping() ? 1 : 0);
     if (lv_obj_t* active = lv_screen_active())
@@ -1250,6 +821,9 @@ void UiController::switchToChannelList()
     if (!channel_list_)
     {
         channel_list_.reset(new ChatMessageListScreen(parent_));
+#if !defined(ARDUINO_T_WATCH_S3)
+        channel_list_->bindWorkspace(chat_model_);
+#endif
         channel_list_->setActionCallback(handle_message_list_action, this);
     }
 
@@ -1264,15 +838,39 @@ void UiController::switchToChannelList()
     refreshUnreadCounts(false);
 }
 
-void UiController::switchToConversation(chat::ConversationId conv)
+std::string UiController::conversationTitle() const
 {
+    if (!mesh_bound_) return chat_snapshot_buffer_.workspace_title.c_str();
+    return "[" + std::string(mesh::protocol_short_label(current_conv_.protocol)) + "] " +
+           resolveConversationDisplayName(current_conv_);
+}
+
+void UiController::returnToConversation()
+{
+    chat_model_.cancelPending();
+    const auto target = chat_model_.selectedConversation();
+    if (!chat_model_.isCurrent(target))
+    {
+        switchToChannelList();
+        return;
+    }
+    if (!showConversation({target})) switchToChannelList();
+}
+
+bool UiController::showConversation(const ::ui::chat::ConversationRequest& request)
+{
+    const bool changed = request.id != chat_model_.selectedConversation();
+    if (!chat_model_.open(request).ok) return false;
+    chat::ConversationId conv;
+    const bool mesh = chat_presentation_adapters::toCoreConversationId(request.id, conv);
+    if (changed) conversation_.reset();
     const uint32_t started_ms = lv_tick_get();
     CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation begin state=%u protocol=%u channel=%u peer=%08lX team=%u compose=%p conversation=%p\n",
                 static_cast<unsigned>(state_),
                 static_cast<unsigned>(conv.protocol),
                 static_cast<unsigned>(conv.channel),
                 static_cast<unsigned long>(conv.peer),
-                isTeamConversation(conv) ? 1U : 0U,
+                request.id.kind == ::ui::chat::ConversationKind::Team ? 1U : 0U,
                 compose_.get(),
                 conversation_.get());
     closeConversationInfoModal(true);
@@ -1280,9 +878,8 @@ void UiController::switchToConversation(chat::ConversationId conv)
     state_ = State::Conversation;
     current_channel_ = conv.channel;
     current_conv_ = conv;
-    team_conv_active_ = isTeamConversation(conv);
+    mesh_bound_ = mesh;
     conversation_view_loaded_ = false;
-    stopTeamConversationTimer();
     CHAT_UI_LOG("[UiController] switchToConversation: parent=%p active=%p sleeping=%d conv_peer=%08lX\n",
                 parent_, lv_screen_active(), platform::ui::screen::is_sleeping() ? 1 : 0,
                 (unsigned long)conv.peer);
@@ -1312,14 +909,13 @@ void UiController::switchToConversation(chat::ConversationId conv)
     }
 
 #if defined(ARDUINO_T_WATCH_S3)
-    if (!team_conv_active_ && conv.peer == 0 && conv.channel == chat::ChannelId::PRIMARY)
+    if (mesh_bound_ && request.id.kind == ::ui::chat::ConversationKind::Channel &&
+        conv.channel == chat::ChannelId::PRIMARY && loadChatSnapshot() &&
+        chat_snapshot_buffer_.selected_conversation == request.id &&
+        !chat_snapshot_buffer_.message_count && !chat_snapshot_buffer_.message_total_count &&
+        chat_snapshot_buffer_.composer_enabled)
     {
-        auto recent = service_.getRecentMessages(conv, 1);
-        if (recent.empty())
-        {
-            switchToCompose(conv);
-            return;
-        }
+        if (switchToCompose()) return true;
     }
 #endif
 
@@ -1339,167 +935,27 @@ void UiController::switchToConversation(chat::ConversationId conv)
     {
         conversation_->setMessageActionCallback(handle_conversation_message_action, this);
     }
-    const bool can_reply = team_conv_active_
-                               ? chat_support::supports_team_chat()
-                               : (conv.protocol == chat_support::active_mesh_protocol() &&
-                                  supports_text_for_conversation(conv));
-    conversation_->setReplyEnabled(can_reply);
-
-    if (team_conv_active_)
-    {
-        const bool loaded =
-            team_workflow_.buildSelectedSnapshot(team_chat_snapshot_buffer_);
-        std::string title = loaded && team_chat_snapshot_buffer_.conversation_count > 0
-                                ? team_chat_snapshot_buffer_.conversations[0].title.c_str()
-                                : "Team";
-        const uint16_t unread = loaded && team_chat_snapshot_buffer_.conversation_count > 0
-                                    ? team_chat_snapshot_buffer_.conversations[0].unread_count
-                                    : 0;
-        const bool history_unavailable = loaded && unread != 0 &&
-                                         team_chat_snapshot_buffer_.message_count == 0;
-        conversation_->setHeaderText(title.c_str(),
-                                     history_unavailable ? ::ui::i18n::tr("History unavailable") : nullptr);
-        conversation_->updateBatteryFromBoard();
-        if (loaded)
-        {
-            applySnapshotMessagesToConversation(team_chat_snapshot_buffer_, *conversation_);
-        }
-        conversation_view_loaded_ = loaded;
-        startTeamConversationTimer();
-        if (loaded && unread != 0 && team_chat_snapshot_buffer_.message_count != 0)
-        {
-            (void)team_workflow_.markRead(
-                team_chat_snapshot_buffer_.conversations[0].id);
-            conversation_list_dirty_ = true;
-            sys::EventBus::publish(
-                new sys::ChatUnreadChangedEvent(kTeamChatChannelRaw, 0), 0);
-        }
-        return;
-    }
-
-    const ::ui::chat::ConversationId ui_conv =
-        chat_presentation_adapters::toUiConversationId(conv);
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation select begin elapsed_ms=%lu\n",
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    const ::ui::UiActionResult select_result =
-        chat_model_.selectConversation(ui_conv);
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation select done ok=%u failure=%u elapsed_ms=%lu\n",
-                select_result.ok ? 1U : 0U,
-                static_cast<unsigned>(select_result.failure),
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-
-    // Update header (prefer contact name, else short_name)
-    std::string title = resolveConversationDisplayName(conv);
-    if (conv.peer != 0)
-    {
-        std::string contact_name = app::messagingFacade().getContactService().getContactName(conv.peer);
-        if (!contact_name.empty())
-        {
-            title = contact_name;
-        }
-        else
-        {
-            size_t total = 0;
-            auto convs = service_.getConversations(0, 0, &total);
-            for (const auto& c : convs)
-            {
-                if (c.id == conv)
-                {
-                    title = c.name;
-                    break;
-                }
-            }
-        }
-    }
-    conversation_->updateBatteryFromBoard();
-    std::string header = "[" + std::string(protocol_short_label(conv.protocol)) + "] " + title;
-    conversation_->setHeaderText(header.c_str(), nullptr);
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation header_done title_len=%u elapsed_ms=%lu\n",
-                static_cast<unsigned>(header.size()),
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation snapshot begin elapsed_ms=%lu\n",
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    const bool snapshot_loaded = loadChatSnapshot();
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation snapshot done ok=%u messages=%u conversations=%u offset=%u total=%u elapsed_ms=%lu\n",
-                snapshot_loaded ? 1U : 0U,
-                static_cast<unsigned>(chat_snapshot_buffer_.message_count),
-                static_cast<unsigned>(chat_snapshot_buffer_.conversation_count),
-                static_cast<unsigned>(chat_snapshot_buffer_.message_offset),
-                static_cast<unsigned>(chat_snapshot_buffer_.message_total_count),
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    if (snapshot_loaded)
-    {
-        appendVoiceMessagesToConversation();
-    }
-    conversation_view_loaded_ = snapshot_loaded;
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation mark_read begin elapsed_ms=%lu\n",
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    const ::ui::UiActionResult mark_read_result = chat_model_.markRead(ui_conv);
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation mark_read done ok=%u failure=%u elapsed_ms=%lu\n",
-                mark_read_result.ok ? 1U : 0U,
-                static_cast<unsigned>(mark_read_result.failure),
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    if (mark_read_result.ok)
-    {
-        conversation_list_dirty_ = true;
-    }
-    const chat::MeshProtocol voice_protocol =
-        chat::infra::normalizeMeshProtocol(conv.protocol);
-    const bool voice_read = ::ui::chat_voice::isAvailable() &&
-                            ::ui::chat_voice::markConversationRead(
-                                static_cast<uint8_t>(voice_protocol),
-                                static_cast<uint8_t>(conv.channel),
-                                conv.peer,
-                                conv.peer == 0U);
-    if (voice_read)
-    {
-        conversation_list_dirty_ = true;
-    }
-    CHAT_UI_LOG("[ChatUiTrace][VMP] conversation_mark_read protocol=%u channel=%u peer=%08lX changed=%u\n",
-                static_cast<unsigned>(voice_protocol),
-                static_cast<unsigned>(conv.channel),
-                static_cast<unsigned long>(conv.peer),
-                voice_read ? 1U : 0U);
-    CHAT_UI_LOG("[ChatUiTrace] stage=switch_conversation end elapsed_ms=%lu\n",
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
+    last_scope_refresh_ms_ = lv_tick_get();
+    reloadConversationView();
+    return true;
 }
 
-bool UiController::switchToCompose(chat::ConversationId conv)
+bool UiController::switchToCompose(bool same_conversation)
 {
+    const auto target = chat_model_.selectedConversation();
+    const auto actions = chat_model_.actions(target);
+    if (!actions.compose)
+    {
+        ::ui::feedback::show_notice("Reply disabled for this protocol", 2000);
+        return false;
+    }
+    chat::ConversationId conv;
+    mesh_bound_ = chat_presentation_adapters::toCoreConversationId(target, conv);
     closeConversationInfoModal(true);
     closeTeamPositionPicker(true);
-    const bool is_team_conv = isTeamConversation(conv);
-    if (!is_team_conv && conv.protocol != chat_support::active_mesh_protocol())
-    {
-        ::ui::feedback::show_notice("Conversation protocol mismatch", 2000);
-        return false;
-    }
-    if (!is_team_conv && !supports_text_for_conversation(conv))
-    {
-        ::ui::feedback::show_notice(
-            text_unavailable_message_for_conversation(conv), 2200);
-        return false;
-    }
-    if (is_team_conv && !chat_support::supports_team_chat())
-    {
-        ::ui::feedback::show_notice(chat_support::team_chat_unavailable_message(), 2200);
-        return false;
-    }
-
-    const bool same_conversation = current_conv_ == conv;
     state_ = State::Compose;
     current_channel_ = conv.channel;
     current_conv_ = conv;
-    team_conv_active_ = is_team_conv;
-
-    if (!is_team_conv)
-    {
-        (void)chat_model_.selectConversation(
-            chat_presentation_adapters::toUiConversationId(conv));
-    }
-
-    stopTeamConversationTimer();
     CHAT_UI_LOG("[UiController] switchToCompose: parent=%p active=%p sleeping=%d conv_peer=%08lX\n",
                 parent_, lv_screen_active(), platform::ui::screen::is_sleeping() ? 1 : 0,
                 (unsigned long)conv.peer);
@@ -1524,69 +980,18 @@ bool UiController::switchToCompose(chat::ConversationId conv)
     }
 
     prepareComposeScreen(same_conversation);
-
-    std::string title = resolveConversationDisplayName(conv);
-    if (team_conv_active_)
-    {
-        if (team_workflow_.buildSelectedSnapshot(team_chat_snapshot_buffer_) &&
-            team_chat_snapshot_buffer_.conversation_count > 0)
-        {
-            title = team_chat_snapshot_buffer_.conversations[0].title.c_str();
-        }
-        else
-        {
-            title = "Team";
-        }
-        compose_->setHeaderText(title.c_str(), nullptr);
-        compose_->setActionLabels("Send", "Cancel");
-        compose_->setPositionButton("Position", true);
-        return true;
-    }
-
-    if (conv.peer != 0)
-    {
-        std::string contact_name = app::messagingFacade().getContactService().getContactName(conv.peer);
-        if (!contact_name.empty())
-        {
-            title = contact_name;
-        }
-        else
-        {
-            size_t total = 0;
-            auto convs = service_.getConversations(0, 0, &total);
-            for (const auto& c : convs)
-            {
-                if (c.id == conv)
-                {
-                    title = c.name;
-                    break;
-                }
-            }
-        }
-    }
-    const char* protocol = protocol_short_label(conv.protocol);
-    std::string header;
-    header.reserve(title.size() + std::strlen(protocol) + 3);
-    header.append("[").append(protocol).append("] ").append(title);
-    compose_->setHeaderText(header.c_str(), nullptr);
 #if !defined(ARDUINO_T_WATCH_S3)
-    // Durable VMP attachment recovery happens after the main UI is usable.
-    // That transient readiness state must never remove the only recording
-    // affordance from a supported Pager.  A press reports the exact current
-    // state instead; unsupported boards have no bound VMP runtime and still
-    // do not show this control.
-    const bool voice_runtime_bound = ::ui::chat_voice::isRuntimeBound();
-    const bool voice_send_ready = ::ui::chat_voice::canRecordAndSend();
-    compose_->setVoiceButton(::ui::i18n::tr("Voice"), voice_runtime_bound);
-    CHAT_UI_LOG("[ChatUiTrace][VMP] compose voice bound=%u send_ready=%u protocol=%u channel=%u peer=%08lX\n",
-                voice_runtime_bound ? 1U : 0U,
-                voice_send_ready ? 1U : 0U,
-                static_cast<unsigned>(conv.protocol),
-                static_cast<unsigned>(conv.channel),
-                static_cast<unsigned long>(conv.peer));
-#else
-    compose_->setPositionButton(nullptr, false);
+    compose_->setMaxInputBytes(actions.max_text_bytes);
 #endif
+    const auto title = actions.compose_title.c_str()[0]
+                           ? std::string(actions.compose_title.c_str())
+                           : conversationTitle();
+    compose_->setHeaderText(title.c_str(), nullptr);
+#if !defined(ARDUINO_T_WATCH_S3)
+    if (actions.voice) compose_->setVoiceButton(::ui::i18n::tr("Voice"), true);
+    else
+#endif
+        compose_->setPositionButton(actions.share_location ? "Position" : nullptr, actions.share_location);
     return true;
 }
 
@@ -1598,7 +1003,7 @@ bool UiController::switchToCompose(chat::ConversationId conv)
     if (compose_ && compose_->getObj() && same_conversation) return;
     cleanupComposeIme();
     compose_.reset();
-    compose_.reset(new ChatComposeScreen(parent_, current_conv_));
+    compose_.reset(new ChatComposeScreen(parent_, current_conv_, chat_model_.selectedConversation().kind));
     compose_->setActionCallback(handle_compose_action, this);
     compose_->setBackCallback(handle_compose_back, this);
     auto* content = compose_->getContent();
@@ -1611,50 +1016,19 @@ bool UiController::switchToCompose(chat::ConversationId conv)
     }
 }
 
-bool UiController::openComposeForConversation(const chat::ConversationId& conv)
+bool UiController::openWorkspaceRoute(const ::ui::chat::ConversationRequest& request)
 {
-    CHAT_UI_LOG("[ChatUiTrace] stage=external_compose_route protocol=%u channel=%u peer=%08lX\n",
-                static_cast<unsigned>(conv.protocol),
-                static_cast<unsigned>(conv.channel),
-                static_cast<unsigned long>(conv.peer));
-    return switchToCompose(conv);
-}
-
-void UiController::handleChannelSelected(const chat::ConversationId& conv)
-{
-    switchToConversation(conv);
-}
-
-void UiController::handlePingDestination(const chat::ConversationId& conv)
-{
-    if (!has_reticulum_destination(conv) ||
-        !chat_support::supports_reticulum_destination_ping())
-    {
-        ::ui::feedback::show_notice("Ping unavailable", 1800);
-        return;
-    }
-
-    const std::string display_name = base_conversation_name(conv);
-    ::ui::widgets::reticulum_ping::show_loading(
-        conv.reticulum_identity.destination_hash,
-        display_name.c_str());
-    const chat::MeshActionResult result =
-        service_.pingReticulumDestination(conv.reticulum_identity);
-    if (!result.ok)
-    {
-        ::ui::widgets::reticulum_ping::show_send_failure(
-            reticulum_ping_failure_message(result));
-    }
-}
-
-void UiController::handleDeleteConversation(const chat::ConversationId& conv)
-{
-    closeConversationInfoModal(true);
-    service_.clearConversation(conv);
-    conversation_list_dirty_ = true;
-    syncConversationListFromStore();
-    applyConversationListToUi();
-    ::ui::feedback::show_notice("Chat deleted", 1400);
+    // External navigation cannot discard a draft, swallow a verification
+    // prompt or retarget a pending command.
+    if (exiting_ || compose_ || isKeyVerificationModalOpen() || conversation_info_modal_ ||
+        chat_model_.pendingSubmission() || (!channel_list_ && !conversation_)) return false;
+    if (request.mode == ::ui::chat::ConversationMode::History) return showConversation(request);
+    const bool same_conversation = request.id == chat_model_.selectedConversation();
+    if (!channel_list_ || !chat_model_.open(request).ok) return false;
+    // Hydrate an auxiliary title without advancing the read cursor.
+    chat::ConversationId native;
+    if (!chat_presentation_adapters::toCoreConversationId(request.id, native) && !loadChatSnapshot()) return false;
+    return switchToCompose(same_conversation);
 }
 
 void UiController::prepareConversationInfoGroup()
@@ -1735,49 +1109,7 @@ void UiController::openConversationInfoModal(const chat::ConversationId& conv)
         closeConversationInfoModal(true);
     }
 
-    auto& contact_service = app::messagingFacade().getContactService();
-    uint32_t node_id = conv.peer;
-    const chat::contacts::PeerDirectoryItem* node = nullptr;
-    if (has_reticulum_destination(conv))
-    {
-        uint32_t resolved_node_id = 0;
-        if (contact_service.findNodeIdByReticulumDestinationHash(
-                conv.reticulum_identity.destination_hash,
-                &resolved_node_id))
-        {
-            node_id = resolved_node_id;
-        }
-    }
-    if (node_id != 0)
-    {
-        node = contact_service.getPeerByNodeId(node_id);
-    }
-
-    const std::string display_name = node_display_name_for_info(conv, node);
-    const chat::ReticulumPeerIdentity& identity =
-        conversation_reticulum_identity(conv, node);
-
-    char node_id_text[16] = {};
-    std::snprintf(node_id_text,
-                  sizeof(node_id_text),
-                  "%08lX",
-                  static_cast<unsigned long>(node_id));
-
-    char peer_text[16] = {};
-    std::snprintf(peer_text,
-                  sizeof(peer_text),
-                  "%08lX",
-                  static_cast<unsigned long>(conv.peer));
-
-    char destination_hash[chat::kReticulumPeerHashSize * 2U + 1U] = {};
-    char identity_hash[chat::kReticulumPeerHashSize * 2U + 1U] = {};
-    format_reticulum_hash(identity.destination_hash,
-                          destination_hash,
-                          sizeof(destination_hash));
-    format_reticulum_hash(identity.identity_hash,
-                          identity_hash,
-                          sizeof(identity_hash));
-
+    const auto display_name = mesh::base_conversation_name(conv);
     prepareConversationInfoGroup();
     if (!conversation_info_group_) return;
     lv_obj_t* win = create_info_modal_root(parent_, conversation_info_modal_, 288, 214);
@@ -1811,26 +1143,8 @@ void UiController::openConversationInfoModal(const chat::ConversationId& conv)
     lv_obj_set_scrollbar_mode(content, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_add_event_cb(content, conversation_info_key_event_cb, LV_EVENT_KEY, this);
 
-    add_info_row(content, "Display Name", display_name.c_str());
-    add_info_row(content, "Protocol", protocol_short_label(conv.protocol));
-    if (has_reticulum_destination(conv) ||
-        chat::hasReticulumDestinationIdentity(identity))
-    {
-        add_info_row(content, "LXMF Address", destination_hash);
-        add_info_row(content, "Identity Hash", identity_hash);
-        add_info_row(content, "Node ID", node_id != 0 ? node_id_text : "--");
-        if (node && node->hops_away != 0xFF)
-        {
-            char hops[16] = {};
-            std::snprintf(hops, sizeof(hops), "%u", static_cast<unsigned>(node->hops_away));
-            add_info_row(content, "Hops", hops);
-        }
-    }
-    else
-    {
-        add_info_row(content, "Peer", peer_text);
-        add_info_row(content, "Node ID", node_id != 0 ? node_id_text : "--");
-    }
+    mesh::visitDetails(conv, [content](const char* label, const char* value)
+                       { add_info_row(content, label, value); });
 
     lv_obj_t* close_btn = lv_btn_create(win);
     lv_obj_set_size(close_btn,
@@ -1860,57 +1174,9 @@ void UiController::openConversationInfoModal(const chat::ConversationId& conv)
 
 void UiController::handleSendMessage(const std::string& text)
 {
-    const uint32_t started_ms = lv_tick_get();
-    CHAT_UI_LOG("[ChatUiTrace] stage=handle_send begin state=%u protocol=%u channel=%u peer=%08lX team=%u text_len=%u\n",
-                static_cast<unsigned>(state_),
-                static_cast<unsigned>(current_conv_.protocol),
-                static_cast<unsigned>(current_conv_.channel),
-                static_cast<unsigned long>(current_conv_.peer),
-                team_conv_active_ ? 1U : 0U,
-                static_cast<unsigned>(text.size()));
-    if (text.empty())
-    {
-        CHAT_UI_LOG("[ChatUiTrace] stage=handle_send reject reason=empty elapsed_ms=%lu\n",
-                    static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-        return;
-    }
-    if (team_conv_active_)
-    {
-        const ::ui::UiActionResult result =
-            team_workflow_.sendText(text.c_str());
-        if (!result.ok || result.failure != ::ui::UiActionFailure::StorageError)
-        {
-            ::ui::feedback::show_notice(
-                result.ok ? "Sent" : team_workflow_.textSendFailureMessage(result),
-                result.ok ? 1400 : 2000);
-        }
-        handleComposeSendDone(result.ok, false);
-        return;
-    }
-    if (!supports_text_for_conversation(current_conv_))
-    {
-        CHAT_UI_LOG("[ChatUiTrace] stage=handle_send reject reason=unsupported elapsed_ms=%lu\n",
-                    static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-        ::ui::feedback::show_notice(
-            text_unavailable_message_for_conversation(current_conv_), 2200);
-        return;
-    }
-
-    CHAT_UI_LOG("[ChatUiTrace] stage=handle_send model begin elapsed_ms=%lu\n",
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    const ::ui::UiActionResult result = chat_model_.sendMessage(text.c_str());
-    CHAT_UI_LOG("[ChatUiTrace] stage=handle_send model done ok=%u failure=%u elapsed_ms=%lu\n",
-                result.ok ? 1U : 0U,
-                static_cast<unsigned>(result.failure),
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    if (!result.ok)
-    {
-        ::ui::feedback::show_notice(local_text_send_failure_message(result),
-                                    2000);
-    }
-    handleComposeSendDone(result.ok, false);
-    CHAT_UI_LOG("[ChatUiTrace] stage=handle_send end elapsed_ms=%lu\n",
-                static_cast<unsigned long>(lv_tick_elaps(started_ms)));
+    if (::ui::presentation_sources::submitDraft(chat_model_, text.c_str()) ==
+        ::ui::presentation_sources::DraftOutcome::Accepted)
+        handleComposeSendDone(true, false);
 }
 
 void UiController::handleComposeSendDone(bool ok, bool timeout)
@@ -1921,7 +1187,7 @@ void UiController::handleComposeSendDone(bool ok, bool timeout)
                 static_cast<unsigned>(state_));
     if (state_ == State::Compose && ok && !timeout)
     {
-        switchToConversation(current_conv_);
+        returnToConversation();
         CHAT_UI_LOG("[ChatUiTrace] stage=compose_send_done switched state=%u\n",
                     static_cast<unsigned>(state_));
         return;
@@ -1942,104 +1208,75 @@ void UiController::refreshUnreadCounts(const bool force_reload)
         return;
     }
 
-    if (force_reload || conversation_list_dirty_ || !conversation_list_loaded_)
+    if (force_reload || conversation_list_dirty_ || !retry_list_sources_.empty())
     {
-        syncConversationListFromStore();
+        syncConversationListFromStore(!force_reload && !conversation_list_dirty_);
     }
     applyConversationListToUi();
 }
 
-void UiController::syncConversationListFromStore()
+void UiController::syncConversationListFromStore(bool retry_only)
 {
-    const bool chat_loaded = loadChatSnapshot();
-    std::vector<chat::ConversationMeta> next_conversations;
-    if (chat_loaded)
+    last_list_attempt_ms_ = lv_tick_get();
+    conversation_list_dirty_ = false;
+    const auto refresh = [&](::ui::chat::ChatProtocolKind protocol)
     {
-        appendSnapshotConversationsToControllerList(chat_snapshot_buffer_,
-                                                    next_conversations);
+        return !retry_only || std::find(retry_list_sources_.begin(), retry_list_sources_.end(), protocol) != retry_list_sources_.end();
+    };
+    std::vector<::ui::chat::ChatProtocolKind> failed;
+    const auto active = service_.getActiveProtocol();
+    const auto primary = chat_presentation_adapters::mapProtocol(active);
+    if (refresh(primary))
+    {
+        std::vector<chat::ConversationMeta> next;
+        const bool loaded = chat_model_.visitConversations(primary, chat_snapshot_buffer_,
+                                                           [&next](const ::ui::chat::ConversationRow& row)
+                                                           {
+                                                               auto meta = conversationMetaFromSnapshotRow(row);
+                                                               if (chat_presentation_adapters::toUiConversationId(meta.id) != row.id) return false;
+                                                               next.push_back(std::move(meta));
+                                                               return true;
+                                                           });
+        if (loaded)
+        {
+            const auto voice_count = ::ui::chat_voice::isAvailable()
+                                         ? ::ui::chat_voice::listMessages(voice_projection_buffer_, kVoiceProjectionCapacity)
+                                         : 0U;
+            ::ui::chat_voice::mergeConversations(
+                static_cast<uint8_t>(active), voice_projection_buffer_, voice_count, next,
+                [active](uint8_t channel, uint32_t peer)
+                { return chat::ConversationId(static_cast<chat::ChannelId>(channel), peer, active); },
+                [](const auto& voice)
+                { return ::ui::i18n::tr(::ui::chat_voice::previewKey(voice)); });
+            mesh::normalizeConversationNames(next);
+            cached_conversations_.swap(next);
+        }
+        if (!loaded) failed.push_back(primary);
+        conversation_list_loaded_ = loaded;
     }
-    const std::size_t voice_count = ::ui::chat_voice::isAvailable()
-                                        ? ::ui::chat_voice::listMessages(
-                                              voice_projection_buffer_,
-                                              kVoiceProjectionCapacity)
-                                        : 0U;
-    appendVoiceConversationsToControllerList(voice_projection_buffer_,
-                                             voice_count,
-                                             next_conversations);
-    normalizeConversationNames(next_conversations);
-
-    chat::ConversationMeta team_conv;
-    if (chat_loaded && loadTeamChatSnapshot() &&
-        teamConversationMetaFromSnapshot(team_chat_snapshot_buffer_, team_conv))
+    const auto routes = chat_model_.providers();
+    std::vector<::ui::chat::ConversationRow> extra;
+    for (size_t i = 0; i < routes.count; ++i)
     {
-        next_conversations.insert(next_conversations.begin(), team_conv);
-    }
-
-    if (chat_loaded)
-    {
-        cached_conversations_.swap(next_conversations);
-    }
-
-    // A not-ready store is retryable. Do not turn its temporary empty
-    // projection into a permanently loaded conversation list or erase the
-    // last visible projection when a retry fails.
-    conversation_list_dirty_ = !chat_loaded;
-    conversation_list_loaded_ = chat_loaded;
-}
-
-void UiController::normalizeConversationNames(std::vector<chat::ConversationMeta>& convs) const
-{
-    for (auto& conv : convs)
-    {
-        if (isTeamConversationId(conv.id))
+        const auto protocol = routes.entries[i].protocol;
+        if (protocol == primary) continue;
+        const auto previous = extra.size();
+        const bool requested = refresh(protocol);
+        if (!requested || !chat_model_.visitConversations(protocol, chat_snapshot_buffer_,
+                                                          [&extra](const ::ui::chat::ConversationRow& row)
+                                                          {
+                                                              extra.push_back(row);
+                                                              return true;
+                                                          }))
         {
-            continue;
-        }
-
-        const std::string reticulum_name =
-            reticulum_contact_display_name(conv.id);
-        if (!reticulum_name.empty())
-        {
-            conv.name = reticulum_name;
-        }
-        else if (conv.name.empty())
-        {
-            conv.name = base_conversation_name(conv.id);
-        }
-    }
-
-    for (auto& conv : convs)
-    {
-        if (isTeamConversationId(conv.id))
-        {
-            continue;
-        }
-
-        int channel_variant_count = 0;
-        for (const auto& other : convs)
-        {
-            if (isTeamConversationId(other.id))
-            {
-                continue;
-            }
-            if (other.id.protocol != conv.id.protocol)
-            {
-                continue;
-            }
-            if (!same_conversation_party(other.id, conv.id))
-            {
-                continue;
-            }
-            channel_variant_count++;
-        }
-
-        if (channel_variant_count > 1)
-        {
-            conv.name += " (";
-            conv.name += channel_display_name(conv.id.protocol, conv.id.channel);
-            conv.name += ")";
+            if (requested) failed.push_back(protocol);
+            extra.resize(previous);
+            for (const auto& row : additional_conversations_)
+                if (row.id.protocol == protocol) extra.push_back(row);
         }
     }
+    additional_conversations_.swap(extra);
+    retry_list_sources_.swap(failed);
 }
 
 void UiController::applyConversationListToUi()
@@ -2052,92 +1289,80 @@ void UiController::applyConversationListToUi()
 #if !defined(ARDUINO_T_WATCH_S3)
     channel_list_->setDataLoading(!conversation_list_loaded_);
 #endif
-    channel_list_->setConversations(cached_conversations_);
+    channel_list_->setConversations(cached_conversations_, additional_conversations_);
     channel_list_->updateBatteryFromBoard();
 }
 
 std::string UiController::resolveConversationDisplayName(const chat::ConversationId& conv) const
 {
-    if (isTeamConversation(conv))
-    {
-        return "Team";
-    }
-
-    for (const auto& item : cached_conversations_)
-    {
-        if (item.id == conv && !item.name.empty())
-        {
-            const std::string reticulum_name =
-                reticulum_contact_display_name(conv);
-            return reticulum_name.empty() ? item.name : reticulum_name;
-        }
-    }
-
-    return base_conversation_name(conv);
+    return mesh::displayName(conv, cached_conversations_);
 }
 
-void UiController::updateConversationMetaForMessage(const chat::ChatMessage& msg,
-                                                    const bool increment_unread)
+namespace
 {
-    const chat::ConversationId message_conv = chat::conversationIdForMessage(msg);
-    if (isTeamConversation(message_conv))
-    {
-        conversation_list_dirty_ = true;
-        return;
-    }
-
-    chat::ConversationMeta meta;
-    meta.id = message_conv;
-    meta.name = base_conversation_name(meta.id);
-    meta.preview = msg.text;
-    meta.last_timestamp = msg.timestamp;
-    meta.unread = (increment_unread && msg.status == chat::MessageStatus::Incoming) ? 1 : 0;
-    meta.reticulum_identity = msg.reticulum_identity;
-
-    bool found = false;
-    for (auto it = cached_conversations_.begin(); it != cached_conversations_.end(); ++it)
-    {
-        if (!(it->id == meta.id))
-        {
-            continue;
-        }
-        found = true;
-        meta.unread += it->unread;
-        if (!increment_unread && msg.status == chat::MessageStatus::Incoming)
-        {
-            meta.unread = 0;
-        }
-        cached_conversations_.erase(it);
-        break;
-    }
-
-    cached_conversations_.insert(cached_conversations_.begin(), meta);
-    normalizeConversationNames(cached_conversations_);
+const ::ui::chat::ConversationRow* selectedSummary(const ::ui::chat::ChatWorkspaceSnapshot& snapshot,
+                                                   const ::ui::chat::ConversationId& target)
+{
+    for (size_t i = 0; i < snapshot.conversation_count; ++i)
+        if (snapshot.conversations[i].id == target) return &snapshot.conversations[i];
+    return nullptr;
 }
+} // namespace
 
 void UiController::reloadConversationView()
 {
-    if (!conversation_ || team_conv_active_)
-    {
-        return;
-    }
-
-    const bool snapshot_loaded = loadChatSnapshot();
-    conversation_view_loaded_ = snapshot_loaded;
-    if (!snapshot_loaded)
-    {
-        return;
-    }
+    if (!conversation_) return;
+    const auto target = chat_model_.selectedConversation();
+    last_thread_attempt_ms_ = lv_tick_get();
+    conversation_view_loaded_ = loadChatSnapshot();
+    const auto& snapshot = chat_snapshot_buffer_;
+    const auto* summary = selectedSummary(snapshot, target);
+    const bool unavailable = !conversation_view_loaded_ ||
+                             (summary && summary->unread_count && !snapshot.message_count);
+    const auto title = conversationTitle();
+    conversation_->setHeaderText(title.c_str(), unavailable ? ::ui::i18n::tr("History unavailable") : nullptr);
+    conversation_->setReplyEnabled(conversation_view_loaded_ && chat_model_.actions(target).compose);
+    conversation_->updateBatteryFromBoard();
+    if (!conversation_view_loaded_) return;
     appendVoiceMessagesToConversation();
+    if (!unavailable) markVisibleConversationRead();
 }
 
-void UiController::appendVoiceMessagesToConversation()
+void UiController::markVisibleConversationRead()
 {
-    if (!conversation_ || team_conv_active_)
+    if (!conversation_ || chat_model_.messageOffset() != 0 || !conversation_view_loaded_) return;
+    const auto target = chat_model_.selectedConversation();
+    const auto& snapshot = chat_snapshot_buffer_;
+    if (snapshot.selected_conversation != target) return;
+    const auto* summary = selectedSummary(snapshot, target);
+    // A selected thread can sit outside the list's first page.
+    if (snapshot.message_count && (!summary || summary->unread_count))
     {
+        const auto saved = chat_model_.markVisibleRead(snapshot);
+        if (!saved.ok) ::ui::feedback::show_notice("Save failed", 2000);
+        else conversation_list_dirty_ = true;
+    }
+#if !defined(ARDUINO_T_WATCH_S3)
+    const auto voice = chat_model_.actions(target).voice_target;
+    if (::communication::business::voice::valid(voice) && ::ui::chat_voice::isAvailable())
+    {
+        ::ui::chat_voice::VisibleClips visible;
+        conversation_->collectVisibleVoice(voice, visible);
+        if (::ui::chat_voice::markConversationRead(voice, visible)) conversation_list_dirty_ = true;
+    }
+#endif
+}
+
+void UiController::appendVoiceMessagesToConversation(ConversationScrollAnchor anchor)
+{
+    if (!conversation_) return;
+    const auto voice = chat_model_.actions(chat_model_.selectedConversation()).voice_target;
+    if (!::communication::business::voice::valid(voice) || chat_model_.messageOffset() != 0)
+    {
+        rendered_voice_projection_signature_ = 0;
+        applySnapshotMessagesToConversation(chat_snapshot_buffer_, *conversation_, anchor);
         return;
     }
-
     const std::size_t count = ::ui::chat_voice::isAvailable()
                                   ? ::ui::chat_voice::listMessages(
                                         voice_projection_buffer_,
@@ -2150,9 +1375,10 @@ void UiController::appendVoiceMessagesToConversation()
     applySnapshotAndVoiceMessagesToConversation(chat_snapshot_buffer_,
                                                 voice_projection_buffer_,
                                                 count,
-                                                current_conv_,
-                                                *conversation_);
-    rendered_voice_projection_signature_ = currentVoiceProjectionSignature();
+                                                voice,
+                                                *conversation_,
+                                                anchor);
+    rendered_voice_projection_signature_ = ::communication::business::voice::projectionSignature(voice_projection_buffer_, count, voice);
 }
 
 uint64_t UiController::currentVoiceProjectionSignature()
@@ -2163,20 +1389,8 @@ uint64_t UiController::currentVoiceProjectionSignature()
     }
     const std::size_t count = ::ui::chat_voice::listMessages(
         voice_projection_buffer_, kVoiceProjectionCapacity);
-    uint64_t signature = static_cast<uint64_t>(count);
-    for (std::size_t index = 0U; index < count; ++index)
-    {
-        const auto& summary = voice_projection_buffer_[index];
-        if (voiceMessageMatchesConversation(summary, current_conv_))
-        {
-            const uint64_t state = (static_cast<uint64_t>(summary.delivery) << 56U) |
-                                   (summary.outgoing ? (uint64_t{1} << 55U) : 0U) |
-                                   summary.duration_ms;
-            signature ^= summary.local_id + state + 0x9E3779B97F4A7C15ULL +
-                         (signature << 6U) + (signature >> 2U);
-        }
-    }
-    return signature;
+    const auto voice = chat_model_.actions(chat_model_.selectedConversation()).voice_target;
+    return ::communication::business::voice::projectionSignature(voice_projection_buffer_, count, voice);
 }
 
 uint64_t UiController::currentVoiceListSignature()
@@ -2223,7 +1437,7 @@ void UiController::updateVoiceComposeSession()
         // Sending bubble as soon as that local commit finishes.
         voice_projection_last_poll_ms_ = lv_tick_get() - kVoiceProjectionBusyPollMs;
         CHAT_UI_LOG("[ChatUiTrace][VMP] voice capture cap reached; return to timeline\n");
-        switchToConversation(current_conv_);
+        returnToConversation();
         return;
     }
     else if (lv_tick_elaps(voice_hold_last_render_ms_) >= 250U)
@@ -2246,63 +1460,9 @@ void UiController::updateVoiceComposeSession()
 #endif
 }
 
-bool UiController::isTeamConversation(const chat::ConversationId& conv) const
-{
-    return isTeamConversationId(conv);
-}
-
 bool UiController::loadChatSnapshot()
 {
     return chat_model_.buildSnapshot(chat_snapshot_buffer_);
-}
-
-bool UiController::loadTeamChatSnapshot()
-{
-    return team_workflow_.buildSnapshot(team_chat_snapshot_buffer_);
-}
-
-void UiController::refreshTeamConversation()
-{
-    if (!conversation_ || !team_conv_active_)
-    {
-        return;
-    }
-
-    if (loadTeamChatSnapshot())
-    {
-        applySnapshotMessagesToConversation(team_chat_snapshot_buffer_, *conversation_);
-    }
-}
-
-void UiController::startTeamConversationTimer()
-{
-    if (team_conv_timer_)
-    {
-        lv_timer_resume(team_conv_timer_);
-        return;
-    }
-    team_conv_timer_ = lv_timer_create([](lv_timer_t* timer)
-                                       {
-        auto* controller = static_cast<UiController*>(lv_timer_get_user_data(timer));
-        if (controller)
-        {
-            controller->refreshTeamConversation();
-        } },
-                                       1000, this);
-    if (team_conv_timer_)
-    {
-        lv_timer_set_repeat_count(team_conv_timer_, -1);
-    }
-}
-
-void UiController::stopTeamConversationTimer()
-{
-    if (!team_conv_timer_)
-    {
-        return;
-    }
-    lv_timer_del(team_conv_timer_);
-    team_conv_timer_ = nullptr;
 }
 
 bool UiController::isTeamPositionPickerOpen() const
@@ -2320,7 +1480,7 @@ void UiController::updateTeamPositionPickerHint(uint8_t icon_id)
 
 void UiController::openTeamPositionPicker()
 {
-    if (!team_conv_active_ || !compose_ || !parent_)
+    if (!compose_ || !parent_ || !chat_model_.actions(chat_model_.selectedConversation()).share_location)
     {
         return;
     }
@@ -2522,21 +1682,20 @@ void UiController::onTeamPositionCancel()
 void UiController::onTeamPositionIconSelected(uint8_t icon_id)
 {
     closeTeamPositionPicker(true);
-    const auto result = team_workflow_.sendCurrentLocationMarker(icon_id);
-    if (!result.ok)
+    const char* failure = chat_model_.shareMarker(icon_id);
+    if (failure)
     {
-        ::ui::feedback::show_notice(
-            team_workflow_.locationSendFailureMessage(result),
-            2000);
+        ::ui::feedback::show_notice(failure, 2000);
+        return;
     }
-    switchToConversation(current_conv_);
+    returnToConversation();
 }
 
 void UiController::handleConversationAction(ChatConversationScreen::ActionIntent intent)
 {
     if (intent == ChatConversationScreen::ActionIntent::LoadOlder)
     {
-        if (team_conv_active_ || !conversation_)
+        if (!conversation_)
         {
             return;
         }
@@ -2605,7 +1764,7 @@ void UiController::handleConversationAction(ChatConversationScreen::ActionIntent
 #if defined(ARDUINO_T_WATCH_S3)
     if (intent == ChatConversationScreen::ActionIntent::LoadLatest)
     {
-        if (team_conv_active_ || !conversation_)
+        if (!conversation_)
         {
             return;
         }
@@ -2616,7 +1775,7 @@ void UiController::handleConversationAction(ChatConversationScreen::ActionIntent
 #else
     if (intent == ChatConversationScreen::ActionIntent::LoadNewer)
     {
-        if (team_conv_active_ || !conversation_)
+        if (!conversation_)
         {
             return;
         }
@@ -2663,43 +1822,17 @@ void UiController::handleConversationAction(ChatConversationScreen::ActionIntent
             ::ui::feedback::show_notice("Latest messages", 1400);
             return;
         }
-        const std::size_t voice_count = ::ui::chat_voice::isAvailable()
-                                            ? ::ui::chat_voice::listMessages(
-                                                  voice_projection_buffer_,
-                                                  kVoiceProjectionCapacity)
-                                            : 0U;
-        applySnapshotAndVoiceMessagesToConversation(
-            chat_snapshot_buffer_,
-            voice_projection_buffer_,
-            voice_count,
-            current_conv_,
-            *conversation_,
-            ConversationScrollAnchor::Top);
-        rendered_voice_projection_signature_ = currentVoiceProjectionSignature();
+        // A second programmatic scroll can look like an opposite page
+        // request to the boundary detector. Set the anchor only once.
+        appendVoiceMessagesToConversation(ConversationScrollAnchor::Top);
+        markVisibleConversationRead();
         return;
     }
 #endif
 
     if (intent == ChatConversationScreen::ActionIntent::Reply)
     {
-        if (!team_conv_active_ && current_conv_.protocol != chat_support::active_mesh_protocol())
-        {
-            ::ui::feedback::show_notice("Reply disabled for this protocol", 2000);
-            return;
-        }
-        if (!team_conv_active_ &&
-            !supports_text_for_conversation(current_conv_))
-        {
-            ::ui::feedback::show_notice(
-                text_unavailable_message_for_conversation(current_conv_), 2200);
-            return;
-        }
-        if (team_conv_active_ && !chat_support::supports_team_chat())
-        {
-            ::ui::feedback::show_notice(chat_support::team_chat_unavailable_message(), 2200);
-            return;
-        }
-        switchToCompose(current_conv_);
+        switchToCompose();
     }
 }
 
@@ -2711,23 +1844,10 @@ void UiController::handleConversationMessageAction(
     {
         return;
     }
-    if (team_conv_active_ || delivery_action_adapter_ == nullptr)
+    const char* failure = chat_model_.retry(ref);
+    if (failure)
     {
-        ::ui::feedback::show_notice("Retry unavailable", 1800);
-        return;
-    }
-    if (current_conv_.protocol != chat_support::active_mesh_protocol())
-    {
-        ::ui::feedback::show_notice("Retry disabled for this protocol", 2000);
-        return;
-    }
-
-    const auto result = delivery_action_adapter_->retryMessage(ref);
-    if (!result.ok)
-    {
-        ::ui::feedback::show_notice(
-            delivery_retry_failure_message(result.failure),
-            1800);
+        ::ui::feedback::show_notice(failure, 1800);
         return;
     }
 
@@ -2743,7 +1863,7 @@ void UiController::handleComposeAction(ChatComposeScreen::ActionIntent intent)
                 static_cast<unsigned>(intent),
                 static_cast<unsigned>(state_),
                 compose_.get(),
-                team_conv_active_ ? 1U : 0U);
+                chat_model_.selectedConversation().kind == ::ui::chat::ConversationKind::Team ? 1U : 0U);
     if (!compose_)
     {
         CHAT_UI_LOG("[ChatUiTrace] stage=compose_action reject reason=no_compose\n");
@@ -2759,36 +1879,17 @@ void UiController::handleComposeAction(ChatComposeScreen::ActionIntent intent)
     }
     if (intent == ChatComposeScreen::ActionIntent::Cancel)
     {
-        (void)::ui::chat_voice::requestStopRecording();
+        if (voice_hold_active_) (void)::ui::chat_voice::requestStopRecording();
         voice_hold_active_ = false;
         voice_projection_last_poll_ms_ = lv_tick_get() - kVoiceProjectionBusyPollMs;
-        switchToConversation(current_conv_);
+        returnToConversation();
         return;
     }
-
-    if (team_conv_active_)
+    if (chat_model_.pendingSubmission()) return;
+    if (intent == ChatComposeScreen::ActionIntent::Position)
     {
-        if (intent == ChatComposeScreen::ActionIntent::Position)
-        {
+        if (chat_model_.actions(chat_model_.selectedConversation()).share_location)
             openTeamPositionPicker();
-            return;
-        }
-
-        std::string text = compose_->getText();
-        if (text.empty())
-        {
-            switchToConversation(current_conv_);
-            return;
-        }
-        const ::ui::UiActionResult result =
-            team_workflow_.sendText(text.c_str());
-        if (!result.ok || result.failure != ::ui::UiActionFailure::StorageError)
-        {
-            ::ui::feedback::show_notice(
-                result.ok ? "Sent" : team_workflow_.textSendFailureMessage(result),
-                result.ok ? 1400 : 2000);
-        }
-        handleComposeSendDone(result.ok, false);
         return;
     }
 
@@ -2805,18 +1906,15 @@ void UiController::handleComposeAction(ChatComposeScreen::ActionIntent intent)
         voice_projection_last_poll_ms_ = lv_tick_get() - kVoiceProjectionBusyPollMs;
         CHAT_UI_LOG("[ChatUiTrace][VMP] voice release stop_requested=%u; return to timeline\n",
                     stop_requested ? 1U : 0U);
-        switchToConversation(current_conv_);
+        returnToConversation();
         return;
     }
 
     if (intent == ChatComposeScreen::ActionIntent::VoiceStart)
     {
-        const ::ui::chat_voice::SendRequest request{
-            current_conv_.peer == 0U ? chat::voice::vmp::kBroadcastTargetId
-                                     : current_conv_.peer,
-            static_cast<uint8_t>(chat::infra::normalizeMeshProtocol(
-                current_conv_.protocol)),
-            static_cast<uint8_t>(current_conv_.channel)};
+        const auto actions = chat_model_.actions(chat_model_.selectedConversation());
+        const auto& request = actions.voice_target;
+        if (!actions.voice || !::ui::chat_voice::supportsRecording(request)) return;
         switch (::ui::chat_voice::requestRecordAndSend(request))
         {
         case ::ui::chat_voice::StartResult::Queued:
@@ -2846,7 +1944,7 @@ void UiController::handleComposeAction(ChatComposeScreen::ActionIntent intent)
         default:
             CHAT_UI_LOG("[ChatUiTrace][VMP] voice press rejected result=unsupported bound=%u send_ready=%u\n",
                         ::ui::chat_voice::isRuntimeBound() ? 1U : 0U,
-                        ::ui::chat_voice::canRecordAndSend() ? 1U : 0U);
+                        ::ui::chat_voice::canRecordAndSend(request) ? 1U : 0U);
             ::ui::feedback::show_notice(
                 ::ui::i18n::tr("Voice storage loading; try again"), 2000);
             return;
@@ -2872,7 +1970,7 @@ void UiController::handleComposeAction(ChatComposeScreen::ActionIntent intent)
     }
     CHAT_UI_LOG("[ChatUiTrace] stage=compose_action fallback_switch elapsed_ms=%lu\n",
                 static_cast<unsigned long>(lv_tick_elaps(started_ms)));
-    switchToConversation(current_conv_);
+    returnToConversation();
 }
 
 void UiController::exitToMenu()
@@ -2884,8 +1982,6 @@ void UiController::exitToMenu()
     closeTeamPositionPicker(false);
     closeConversationInfoModal(false);
     exiting_ = true;
-    stopTeamConversationTimer();
-    team_conv_active_ = false;
     if (exit_request_)
     {
         exit_request_(exit_request_user_data_);

@@ -32,7 +32,7 @@ class LvglSystemNotificationPresenter final : public IFeedbackPresenter
 
     void show_notice(const NoticeIntent& intent) override
     {
-        ::ui::SystemNotification::show(intent.text, intent.duration_ms);
+        ::ui::SystemNotification::show(intent.text, intent.duration_ms, intent.incoming, intent.incoming_id);
     }
 
     void hide_notice() override
@@ -123,6 +123,8 @@ class RuntimeFeedbackPresenter final : public sys::runtime::IFeedbackPresenter
         ui_intent.text = intent.message;
         ui_intent.duration_ms = intent.duration_ms;
         ui_intent.severity = from_runtime_severity(intent.severity);
+        ui_intent.incoming = intent.category == sys::runtime::NoticeCategory::IncomingMessage;
+        if (ui_intent.incoming && intent.has_activation) ui_intent.incoming_id = intent.notice_id;
         active_presenter().show_notice(ui_intent);
         return true;
     }
@@ -261,8 +263,13 @@ bool is_ready()
 bool show_notice(const NoticeIntent& intent)
 {
     sys::runtime::NoticeIntent runtime_intent{};
+    if (intent.incoming && intent.incoming_id)
+    {
+        runtime_intent.notice_id = intent.incoming_id;
+        runtime_intent.has_activation = true;
+    }
+    runtime_intent.category = intent.incoming ? sys::runtime::NoticeCategory::IncomingMessage : sys::runtime::NoticeCategory::General;
     sys::runtime::setNoticeMessage(runtime_intent, intent.text);
-    runtime_intent.category = sys::runtime::NoticeCategory::General;
     runtime_intent.severity = to_runtime_severity(intent.severity);
     runtime_intent.duration_ms = intent.duration_ms;
     runtime_intent.created_at_ms = lv_tick_get();

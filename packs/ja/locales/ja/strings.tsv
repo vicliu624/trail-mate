@@ -237,6 +237,7 @@ Screen Timeout	画面タイムアウト
 SEARCH	検索
 Secondary	二次
 Select a route	ルートを選択してください
+Select	選択
 Select a track	トラックを選択してください
 Select marker	マーカーを選択
 Select Track	トラックを選択
@@ -501,6 +502,8 @@ Leader online	リーダーオンライン
 Leave	退出
 Leave team?	チームを辞めますか?
 Manage	管理
+Me	自分
+Member	メンバー
 Member: %s	メンバー: %s
 Members	メンバー
 Members: %u	メンバー: %u
@@ -1359,6 +1362,11 @@ Recheck	再確認
 Use Term	Term を使用
 SD unavailable	SD カードを使用できません
 No compatible themes	対応するテーマがありません
+Manage themes in Menu > Theme.	メニュー > テーマで管理できます。
+Install theme?	テーマをインストールしますか？
+Uninstall theme? Files stay on card.	テーマを削除しますか？カード上のファイルは残ります。
+To uninstall, use Default and restart.	削除するには既定のテーマに戻して再起動してください。
+%s | Native layout | %u routes	%s | 標準レイアウト | %u 画面
 Verification failed	検証に失敗しました
 Verified. Select Use theme.	検証済み。「テーマを使用」を選択。
 Check theme files and SD	テーマファイルと SD カードを確認
@@ -1374,5 +1382,224 @@ Active theme: %s	現在のテーマ：%s
 Next boot: %s  |  Menu: layout	次回起動：%s  |  メニュー：配置
 %s\nNext: %s	%s\n次回起動：%s
 Verified	検証済み
+Unverified	未検証
+Local trust	ローカルで信頼
+Key known	公開鍵あり
+MC Key	MC 公開鍵
+RT Dest	RT 宛先
+Ping	疎通確認
+Call	通話
+Saving contact...	連絡先を保存中...
+Saving local contact	端末に連絡先を保存中
+Updating SD address book	SD カードの連絡先を更新中
 %s | %ux%u | %u routes	%s | %ux%u | %u ページ
 Theme unavailable	テーマを使用できません
+
+# APRS fixed station and beacon status
+Station status	局の状態
+Fixed station setup	固定局の設定
+1/4 Identity	1/4 局の識別情報
+2/4 Fixed position	2/4 固定位置
+3/4 Beacon & radio	3/4 ビーコンと無線機
+4/4 Review	4/4 設定確認
+Review	設定確認
+Apply settings	設定を適用
+Timed interval	送信間隔
+Minimum gap	最小間隔
+Slow interval	低速時間隔
+Fast interval	高速時間隔
+Min turn gap	旋回時の最小間隔
+Max fix age	測位の有効期限
+Seconds	秒
+Minutes	分
+Hours	時間
+%s s	%s 秒
+%s min	%s 分
+%s h	%s 時間
+Next beacon	次のビーコン
+Last beacon	前回のビーコン
+Packets received	受信パケット数
+Beacons accepted	無線機が受理したビーコン
+Automatic beacon off	自動ビーコン停止中
+RF transmit off	無線送信オフ
+APRS off	APRS オフ
+Waiting for radio	無線機の準備待ち
+Waiting for position	位置情報待ち
+Waiting for motion	移動待ち
+Due now	送信時刻です
+On air confirmed	電波の送信を確認
+No beacons yet	ビーコンなし
+Beacon failed	ビーコン送信失敗
+Precise	正確
+~185 m	約185 m
+~1.85 km	約1.85 km
+~18.5 km	約18.5 km
+~111 km	約111 km
+Area height, not a privacy guarantee.	範囲の南北幅です。匿名性は保証されません。
+Anyone in range can receive this position.	受信範囲内の誰でもこの位置を取得できます。
+Enter both coordinates.	緯度と経度を入力してください。
+Interval: 30 s to 1 h	間隔：30 秒から 1 時間
+Timed beacons use the manual position.	定時ビーコンは手動設定位置を使用します。
+Radio saved; APRS not saved.	無線設定のみ保存。APRS 設定は未保存。
+Radio unavailable	無線機を使用できません
+Check callsign and SSID	コールサインと SSID を確認
+Edit symbol	シンボル編集
+Save & continue	保存して次へ
+Automatic beacon ready	自動ビーコン準備完了
+Beacon requested	ビーコン送信を要求済み
+Radio and APRS settings saved	無線機と APRS の設定を保存しました
+Channel key missing	チャンネル鍵がありません
+Peer key missing	相手の鍵がありません
+Peer unresolved; retry Send	相手を特定できません。再送してください
+TX disabled	送信は無効です
+Radio offline	無線機がオフラインです
+TX rate limited	送信回数が制限されています
+Radio TX failed	無線送信に失敗しました
+Identity missing	識別情報がありません
+Radio busy	無線機は使用中です
+Conversation unsupported	この会話は非対応です
+Message unavailable	メッセージを利用できません
+Radio not ready	無線機の準備ができていません
+Retry unavailable	再試行できません
+Message not retryable	このメッセージは再送できません
+Retry failed	再試行に失敗しました
+Retry queued	再送待ちです
+Chat destination unavailable	チャット先を利用できません
+Chat deleted	チャットを削除しました
+No more messages	他にメッセージはありません
+Team chat unsupported	チームチャットは非対応です
+Team location not ready	チーム位置情報の準備中です
+Team location unsupported	チーム位置情報は非対応です
+Team location send failed	チーム位置情報の送信に失敗しました
+Key verification unavailable	鍵を検証できません
+Key verification unsupported	鍵の検証は非対応です
+Key verification failed	鍵の検証に失敗しました
+Anonymous Peer	匿名の相手
+Path requested	経路を要求しました
+Path pending	経路を待機中
+Ping unavailable	Ping を利用できません
+Ping unsupported	Ping は非対応です
+Peer identity missing	相手の識別情報がありません
+Ping setup failed	Ping の準備に失敗しました
+Ping send failed	Ping の送信に失敗しました
+Ping failed	Ping に失敗しました
+Display Name	表示名
+LXMF Address	LXMF アドレス
+Identity Hash	識別ハッシュ
+Node ID	ノード ID
+Hops	ホップ数
+Peer	相手
+RX %d%% C:cancel	受信 %d%% C:中止
+Incoming message cancelled	受信を中止しました
+Unable to cancel incoming message	受信を中止できません
+Received	受信済み
+Volatile: lost on restart	一時保存。再起動時に消去
+Loading messages...	メッセージを読み込み中...
+Search chats	チャットを検索
+Cannot send here	ここでは送信できません
+Previous page	前のページ
+Next page	次のページ
+Switch symbol table	シンボル表を切り替え
+Show all symbols	すべてのシンボルを表示
+Assigned symbols only	割り当て済みのみ
+Remove from Contacts	連絡先から削除
+Add to Contacts	連絡先に追加
+Unsupported	非対応
+Text	テキスト
+Chat runtime unavailable	チャットを利用できません
+Group address already in use	このグループアドレスは使用中です
+Announced	告知済み
+Pinging	応答確認中
+Timeout after 30 s	30 秒でタイムアウト
+Waiting for response	応答待ち
+Unable to send	送信できません
+Latency: %lu ms | Hops: %u	遅延 %lu ms、%u ホップ
+Reachable	応答あり
+Timeout after %lu s	%lu 秒でタイムアウト
+Call unavailable	通話を利用できません
+Invalid peer	無効な相手です
+Call unsupported	通話は非対応です
+Wi-Fi gateway unavailable	Wi-Fi ゲートウェイを利用できません
+Call setup failed	通話の準備に失敗しました
+Gateway send failed	ゲートウェイ送信に失敗しました
+Call already active	通話中です
+Call failed	通話に失敗しました
+Calling	発信中
+Answer	応答
+Hang up	終了
+Decline	拒否
+Mic	マイク
+Speaker	音声
+Reticulum call	Reticulum 通話
+Preparing call screen	通話画面を準備中
+Identifying caller	発信者を確認中
+Incoming call	着信
+Closing call	通話を終了中
+Network gateway unavailable	ネットワークゲートウェイを利用できません
+Audio hardware unavailable	音声機器を利用できません
+Connecting to peer	相手に接続中
+Hanging up	切断中
+Establishing audio	音声を接続中
+Secure call over Reticulum	Reticulum の安全な通話
+Mic off	マイク切
+Mic on	マイク入
+Spk off	消音
+Spk on	音声入
+TX on	送信中
+Call could not start	発信できませんでした
++/- Volume %u%%	+/- 音量 %u%%
+%02lu:%02lu RX %lu/%luB TX %lu/%luB drop %lu/%lu	%02lu:%02lu 受 %lu/%luB 送 %lu/%luB 損 %lu/%lu
+Dest	宛先
+Configure	設定
+Local	ローカル
+Group %u	グループ %u
+Address pending	アドレスの保存待ち
+Address save unsupported	アドレス保存は非対応です
+Address save failed	アドレスを保存できません
+Search current contacts list	現在の連絡先一覧を検索
+Search contacts	連絡先を検索
+Invalid LXMF address	LXMF アドレスが無効です
+Contact saved	連絡先を保存しました
+Contact added; SD pending	連絡先を追加。SD 保存待ち
+Contact added; wait announce	連絡先を追加。告知待ち
+LXMF address is Reticulum only	LXMF アドレスは Reticulum 専用です
+Add LXMF Address	LXMF アドレスを追加
+Search names	名前で検索
+Add LXMF address	LXMF アドレスを追加
+Show or hide filters	フィルターの表示切替
+Open selected item	選択した項目を開く
+Return or close	戻るか閉じる
+Close help	ヘルプを閉じる
+Add opens group config	追加でグループ設定を開く
+Contacts Help	連絡先ヘルプ
+Contact	連絡先
+%u hops	%u ホップ
+Mesh not ready	メッシュの準備中
+Packet build failed	パケット作成に失敗しました
+Signature failed	署名に失敗しました
+Invalid action	無効な操作
+ID local sent	ID をローカル送信しました
+ID bcast sent	ID を一斉送信しました
+ID local fail	ID のローカル送信に失敗
+ID bcast fail	ID の一斉送信に失敗
+SD card required	SD カードが必要です
+Destination required	宛先が必要です
+Destination must be 32 hex chars	宛先には 32 桁の 16 進数を指定してください
+Destination contains non-hex chars	宛先に 16 進数以外の文字があります
+5s	5秒
+Add Group	グループを追加
+Group not found	グループが見つかりません
+Blank keeps an existing key	空欄で現在の鍵を保持
+Invalid destination	宛先が無効です
+Reticulum required	Reticulum を有効にしてください
+Configuration busy	設定を更新中です
+Group recovery pending; check storage	グループの復旧待ち。ストレージを確認してください
+Group list full	グループ一覧がいっぱいです
+Name needs valid UTF-8, max 31 bytes	名前は有効な UTF-8 で最大 31 バイトです
+Key needs 64 or 128 hex digits	鍵は 64 桁または 128 桁の 16 進数です
+Shared key required	共有鍵が必要です
+Cannot save Reticulum group	Reticulum グループを保存できません
+Cannot remove Reticulum group	Reticulum グループを削除できません
+Reticulum group saved	Reticulum グループを保存しました
+Stored in working configuration	現在の設定に保存済み
+Team message	チームメッセージ

@@ -19,28 +19,20 @@ inline bool readContactRows(bool nearby, ContactRows& rows)
 // Keep the selected destination, never a borrowed row or a mutable list offset.
 struct ContactSelection
 {
-    uint32_t node = 0;
-    ::chat::contacts::NodeProtocolType protocol{};
-    ::chat::ReticulumPeerIdentity destination{};
+    ::communication::business::PeerKey key{};
     bool valid = false;
 
     void bind(const ::chat::contacts::PeerDirectoryItem& row)
     {
-        node = row.node_id;
-        protocol = row.protocol;
-        destination = row.reticulum_identity;
-        valid = true;
+        key = ::chat::contacts::peerKey(row);
+        valid = key.isValid();
     }
 
     bool resolve(const ContactRows& rows, size_t& index) const
     {
         if (!valid) return false;
-        auto matches = [&](const auto& row)
-        {
-            if (row.protocol != protocol || destination.valid != row.reticulum_identity.valid) return false;
-            return destination.valid ? ::chat::sameReticulumDestinationHash(destination, row.reticulum_identity)
-                                     : row.node_id == node;
-        };
+        const auto matches = [&](const auto& row)
+        { return ::chat::contacts::peerKey(row) == key; };
         if (index < rows.size() && matches(rows[index])) return true;
         for (size_t i = 0; i < rows.size(); ++i)
         {

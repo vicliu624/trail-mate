@@ -10,16 +10,7 @@ namespace chat::infra
 
 bool isValidMeshProtocol(MeshProtocol protocol)
 {
-    switch (protocol)
-    {
-    case MeshProtocol::Meshtastic:
-    case MeshProtocol::MeshCore:
-    case MeshProtocol::RNode:
-    case MeshProtocol::Reticulum:
-        return true;
-    default:
-        return false;
-    }
+    return protocolTraits(protocol) != nullptr;
 }
 
 bool isValidMeshProtocolValue(uint8_t raw)
@@ -34,7 +25,7 @@ bool isReticulumMeshProtocol(MeshProtocol protocol)
 
 MeshProtocol normalizeMeshProtocol(MeshProtocol protocol)
 {
-    return isReticulumMeshProtocol(protocol) ? MeshProtocol::Reticulum : protocol;
+    return canonicalMeshProtocol(protocol);
 }
 
 MeshProtocol meshProtocolFromRaw(uint8_t raw, MeshProtocol fallback)
@@ -45,44 +36,20 @@ MeshProtocol meshProtocolFromRaw(uint8_t raw, MeshProtocol fallback)
 
 const char* meshProtocolName(MeshProtocol protocol)
 {
-    switch (normalizeMeshProtocol(protocol))
-    {
-    case MeshProtocol::MeshCore:
-        return "MeshCore";
-    case MeshProtocol::Reticulum:
-        return "Reticulum";
-    case MeshProtocol::Meshtastic:
-    default:
-        return "Meshtastic";
-    }
+    const auto* traits = protocolTraits(protocol);
+    return traits ? traits->name : "Unknown";
 }
 
 const char* meshProtocolShortName(MeshProtocol protocol)
 {
-    switch (normalizeMeshProtocol(protocol))
-    {
-    case MeshProtocol::MeshCore:
-        return "MC";
-    case MeshProtocol::Reticulum:
-        return "RT";
-    case MeshProtocol::Meshtastic:
-    default:
-        return "MT";
-    }
+    const auto* traits = protocolTraits(protocol);
+    return traits ? traits->short_name : "";
 }
 
 const char* meshProtocolSlug(MeshProtocol protocol)
 {
-    switch (normalizeMeshProtocol(protocol))
-    {
-    case MeshProtocol::MeshCore:
-        return "meshcore";
-    case MeshProtocol::Reticulum:
-        return "reticulum";
-    case MeshProtocol::Meshtastic:
-    default:
-        return "meshtastic";
-    }
+    const auto* traits = protocolTraits(protocol);
+    return traits ? traits->slug : "unknown";
 }
 
 bool isReticulumNodeProtocol(contacts::NodeProtocolType protocol)

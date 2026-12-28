@@ -7,6 +7,7 @@
 
 #include "platform/ui/team_ui_chat_log_store.h"
 #include "platform/ui/team_ui_snapshot_store.h"
+#include "team/domain/position_kind.h"
 #include "team/domain/team_types.h"
 #include "team/protocol/team_chat.h"
 #include "team/protocol/team_mgmt.h"
@@ -22,6 +23,12 @@ namespace team
 {
 namespace ui
 {
+
+inline void reconcileTeamChat(TeamUiSnapshot& snapshot, ITeamUiChatLogStore& history)
+{
+    if (!snapshot.has_team_id || !snapshot.in_team || snapshot.pending_join || snapshot.kicked_out) return;
+    accountTeamChat(history.latestReceived(snapshot.team_id), snapshot.team_chat_received, snapshot.team_chat_unread);
+}
 
 enum class TeamKeyEventType : uint8_t
 {
@@ -59,9 +66,11 @@ bool team_ui_posring_append(const TeamId& team_id,
                             int32_t lon_e7,
                             int16_t alt_m,
                             uint16_t speed_dmps,
-                            uint32_t ts);
+                            uint32_t ts,
+                            PositionKind kind = PositionKind::Member);
 bool team_ui_posring_load_latest(const TeamId& team_id,
-                                 std::vector<TeamPosSample>& out);
+                                 std::vector<TeamPosSample>& out,
+                                 PositionKind kind = PositionKind::Member);
 bool team_ui_chatlog_append(const TeamId& team_id,
                             uint32_t peer_id,
                             bool incoming,

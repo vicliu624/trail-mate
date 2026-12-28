@@ -24,12 +24,6 @@ class IRadioControl
 bool available();
 ::aprs::IAprsService* service();
 IRadioControl* radio();
-using NotificationPresenter = void (*)(const ::aprs::MessageView&, std::uint16_t);
-void setNotificationPresenter(NotificationPresenter);
-void presentNotification(const ::aprs::MessageView&, std::uint16_t);
-using ReportPresenter = void (*)(const ::aprs::ReportReceived&, std::uint16_t);
-void setReportPresenter(ReportPresenter);
-void presentReport(const ::aprs::ReportReceived&, std::uint16_t);
 } // namespace platform::ui::aprs
 #else
 namespace platform::ui::aprs

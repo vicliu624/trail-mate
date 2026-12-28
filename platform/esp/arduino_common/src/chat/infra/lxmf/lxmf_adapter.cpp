@@ -1070,6 +1070,7 @@ MeshCapabilities LxmfAdapter::getCapabilities() const
     caps.supports_broadcast_appdata = true;
     caps.provides_appdata_sender = true;
     caps.supports_node_info = true;
+    caps.supports_node_info_reannounce = true;
     caps.supports_reticulum_destination_ping = true;
     caps.supports_reticulum_audio_call = true;
     return caps;
@@ -2477,13 +2478,13 @@ bool LxmfAdapter::respondToSidebandTelemetryRequest(
     PeerInfo& peer,
     const SidebandTelemetryRequest& request)
 {
-    if (!request.valid || !config_.reticulum_allow_location_requests)
+    if (!request.valid || !config_.tx_enabled || !config_.reticulum_allow_location_requests)
     {
         return false;
     }
 
     const auto fix = ::platform::ui::gps::get_data();
-    if (!fix.valid)
+    if (!::communication::position::currentDevice(fix))
     {
         Serial.printf("[LXMF][Sideband] telemetry response skipped peer=%08lX reason=gps_no_fix\n",
                       static_cast<unsigned long>(peer.node_id));
@@ -2494,11 +2495,11 @@ bool LxmfAdapter::respondToSidebandTelemetryRequest(
     location.valid = true;
     location.latitude_e6 = static_cast<int32_t>(std::llround(fix.lat * 1000000.0));
     location.longitude_e6 = static_cast<int32_t>(std::llround(fix.lng * 1000000.0));
-    location.altitude_cm = fix.has_alt
+    location.altitude_cm = fix.has_alt && fix.alt_m >= INT32_MIN / 100.0 && fix.alt_m <= INT32_MAX / 100.0
                                ? static_cast<int32_t>(std::llround(fix.alt_m * 100.0))
                                : 0;
     location.accuracy_cm = 0;
-    location.timestamp = currentTimestampSeconds();
+    location.timestamp = ::communication::position::measurementEpoch(currentTimestampSeconds(), fix.age);
 
     runtime::RuntimeByteBuffer packed_payload(kMaxLxmfMessageLen, 0);
     size_t packed_payload_len = packed_payload.size();
@@ -11278,24 +11279,25 @@ bool LxmfAdapter::acceptVerifiedEnvelopeForDestination(
     if (!delivery_context.source_unverified)
     {
         SidebandTelemetryLocation location{};
-        if (decodeSidebandTelemetryLocationView(delivery.text.payload, &location))
+        int32_t latitude_e7 = 0, longitude_e7 = 0;
+        if (decodeSidebandTelemetryLocationView(delivery.text.payload, &location) &&
+            ::communication::position::e6ToE7(location.latitude_e6, location.longitude_e6, latitude_e7, longitude_e7))
         {
-            const int32_t altitude_m = location.altitude_cm >= 0
-                                           ? (location.altitude_cm + 50) / 100
-                                           : (location.altitude_cm - 50) / 100;
+            const int64_t cm = location.altitude_cm;
+            const int32_t altitude_m = static_cast<int32_t>((cm + (cm >= 0 ? 50 : -50)) / 100);
             auto* position_event = new (std::nothrow) sys::NodePositionUpdateEvent(
                 delivery_context.peer_node_id,
-                location.latitude_e6 * 10,
-                location.longitude_e6 * 10,
+                latitude_e7,
+                longitude_e7,
                 true,
                 altitude_m,
-                location.timestamp != 0 ? location.timestamp
-                                        : delivery_context.timestamp_s,
+                location.timestamp,
                 32,
                 0,
                 0,
                 0,
-                location.accuracy_cm * 10);
+                location.accuracy_cm > UINT32_MAX / 10 ? 0 : location.accuracy_cm * 10,
+                ::chat::contacts::NodePositionOrigin::reticulum(delivery_context.peer_identity));
             if (!position_event)
             {
                 release_packet_for_retry();

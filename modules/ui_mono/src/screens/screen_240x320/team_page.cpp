@@ -1,5 +1,6 @@
 #include "screen_app_internal.h"
 #include "ui/presentation_sources/runtime_peer_source.h"
+#include "ui/presentation_sources/team_identity.h"
 #include <new>
 #include <optional>
 
@@ -165,7 +166,10 @@ void save_team_command_state(const ::team::ui::TeamPageCommandState& state,
     snapshot.kicked_out = state.kicked_out;
     snapshot.self_is_leader = state.self_is_leader;
     snapshot.last_event_seq = state.last_event_seq;
-    snapshot.team_chat_unread = unread;
+    if (snapshot.has_team_id != state.has_team_id || snapshot.team_id != state.team_id)
+        snapshot.team_chat_received = state.has_team_id ? ::team::ui::team_ui_chat_log_store().latestReceived(state.team_id) : 0;
+    snapshot.team_chat_unread = ::team::ui::retainedTeamUnread(snapshot.has_team_id, snapshot.team_id,
+                                                               state.has_team_id, state.team_id, unread);
     snapshot.team_id = state.team_id;
     snapshot.has_team_id = state.has_team_id;
     snapshot.team_name = state.team_name;
@@ -272,16 +276,16 @@ void render_team()
         }
         ChatFlowState& flow = team_chat_flow();
         ::ui::chat::ChatWorkspaceModel* const model = s_team_chat_runtime.ensure();
-        if (model == nullptr || !model->buildSnapshot(flow.snapshot))
+        if (!model || !::ui::presentation_sources::isCurrentTeam(model->selectedConversation(), snapshot) ||
+            !model->buildSnapshot(flow.snapshot) || !flow.snapshot.conversation_count ||
+            flow.snapshot.selected_conversation != model->selectedConversation())
         {
+            if (flow.route == ChatRoute::Compose) leave_chat_compose_page(flow, true);
+            flow.route = ChatRoute::Conversation;
+            flow.snapshot.composer_enabled = false;
+            flow.snapshot.has_older_messages = flow.snapshot.has_newer_messages = false;
 #if TRAIL_MATE_PHONE_UI
             set_line(0, "Team chat unavailable");
-            return;
-        }
-        if (flow.snapshot.conversation_count == 0)
-        {
-            set_line(0, "No team chat yet");
-            set_line(1, "Create or join a team.");
 #else
             set_text(s_state.title, "TEAM");
             set_text(s_state.subtitle, "CHAT");
@@ -289,33 +293,9 @@ void render_team()
             set_line(1, "WAIT FOR TEAM RUNTIME");
             set_line(2, s_state.notice[0] != '\0' ? s_state.notice : "BACK TO TEAM");
             clear_lines_from(3);
-            return;
-        }
-        if (flow.snapshot.conversation_count == 0)
-        {
-            set_text(s_state.title, "TEAM");
-            set_text(s_state.subtitle, "CHAT");
-            set_line(0, "NO ACTIVE TEAM CHAT");
-            set_line(1, "CREATE OR JOIN A TEAM FIRST");
-            set_line(2, s_state.notice[0] != '\0' ? s_state.notice : "BACK TO TEAM");
-            clear_lines_from(3);
 #endif
             return;
         }
-        const ::ui::chat::ConversationId id = flow.snapshot.conversations[0].id;
-        if (!flow.snapshot.conversations[0].selected)
-        {
-            if (!model->selectConversation(id).ok)
-            {
-                set_line(0, "TEAM CHAT UNAVAILABLE");
-                set_line(1, "CONVERSATION NOT READY");
-                clear_lines_from(2);
-                return;
-            }
-            (void)model->markRead(id);
-            (void)model->buildSnapshot(flow.snapshot);
-        }
-
         if (flow.route == ChatRoute::Compose)
         {
             render_chat_compose_page(flow, "TEAM");
@@ -323,7 +303,7 @@ void render_team()
         else
         {
             flow.route = ChatRoute::Conversation;
-            render_chat_conversation_page(flow, "TEAM CHAT");
+            render_chat_conversation_page(flow, "TEAM CHAT", *model);
         }
         return;
     }
@@ -549,6 +529,7 @@ void configure_team_actions()
         {
             set_action_visible(index, true);
         }
+        configure_history_actions(flow);
         return;
     }
 
@@ -605,6 +586,7 @@ void configure_team_actions()
     {
         set_action_visible(index, true);
     }
+    if (joined) set_action_visible(1, ::ui::presentation_sources::canReadTeamChat(s_team_page_state.snapshot));
     set_action_visible(4, false);
 }
 
@@ -655,17 +637,11 @@ bool handle_team_action(Action action)
                 set_notice("TEAM CHAT UNAVAILABLE");
                 return true;
             }
-            {
-                const uint16_t offset = model->messageOffset();
-                const uint16_t next = action == Action::ChatPrevious
-                                          ? (offset < 10U ? 0U : static_cast<uint16_t>(offset - 10U))
-                                          : static_cast<uint16_t>(offset + 10U);
-                model->setMessageOffset(next);
-                set_notice(action == Action::ChatPrevious ? "OLDER MESSAGES" : "NEWER MESSAGES");
-            }
+            step_chat_history(flow, *model, action);
             return true;
         case Action::ChatType:
-            if (!flow.snapshot.composer_enabled)
+            if (!model || !flow.snapshot.composer_enabled ||
+                flow.snapshot.selected_conversation != model->selectedConversation())
             {
                 set_notice("COMPOSER UNAVAILABLE");
                 return true;
@@ -893,8 +869,21 @@ bool handle_team_action(Action action)
             set_notice("TEAM CHAT MEMORY UNAVAILABLE");
             return true;
         }
-        s_team_page_state.route = TeamPageState::Route::Chat;
-        team_chat_flow().route = ChatRoute::Conversation;
+        {
+            auto* const model = s_team_chat_runtime.ensure();
+            const auto& shown = s_team_page_state.snapshot;
+            const auto target = ::ui::presentation_sources::teamConversationId(shown.team_id);
+            if (!model || !::ui::presentation_sources::canReadTeamChat(shown) || !model->open({target}).ok)
+            {
+                set_notice("TEAM CHAT UNAVAILABLE");
+                return true;
+            }
+            auto& flow = team_chat_flow();
+            if (flow.snapshot.selected_conversation != target) leave_chat_compose_page(flow, false);
+            flow.last_read_sequence = 0;
+            flow.route = ChatRoute::Conversation;
+            s_team_page_state.route = TeamPageState::Route::Chat;
+        }
 #if TRAIL_MATE_PHONE_UI
         set_notice("");
 #else

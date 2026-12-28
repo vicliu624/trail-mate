@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import struct
 import tempfile
+import time
 import zlib
 
 if __package__:
@@ -50,6 +51,10 @@ class Record:
         """Must match Entry::reference. Excludes mutable catalog metadata."""
         return b.sha(self.raw[:168])
 
+    @property
+    def offered(self):
+        return b.ENTRY.unpack(self.raw[:-4])[6] == b.OFFERED
+
     @classmethod
     def parse(cls, raw, profile):
         if len(raw) != 256 or not checked(raw):
@@ -57,18 +62,20 @@ class Record:
         row = b.ENTRY.unpack(raw[:-4])
         identity, version = ascii_field(row[0]), ascii_field(row[1])
         release.validate_name(identity, version)
-        if (row[2] == ZERO or row[5:9] != (b.PROFILES.index(profile) + 1, b.VERIFIED, 3, 0)
+        if (row[2] == ZERO or row[5] != b.PROFILES.index(profile) + 1
+                or row[6] not in (b.VERIFIED, b.OFFERED) or row[7] != 3 or row[8] not in (0, 1, 2)
+                or (row[8] == 2 and row[5] not in release.design.PROFILE_IDS)
                 or not 0 < row[9] <= 768 * 1024 or not 0 < row[10] <= b.ARCHIVE_LIMIT
                 or row[11] != b.contract(profile) or not row[13]):
             raise ValueError("Incompatible installed release")
         return cls(identity, version, row[2], raw)
 
     @classmethod
-    def create(cls, profile, identity, version, data, archive, generation):
+    def create(cls, profile, identity, version, data, archive, generation, *, offered=False):
         return cls.parse(b.with_crc(b.ENTRY.pack(
             identity.encode(), version.encode(), b.sha(archive),
             b.sha(data["theme.tmb"]), b.sha(data["assets.index"]),
-            b.PROFILES.index(profile) + 1, b.VERIFIED, 3, 0,
+            b.PROFILES.index(profile) + 1, b.OFFERED if offered else b.VERIFIED, 3, release.api_minor(data),
             sum(map(len, data.values())), len(archive), b.contract(profile), 0,
             generation, identity[:23].encode(),
         )), profile)
@@ -139,9 +146,10 @@ class Card:
             if not path.is_file() or path.stat().st_size > 32 + 256*self.capacity:
                 raise ValueError("Unknown card metadata")
             raw = path.read_bytes()
-            # Session::write explicitly retires a failed state slot with
-            # this exact marker. It is never a catalog or a valid choice.
-            if kind == "state" and raw == b"\0":
+            # A failed device flush can leave a valid higher generation.
+            # The writer retires it with this marker, keeping the other slot.
+            if raw == b"\0":
+                torn |= kind == "index"
                 continue
             try:
                 gen, data = (parse_index(raw, self.capacity, self.profile) if kind == "index"
@@ -192,7 +200,7 @@ class Card:
     def select(self, mode, digest=ZERO, *, forget=False):
         if self.serial == 0xffffffff or not 0 <= mode <= 2 or bool(mode) != (digest != ZERO):
             raise ValueError("Invalid selection or generation exhausted")
-        if mode and not any(r.reference == digest for r in self.rows):
+        if mode and not any(r.reference == digest and not r.offered for r in self.rows):
             raise ValueError("Cannot activate an uninstalled release")
         previous = (self.previous_mode, self.previous) if self.phase == PENDING else (self.mode, self.current)
         old_mode, old = (0, ZERO) if forget else previous
@@ -231,6 +239,10 @@ class Card:
         if old and old.reference != row.reference:
             raise ValueError("Installed identity or payload does not match archive")
         if old and not repair:
+            if old.offered and not row.offered:
+                if len(self.files(row, data)) != len(data):
+                    raise ValueError("Incomplete offer. Repair it before installing.")
+                return self.save_index([row if item == old else item for item in self.rows])
             raise ValueError("Already installed")
         if not old and any((r.identity, r.version) == (row.identity, row.version) for r in self.rows):
             raise ValueError("Publish a new version instead of replacing an existing release")
@@ -257,7 +269,18 @@ class Card:
                         (source/name).rename(target)
                 else:
                     destination.parent.mkdir(parents=True, exist_ok=True)
-                    source.rename(destination)
+                    # A transient open handle on a newly written file can
+                    # prevent Windows from publishing the whole directory.
+                    # Keep the atomic rename and never replace a competing release.
+                    for delay in (0.025, 0.05, 0.1, 0.2, None):
+                        try:
+                            source.rename(destination)
+                            break
+                        except PermissionError as exc:
+                            if (delay is None or getattr(exc, "winerror", None) not in (5, 32)
+                                    or destination.exists() or b._is_link(destination)):
+                                raise
+                            time.sleep(delay)
         if len(self.files(row, data)) != len(data):
             raise OSError("Incomplete installed payload")
         if old:
@@ -293,10 +316,10 @@ def operate(sd, profile, data, raw, operation, identity, version):
         row = Record.create(profile, identity, version, data, raw, 1)
         proof = snapshot(16 if number >= 7 else 8, [row], 1)
     card = Card(sd, profile, proof)
-    row = Record.create(profile, identity, version, data, raw, card.generation+1)
-    if operation in ("install", "repair", "update"):
+    row = Record.create(profile, identity, version, data, raw, card.generation+1, offered=operation == "offer")
+    if operation in ("offer", "install", "repair", "update"):
         if operation == "update":
-            older = [r for r in card.rows if r.identity == identity]
+            older = [r for r in card.rows if r.identity == identity and not r.offered]
             if not older or any(tuple(map(int, r.version.split("."))) >= tuple(map(int, version.split("."))) for r in older):
                 raise ValueError("Expected a newer version of an installed theme")
         return card.install(row, data, operation == "repair")

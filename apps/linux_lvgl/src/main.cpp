@@ -41,6 +41,9 @@
 #include "ui/screens/geocaching/geocaching_page_shell.h"
 #include "ui/screens/team/team_page_shell.h"
 #include "ui/startup_ui_shell.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#include "ui/linux_theme_runtime.h"
+#endif
 #include "ui/voice_runtime_binding.h"
 #if defined(TRAIL_MATE_BUNDLED_FONT_ROOT)
 #include "ui/assets/fonts/bundled_font_root.h"
@@ -302,6 +305,9 @@ int main(int argc, char** argv)
         if (page_help) options.hardware_keyboard = !page_help_touch;
         if (options.ux_pack != TRAIL_MATE_LINUX_UX_PACK)
             throw std::runtime_error("Device UX pack does not match this executable's composition");
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        trailmate::linux_ui::bindLinuxTheme(options.theme_target);
+#endif
         if (windowed) options.fullscreen = false;
         if (!platform::linux_runtime::configure_packet_radio(options.radio))
             throw std::runtime_error("Radio composition already initialized or requested backend not built");

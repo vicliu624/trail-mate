@@ -19,6 +19,9 @@
 #endif
 #include "ui/formatters.h"
 #include "ui/menu/menu_dashboard.h"
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+#include "ui/menu/launcher_design.h"
+#endif
 #include "ui/menu/menu_layout.h"
 #include "ui/menu/menu_profile.h"
 #include "ui/ui_common.h"
@@ -497,9 +500,17 @@ void refreshTimeLabel()
     if (formatMenuTime(time_str, sizeof(time_str)))
     {
         static char last_time_str[16] = "";
-        if (strcmp(time_str, last_time_str) != 0)
+        if (strcmp(time_str, last_time_str) != 0 || !strcmp(lv_label_get_text(s_runtime.time_label), "--:--"))
         {
-            lv_label_set_text(s_runtime.time_label, time_str);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+            const auto* design = ui::skin::design();
+            std::tm local{};
+            if (design && design->launcher.panel >= 3 && resolveDisplayLocalTime(&local) && local.tm_year >= 100)
+                lv_label_set_text_fmt(s_runtime.time_label, "%s\n%04d-%02d-%02d", time_str, local.tm_year + 1900,
+                                      local.tm_mon + 1, local.tm_mday);
+            else
+#endif
+                lv_label_set_text(s_runtime.time_label, time_str);
             strncpy(last_time_str, time_str, sizeof(last_time_str) - 1);
             last_time_str[sizeof(last_time_str) - 1] = '\0';
         }
@@ -721,6 +732,22 @@ void createTopBar()
     lv_obj_set_style_bg_opa(s_runtime.time_label, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(s_runtime.time_label, profile.top_bar_text_pad, 0);
     lv_obj_set_style_text_font(s_runtime.time_label, profile.top_bar_font, 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    const auto band = ui::menu_layout::appearance::rail_band(ui::skin::design());
+    if (band.height)
+    {
+#if LV_FONT_MONTSERRAT_20
+        // Reuse the sky plot and calculator font without linking another glyph table.
+        const auto* font = &lv_font_montserrat_20;
+#else
+        const auto* font = profile.top_bar_font;
+#endif
+        lv_obj_set_style_pad_all(s_runtime.time_label, 0, 0);
+        lv_obj_set_style_text_font(s_runtime.time_label, font, 0);
+        lv_obj_align(s_runtime.time_label, LV_ALIGN_TOP_LEFT, profile.top_bar_side_inset + 4,
+                     band.clock - lv_font_get_line_height(font));
+    }
+#endif
     lv_label_set_text(s_runtime.time_label, "--:--");
     lv_obj_move_foreground(s_runtime.time_label);
 
@@ -732,6 +759,10 @@ void createTopBar()
     lv_obj_set_style_bg_opa(s_runtime.battery_label, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(s_runtime.battery_label, profile.top_bar_text_pad, 0);
     lv_obj_set_style_text_font(s_runtime.battery_label, profile.top_bar_font, 0);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (band.height && lv_display_get_horizontal_resolution(nullptr) >= 440)
+        lv_obj_align(s_runtime.battery_label, LV_ALIGN_TOP_RIGHT, -profile.top_bar_side_inset, band.clock - profile.top_bar_height);
+#endif
     lv_label_set_text(s_runtime.battery_label, "--");
     lv_obj_move_foreground(s_runtime.battery_label);
 
@@ -748,6 +779,10 @@ void createTopBar()
     lv_obj_set_flex_align(menu_status_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_flag(menu_status_row, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(menu_status_row, LV_ALIGN_TOP_MID, 0, profile.status_row_offset_y);
+#if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_DESIGN_TEST)
+    if (band.height && lv_display_get_horizontal_resolution(nullptr) >= 440)
+        lv_obj_align(menu_status_row, LV_ALIGN_TOP_RIGHT, -profile.top_bar_side_inset, band.clock + 4);
+#endif
     lv_obj_move_foreground(menu_status_row);
 
     lv_obj_t* menu_route_icon = nullptr;

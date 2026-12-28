@@ -3,12 +3,15 @@
 #include "ui/app_runtime.h"
 #include "ui/screens/calculator/calculator_engine.h"
 #include "ui/screens/calculator/calculator_page_layout.h"
+#include "ui/theme/design_style.h"
+#include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/top_bar.h"
 
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #if !defined(LV_FONT_MONTSERRAT_10) || !LV_FONT_MONTSERRAT_10
 #define lv_font_montserrat_10 lv_font_montserrat_12
@@ -82,6 +85,9 @@ enum class KeyAction : uint8_t
     NaturalLog,
     CommonLog,
     Power,
+    Display,
+    Home,
+    End,
 };
 
 struct KeySpec
@@ -89,6 +95,24 @@ struct KeySpec
     KeyAction action;
     const char* label;
     uint32_t color;
+};
+
+// The native keypad uses a uniform step. Custom grids divide the remaining
+// pixels between cells so the edge of each bank lines up with the display.
+struct KeyGridAxis
+{
+    lv_coord_t span, gap, count;
+    bool distribute;
+
+    lv_coord_t keyOffset(lv_coord_t index) const
+    {
+        return distribute ? index * (span + gap) / count : index * ((span + gap) / count);
+    }
+
+    lv_coord_t keyExtent(lv_coord_t index) const
+    {
+        return keyOffset(index + 1) - keyOffset(index) - gap;
+    }
 };
 
 struct UiState
@@ -108,6 +132,16 @@ struct UiState
 
 UiState s_ui;
 
+uint8_t calculatorMode()
+{
+    return ::ui::skin::layout(::ui::skin::Route::Calculator).interaction();
+}
+
+bool calculatorBank()
+{
+    return lv_obj_has_state(s_ui.display, LV_STATE_USER_1);
+}
+
 void requestExit()
 {
     if (s_ui.host)
@@ -125,7 +159,32 @@ void applyAction(KeyAction action)
     using namespace calculator::ui::model;
     switch (action)
     {
+    case KeyAction::Display:
+        switch (calculatorMode())
+        {
+        case 1:
+        {
+            char value[24];
+            if (!s_ui.engine.previewText(value, sizeof(value))) return;
+            s_ui.engine.equals();
+            break;
+        }
+        case 2:
+            lv_obj_set_state(s_ui.display, LV_STATE_USER_1, !calculatorBank());
+            break;
+        case 3:
+            s_ui.engine.recallExpression();
+            break;
+        default:
+            return;
+        }
+        break;
+    case KeyAction::Home:
+    case KeyAction::End:
+        s_ui.engine.moveCursorTo(action == KeyAction::End);
+        break;
     case KeyAction::SecondLayer:
+        if (calculatorMode() == 2) lv_obj_remove_state(s_ui.display, LV_STATE_USER_1);
         s_ui.engine.toggleSecondLayer();
         break;
     case KeyAction::ToggleAngle:
@@ -147,6 +206,7 @@ void applyAction(KeyAction action)
         s_ui.engine.clearEntry();
         break;
     case KeyAction::AllClear:
+        if (calculatorMode() == 2) lv_obj_remove_state(s_ui.display, LV_STATE_USER_1);
         s_ui.engine.allClear();
         break;
     case KeyAction::Digit0:
@@ -254,6 +314,22 @@ bool handleKeyboard(uint32_t key)
     }
     switch (key)
     {
+    case 'v':
+    case 'V':
+        if (calculatorMode() != 1) return false;
+        applyAction(KeyAction::Display);
+        return true;
+    case 'b':
+    case 'B':
+        if (calculatorMode() != 2) return false;
+        applyAction(KeyAction::Display);
+        return true;
+    case LV_KEY_UP:
+    case 'u':
+    case 'U':
+        if (calculatorMode() != 3) return false;
+        applyAction(KeyAction::Display);
+        return true;
     case '.':
     case ',':
         applyAction(KeyAction::Decimal);
@@ -397,6 +473,14 @@ lv_obj_t* createButton(lv_obj_t* parent,
     lv_obj_set_pos(button, x, y);
     lv_obj_set_size(button, width, height);
     styleButton(button, color);
+    const auto mode = calculatorMode();
+    if (mode && ::ui::skin::design())
+    {
+        ::ui::skin::mark_card(button);
+        // The focus and press surfaces already carry the author's contrast
+        // and border. A second outer ring obscures the neighbouring key.
+        lv_obj_set_style_outline_width(button, 0, LV_STATE_FOCUSED);
+    }
     lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(button,
                         clicked,
@@ -408,10 +492,10 @@ lv_obj_t* createButton(lv_obj_t* parent,
     lv_obj_set_user_data(button, text);
     lv_label_set_text(text, label);
     lv_obj_set_style_text_font(text,
-                               height <= 18 ? &lv_font_montserrat_10
-                                            : (height <= 23 ? &lv_font_montserrat_12
-                                                            : (height <= 44 ? &lv_font_montserrat_14
-                                                                            : &lv_font_montserrat_16)),
+                               height <= (mode ? 16 : 18) ? &lv_font_montserrat_10
+                                                          : (height <= 23 ? &lv_font_montserrat_12
+                                                                          : (height <= 44 ? &lv_font_montserrat_14
+                                                                                          : &lv_font_montserrat_16)),
                                0);
     lv_obj_set_style_text_color(text, lv_color_hex(kText), 0);
     lv_obj_center(text);
@@ -421,36 +505,90 @@ lv_obj_t* createButton(lv_obj_t* parent,
 void updateFunctionRow()
 {
     const bool second = s_ui.engine.secondLayer();
-    const std::array<KeySpec, 6> primary = {{{KeyAction::Sin, "sin", kFunctionBg},
-                                             {KeyAction::Cos, "cos", kFunctionBg},
-                                             {KeyAction::Tan, "tan", kFunctionBg},
-                                             {KeyAction::Square, "x^2", kFunctionBg},
-                                             {KeyAction::SquareRoot, "sqrt", kFunctionBg},
-                                             {KeyAction::Reciprocal, "1/x", kFunctionBg}}};
-    const std::array<KeySpec, 6> secondary = {{{KeyAction::Asin, "sin-1", kFunctionBg},
-                                               {KeyAction::Acos, "cos-1", kFunctionBg},
-                                               {KeyAction::Atan, "tan-1", kFunctionBg},
-                                               {KeyAction::NaturalLog, "ln", kFunctionBg},
-                                               {KeyAction::CommonLog, "log", kFunctionBg},
-                                               {KeyAction::Power, "x^y", kFunctionBg}}};
-    const auto& specs = second ? secondary : primary;
+    static constexpr std::array<KeySpec, 6> primary = {{{KeyAction::Sin, "sin", kFunctionBg},
+                                                        {KeyAction::Cos, "cos", kFunctionBg},
+                                                        {KeyAction::Tan, "tan", kFunctionBg},
+                                                        {KeyAction::Square, "x^2", kFunctionBg},
+                                                        {KeyAction::SquareRoot, "sqrt", kFunctionBg},
+                                                        {KeyAction::Reciprocal, "1/x", kFunctionBg}}};
+    static constexpr std::array<KeySpec, 6> secondary = {{{KeyAction::Asin, "sin-1", kFunctionBg},
+                                                          {KeyAction::Acos, "cos-1", kFunctionBg},
+                                                          {KeyAction::Atan, "tan-1", kFunctionBg},
+                                                          {KeyAction::NaturalLog, "ln", kFunctionBg},
+                                                          {KeyAction::CommonLog, "log", kFunctionBg},
+                                                          {KeyAction::Power, "x^y", kFunctionBg}}};
+    static constexpr std::array<KeySpec, 6> tools = {{{KeyAction::Answer, "ANS", kFunctionBg},
+                                                      {KeyAction::Percent, "%", kFunctionBg},
+                                                      {KeyAction::ToggleSign, "+/-", kFunctionBg},
+                                                      {KeyAction::Home, "|<", kFunctionBg},
+                                                      {KeyAction::End, ">|", kFunctionBg},
+                                                      {KeyAction::ClearEntry, "CE", kFunctionBg}}};
+    const auto& specs = calculatorBank() ? tools : (second ? secondary : primary);
     for (size_t index = 0; index < specs.size(); ++index)
     {
         if (!s_ui.function_buttons[index])
         {
             continue;
         }
+        auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_ui.function_buttons[index]));
+        if (label && std::strcmp(lv_label_get_text(label), specs[index].label) == 0) continue;
         lv_obj_remove_event_cb(s_ui.function_buttons[index], clicked);
         lv_obj_add_event_cb(s_ui.function_buttons[index],
                             clicked,
                             LV_EVENT_CLICKED,
                             reinterpret_cast<void*>(static_cast<uintptr_t>(specs[index].action)));
-        lv_obj_t* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_ui.function_buttons[index]));
         if (label)
         {
             lv_label_set_text(label, specs[index].label);
         }
     }
+}
+
+void formatCalculatorDisplay(uint8_t mode)
+{
+    const auto& engine = s_ui.engine;
+    const char* hint = engine.secondLayer() ? "< >: cursor  |  A: ANS  |  Fn: primary"
+                                            : "< >: cursor  |  ( ) group  |  =: calculate";
+    if (!mode || engine.hasError())
+    {
+        lv_label_set_text(s_ui.history, engine.historyText());
+        if (mode) hint = "DEL: clear entry   |   AC: clear all";
+    }
+    else if (mode == 1)
+    {
+        char value[24];
+        if (!engine.editingExpression())
+        {
+            lv_label_set_text(s_ui.history, engine.historyText());
+            hint = "A: reuse answer   |   < >: edit formula";
+        }
+        else if (engine.previewText(value, sizeof(value)))
+        {
+            lv_label_set_text_fmt(s_ui.history, "Preview    =   %s", value);
+            hint = "V / Display: accept   |   A: ANS";
+        }
+        else
+        {
+            lv_label_set_text(s_ui.history, "Preview    ...");
+            hint = "< >: edit formula   |   =: calculate";
+        }
+    }
+    else if (mode == 2)
+    {
+        const char* bank = calculatorBank() ? "TOOLS" : (engine.secondLayer() ? "SCIENCE   2 / 2" : "SCIENCE   1 / 2");
+        lv_label_set_text(s_ui.history, engine.editingExpression() ? bank : engine.historyText());
+        hint = calculatorBank() ? "B / Display: science   |   CE: clear entry"
+                                : "B / Display: tools   |   F: 2ND";
+    }
+    else if (mode == 3)
+    {
+        const char* last = engine.lastCalculation();
+        if (last) lv_label_set_text_fmt(s_ui.history, "LAST   %s", last);
+        else lv_label_set_text(s_ui.history, "LAST   --");
+        hint = last ? "Up / Display: recall   |   A: ANS" : "Enter: calculate   |   Up: recall last formula";
+    }
+    lv_label_set_text(s_ui.result, engine.displayText());
+    lv_label_set_text(s_ui.footer, hint);
 }
 
 void updateUi()
@@ -460,15 +598,11 @@ void updateUi()
         return;
     }
     ::ui::widgets::top_bar_set_right_text_ascii(s_ui.top_bar, s_ui.engine.angleModeText());
-    lv_label_set_text(s_ui.history, s_ui.engine.historyText());
-    lv_label_set_text(s_ui.result, s_ui.engine.displayText());
+    const auto mode = calculatorMode();
+    formatCalculatorDisplay(mode);
+    // ERROR and its cause use the selected surface's readable foreground.
     lv_obj_set_style_text_color(s_ui.result,
-                                lv_color_hex(s_ui.engine.hasError() ? kDangerBg : kDisplayValue),
-                                0);
-    lv_label_set_text(s_ui.footer,
-                      s_ui.engine.secondLayer()
-                          ? "< >: cursor  |  A: ANS  |  Fn: primary"
-                          : "< >: cursor  |  ( ) group  |  =: calculate");
+                                lv_color_hex(!mode && s_ui.engine.hasError() ? kDangerBg : kDisplayValue), 0);
     updateFunctionRow();
 }
 
@@ -476,6 +610,7 @@ void buildPage(lv_obj_t* parent)
 {
     s_ui.layout = ::calculator::ui::layout::resolve(parent);
     const auto& layout = s_ui.layout;
+    const auto mode = calculatorMode();
     const lv_coord_t width = layout.width;
     const lv_coord_t height = layout.height;
     s_ui.root = lv_obj_create(parent);
@@ -510,10 +645,19 @@ void buildPage(lv_obj_t* parent)
     lv_obj_set_style_radius(s_ui.display, 5, 0);
     lv_obj_set_style_pad_all(s_ui.display, 0, 0);
     lv_obj_clear_flag(s_ui.display, LV_OBJ_FLAG_SCROLLABLE);
+    if (mode)
+    {
+        ::ui::skin::mark_card(s_ui.display);
+        lv_obj_add_flag(s_ui.display, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(s_ui.display, keyEvent, LV_EVENT_KEY, nullptr);
+        lv_obj_add_event_cb(s_ui.display, clicked, LV_EVENT_CLICKED,
+                            reinterpret_cast<void*>(static_cast<uintptr_t>(KeyAction::Display)));
+    }
 
     s_ui.history = lv_label_create(s_ui.display);
     lv_obj_set_pos(s_ui.history, 9, 4);
-    lv_obj_set_size(s_ui.history, layout.content_width - layout.outer_margin * 2 - 18, 14);
+    lv_obj_set_size(s_ui.history, layout.content_width - layout.outer_margin * 2 - 18,
+                    mode && layout.large_touch ? 20 : 14);
     lv_label_set_long_mode(s_ui.history, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(s_ui.history,
                                layout.large_touch ? &lv_font_montserrat_14 : &lv_font_montserrat_10,
@@ -531,11 +675,22 @@ void buildPage(lv_obj_t* parent)
     lv_obj_set_style_text_font(s_ui.result,
                                layout.display_height < 40 ? &lv_font_montserrat_12 : &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(s_ui.result, lv_color_hex(kDisplayValue), 0);
+    if (mode)
+    {
+        const auto align = mode == 2 ? LV_TEXT_ALIGN_CENTER : (mode == 3 ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_RIGHT);
+        lv_obj_set_style_text_align(s_ui.history, align, 0);
+        lv_obj_set_style_text_align(s_ui.result, align, 0);
+    }
 
-    const lv_coord_t function_margin = layout.outer_margin;
-    const lv_coord_t function_gap = layout.function_gap;
-    const lv_coord_t function_width =
-        (layout.content_width - function_margin * 2 - function_gap * 5) / 6;
+    // Keep the keypad's five rows intact. A bank occupies a separate
+    // vertical strip, while recall places its shortcuts below the keypad.
+    const lv_coord_t keys_bottom = layout.keypad_y + layout.keypad_button_height * 5 + layout.keypad_gap * 4;
+    const lv_coord_t keys_height = keys_bottom - layout.function_y;
+    const lv_coord_t keys_left = layout.content_x + layout.outer_margin;
+    const lv_coord_t keys_width = layout.content_width - layout.outer_margin * 2;
+    const KeyGridAxis function_columns{keys_width, layout.function_gap, 6, mode != 0};
+    const KeyGridAxis bank_rows{keys_height, layout.keypad_gap, 6, true};
+    const lv_coord_t function_y = mode == 3 ? keys_bottom - layout.function_height : layout.function_y;
     const std::array<KeySpec, 6> initial_functions = {{{KeyAction::Sin, "sin", kFunctionBg},
                                                        {KeyAction::Cos, "cos", kFunctionBg},
                                                        {KeyAction::Tan, "tan", kFunctionBg},
@@ -544,16 +699,17 @@ void buildPage(lv_obj_t* parent)
                                                        {KeyAction::Reciprocal, "1/x", kFunctionBg}}};
     for (size_t index = 0; index < initial_functions.size(); ++index)
     {
+        const auto row = static_cast<lv_coord_t>(index);
+        const auto column = mode == 2 ? 0 : row;
         s_ui.function_buttons[index] = createButton(
             s_ui.root,
             initial_functions[index].action,
             initial_functions[index].label,
             initial_functions[index].color,
-            layout.content_x + function_margin +
-                static_cast<lv_coord_t>(index) * (function_width + function_gap),
-            layout.function_y,
-            function_width,
-            layout.function_height);
+            keys_left + function_columns.keyOffset(column),
+            function_y + (mode == 2 ? bank_rows.keyOffset(row) : 0),
+            function_columns.keyExtent(column),
+            mode == 2 ? bank_rows.keyExtent(row) : layout.function_height);
     }
 
     const std::array<KeySpec, 25> keypad = {{{KeyAction::SecondLayer, "2ND", kAmber},
@@ -581,9 +737,11 @@ void buildPage(lv_obj_t* parent)
                                              {KeyAction::Decimal, ".", kKeyBg},
                                              {KeyAction::AllClear, "AC", kDangerBg},
                                              {KeyAction::Equals, "=", kAmber}}};
-    const lv_coord_t keypad_margin = layout.outer_margin;
-    const lv_coord_t keypad_width =
-        (layout.content_width - keypad_margin * 2 - layout.keypad_gap * 4) / 5;
+    const lv_coord_t offset = mode == 2 ? function_columns.keyOffset(1) : 0;
+    const lv_coord_t keypad_y = mode == 2 || mode == 3 ? layout.function_y : layout.keypad_y;
+    const KeyGridAxis keypad_columns{keys_width - offset, layout.keypad_gap, 5, mode != 0};
+    const KeyGridAxis keypad_rows{mode == 2 ? keys_height : keys_bottom - layout.keypad_y,
+                                  layout.keypad_gap, 5, mode == 2};
     for (size_t index = 0; index < keypad.size(); ++index)
     {
         const lv_coord_t row = static_cast<lv_coord_t>(index / 5);
@@ -592,11 +750,10 @@ void buildPage(lv_obj_t* parent)
                                                   keypad[index].action,
                                                   keypad[index].label,
                                                   keypad[index].color,
-                                                  layout.content_x + keypad_margin +
-                                                      column * (keypad_width + layout.keypad_gap),
-                                                  layout.keypad_y + row * (layout.keypad_button_height + layout.keypad_gap),
-                                                  keypad_width,
-                                                  layout.keypad_button_height);
+                                                  keys_left + offset + keypad_columns.keyOffset(column),
+                                                  keypad_y + keypad_rows.keyOffset(row),
+                                                  keypad_columns.keyExtent(column),
+                                                  keypad_rows.keyExtent(row));
     }
 
     s_ui.footer = lv_label_create(s_ui.root);
@@ -609,6 +766,7 @@ void buildPage(lv_obj_t* parent)
                                layout.large_touch ? &lv_font_montserrat_14 : &lv_font_montserrat_10,
                                0);
     lv_obj_set_style_text_color(s_ui.footer, lv_color_hex(kTextDim), 0);
+    if (mode == 2) lv_obj_set_style_text_align(s_ui.footer, LV_TEXT_ALIGN_CENTER, 0);
 }
 
 void restoreFocus()
@@ -622,11 +780,14 @@ void restoreFocus()
     {
         lv_group_add_obj(::app_g, s_ui.top_bar.back_btn);
     }
-    for (lv_obj_t* button : s_ui.function_buttons)
+    const auto mode = calculatorMode();
+    const bool below = s_ui.layout.display_y > s_ui.layout.function_y;
+    if (mode && !below) lv_group_add_obj(::app_g, s_ui.display);
+    if (mode != 3)
     {
-        if (button)
+        for (lv_obj_t* button : s_ui.function_buttons)
         {
-            lv_group_add_obj(::app_g, button);
+            if (button) lv_group_add_obj(::app_g, button);
         }
     }
     for (lv_obj_t* button : s_ui.keypad_buttons)
@@ -636,6 +797,14 @@ void restoreFocus()
             lv_group_add_obj(::app_g, button);
         }
     }
+    if (mode == 3)
+    {
+        for (lv_obj_t* button : s_ui.function_buttons)
+        {
+            if (button) lv_group_add_obj(::app_g, button);
+        }
+    }
+    if (mode && below) lv_group_add_obj(::app_g, s_ui.display);
     if (s_ui.keypad_buttons[5])
     {
         lv_group_focus_obj(s_ui.keypad_buttons[5]);
@@ -657,7 +826,7 @@ bool activate_control(lv_obj_t* button)
         requestExit();
         return true;
     }
-    bool owned = false;
+    bool owned = button == s_ui.display && calculatorMode() != 0;
     for (auto* control : s_ui.function_buttons) owned = owned || control == button;
     for (auto* control : s_ui.keypad_buttons) owned = owned || control == button;
     if (!owned) return false;

@@ -39,10 +39,10 @@ void tick(lv_timer_t*)
     if (!self || !self->service || !self->service->snapshot(self->snapshot)) return;
     if (self->waiting_for_library && self->snapshot.library_revision == self->rendered_library) return;
     self->waiting_for_library = false;
-    if ((self->view == View::Library || self->view == View::ChoosePlaylist) &&
+    if ((self->view == View::Library || self->view == View::ChoosePlaylist || self->view == View::Shelf) &&
         self->rendered_library != self->snapshot.library_revision)
         draw();
-    else if (self->view == View::Details && self->rendered_track != self->snapshot.current.id)
+    else if ((self->view == View::Details || self->view == View::Shelf) && self->rendered_track != self->snapshot.current.id)
         draw();
     else if (self->view == View::Details && self->rendered_metadata != self->snapshot.metadata_revision)
         draw();
