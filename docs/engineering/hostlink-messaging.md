@@ -16,6 +16,10 @@ used. These additions do not change legacy commands, ACKs, or event layouts.
 | 112 ChatCapabilities | `[]` | `[1, operation_store16, context16, protocol, max_text_bytes, metadata_slots, features, team_or_nil]` |
 | 113 ChatSend | `[[operation_store16, context16], operation_id16, target, text]` | `receipt` |
 | 114 ChatSendGet | `[operation_store16, original_owner16, operation_id16]` | `[lookup, receipt_or_nil]` |
+| 115 ChatPeers | `[store16, context16, index]` | `[index, peer_or_nil]` |
+| 116 ChatConversations | `[store16, context16, index]` | `[index, total, conversation_or_nil]` |
+| 117 ChatHistory | Bound conversation and offsets, as specified below | `[offsetFromLatest, total, message_or_nil]` |
+| 118 TeamHistory | `[store16, context16, teamId8, round, offset, total, media]` | `[teamId8, round, offset, total, media, chunk]` |
 
 `target` is `[protocol, channel, kind, full_identity_bytes]`:
 
@@ -37,15 +41,68 @@ short destination hash is used to choose a recipient. Protocol values remain
 The optional Team row is `[team_id8, security_round, 2]`; absence means no active
 keyed Team was available for this projection. Feature mask 15 means bounded
 submission receipts, existing live text events, existing live app events, and
-shared Team text submission. It does not advertise contact/history queries,
-offline receive replay, mark-read, or a lossless management event stream.
+shared Team text submission. Contact and history reads have separate operation
+numbers. The mask does not advertise offline replay, mark-read or a lossless
+management event stream.
 
-`context16` changes after reboot and whenever the self node, selected protocol,
-radio/channel configuration, active Team ID/round, or keyed-Team readiness
-changes. Stale contexts cannot authorise new sends. The operation store UUID
-is separate from chat-body storage: it survives normal reboot in the dedicated
-`hl_chat` NVS namespace and changes only if that namespace is cleared. It is
-not a message-history generation or an author credential.
+## Read-only USB directory and history
+
+Use operation 0 to discover each operation separately. Operation 112 returns
+the binding for the current device. The original send mask and receipt formats
+are unchanged. Chat reads share the active Mesh services. APRS has a separate
+radio owner and journal. A connected USB host can read private messages.
+Use a trusted host and keep management frames out of diagnostic logs.
+
+* **115** returns one stable peer per request. The row is
+  `[nodeId, addressBytes, displayName, shortName, alias, flags, lastSeen, channel, hops, latE7, lonE7, rssi10, snr10]`.
+  MT uses the numeric node ID and empty bytes, MC a full 32-byte public key
+  and RT a nonzero 16-byte destination. Bit 0 of flags denotes a saved contact
+  and bit 1 an ignored peer. Absent observations are nil. A channel or hop
+  value of 255 indicates unknown. Stop at nil.
+* **116** returns one stored thread in descending timestamp order. Its row is
+  `[channel, peer, destinationBytes, name, lastTimestamp, unread, latestSequence]`.
+  The display label is a fallback. Preserve the whole selection. RT requires
+  peer zero and a full destination. An MC direct thread number is an opaque
+  history selector. It cannot identify the current public key or authorize a
+  reply. Team records have their own log.
+* **117** expects
+  `[store16, context16, threadIndex, channel, peer, destinationBytes, lastTimestamp, offsetFromLatest, byteOffset, latestSequence]`.
+  The final field is a required, nonzero unsigned 64-bit local history cursor.
+  A same-second arrival invalidates the old selection. The response row is
+  `[from, messageId, timestamp, status, latE7, lonE7, totalTextBytes, byteOffset, chunk, lxmfHashOrNil]`.
+  Start at message offset zero for newest. Advance byte offset by the actual
+  chunk length (at most 300) and reassemble before decoding UTF-8. Increase
+  the message offset only after completing a row. A byte boundary may fall
+  inside a character. The wire limit is 65,535 bytes per text. Storage and
+  radio implementations impose their own lower limits.
+* **118** is advertised only when the installed Team history port supports
+  it. An active keyed membership with the exact eight-byte Team ID and
+  security round is required. Start with offset, total and media all zero.
+  Keep the returned total and opaque media token unchanged and advance by
+  the chunk length (at most 300 bytes). The active log is limited to 256 KiB.
+  Zero total indicates an empty log. Reject a non-progressing read. Chunks
+  may split headers or payloads. No client-supplied paths are accepted.
+  Rotated logs and key files are excluded.
+
+Team records are in file order. Each little-endian header starts with CH, a
+version byte, an incoming flag, a timestamp and a peer (both u32). Version 1
+has a 16-byte header with u16 length at byte 12 and text payload. Versions 2
+and 3 use a type at byte 12 and u16 payload length at byte 16. Type 1 is text,
+2 a location and 3 a historical command. Never execute a history record.
+Version 2 uses a 20-byte header. Version 3 uses 28 bytes with the low three
+bytes of the received sequence at 13–15, its high byte at 18, a sender-time
+flag at 19, the original security round at 20 and wire ID at 24. Historical
+rounds may differ from the round that authorizes the current read.
+
+These are live indexed reads. A client refreshes its capability binding and
+starts a new page on a stale identity or catalog conflict. External ownership
+of the SD card and outstanding submissions can make reads busy. Reading a
+history never acknowledges messages, alters the selected Team or transmits.
+
+`context16` changes with the boot, self node, selected protocol, radio
+configuration, medium, storage persistence or active Team access. The
+operation-store UUID is kept in the dedicated `hl_chat` NVS namespace across
+normal reboots. It does not identify a message generation or prove authorship.
 
 ## Submission, delivery, and recovery
 
@@ -119,10 +176,22 @@ Install repository JavaScript dependencies and PySerial first:
 ```
 npm ci --ignore-scripts --prefix site
 python -m pip install pyserial
+node tools/hostlink/chat.mjs COM25 --peers --limit 20
+node tools/hostlink/chat.mjs COM25 --conversations --limit 20
+node tools/hostlink/chat.mjs COM25 --history 0 --offset 0 --limit 10
+node tools/hostlink/chat.mjs COM25 --team-history
 node tools/hostlink/chat.mjs COM25 --listen 20
 node tools/hostlink/chat.mjs COM25 --team --send "Team USB check" --intent ./team-check.json --listen 20
 node tools/hostlink/chat.mjs COM25 --recover ./team-check.json --listen 5
 ```
+
+Directory and conversation queries use the existing ChatClient and management
+session. Use `peers()` or `conversations()` with a limit of at most 128 and pass
+the returned next cursor for continuation. Pass the original conversation
+object to `history(conversation, {offset, limit})` on the same client. The limit
+is 32 messages. `teamHistory()` reads the bounded active log. Keep the
+latest sequence as a BigInt. The CLI emits it as a decimal string in JSON.
+Reads run only on explicit request and do not create intent files.
 
 Use `--python PATH` when the default Python is not the installed interpreter.
 The send command requires a new intent file. An existing path is rejected;

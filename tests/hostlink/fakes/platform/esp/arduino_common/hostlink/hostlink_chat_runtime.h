@@ -3,7 +3,10 @@
 namespace hostlink::chat_runtime
 {
 inline bool submitting = false;
-constexpr bool supported() { return false; }
+inline bool chat_enabled = false;
+inline bool history_enabled = false;
+inline bool supported() { return chat_enabled; }
+inline bool teamHistorySupported() { return history_enabled; }
 inline bool busy() { return submitting; }
 inline management::Status process(const management::EnvelopeView&, uint16_t, uint8_t*, size_t, size_t&, bool&)
 {

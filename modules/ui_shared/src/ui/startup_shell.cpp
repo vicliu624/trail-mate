@@ -51,7 +51,7 @@ bool resolve_display_time(struct tm* out_tm)
     {
         return true;
     }
-#if defined(ARDUINO_T_DECK_PRO)
+#if defined(ARDUINO_T_DECK_PRO) || (defined(ARDUINO_T_LORA_PAGER) && defined(ESP_PLATFORM))
     // Uptime since 1970 is not a valid wall clock.
     return false;
 #else

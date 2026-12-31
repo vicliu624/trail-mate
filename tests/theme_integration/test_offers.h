@@ -17,6 +17,25 @@ int test_offers(const std::string& mode)
         assert(!db->find(&chosen) && db->count == 1);
         assert(!library::select(io, 1, &chosen) && !library::select(io, 2, &chosen));
         assert(!change(false));
+        browse(0);
+        const auto* view = preview();
+        assert(view && view->scope == ThemeScope::All && view->multiple);
+        browse(0, ThemeScope::Installed);
+        assert(view->valid && !view->offered && !view->multiple && std::strstr(view->release, "1/1 trailmate.term "));
+        browse(0, ThemeScope::Uninstalled);
+        for (int direction : {1, -1, 2})
+        {
+            assert(view->valid && view->offered && !view->multiple);
+            assert(std::strstr(view->release, "1/1 ridge.offer "));
+            manage();
+            assert(view->confirming);
+            browse(direction);
+            assert(!view->confirming && view->scope == ThemeScope::Uninstalled);
+        }
+        manage();
+        ++media::sd::sid;
+        assert(preview_stale() && !std::strcmp(manage(), "Check theme files and SD"));
+        assert(view->scope == ThemeScope::Uninstalled && view->offered && !view->confirming);
     }
     else if (mode == "offer-corrupt" || mode == "offer-busy")
     {
@@ -33,16 +52,37 @@ int test_offers(const std::string& mode)
         Digest other = chosen;
         other.bytes[0] ^= 1;
         assert(offered && !library::set_installed(io, other, true));
-        assert(change(true) && !change(true));
+        browse(0, ThemeScope::Uninstalled);
+        assert(!std::strcmp(manage(), "Install theme?"));
+        assert(!std::strcmp(manage(), "Installed") && !change(true));
+        const auto* view = preview();
+        assert(view->scope == ThemeScope::Installed && view->removable() && view->multiple);
+        assert(std::strstr(view->release, "2/2 ridge.offer "));
+        browse(1);
+        assert(std::strstr(view->release, "1/2 trailmate.term "));
+        browse(-1);
+        assert(std::strstr(view->release, "2/2 ridge.offer "));
     }
     else if (mode == "offer-activate")
     {
         assert(!offered && library::select(io, 2, &chosen) && !change(false));
+        browse(0, ThemeScope::Uninstalled);
+        const auto* view = preview();
+        assert(!view->valid && !view->selected && !view->multiple && std::strstr(view->next, "ridge.offer"));
+        assert(!std::strcmp(selection_label(), "Recheck") && !std::strcmp(toggle(), "Check theme files and SD"));
+        assert(!view->valid && view->scope == ThemeScope::Uninstalled);
+        browse(0, ThemeScope::Installed);
+        assert(view->valid && view->selected && std::strstr(view->release, "2/2 ridge.offer "));
     }
     else if (mode == "offer-uninstall")
     {
         assert(!offered && !db->protected_release(chosen));
-        assert(change(false) && !change(false));
+        browse(0, ThemeScope::Installed);
+        browse(1);
+        manage();
+        assert(preview()->confirming && !std::strcmp(manage(), "Available to install") && !change(false));
+        assert(preview()->scope == ThemeScope::Uninstalled && preview()->offered && !preview()->multiple);
+        assert(std::strstr(preview()->release, "1/1 ridge.offer "));
     }
     else
     {

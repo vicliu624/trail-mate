@@ -141,11 +141,23 @@ int main(int argc, char** argv)
         tc::bind(&service);
         assert(ui::menu_layout::launchAppByStableId("extensions"));
         tick(300ms);
-        key(Key::Character, 't');
+        const auto check_home = [&](const char* focused)
+        {
+            assert(ui_get_active_app() && !std::strcmp(ui_get_active_app()->stable_id(), "extensions"));
+            lv_obj_update_layout(lv_screen_active());
+            assert(lv_obj_is_visible(button("Language packs")));
+            assert(lv_obj_is_visible(button("Make TMAP")));
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+            assert(lv_obj_is_visible(button("Theme")));
+#endif
+            assert(!label(lv_screen_active(), "Installed") && !label(lv_screen_active(), "Uninstalled"));
+            assert(lv_group_get_focused(app_g) == button(focused));
+        };
+        snapshot("zero-home");
+        check_home("Language packs");
+        lv_obj_send_event(button("Make TMAP"), LV_EVENT_CLICKED, nullptr);
         tick(300ms);
-        assert(ui_get_active_app() && !std::strcmp(ui_get_active_app()->stable_id(), "extensions"));
-        assert(lv_obj_has_state(button("Next"), LV_STATE_DISABLED));
-        assert(lv_obj_get_height(button("Search")) == 20);
+        assert(label(lv_screen_active(), "Tab / Enter"));
         const auto activate = [&](const char* caption)
         {
             auto* target = button(caption);
@@ -161,6 +173,13 @@ int main(int argc, char** argv)
             key(Key::Enter);
             tick(100ms);
         };
+        activate("Close");
+        check_home("Make TMAP");
+        key(Key::Character, 't');
+        tick(300ms);
+        assert(ui_get_active_app() && !std::strcmp(ui_get_active_app()->stable_id(), "extensions"));
+        assert(lv_obj_has_state(button("Next"), LV_STATE_DISABLED));
+        assert(lv_obj_get_height(button("Search")) == 20);
         const auto get = [&](const lv_obj_class_t* type)
         {
             std::vector<lv_obj_t*> result;
@@ -220,12 +239,17 @@ int main(int argc, char** argv)
         snapshot("area");
         activate("Next");
         auto zooms = get(&lv_dropdown_class);
-        assert(zooms.size() == 3);
+        // Quality, minimum zoom, maximum zoom and raster encoding.
+        assert(zooms.size() == 4);
+        assert(std::strstr(lv_dropdown_get_options(zooms[3]), "LZ4"));
+        lv_dropdown_set_selected(zooms[3], 1);
+        lv_obj_send_event(zooms[3], LV_EVENT_VALUE_CHANGED, nullptr);
         lv_dropdown_set_selected(zooms[2], 15);
         lv_obj_send_event(zooms[2], LV_EVENT_VALUE_CHANGED, nullptr);
         activate("Back");
         activate("Next");
         zooms = get(&lv_dropdown_class);
+        assert(zooms.size() == 4 && lv_dropdown_get_selected(zooms[3]) == 1);
         assert(lv_dropdown_get_selected(zooms[2]) == 15);
         lv_dropdown_set_selected(zooms[2], 14);
         lv_obj_send_event(zooms[2], LV_EVENT_VALUE_CHANGED, nullptr);
@@ -267,7 +291,7 @@ int main(int argc, char** argv)
         service.reject = false;
         activate("Create");
         assert(service.starts == 1 && service.received.download_source && service.received.source.empty() && service.received.name == "hwst map" && service.received.revision == 2 &&
-               service.received.maximum_bytes == 128ULL * 1024 * 1024 && service.received.max_zoom == 14);
+               service.received.maximum_bytes == 128ULL * 1024 * 1024 && service.received.max_zoom == 14 && service.received.compress_raster);
         assert(lv_obj_has_state(button("New map"), LV_STATE_DISABLED));
         activate("Close");
         key(Key::Character, 't');

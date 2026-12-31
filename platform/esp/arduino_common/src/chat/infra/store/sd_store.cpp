@@ -1817,6 +1817,30 @@ std::vector<ChatMessage> SdStore::loadRecent(const ConversationId& conv,
     return loadPageFromLatest(conv, 0, n, nullptr);
 }
 
+bool SdStore::readStoredConversation(MeshProtocol owner, size_t index, read::StoredConversation& out, size_t& total)
+{
+    if (!storage_v2::supportedProtocol(owner) || !ready_.load(std::memory_order_acquire)) return false;
+    storage_runtime::ScopedRecursiveStateLock state_lock(mutex_);
+    if (!state_lock.locked() || !ready_) return false;
+    return read::selectStoredConversation(
+        catalog_, index, out, total,
+        [owner](const storage_v2::ChatCatalogProjection& record, uint32_t& timestamp)
+        {
+            if (record.deleted || !record.message_count || !sameProtocol(record.conversation.protocol, owner)) return false;
+            timestamp = record.last_timestamp;
+            return true;
+        },
+        [this](const storage_v2::ChatCatalogProjection& record, read::StoredConversation& row)
+        {
+            row.id = record.conversation;
+            row.id.protocol = normalizeProtocol(row.id.protocol);
+            row.unread = record.unread;
+            row.message_count = record.message_count;
+            const auto tag = catalog_epoch_ + static_cast<uint32_t>(&record - catalog_.data());
+            row.latest_sequence = (static_cast<uint64_t>(tag) << 32U) | record.message_count;
+        });
+}
+
 std::vector<ChatMessage> SdStore::loadPageFromLatest(
     const ConversationId& input,
     std::size_t offset_from_latest,

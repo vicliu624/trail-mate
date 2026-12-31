@@ -186,24 +186,33 @@ const ThemePreview* preview() { return &review.text; }
 // timer. The library revalidates the reviewed release on each mutation.
 bool preview_stale() { return false; }
 
-void browse(int direction)
+void browse(int direction, ThemeScope scope)
 {
+    if (scope == ThemeScope::Current) scope = review.text.scope;
     auto old = std::move(review.release);
     review = {};
     auto& text = review.text;
+    text.scope = scope;
     describeChoice(text.active, library ? library->active() : "builtin.default", alternate());
-    const auto entries = library ? library->list() : std::vector<Release>{};
+    auto entries = library ? library->list() : std::vector<Release>{};
     describeChoice(text.next, library ? library->selected() : "builtin.default", next_alternate());
+    if (scope != ThemeScope::All)
+    {
+        const bool installed = scope == ThemeScope::Installed;
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [installed](const Release& entry)
+                                     { return entry.installed != installed; }),
+                      entries.end());
+    }
     if (entries.empty())
     {
-        text.selected = next_console();
+        text.selected = scope == ThemeScope::All && next_console();
         std::snprintf(text.release, sizeof(text.release), "No compatible themes");
         return;
     }
 
     // Follow the release identity across install/remove and sorting changes.
     auto item = std::find_if(entries.begin(), entries.end(), [&](const Release& entry)
-                             { return direction && old ? entry.id == old->id && entry.version == old->version : entry.selected; });
+                             { return direction && old ? entry.id == old->id && entry.version == old->version && entry.digest == old->digest : entry.selected; });
     const size_t count = entries.size();
     size_t row = item == entries.end() ? 0 : size_t(item - entries.begin());
     if (direction == 1) row = (row + 1) % count;
@@ -252,7 +261,7 @@ const char* manage()
     }
     const bool install = view.offered;
     const bool saved = install ? library->install(*review.release) : library->remove(*review.release);
-    browse(2);
+    browse(2, saved ? (install ? ThemeScope::Installed : ThemeScope::Uninstalled) : ThemeScope::Current);
     if (!saved) return "Verification failed";
     return install ? "Installed" : "Available to install";
 }

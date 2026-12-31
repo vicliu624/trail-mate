@@ -107,6 +107,18 @@ function coupled(document,key,value){
  setConfigurationValue(document,key,value);
 }
 
+test('the stamp record version is fixed by firmware and cannot be edited or imported at another version',()=>{
+ const key='rt.net.stamps.version',record=fresh().get(key);
+ assert.equal(record.value,1);
+ assert.equal(configurationField(record).readOnly,true);
+ assert.throws(()=>validateConfigurationField(record,2),{code:'CONFIG_READ_ONLY'});
+ for(const version of [0,2]){
+  const invalid=fresh();invalid.set(key,version);
+  const [reply]=batch([invalid]);
+  assert.equal(reply.status,1);assert.equal(reply.bytes.length,0);
+ }
+});
+
 test('all ordinary fields survive complete production config validation, application, NVS reads and re-emission',()=>{
  const cases=[];
  for(const record of fresh().entries()){

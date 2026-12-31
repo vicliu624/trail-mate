@@ -103,6 +103,7 @@ namespace wifi_commands = ::ui::presentation_sources::wifi_settings;
 
 constexpr size_t kMaxItems = 48;
 constexpr size_t kMaxOptions = 40;
+constexpr size_t kMaxImeOptions = 16;
 constexpr size_t kMaxWifiNetworks = 8;
 constexpr size_t kChatRegionOptionCapacity = 32;
 constexpr size_t kMeshCoreRegionPresetOptionCapacity = 32;
@@ -161,6 +162,10 @@ struct DynamicOptionStorage
     settings::ui::SettingOption wifi_network_options[kMaxWifiNetworks] = {};
     char wifi_network_option_labels[kMaxWifiNetworks][64] = {};
     wifi_runtime::ScanResult wifi_scan_results[kMaxWifiNetworks] = {};
+    // LVGL keeps these callback addresses until the settings modal closes.
+    OptionClick option_clicks[kMaxOptions]{};
+    ImeToggleClick ime_clicks[kMaxImeOptions]{};
+    char days[31 * 3]{};
 };
 
 DynamicOptionStorage& dynamic_options()
@@ -184,9 +189,6 @@ DynamicOptionStorage& dynamic_options()
     return *storage;
 }
 
-static OptionClick s_option_clicks[kMaxOptions]{};
-static constexpr size_t kMaxImeOptions = 16;
-static ImeToggleClick s_ime_toggle_clicks[kMaxImeOptions]{};
 static size_t s_option_click_count = 0;
 static size_t s_ime_toggle_count = 0;
 static lv_group_t* s_modal_prev_group = nullptr;
@@ -288,12 +290,28 @@ constexpr int kManualDateTimeYearMin = 2020;
 constexpr int kManualDateTimeYearMax = 2099;
 constexpr size_t kManualDateTimeFocusCapacity = kManualDateTimeFieldCount + 2;
 static lv_obj_t* s_manual_time_rollers[kManualDateTimeFieldCount] = {};
-static char s_manual_year_options[400] = {};
-static char s_manual_month_options[36] = {};
-static char s_manual_day_options[93] = {};
-static char s_manual_hour_options[72] = {};
-static char s_manual_minute_options[180] = {};
-static char s_manual_second_options[180] = {};
+// Fixed roller contents live in flash. Only the day count depends on user input.
+template <int First, int Last, int Digits = 2>
+constexpr auto roller_options()
+{
+    std::array<char, (Last - First + 1) * (Digits + 1)> text{};
+    for (int value = First; value <= Last; ++value)
+    {
+        const int start = (value - First) * (Digits + 1);
+        int number = value;
+        for (int i = Digits - 1; i >= 0; --i)
+        {
+            text[start + i] = static_cast<char>('0' + number % 10);
+            number /= 10;
+        }
+        if (value != Last) text[start + Digits] = '\n';
+    }
+    return text;
+}
+constexpr auto kYears = roller_options<kManualDateTimeYearMin, kManualDateTimeYearMax, 4>();
+constexpr auto kMonths = roller_options<1, 12>();
+constexpr auto kHours = roller_options<0, 23>();
+constexpr auto kMinutesAndSeconds = roller_options<0, 59>();
 static lv_obj_t* s_manual_datetime_focus_order[kManualDateTimeFocusCapacity] = {};
 static size_t s_manual_datetime_focus_count = 0;
 static std::unique_ptr<::ui::widgets::ImeWidget> s_text_modal_ime;
@@ -2407,8 +2425,9 @@ static void sync_manual_day_roller(bool keep_selection)
             : clamp_int(manual_time_field_value(g_settings.manual_time_day, 1, 1, 31), 1, max_day);
     const int bounded_day = clamp_int(current_day, 1, max_day);
 
-    build_number_options(s_manual_day_options, sizeof(s_manual_day_options), 1, max_day, 2);
-    lv_roller_set_options(day_roller, s_manual_day_options, LV_ROLLER_MODE_NORMAL);
+    auto& days = dynamic_options().days;
+    build_number_options(days, sizeof(days), 1, max_day, 2);
+    lv_roller_set_options(day_roller, days, LV_ROLLER_MODE_NORMAL);
     lv_roller_set_selected(day_roller, static_cast<uint32_t>(bounded_day - 1), LV_ANIM_OFF);
 }
 
@@ -2570,16 +2589,8 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     const int minute = manual_time_field_value(g_settings.manual_time_minute, 0, 0, 59);
     const int second = manual_time_field_value(g_settings.manual_time_second, 0, 0, 59);
 
-    build_number_options(s_manual_year_options,
-                         sizeof(s_manual_year_options),
-                         kManualDateTimeYearMin,
-                         kManualDateTimeYearMax,
-                         4);
-    build_number_options(s_manual_month_options, sizeof(s_manual_month_options), 1, 12, 2);
-    build_number_options(s_manual_day_options, sizeof(s_manual_day_options), 1, max_day, 2);
-    build_number_options(s_manual_hour_options, sizeof(s_manual_hour_options), 0, 23, 2);
-    build_number_options(s_manual_minute_options, sizeof(s_manual_minute_options), 0, 59, 2);
-    build_number_options(s_manual_second_options, sizeof(s_manual_second_options), 0, 59, 2);
+    auto& days = dynamic_options().days;
+    build_number_options(days, sizeof(days), 1, max_day, 2);
 
     lv_obj_t* picker_row = lv_obj_create(win);
     lv_obj_set_width(picker_row, LV_PCT(100));
@@ -2601,7 +2612,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     s_manual_time_rollers[kManualDateTimeYear] =
         create_manual_time_roller(picker_row,
                                   "YYYY",
-                                  s_manual_year_options,
+                                  kYears.data(),
                                   static_cast<uint32_t>(year - kManualDateTimeYearMin),
                                   year_width,
                                   roller_height,
@@ -2609,7 +2620,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     s_manual_time_rollers[kManualDateTimeMonth] =
         create_manual_time_roller(picker_row,
                                   "MM",
-                                  s_manual_month_options,
+                                  kMonths.data(),
                                   static_cast<uint32_t>(month - 1),
                                   field_width,
                                   roller_height,
@@ -2617,7 +2628,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     s_manual_time_rollers[kManualDateTimeDay] =
         create_manual_time_roller(picker_row,
                                   "DD",
-                                  s_manual_day_options,
+                                  days,
                                   static_cast<uint32_t>(day - 1),
                                   field_width,
                                   roller_height,
@@ -2625,7 +2636,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     s_manual_time_rollers[kManualDateTimeHour] =
         create_manual_time_roller(picker_row,
                                   "HH",
-                                  s_manual_hour_options,
+                                  kHours.data(),
                                   static_cast<uint32_t>(hour),
                                   field_width,
                                   roller_height,
@@ -2633,7 +2644,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     s_manual_time_rollers[kManualDateTimeMinute] =
         create_manual_time_roller(picker_row,
                                   "MM",
-                                  s_manual_minute_options,
+                                  kMinutesAndSeconds.data(),
                                   static_cast<uint32_t>(minute),
                                   field_width,
                                   roller_height,
@@ -2641,7 +2652,7 @@ static void open_manual_datetime_modal(settings::ui::ItemWidget& widget)
     s_manual_time_rollers[kManualDateTimeSecond] =
         create_manual_time_roller(picker_row,
                                   "SS",
-                                  s_manual_second_options,
+                                  kMinutesAndSeconds.data(),
                                   static_cast<uint32_t>(second),
                                   field_width,
                                   roller_height,
@@ -3504,13 +3515,9 @@ static void open_enabled_imes_modal(settings::ui::ItemWidget& widget)
         set_modal_toggle_state_label(state_label, ::ui::i18n::ime_enabled(ime->id));
         style::apply_label_primary(state_label);
 
-        s_ime_toggle_clicks[s_ime_toggle_count].ime_id = ime->id;
-        s_ime_toggle_clicks[s_ime_toggle_count].widget = &widget;
-        s_ime_toggle_clicks[s_ime_toggle_count].state_label = state_label;
-        lv_obj_add_event_cb(btn,
-                            on_ime_toggle_clicked,
-                            LV_EVENT_CLICKED,
-                            &s_ime_toggle_clicks[s_ime_toggle_count]);
+        auto& click = dynamic_options().ime_clicks[s_ime_toggle_count];
+        click = {ime->id, &widget, state_label};
+        lv_obj_add_event_cb(btn, on_ime_toggle_clicked, LV_EVENT_CLICKED, &click);
         lv_obj_add_event_cb(btn, option_modal_focused_cb, LV_EVENT_FOCUSED, nullptr);
         if (::ui::i18n::ime_enabled(ime->id))
         {
@@ -3599,9 +3606,9 @@ static void open_option_modal(const settings::ui::SettingItem& item, settings::u
         lv_obj_center(label);
         apply_locale_preview_font(label, item, item.options[i].value);
 
-        s_option_clicks[s_option_click_count] = {&item, item.options[i].value, &widget};
-        lv_obj_add_event_cb(btn, on_option_clicked, LV_EVENT_CLICKED,
-                            &s_option_clicks[s_option_click_count]);
+        auto& click = dynamic_options().option_clicks[s_option_click_count];
+        click = {&item, item.options[i].value, &widget};
+        lv_obj_add_event_cb(btn, on_option_clicked, LV_EVENT_CLICKED, &click);
         if (item.enum_value && item.options[i].value == *item.enum_value)
         {
             lv_obj_add_state(btn, LV_STATE_CHECKED);

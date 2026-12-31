@@ -1,5 +1,6 @@
 import {FRAME, HostlinkError} from './hostlink.js';
 import {OPERATION} from './management-protocol.js';
+import {ChatReader} from './chat-history.js';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', {fatal: true});
 const isBytes = (value, length) => value instanceof Uint8Array && value.length === length;
@@ -122,9 +123,16 @@ function validateTarget(target, protocol) {
 // Share the caller's existing connection AND management session. A chat
 // consumer must never close the shared session used by settings/GC/routes.
 export class ChatClient {
+  #reader;
   #connection; #session; #persist; #random; #unsubscribe; #caps; #operations; #pending = false; #closed = false; #listeners = new Set(); #assembler;
   constructor(connection, session, {persistIntent, randomBytes = size => crypto.getRandomValues(new Uint8Array(size)), receiveLimits} = {}) {
     this.#connection = connection; this.#session = session; this.#persist = persistIntent; this.#random = randomBytes;
+    this.#reader = new ChatReader(async (operation, body) => {
+      if (this.#closed) throw new HostlinkError('Chat client closed', 'DISCONNECTED');
+      const reply = await this.#session.request(operation, body);
+      if (this.#closed) throw new HostlinkError('Chat client closed', 'DISCONNECTED');
+      return reply;
+    });
     this.#assembler = new AppDataAssembler(receiveLimits);
     this.#unsubscribe = connection.subscribe(event => {
       if (event.type === 'state' && event.state === 'disconnected') { this.#assembler.clear(); this.#emit({kind: 'disconnected'}); }
@@ -146,23 +154,42 @@ export class ChatClient {
   }
   subscribe(listener) { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   #emit(event) { for (const listener of this.#listeners) { try { listener(event); } catch (error) { this.#connection.onListenerError?.(error); } } }
-  async capabilities() {
+  async #capabilities(...required) {
     if (this.#closed) throw new HostlinkError('Chat client closed', 'DISCONNECTED');
     if (!this.#operations) {
       const row = await this.#session.request(OPERATION.CAPABILITIES, []);
       if (!Array.isArray(row) || row.length !== 6 || row[0] !== 1 || !Array.isArray(row[4]) ||
           row[4].length > 128 || row[4].some(value => !Number.isInteger(value) || value < 0 || value > 65535) ||
           new Set(row[4]).size !== row[4].length) throw protocolError('Invalid management capabilities');
-      if (![OPERATION.CHAT_CAPABILITIES, OPERATION.CHAT_SEND, OPERATION.CHAT_SEND_GET].every(code => row[4].includes(code)))
-        throw new HostlinkError('Firmware does not advertise recoverable chat operations', 'UNSUPPORTED');
       this.#operations = new Set(row[4]);
     }
+    const has = code => this.#operations.has(code);
+    if (!has(OPERATION.CHAT_CAPABILITIES) || !required.every(has))
+      throw new HostlinkError('Firmware does not advertise the requested chat operation', 'UNSUPPORTED');
     this.#caps = capabilities(await this.#session.request(OPERATION.CHAT_CAPABILITIES, []));
-    return {...this.#caps, store: this.#caps.store.slice(), context: this.#caps.context.slice(), team: copy(this.#caps.team)};
+    if (this.#closed) throw new HostlinkError('Chat client closed', 'DISCONNECTED');
+    return {...this.#caps, store: this.#caps.store.slice(), context: this.#caps.context.slice(), team: copy(this.#caps.team),
+      canSend: has(OPERATION.CHAT_SEND) && has(OPERATION.CHAT_SEND_GET),
+      canReadPeers: has(OPERATION.CHAT_PEERS), canReadConversations: has(OPERATION.CHAT_CONVERSATIONS),
+      canReadHistory: has(OPERATION.CHAT_CONVERSATIONS) && has(OPERATION.CHAT_HISTORY),
+      canReadTeamHistory: has(OPERATION.TEAM_HISTORY) && this.#caps.team !== null};
+  }
+  capabilities() { return this.#capabilities(); }
+  async peers(options) {
+    return this.#reader.directory(await this.#capabilities(OPERATION.CHAT_PEERS), OPERATION.CHAT_PEERS, options);
+  }
+  async conversations(options) {
+    return this.#reader.directory(await this.#capabilities(OPERATION.CHAT_CONVERSATIONS), OPERATION.CHAT_CONVERSATIONS, options);
+  }
+  async history(conversation, options) {
+    return this.#reader.history(await this.#capabilities(OPERATION.CHAT_CONVERSATIONS, OPERATION.CHAT_HISTORY), conversation, options);
+  }
+  async teamHistory() {
+    return this.#reader.teamHistory(await this.#capabilities(OPERATION.TEAM_HISTORY));
   }
   async prepare(target, text) {
     if (typeof this.#persist !== 'function') throw new TypeError('Provide durable persistIntent before sending');
-    const caps = await this.capabilities();
+    const caps = await this.#capabilities(OPERATION.CHAT_SEND, OPERATION.CHAT_SEND_GET);
     validateTarget(target, caps.protocol);
     if (target[2] === 2 && (!caps.team || !same(target[3], caps.team[0]))) throw new HostlinkError('The requested Team is not active', 'STALE_CONTEXT');
     if (typeof text !== 'string' || text.includes('\0') || !text.length || encoder.encode(text).length > caps.maxTextBytes || decoder.decode(encoder.encode(text)) !== text) throw new TypeError('Invalid chat text');
@@ -179,6 +206,8 @@ export class ChatClient {
     if (!intent || intent.version !== 1 || !same(intent.owner, this.#session.id) || intent.attempted !== false ||
         !isBytes(intent.store, 16) || !isBytes(intent.context, 16) || !isBytes(intent.operation, 16) ||
         typeof this.#persist !== 'function') throw new HostlinkError('Recover this intent using lookup; do not resend it', 'RECOVERY_REQUIRED');
+    if (!this.#operations?.has(OPERATION.CHAT_SEND) || !this.#operations.has(OPERATION.CHAT_SEND_GET))
+      throw new HostlinkError('Firmware does not advertise recoverable chat operations', 'UNSUPPORTED');
     validateTarget(intent.target, this.#caps?.protocol);
     if (!same(intent.store, this.#caps.store) || !same(intent.context, this.#caps.context)) throw new HostlinkError('Refresh the changed chat context', 'STALE_CONTEXT');
     this.#pending = true;
@@ -196,7 +225,7 @@ export class ChatClient {
     } finally { this.#pending = false; }
   }
   async recover(intent) {
-    const caps = await this.capabilities();
+    const caps = await this.#capabilities(OPERATION.CHAT_SEND, OPERATION.CHAT_SEND_GET);
     if (!same(intent.store, caps.store)) throw new HostlinkError('This device has a different chat operation store', 'STALE_STORE');
     const row = await this.#session.request(OPERATION.CHAT_SEND_GET, [intent.store, intent.owner, intent.operation]);
     if (!Array.isArray(row) || row.length !== 2 || ![0, 1].includes(row[0]) || row[0] === 1 && row[1] !== null) throw protocolError('Invalid chat lookup');

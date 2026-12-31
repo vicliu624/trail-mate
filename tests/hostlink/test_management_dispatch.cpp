@@ -266,6 +266,26 @@ int main()
         has_unimplemented_commit |= cap_value == 68;
     }
     assert(cap_reader.unsignedInteger(cap_value) && cap_value == 7 && cap_reader.finished() && has_job_get && has_unimplemented_commit && has_job_stop);
+    for (bool with_team : {false, true})
+    {
+        chat_runtime::chat_enabled = true;
+        chat_runtime::history_enabled = with_team;
+        const auto active = dispatch(0, empty, sizeof(empty));
+        assert(active.code == 0);
+        geocaching::protocol::CmpReader reader({active.body, active.body_size});
+        assert(reader.array(cap_fields, 6) && cap_fields == 6);
+        for (unsigned i = 0; i < 4; ++i) assert(reader.unsignedInteger(cap_value));
+        assert(reader.array(operation_count, 32) && operation_count == (with_team ? 27U : 26U));
+        for (size_t i = 0; i < operation_count; ++i)
+        {
+            assert(reader.unsignedInteger(cap_value));
+            if (i < 20) assert(cap_value < 112);
+            else assert(cap_value == 112 + i - 20);
+        }
+        assert(reader.unsignedInteger(cap_value) && cap_value == 7 && reader.finished());
+    }
+    chat_runtime::chat_enabled = false;
+    chat_runtime::history_enabled = false;
     assert(dispatch(1, empty, sizeof(empty)).code == 5);
     FakeAuthor author;
     app::fake_messaging.adapter = &author;

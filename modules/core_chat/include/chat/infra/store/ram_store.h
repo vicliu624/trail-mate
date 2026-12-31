@@ -34,6 +34,7 @@ class RamStore : public IChatStore
     std::vector<ConversationMeta> loadConversationPage(size_t offset,
                                                        size_t limit,
                                                        size_t* total) override;
+    bool readStoredConversation(MeshProtocol owner, size_t index, read::StoredConversation& out, size_t& total) override;
     bool markReadThrough(const ConversationId& conv, uint64_t sequence, int& remaining) override;
     int getUnread(const ConversationId& conv) const override;
     void clearConversation(const ConversationId& conv) override;

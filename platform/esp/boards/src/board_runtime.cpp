@@ -102,12 +102,20 @@ bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* sourc
     return detail::applySystemTimeAndSyncBoardRtc(epoch_seconds, source, provenance);
 #else
     (void)source;
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (epoch_seconds < static_cast<std::time_t>(sys::kMinimumPlausibleEpoch)) return false;
+#endif
     timeval tv{};
     tv.tv_sec = epoch_seconds;
     tv.tv_usec = 0;
     if (settimeofday(&tv, nullptr) != 0) return false;
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (sys::observe_system_epoch(provenance, static_cast<uint32_t>(epoch_seconds)))
+        ::boards::tlora_pager::persistObservedUtc(::boards::tlora_pager::instance);
+#else
     if (epoch_seconds >= 0 && static_cast<uint64_t>(epoch_seconds) <= UINT32_MAX)
         (void)sys::observe_system_epoch(provenance, static_cast<uint32_t>(epoch_seconds));
+#endif
     return true;
 #endif
 }

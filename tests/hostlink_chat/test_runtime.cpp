@@ -10,6 +10,10 @@ namespace
 struct SnapshotStore final : team::ui::ITeamUiSnapshotStore
 {
     team::ui::TeamUiSnapshot value;
+    bool chatAccess(team::ui::TeamChatAccess& out) const override
+    {
+        return team::ui::projectTeamChatAccess(value, out);
+    }
     bool load(team::ui::TeamUiSnapshot& out) override
     {
         out = value;
@@ -22,6 +26,32 @@ struct LogStore final : team::ui::ITeamUiChatLogStore
 {
     unsigned appends = 0;
     bool saved = true;
+    bool readable = true;
+    std::vector<uint8_t> history;
+    bool change_round = false;
+    bool supportsHistoryChunks() const override { return readable; }
+    team::ui::TeamHistoryStatus readHistoryChunk(const team::TeamId& id, uint32_t round, uint32_t offset,
+                                                 uint32_t& total, uint32_t& media,
+                                                 uint8_t* buffer, size_t capacity, size_t& count) const override
+    {
+        assert(id == team_store.value.team_id && round == team_store.value.security_round);
+        if (!history.empty())
+        {
+            if (offset && (media != 7 || total != history.size())) return team::ui::TeamHistoryStatus::Conflict;
+            if (offset >= history.size()) return team::ui::TeamHistoryStatus::InvalidField;
+            count = std::min(history.size() - offset, capacity);
+            total = history.size();
+            media = 7;
+            std::memcpy(buffer, history.data() + offset, count);
+            return team::ui::TeamHistoryStatus::Ok;
+        }
+        assert(offset == 0 && total == 0 && media == 0 && capacity == 300);
+        if (change_round) ++team_store.value.security_round;
+        std::memcpy(buffer, "CH", 2);
+        count = total = 2;
+        media = 7;
+        return team::ui::TeamHistoryStatus::Ok;
+    }
     bool appendText(const team::TeamId&, uint32_t, bool, uint32_t, const std::string&) override { return false; }
     bool appendStructured(const team::TeamId&, uint32_t, bool, uint32_t, team::proto::TeamChatType, const std::vector<uint8_t>&) override
     {
@@ -87,8 +117,11 @@ void reboot()
     std::free(state);
     state = nullptr;
 }
-int main()
+#include "query_loopback.h"
+
+int main(int argc, char** argv)
 {
+    if (argc == 2 && !std::strcmp(argv[1], "--query-loopback")) return queryLoopback();
     bool deferred = false;
     body = {0x90};
     assert(command(Operation::ChatCapabilities, deferred) == Status::Ok && !deferred);
@@ -113,6 +146,47 @@ int main()
     assert(command(Operation::ChatCapabilities, deferred) == Status::Unsupported);
     fake_app::config.value.mesh_protocol = chat::MeshProtocol::Meshtastic;
     assert(command(Operation::ChatCapabilities, deferred) == Status::Ok && fake_app::service.sends == 0);
+    assert(chat_runtime::operationCount() == 7 && chat_runtime::handles(118) && !chat_runtime::handles(119));
+    log_store.readable = false;
+    assert(chat_runtime::operationCount() == 6);
+    assert(command(Operation::TeamHistory, deferred) == Status::Unsupported);
+    log_store.readable = true;
+    assert(command(Operation::TeamHistory, deferred) == Status::Unauthorized);
+    assert(command(static_cast<Operation>(119), deferred) == Status::Unsupported && !deferred);
+    {
+        const auto* active = chat_runtime::get();
+        CmpWriter writer(output, sizeof(output));
+        assert(writer.array(3) && writer.binary({active->store, 16}) &&
+               writer.binary({active->current_context, 16}) && writer.unsignedInteger(0));
+        body.assign(output, output + writer.size());
+        platform::esp::arduino_common::storage::external_owner = true;
+        assert(command(Operation::ChatPeers, deferred) == Status::Busy);
+        platform::esp::arduino_common::storage::external_owner = false;
+        assert(command(Operation::ChatPeers, deferred) == Status::Ok && !deferred);
+        assert(command(Operation::ChatConversations, deferred) == Status::Ok && !deferred);
+        assert(output[0] == 0x93 && output[1] == 0 && output[2] == 0 && output[3] == 0xc0);
+        fake_app::service.active = chat::MeshProtocol::MeshCore;
+        assert(command(Operation::ChatConversations, deferred) == Status::StaleIdentity);
+        fake_app::service.active = chat::MeshProtocol::Meshtastic;
+        fake_app::messaging.contacts.active = chat::MeshProtocol::MeshCore;
+        assert(command(Operation::ChatPeers, deferred) == Status::StaleIdentity);
+        fake_app::messaging.contacts.active = chat::MeshProtocol::Meshtastic;
+        fake_app::service.on_read = []
+        { ++fake_app::config.value.meshtastic_config.tx_power; };
+        assert(command(Operation::ChatConversations, deferred) == Status::StaleIdentity);
+        fake_app::service.on_read = {};
+        --fake_app::config.value.meshtastic_config.tx_power;
+        fake_app::service.persistent = false;
+        assert(command(Operation::ChatPeers, deferred) == Status::StaleIdentity);
+        fake_app::service.persistent = true;
+        ++platform::esp::arduino_common::storage::media_session;
+        assert(command(Operation::ChatPeers, deferred) == Status::StaleIdentity);
+        --platform::esp::arduino_common::storage::media_session;
+        assert(command(Operation::ChatPeers, deferred) == Status::Ok);
+        body[3] ^= 1;
+        assert(command(Operation::ChatPeers, deferred) == Status::StaleIdentity);
+        assert(fake_app::service.sends == 0);
+    }
     fake_app::service.before_send = []
     {
         assert(fake_nvs::durable.count("s0"));
@@ -127,6 +201,7 @@ int main()
     assert(fake_app::service.sends == 0);
     platform::esp::arduino_common::storage::external_owner = false;
     assert(command(Operation::ChatSend, deferred) == Status::Ok && deferred);
+    assert(command(Operation::ChatHistory, deferred) == Status::Busy && !deferred);
     std::fill(body.begin(), body.end(), 0xff); // Request arena may be reused immediately.
     pump(false);                               // Disconnect does not cancel or repeat accepted work.
     assert(fake_app::service.sends == 1 && fake_app::service.message.text == "hello");
@@ -165,9 +240,38 @@ int main()
     team_store.value.has_team_id = true;
     team_store.value.has_team_psk = true;
     team_store.value.team_id.fill(9);
+    team_store.value.security_round = 3;
     body = {0x90};
     assert(command(Operation::ChatCapabilities, deferred) == Status::Ok);
     auto* state = chat_runtime::get();
+    {
+        CmpWriter page(output, sizeof(output));
+        assert(page.array(7) && page.binary({state->store, 16}) && page.binary({state->current_context, 16}) &&
+               page.binary({team_store.value.team_id.data(), 8}) && page.unsignedInteger(team_store.value.security_round) &&
+               page.unsignedInteger(0) && page.unsignedInteger(0) && page.unsignedInteger(0));
+        body.assign(output, output + page.size());
+        assert(command(Operation::TeamHistory, deferred) == Status::Ok && !deferred);
+        assert(output[0] == 0x96 && output[13] == 2 && output[14] == 7 && output[17] == 'C' && output[18] == 'H');
+        // Test the real management buffer layout with overlapping input and output.
+        std::memcpy(output, body.data(), body.size());
+        management::EnvelopeView packet{session, request_id, uint16_t(Operation::TeamHistory), output, body.size()};
+        size_t written = 0;
+        assert(chat_runtime::process(packet, 99, output, sizeof(output), written, deferred) == Status::Ok);
+        assert(written == 19 && output[17] == 'C' && output[18] == 'H');
+        packet.body = body.data();
+        assert(chat_runtime::process(packet, 99, output, 5, written, deferred) == Status::LimitExceeded && written == 0);
+        team_store.value.kicked_out = true;
+        assert(command(Operation::TeamHistory, deferred) == Status::Unauthorized);
+        team_store.value.kicked_out = false;
+        log_store.change_round = true;
+        assert(command(Operation::TeamHistory, deferred) == Status::StaleIdentity);
+        log_store.change_round = false;
+        assert(command(Operation::TeamHistory, deferred) == Status::StaleIdentity);
+        --team_store.value.security_round;
+        assert(command(Operation::TeamHistory, deferred) == Status::Ok);
+        body[39] ^= 1;
+        assert(command(Operation::TeamHistory, deferred) == Status::StaleIdentity);
+    }
     uint8_t operation[16] = {4};
     CmpWriter writer(output, sizeof(output));
     assert(writer.array(4) && writer.array(2) && writer.binary({state->store, 16}) && writer.binary({state->current_context, 16}) &&

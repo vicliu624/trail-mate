@@ -1,12 +1,16 @@
-#include "platform/esp/arduino_common/hostlink/hostlink_chat_runtime.h"
+#include "platform/esp/arduino_common/hostlink/hostlink_chat_operations.h"
 
 #if (defined(ESP_PLATFORM) && !defined(ARDUINO)) || defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
 #include "app/app_facade_access.h"
 #include "chat/usecase/chat_service.h"
+#include "chat/usecase/contact_service.h"
 #include "chat/usecase/native_conversation.h"
 #include "hostlink/chat_management_codec.h"
 #include "hostlink/chat_submission_journal.h"
+#include "hostlink/chat_sync.h"
+#include "hostlink/team_history_query.h"
 #include "platform/esp/arduino_common/hostlink/hostlink_service.h"
+#include "platform/esp/arduino_common/hostlink/team_history.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
 #include "platform/esp/common/mbedtls_sha256_compat.h"
 #include "platform/ui/team_ui_store_runtime.h"
@@ -52,15 +56,16 @@ class Runtime final : public JournalIo, public SubmissionPort
         if (!app::hasAppFacade()) return false;
         const auto& config = app::configFacade().readConfig();
         const uint32_t self = app::messagingFacade().getSelfNodeId();
-        team_ready = team::ui::team_ui_snapshot_store().load(team_snapshot) && team_snapshot.in_team &&
-                     team_snapshot.has_team_id && team_snapshot.has_team_psk && !team_snapshot.pending_join && !team_snapshot.kicked_out;
-        // Only the existing Team command reads the PSK. The HostLink owner
-        // retains a non-secret target/context projection, not another key copy.
-        team_snapshot.team_psk.fill(0);
+        const uint32_t media = platform::esp::arduino_common::storage::sd_media_session();
+        const uint8_t persistence = static_cast<uint8_t>(app::messagingFacade().getChatService().getStorePersistence());
+        team_snapshot = {};
+        team_ready = team::ui::team_ui_snapshot_store().chatAccess(team_snapshot);
         mbedtls_sha256_context hash;
         mbedtls_sha256_init(&hash);
         const bool ok = sha::sha256_starts(&hash, 0) == 0 && sha::sha256_update(&hash, boot, sizeof(boot)) == 0 &&
                         sha::sha256_update(&hash, reinterpret_cast<const uint8_t*>(&self), sizeof(self)) == 0 &&
+                        sha::sha256_update(&hash, reinterpret_cast<const uint8_t*>(&media), sizeof(media)) == 0 &&
+                        sha::sha256_update(&hash, &persistence, sizeof(persistence)) == 0 &&
                         sha::sha256_update(&hash, reinterpret_cast<const uint8_t*>(&config.mesh_protocol), sizeof(config.mesh_protocol)) == 0 &&
                         sha::sha256_update(&hash, reinterpret_cast<const uint8_t*>(&config.activeMeshConfig()), sizeof(chat::MeshConfig)) == 0 &&
                         sha::sha256_update(&hash, team_snapshot.team_id.data(), team_snapshot.team_id.size()) == 0 &&
@@ -183,7 +188,7 @@ class Runtime final : public JournalIo, public SubmissionPort
     uint8_t current_context[kIdSize]{};
     uint8_t digest[kDigestSize]{};
     uint8_t storage[320]{};
-    team::ui::TeamUiSnapshot team_snapshot;
+    team::ui::TeamChatAccess team_snapshot{};
     bool team_ready = false;
     nvs_handle_t nvs = 0;
 };
@@ -248,14 +253,66 @@ void refreshDelivery(SubmissionRecord& record)
 } // namespace
 
 bool busy() { return runtime && runtime->submission.active(); }
+bool teamHistorySupported() { return team::ui::teamHistorySupported(); }
 management::Status process(const management::EnvelopeView& request, uint16_t sequence,
                            uint8_t* body, size_t capacity, size_t& written, bool& deferred)
 {
     deferred = false;
+    written = 0;
+    if (!handles(request.code)) return Status::Unsupported;
+    if (!request.body || !request.body_size || !body) return Status::InvalidField;
     auto* state = get();
     if (!state) return Status::Busy;
     if (!state->initialize()) return Status::StorageUnavailable;
     if (state->submission.active()) return Status::Busy;
+    const auto operation = static_cast<management::Operation>(request.code);
+    if (operation == management::Operation::ChatPeers || operation == management::Operation::ChatConversations ||
+        operation == management::Operation::ChatHistory || operation == management::Operation::TeamHistory)
+    {
+        if (platform::esp::arduino_common::storage::sd_external_block_owner_active() || !app::hasAppFacade())
+            return Status::Busy;
+        const auto protocol = app::configFacade().readConfig().mesh_protocol;
+        if (!supportsProtocol(uint8_t(protocol))) return Status::Unsupported;
+        if (!state->context()) return Status::Busy;
+        // The request aliases the reply arena. Preserve the original binding
+        // across storage I/O even if a configuration changes within a protocol.
+        uint8_t binding[kIdSize];
+        std::memcpy(binding, state->current_context, sizeof(binding));
+        const auto recheck = [&]()
+        {
+            if (platform::esp::arduino_common::storage::sd_external_block_owner_active() || !state->context())
+                return Status::Busy;
+            return std::memcmp(binding, state->current_context, sizeof(binding)) ? Status::StaleIdentity : Status::Ok;
+        };
+        if (operation != management::Operation::TeamHistory)
+        {
+            size_t size = 0;
+            auto status = chat_sync::read(app::messagingFacade(), request, state->store, binding,
+                                          protocol, body, capacity, size);
+            if (status == Status::Ok) status = recheck();
+            if (status == Status::Ok) written = size;
+            return status;
+        }
+        if (!teamHistorySupported()) return Status::Unsupported;
+        if (!state->team_ready) return Status::Unauthorized;
+        const auto& snapshot = state->team_snapshot;
+        const ByteView team_id{snapshot.team_id.data(), snapshot.team_id.size()};
+        TeamHistoryQuery page;
+        auto status = decodeTeamHistory({request.body, request.body_size}, state->store, state->current_context,
+                                        team_id, snapshot.security_round, page);
+        if (status != Status::Ok) return status;
+        size_t count = 0;
+        status = team::ui::readTeamHistoryChunk(snapshot.team_id, snapshot.security_round, page.offset,
+                                                page.total, page.media, state->storage, sizeof(state->storage), count);
+        if (status != Status::Ok) return status;
+        status = recheck();
+        if (status != Status::Ok) return status;
+        CmpWriter response(body, capacity);
+        if (!writeTeamHistory(response, team_id, snapshot.security_round, page, {state->storage, count}))
+            return Status::LimitExceeded;
+        written = response.size();
+        return Status::Ok;
+    }
     CmpWriter writer(body, capacity);
     if (request.code == uint16_t(management::Operation::ChatCapabilities))
     {
@@ -264,8 +321,8 @@ management::Status process(const management::EnvelopeView& request, uint16_t seq
         const auto protocol = uint8_t(app::configFacade().readConfig().mesh_protocol);
         if (!supportsProtocol(protocol)) return Status::Unsupported;
         if (!state->context()) return Status::Busy;
-        // v1 is a deliberately bounded send/receipt API. Queryable message and
-        // contact history is not advertised by this feature set.
+        // The v1 feature mask describes send/receipt support. Directory reads
+        // are independently negotiated by their management operation numbers.
         const bool ok = writer.array(8) && writer.unsignedInteger(1) && writer.binary({state->store, kIdSize}) &&
                         writer.binary({state->current_context, kIdSize}) && writer.unsignedInteger(protocol) &&
                         writer.unsignedInteger(kTextBytes) && writer.unsignedInteger(kJournalSlots) && writer.unsignedInteger(15) &&
@@ -303,6 +360,7 @@ management::Status process(const management::EnvelopeView& request, uint16_t seq
         written = writer.size();
         return ok ? Status::Ok : Status::Internal;
     }
+    if (operation != management::Operation::ChatSend) return Status::Unsupported;
     SendRequestView view;
     bool unsupported = false;
     if (!decodeSend({request.body, request.body_size}, view, &unsupported))

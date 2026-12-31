@@ -1,3 +1,4 @@
+#include "ui/presentation_sources/runtime_position_settings.h"
 #include "ui/support/kml_navigation_match.h"
 #include "ui/support/kml_route_projection.h"
 #include "ui/support/route_following_session.h"
@@ -80,20 +81,11 @@ struct NativeNavigationSession
 };
 } // namespace ui::support
 ui::support::NativeNavigationSession* s_native_session = nullptr;
-namespace app
+namespace ui::presentation_sources
 {
-struct Config
-{
-    bool route_enabled = false;
-    std::string route_path;
-};
-struct Facade
-{
-    Config config;
-    const Config& readConfig() { return config; }
-} facade;
-Facade& configFacade() { return facade; }
-} // namespace app
+RouteSelection selected_route{"", false};
+RouteSelection readRouteSelection() { return selected_route; }
+} // namespace ui::presentation_sources
 struct NativeRoute
 {
     unsigned polls = 0;
@@ -242,6 +234,14 @@ int main()
     assert(!s_route_following.view().deviation_active);
     assert(s_route_navigation->navigation(.001, .00005, sys::time).status == RouteNavigationStatus::Position);
     assert(s_route_navigation->navigation(.002, .00005, sys::time).status == RouteNavigationStatus::Unavailable);
+    assert(s_route_following.view().can_match && !s_route_following.view().following);
+    ui::presentation_sources::selected_route = {"/route.kml", true};
+    advance_route_navigation();
+    assert(s_route_following.view().following);
+    ui::presentation_sources::selected_route = {"/another.kml", true};
+    advance_route_navigation();
+    assert(!s_route_following.view().following && s_route_following.view().can_match);
+    ui::presentation_sources::selected_route = {"", false};
     assert(image_fake::internal_allocations == 0 && kml_reader_fake::open_handles == 0);
     double lower = 0, upper = 0;
     assert(s_route_navigation->bounds(.002, .00005, sys::time, lower, upper) && lower == 0 && upper > 111);

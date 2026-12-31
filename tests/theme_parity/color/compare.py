@@ -6,11 +6,15 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import theme_bundle as bundle
+
 INDEX = {r["id"]: r for r in json.loads((ROOT / "themes/layouts/routes.json").read_text())}
 PROFILES = (
     "tdeck_full", "twatch_compact", "pager_compact_sx1262", "pager_compact_lr1121",
@@ -23,7 +27,7 @@ STATES = [
     (1, 10, "initial last"), (2, 15, "map menu"), (3, 5, "inbox"),
     (4, 6, "conversation queued sending sent delivered failed unverified"),
     (5, 7, "editor"), (6, 11, "settings"), (7, 11, "menu"),
-    (8, 8, "installed menu"), (9, 8, "package"), (10, 8, "review"), (11, 15, "map"),
+    (8, 8, "sections languages installed uninstalled"), (9, 8, "package"), (10, 8, "review"), (11, 15, "map"),
     (31, 10, "splash"), (32, 17, "help"), (33, 10, "saver"), (35, 10, "notification"),
     (36, 10, "progress"), (37, 10, "pairing"), (38, 10, "incoming"),
     (39, 7, "english"), (40, 7, "symbols"),
@@ -50,10 +54,33 @@ def capture(binary, media, out, mode, route_id, page, state):
         (folder / "data").symlink_to(ROOT / "tools/web_simulator/data", target_is_directory=True)
         for name in ("ffat", "sd"):
             shutil.copytree(media / name, folder / name)
+        if state == "theme-uninstalled":
+            # Move only Term to the offered group on this private test card.
+            archive, = media.glob("trailmate.term-*.tmt")
+            for operation in ("uninstall", "offer"):
+                bundle.verify_bundle(archive, binary.name, media.parent / "test.pem", folder / "sd",
+                                     operation=operation)
         shutil.copytree(folder / "data/sd", folder / "sd", dirs_exist_ok=True)
         with (out / f"{mode}.log").open("wb") as log:
             subprocess.run([binary, mode, str(page), frame, str(route_id), state],
                            cwd=folder, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=35)
+        if state in ("pack-installed", "pack-uninstalled"):
+            detail = (folder / "detail.png").replace(out / f"{mode}-detail.png")
+            if mode == "external":
+                assert detail.read_bytes() == (out / "native-detail.png").read_bytes()
+        if state in ("theme-installed", "theme-uninstalled"):
+            # The active theme name varies across boots. Check the dashboard
+            # sample independently of the release caption and toolbar.
+            from PIL import Image
+            samples = []
+            for name in (("preview", "alternate", "next") if state == "theme-installed" else ("preview",)):
+                path = (folder / f"{name}.png").replace(out / f"{mode}-{name}.png")
+                with Image.open(path) as image:
+                    samples.append(image.crop((8, 32, 264, 160)).tobytes())
+                if mode == "external":
+                    with Image.open(out / f"native-{name}.png") as native:
+                        assert samples[-1] == native.crop((8, 32, 264, 160)).tobytes()
+            assert len(set(samples)) == len(samples)
     dimensions = struct.unpack(">II", frame.read_bytes()[16:24])
     pixels = Path(str(frame) + ".rgb565")
     raw = pixels.read_bytes()
@@ -128,6 +155,8 @@ def main():
                 continue
             if INDEX[route_id]["route"] not in routes or (args.only and route_id not in args.only):
                 continue
+            if route_id == 8 and profile.startswith("pager_compact_"):
+                states += " theme-installed theme-uninstalled pack-installed pack-uninstalled"
             for state in states.split():
                 case = out / profile / f"{route_id:02d}-{state}"
                 case.mkdir(parents=True, exist_ok=True)

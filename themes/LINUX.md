@@ -32,7 +32,7 @@ The fixture generates a fresh signing key in memory, writes only its public part
 
 These are author choices for the shared UI. The dedicated uConsole canvas maps the choices onto its own workspaces. Dispatch 950 remains exclusive to Pager.
 
-In shared LVGL open **Extensions → Menu → Theme**. In the dedicated uConsole shell open **Extensions**. Browse an offer, install, select layout A or B, confirm and restart. To remove a protected release, restore the default, restart and uninstall. An offer remains available after uninstall. The CLI uses the same library and is useful for automated tests.
+Open **Extensions → Theme → Uninstalled** in shared LVGL, or **Extensions → Themes → Uninstalled** in the dedicated uConsole shell. Install a compatible offer, open **Installed**, select layout A or B, confirm and restart. To remove a protected release, restore the default, restart and uninstall. An offer remains available after uninstall. The CLI uses the same library and is useful for automated tests.
 
 ```sh
 trailmate-theme --profile "$profile" install trailmate.term@3.0.0

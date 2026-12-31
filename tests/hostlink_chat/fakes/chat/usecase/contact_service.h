@@ -10,6 +10,14 @@ struct ContactService
     PeerDirectoryItem row{};
     bool ignored = false;
     bool unique = true;
+    MeshProtocol active = MeshProtocol::Meshtastic;
+    MeshPeerRecord example{};
+    MeshProtocol getActiveProtocol() const { return active; }
+    MeshPeerDirectoryStatus visitCurrentPeers(IMeshPeerDirectoryVisitor& visitor) const
+    {
+        if (example.valid) visitor.visit(example);
+        return MeshPeerDirectoryStatus::success();
+    }
 
     bool permitsReply(const ConversationId& target) const
     {

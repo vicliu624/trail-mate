@@ -48,10 +48,32 @@ struct TeamUiSnapshot
     std::vector<TeamMemberUi> members;
 };
 
+// Non-secret projection of the membership already accepted by the Team
+// owner. Reading this never loads keys, members, history or unread state.
+struct TeamChatAccess
+{
+    TeamId team_id{};
+    uint32_t security_round = 0;
+};
+
+inline bool projectTeamChatAccess(const TeamUiSnapshot& state, TeamChatAccess& out)
+{
+    out = {};
+    if (!state.in_team || !state.has_team_id || !state.has_team_psk || state.pending_join ||
+        state.kicked_out || !state.security_round || state.team_id == TeamId{}) return false;
+    out = {state.team_id, state.security_round};
+    return true;
+}
+
 class ITeamUiSnapshotStore
 {
   public:
     virtual ~ITeamUiSnapshotStore() = default;
+    virtual bool chatAccess(TeamChatAccess& out) const
+    {
+        out = {};
+        return false;
+    }
     virtual bool load(TeamUiSnapshot& out) = 0;
     virtual void save(const TeamUiSnapshot& in) = 0;
     // The platform stores override this with their actual publication result.
@@ -103,6 +125,11 @@ class ITeamUiSnapshotStore
 class TeamUiSnapshotMemoryStore : public ITeamUiSnapshotStore
 {
   public:
+    bool chatAccess(TeamChatAccess& out) const override
+    {
+        out = {};
+        return has_snapshot_ && projectTeamChatAccess(snapshot_, out);
+    }
     bool load(TeamUiSnapshot& out) override;
     void save(const TeamUiSnapshot& in) override;
     void clear() override;

@@ -12,6 +12,7 @@ management::Status process(const management::EnvelopeView& request, uint16_t seq
                            uint8_t* body, size_t capacity, size_t& written, bool& deferred);
 void advance(uint8_t* scratch, size_t capacity, bool connected);
 bool busy();
+bool teamHistorySupported();
 #else
 constexpr bool supported()
 {
@@ -21,5 +22,6 @@ inline management::Status process(const management::EnvelopeView&, uint16_t,
                                   uint8_t*, size_t, size_t&, bool&) { return management::Status::Unsupported; }
 inline void advance(uint8_t*, size_t, bool) {}
 inline bool busy() { return false; }
+inline bool teamHistorySupported() { return false; }
 #endif
 } // namespace hostlink::chat_runtime

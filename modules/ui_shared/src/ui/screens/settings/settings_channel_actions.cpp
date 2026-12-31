@@ -435,7 +435,7 @@ UiActionResult RuntimeSettingsActionSink::resetMesh(::settings::ui::SettingsData
                                           saved.meshtastic_mqtt_password);
     fields.mc_region_preset = saved.meshcore_config.meshcore_region_preset;
 
-    static const char* kResetKeys[] = {
+    static constexpr const char* kResetKeys[] = {
         "mesh_protocol",
         "chat_channel",
         "chat_psk",

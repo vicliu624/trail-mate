@@ -22,14 +22,25 @@
 #include "ui/localization.h"
 #include "ui/page/page_profile.h"
 #include "ui/runtime/ui_feedback.h"
+#include "ui/support/item_caption.h"
 #include "ui/theme/design_style.h"
 #include "ui/theme/layout.h"
 #include "ui/ui_theme.h"
 #include "ui/widgets/foreground_operation_overlay.h"
 #include "ui/widgets/top_bar.h"
 #if defined(TRAIL_MATE_THEME_RUNTIME)
-#include "ui/support/item_caption.h"
 #include "ui/theme/selection.h"
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "platform/memory/psram_ptr.h"
+#include "ui/theme/pager_directory.h"
+#if __has_include("src/libs/bin_decoder/lv_bin_decoder.h")
+#include "src/draw/lv_image_decoder_private.h"
+#include "src/libs/bin_decoder/lv_bin_decoder.h"
+#else
+#include "lvgl/src/draw/lv_image_decoder_private.h"
+#include "lvgl/src/libs/bin_decoder/lv_bin_decoder.h"
+#endif
+#endif
 #endif
 #if defined(TRAIL_MATE_LINUX_APRS)
 #include "platform/ui/aprs_runtime.h"
@@ -64,11 +75,17 @@ constexpr char kLogTag[] = "extensions";
 
 enum class MainView : uint8_t
 {
-    List = 0,
+    Sections = 0,
+    Languages,
+    Themes,
+    List,
     Detail,
     Creator,
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     Theme,
+#if defined(ARDUINO_T_LORA_PAGER)
+    ThemeDirectory,
+#endif
 #endif
 };
 
@@ -84,16 +101,9 @@ struct RuntimeState
     lv_group_t* previous_group = nullptr;
     lv_obj_t* root = nullptr;
     lv_obj_t* content = nullptr;
-    lv_obj_t* filter_panel = nullptr;
     ::ui::components::bottom_bar::Menu menu{};
-    lv_obj_t* installed_filter_btn = nullptr;
-    lv_obj_t* uninstalled_filter_btn = nullptr;
-    lv_obj_t* creator_btn = nullptr;
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     lv_obj_t* theme_btn = nullptr;
-#endif
-#if defined(TRAIL_MATE_LINUX_APRS)
-    lv_obj_t* radio_btn = nullptr;
 #endif
     lv_obj_t* main_panel = nullptr;
     lv_obj_t* header_card = nullptr;
@@ -108,7 +118,7 @@ struct RuntimeState
     lv_obj_t* connect_btn = nullptr;
     lv_timer_t* install_timer = nullptr;
     ::ui::widgets::TopBar top_bar;
-    MainView view = MainView::List;
+    MainView view = MainView::Sections;
     PackageFilter filter = PackageFilter::Installed;
     bool remote_catalog_loaded = false;
     bool install_was_busy = false;
@@ -133,6 +143,8 @@ void request_exit()
 }
 
 void show_list_view();
+void show_directory(MainView page);
+void open_creator();
 bool is_extension_package(const packs::PackageRecord&);
 bool can_install_or_update(const packs::PackageRecord&);
 std::string format_size(std::size_t);
@@ -140,8 +152,20 @@ std::string state_badge_text(const packs::PackageRecord&);
 lv_color_t state_color(const packs::PackageRecord&);
 void on_focus_scroll(lv_event_t*);
 #include "extension_interaction.inc"
+#if defined(ARDUINO_T_LORA_PAGER)
+bool pager_pack_key(uint32_t key);
+#endif
 #if defined(TRAIL_MATE_THEME_RUNTIME)
 void show_theme(const char* result);
+#if defined(ARDUINO_T_LORA_PAGER)
+bool show_theme_directory(bool installed, bool restore_focus);
+bool pager_theme_key(uint32_t key);
+bool pager_theme_toolbar()
+{
+    return s_runtime.view == MainView::Theme && s_runtime.primary_action_btn &&
+           lv_obj_get_parent(s_runtime.primary_action_btn) != s_runtime.body_panel;
+}
+#endif
 void theme_chooser_bind();
 void theme_chooser_paint();
 bool theme_reviewing();
@@ -150,20 +174,48 @@ bool theme_chooser_key(uint32_t key);
 
 void on_back(void*)
 {
-    if (s_runtime.view == MainView::Detail && detail_mode() != DetailMode::Original)
+    if (s_runtime.menu.is_open())
     {
+        s_runtime.menu.close();
+        return;
+    }
+    switch (s_runtime.view)
+    {
+    case MainView::Detail:
         show_list_view();
         return;
-    }
+    case MainView::List:
+        show_directory(MainView::Languages);
+        return;
 #if defined(TRAIL_MATE_THEME_RUNTIME)
-    if (s_runtime.view == MainView::Theme)
-    {
+#if defined(ARDUINO_T_LORA_PAGER)
+    case MainView::ThemeDirectory:
+        show_directory(MainView::Themes);
+        return;
+#endif
+    case MainView::Theme:
         if (theme_reviewing()) show_theme(nullptr);
-        else show_list_view();
+        else if (const auto* item = ::ui::skin::preview(); item && item->confirming)
+        {
+            ::ui::skin::browse(2);
+            show_theme(nullptr);
+        }
+#if defined(ARDUINO_T_LORA_PAGER)
+        else if (item && show_theme_directory(item->scope == ::ui::skin::ThemeScope::Installed, true)) return;
+#endif
+        else show_directory(MainView::Themes);
+        return;
+#endif
+    case MainView::Languages:
+    case MainView::Themes:
+        show_directory(MainView::Sections);
+        return;
+    case MainView::Sections:
+        request_exit();
+        return;
+    case MainView::Creator:
         return;
     }
-#endif
-    request_exit();
 }
 
 bool is_back_key(uint32_t key)
@@ -178,7 +230,23 @@ void on_key(lv_event_t* event)
         return;
     }
     const uint32_t key = lv_event_get_key(event);
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (s_runtime.view == MainView::Detail && pager_pack_key(key))
+    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        return;
+    }
+#endif
 #if defined(TRAIL_MATE_THEME_RUNTIME)
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (pager_theme_toolbar() && pager_theme_key(key))
+    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
+        return;
+    }
+#endif
     if (s_runtime.view == MainView::Theme && theme_chooser_key(key))
     {
         lv_event_stop_processing(event);
@@ -192,34 +260,28 @@ void on_key(lv_event_t* event)
         lv_event_stop_bubbling(event);
         return;
     }
-    if ((key == 't' || key == 'T') && s_runtime.creator_btn &&
-        ::platform::ui::tmap_creation::supported() && s_runtime.view != MainView::Creator)
+    if ((key == 't' || key == 'T') && s_runtime.view != MainView::Creator &&
+        ::platform::ui::tmap_creation::supported())
     {
         lv_event_stop_processing(event);
         lv_event_stop_bubbling(event);
-        lv_obj_send_event(s_runtime.creator_btn, LV_EVENT_CLICKED, nullptr);
+        open_creator();
         return;
     }
-    if (key == 'm' || key == 'M')
+    if ((key == 'm' || key == 'M') && s_runtime.menu.button() &&
+        !lv_obj_has_flag(s_runtime.menu.button(), LV_OBJ_FLAG_HIDDEN))
     {
         lv_event_stop_processing(event);
         lv_event_stop_bubbling(event);
         s_runtime.menu.toggle();
         return;
     }
-    if (!is_back_key(key))
+    if (is_back_key(key))
     {
-        return;
-    }
-    if (s_runtime.view == MainView::Detail)
-    {
-        show_list_view();
-    }
-    else
-    {
+        lv_event_stop_processing(event);
+        lv_event_stop_bubbling(event);
         on_back(nullptr);
     }
-    lv_event_stop_processing(event);
 }
 
 void on_focus_scroll(lv_event_t* event)
@@ -291,6 +353,8 @@ bool is_extension_package(const packs::PackageRecord& package)
     return package.package_type.empty() ||
            package.package_type == "installed" ||
            package.package_type == "locale-bundle" ||
+           package.package_type == "font-bundle" ||
+           package.package_type == "ime-bundle" ||
            package.package_type == "content-bundle" ||
            package.package_type == "input-bundle";
 }
@@ -559,40 +623,65 @@ void commit_body_transaction()
         return;
     }
 
+    const auto page = s_runtime.view;
+    bool directory = page == MainView::Sections || page == MainView::Languages || page == MainView::Themes;
+#if defined(ARDUINO_T_LORA_PAGER)
+    const bool pack_bar = (page == MainView::List || page == MainView::Detail) && s_runtime.detail_back_btn &&
+                          lv_obj_get_parent(lv_obj_get_parent(s_runtime.detail_back_btn)) == s_runtime.root;
+    if (pack_bar) directory = true;
+#endif
+#if defined(TRAIL_MATE_THEME_RUNTIME) && defined(ARDUINO_T_LORA_PAGER)
+    if (page == MainView::ThemeDirectory || pager_theme_toolbar()) directory = true;
+#endif
+    if (directory) lv_obj_add_flag(s_runtime.header_card, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(s_runtime.header_card, LV_OBJ_FLAG_HIDDEN);
+    const char* title = page == MainView::Sections ? "Extensions" : page == MainView::Themes ? "Theme"
+                                                                                             : "Language packs";
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (pack_bar)
+        title = page == MainView::Detail                       ? "Package Details"
+                : s_runtime.filter == PackageFilter::Installed ? "Installed"
+                                                               : "Uninstalled";
+#endif
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    if (page == MainView::Theme) title = "Theme";
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (page == MainView::ThemeDirectory) title = s_runtime.filter == PackageFilter::Installed ? "Installed" : "Uninstalled";
+#endif
+    if (auto* button = s_runtime.menu.button())
+    {
+        bool actions = page == MainView::Theme && s_runtime.primary_action_btn;
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (pager_theme_toolbar()) actions = false;
+#endif
+        if (actions) lv_obj_remove_flag(button, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+        auto* bar = lv_obj_get_parent(button);
+        if (actions || lv_obj_get_child_count(bar) > 1) lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    }
+#endif
+    ::ui::widgets::top_bar_set_title(s_runtime.top_bar, ::ui::i18n::tr(title));
+
 #if defined(TRAIL_MATE_THEME_RUNTIME) || defined(TRAIL_MATE_LAYOUT_TEST)
     using ::ui::skin::Route;
-    auto route = s_runtime.view == MainView::Detail ? Route::ExtensionsDetail : Route::ExtensionsList;
+    auto route = page == MainView::Detail ? Route::ExtensionsDetail : Route::ExtensionsList;
 #if defined(TRAIL_MATE_THEME_RUNTIME)
-    if (s_runtime.view == MainView::Theme) route = Route::ThemeActivate;
-    // Reuse the existing menu entry while the theme view is open. Set its
-    // caption before Menu::present measures the translated items.
-    if (s_runtime.theme_btn)
+    if (page == MainView::Theme)
     {
-        if (auto* caption = ::ui::support::item_caption(s_runtime.theme_btn))
+        route = Route::ThemeActivate;
+        if (s_runtime.theme_btn)
         {
-            const char* action = ::ui::skin::layout_label();
-            ::ui::i18n::set_label_text(caption, route == Route::ThemeActivate ? action : "Theme");
-        }
-        const auto* reviewing = route == Route::ThemeActivate ? ::ui::skin::preview() : nullptr;
-        const auto filter = [reviewing](lv_obj_t* button, const char* title, const char* choice)
-        {
-            if (!button) return;
-            if (reviewing && !reviewing->multiple) lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
-            else lv_obj_remove_flag(button, LV_OBJ_FLAG_HIDDEN);
-            if (reviewing)
-            {
-                lv_obj_remove_flag(button, LV_OBJ_FLAG_CHECKABLE);
-                lv_obj_remove_state(button, LV_STATE_CHECKED);
-            }
-            else lv_obj_add_flag(button, LV_OBJ_FLAG_CHECKABLE);
-            if (auto* caption = ::ui::support::item_caption(button))
-                ::ui::i18n::set_label_text(caption, reviewing ? choice : title);
-        };
-        filter(s_runtime.installed_filter_btn, "Installed", "Previous");
-        filter(s_runtime.uninstalled_filter_btn, "Uninstalled", "Next");
-        if (reviewing && !reviewing->valid)
+            const auto* item = ::ui::skin::preview();
             if (auto* caption = ::ui::support::item_caption(s_runtime.theme_btn))
-                ::ui::i18n::set_label_text(caption, "Recheck");
+                ::ui::i18n::set_label_text(caption, item && !item->valid ? "Recheck" : ::ui::skin::layout_label());
+            for (int i = 0; i < 2; ++i)
+            {
+                auto* step = lv_obj_get_child(s_runtime.menu.content(), i);
+                if (item && item->multiple) lv_obj_remove_flag(step, LV_OBJ_FLAG_HIDDEN);
+                else lv_obj_add_flag(step, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
     }
 #endif
     const auto plan = ::ui::skin::layout(route);
@@ -705,24 +794,12 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
 
     if (s_runtime.menu.is_open())
     {
-        auto* initial = s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn;
-#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
-        if (s_runtime.theme_btn && initial && lv_obj_has_flag(initial, LV_OBJ_FLAG_HIDDEN))
-            initial = s_runtime.theme_btn;
-        else
-#endif
+        auto* panel = s_runtime.menu.content();
+        for (uint32_t i = 0; i < lv_obj_get_child_count(panel); ++i)
         {
-            add_focusable(s_runtime.installed_filter_btn);
-            add_focusable(s_runtime.uninstalled_filter_btn);
+            auto* button = lv_obj_get_child(panel, i);
+            if (!lv_obj_has_flag(button, LV_OBJ_FLAG_HIDDEN)) add_focusable(button);
         }
-#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
-        add_focusable(s_runtime.theme_btn);
-#endif
-#if defined(TRAIL_MATE_LINUX_APRS)
-        add_focusable(s_runtime.radio_btn);
-#endif
-        add_focusable(s_runtime.creator_btn);
-        lv_group_focus_obj(initial);
         set_default_group(app_g);
         return;
     }
@@ -731,8 +808,8 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
     {
         add_focusable(s_runtime.top_bar.back_btn);
     }
-    add_focusable(s_runtime.menu.button());
-    add_focusable(s_runtime.creator_btn);
+    if (auto* button = s_runtime.menu.button(); button && !lv_obj_has_flag(button, LV_OBJ_FLAG_HIDDEN))
+        add_focusable(button);
     if (s_runtime.detail_back_btn != nullptr)
     {
         add_focusable(s_runtime.detail_back_btn);
@@ -757,8 +834,7 @@ void sync_focus_group(lv_obj_t* preferred_focus = nullptr)
         add_focusable(s_runtime.connect_btn);
     }
 
-    if (preferred_focus != nullptr && lv_obj_is_valid(preferred_focus) &&
-        preferred_focus != s_runtime.installed_filter_btn && preferred_focus != s_runtime.uninstalled_filter_btn)
+    if (preferred_focus != nullptr && lv_obj_is_valid(preferred_focus))
     {
         lv_group_focus_obj(preferred_focus);
     }
@@ -957,10 +1033,13 @@ void sync_install_ui(bool notify_completion)
                 mark_package_installed(status.package_id);
                 s_runtime.selected_package_id = status.package_id;
             }
-            s_runtime.filter = PackageFilter::Installed;
-            package_pin(kInvalidIndex);
-            s_runtime.view = MainView::Detail;
-            render_current_view();
+            if (s_runtime.view == MainView::List || s_runtime.view == MainView::Detail)
+            {
+                s_runtime.filter = PackageFilter::Installed;
+                package_pin(kInvalidIndex);
+                s_runtime.view = MainView::Detail;
+                render_current_view();
+            }
 #if defined(ESP_PLATFORM)
             ESP_LOGI(kLogTag,
                      "[UI][Txn] extensions install_complete package=%s full_app_rebuild=0",
@@ -983,6 +1062,15 @@ void sync_install_ui(bool notify_completion)
 void install_timer_cb(lv_timer_t* /*timer*/)
 {
 #if defined(TRAIL_MATE_THEME_RUNTIME)
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (s_runtime.view == MainView::ThemeDirectory)
+    {
+        auto* list = static_cast<const ::ui::skin::PagerThemeDirectory*>(lv_obj_get_user_data(s_runtime.body_panel));
+        if (list && (!app_g || lv_group_get_default() == app_g) && ::ui::skin::theme_directory_stale(*list))
+            show_theme_directory(s_runtime.filter == PackageFilter::Installed, false);
+        return;
+    }
+#endif
     if (s_runtime.view == MainView::Theme)
     {
         // Poll only the media session, not the files. Never rebind the
@@ -997,9 +1085,14 @@ void install_timer_cb(lv_timer_t* /*timer*/)
 #endif
     if (s_runtime.view == MainView::Creator || s_runtime.menu.is_open() ||
         (app_g && lv_group_get_default() != app_g)) return;
+    if (s_runtime.view != MainView::List && s_runtime.view != MainView::Detail)
+    {
+        // Navigation is independent of package service updates.
+        if (s_runtime.install_was_busy) sync_install_ui(true);
+        return;
+    }
     auto* selected = app_g ? lv_group_get_focused(app_g) : nullptr;
-    const bool keep_selection = selected && (selected == s_runtime.top_bar.back_btn ||
-                                             selected == s_runtime.menu.button() || selected == s_runtime.creator_btn);
+    const bool keep_selection = selected && selected == s_runtime.top_bar.back_btn;
     sync_install_ui(true);
     const auto catalog = packs::catalog_status();
     if (catalog.revision != s_runtime.catalog_revision && !s_runtime.install_was_busy)
@@ -1011,55 +1104,10 @@ void install_timer_cb(lv_timer_t* /*timer*/)
         sync_focus_group(selected);
 }
 
-void update_filter_button_states()
-{
-    auto apply = [](lv_obj_t* button, bool active)
-    {
-        if (button == nullptr)
-        {
-            return;
-        }
-        if (active)
-        {
-            lv_obj_add_state(button, LV_STATE_CHECKED);
-        }
-        else
-        {
-            lv_obj_clear_state(button, LV_STATE_CHECKED);
-        }
-    };
-
-    apply(s_runtime.installed_filter_btn, s_runtime.filter == PackageFilter::Installed);
-    apply(s_runtime.uninstalled_filter_btn, s_runtime.filter == PackageFilter::Uninstalled);
-}
-
-void on_filter_clicked(lv_event_t* event)
-{
-    const uintptr_t raw = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event));
-#if defined(TRAIL_MATE_THEME_RUNTIME)
-    if (s_runtime.view == MainView::Theme && ::ui::skin::preview())
-    {
-        if (!s_runtime.menu.is_open() ||
-            lv_event_get_target(event) != (raw == 1U ? s_runtime.uninstalled_filter_btn : s_runtime.installed_filter_btn))
-            return;
-        s_runtime.menu.close();
-        ::ui::skin::browse(raw == 1U ? 1 : -1);
-        show_theme(nullptr);
-        return;
-    }
-#endif
-    package_pin(kInvalidIndex);
-    s_runtime.filter = raw == 1U ? PackageFilter::Uninstalled : PackageFilter::Installed;
-    if (s_runtime.filter == PackageFilter::Uninstalled) packs::request_catalog_refresh();
-    update_filter_button_states();
-    s_runtime.menu.close();
-    show_list_view();
-}
-
 void on_package_clicked(lv_event_t* event)
 {
     const uintptr_t raw_index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event));
-    if (raw_index == 0U)
+    if (s_runtime.view != MainView::List || raw_index == 0U)
     {
         return;
     }
@@ -1077,8 +1125,7 @@ void on_package_clicked(lv_event_t* event)
 
 void on_detail_back_clicked(lv_event_t* event)
 {
-    (void)event;
-    show_list_view();
+    if (lv_event_get_target(event) == s_runtime.detail_back_btn) on_back(nullptr);
 }
 
 void on_primary_action_clicked(lv_event_t* event)
@@ -1208,6 +1255,10 @@ void on_connect_wifi_clicked(lv_event_t* event)
     update_top_bar_status();
 }
 
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "pager_language_packs.inc"
+#endif
+
 void show_message_body(const char* text)
 {
     clear_body();
@@ -1235,7 +1286,10 @@ void show_uninstalled_offline_body()
         set_status_text(text);
         show_message_body(text);
         set_header_title("Uninstalled");
-        sync_focus_group(s_runtime.uninstalled_filter_btn);
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (pager_language_list()) pager_pack_bar();
+#endif
+        sync_focus_group();
         update_top_bar_status();
         return;
     }
@@ -1266,13 +1320,22 @@ void show_uninstalled_offline_body()
                              : s_runtime.catalog_error,
                          lv_color_hex(::ui::theme::widgets::kTextMuted));
 
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (pager_language_list())
+    {
+        auto* bar = pager_pack_bar();
+        if (wifi.supported)
+            s_runtime.connect_btn = ::ui::components::bottom_bar::add_button(bar, "Connect Wi-Fi", on_connect_wifi_clicked);
+        sync_focus_group(s_runtime.connect_btn);
+        return;
+    }
+#endif
     if (wifi.supported)
     {
         s_runtime.connect_btn =
             create_action_button(card, "Connect Wi-Fi", on_connect_wifi_clicked, nullptr, true);
     }
-    sync_focus_group(s_runtime.connect_btn ? s_runtime.connect_btn
-                                           : s_runtime.uninstalled_filter_btn);
+    sync_focus_group(s_runtime.connect_btn);
 }
 
 void create_package_list_item(const packs::PackageRecord& package, std::size_t package_index)
@@ -1288,6 +1351,14 @@ void create_package_list_item(const packs::PackageRecord& package, std::size_t p
     lv_obj_add_event_cb(item, on_focus_scroll, LV_EVENT_FOCUSED, nullptr);
     apply_list_item_style(item);
 
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (pager_language_list())
+    {
+        pager_pack_row(item, package);
+        s_runtime.list_buttons.push_back(item);
+        return;
+    }
+#endif
     if (directory_mode() != DirectoryMode::Original)
         directory_item(item, package, directory_mode());
     else if (info_card::use_tdeck_layout())
@@ -1357,16 +1428,12 @@ void render_list_view()
             s_runtime.filter == PackageFilter::Installed
                 ? ::ui::i18n::tr("No installed packages")
                 : ::ui::i18n::tr("No uninstalled packages");
-        set_status_text(empty_text);
-#if defined(TRAIL_MATE_THEME_RUNTIME)
-        if (s_runtime.theme_btn)
-            show_message_body(::ui::i18n::tr("Manage themes in Menu > Theme."));
-        else
+        set_status_text(::ui::i18n::tr(s_runtime.filter == PackageFilter::Installed ? "Installed" : "Uninstalled"));
+        show_message_body(empty_text);
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (pager_language_list()) pager_pack_bar();
 #endif
-            show_message_body(empty_text);
-        sync_focus_group(s_runtime.filter == PackageFilter::Installed
-                             ? s_runtime.installed_filter_btn
-                             : s_runtime.uninstalled_filter_btn);
+        sync_focus_group();
         return;
     }
 
@@ -1387,7 +1454,7 @@ void render_list_view()
     for (std::size_t index : s_runtime.filtered_indices)
     {
         create_package_list_item(s_runtime.packages[index], index);
-        if (mode != DirectoryMode::Original && s_runtime.packages[index].id == s_runtime.selected_package_id)
+        if (s_runtime.packages[index].id == s_runtime.selected_package_id)
             restored = s_runtime.list_buttons.back();
     }
     if (mode != DirectoryMode::Original)
@@ -1411,8 +1478,17 @@ void render_list_view()
         }
     }
 
-    sync_focus_group(restored ? restored : !s_runtime.list_buttons.empty() ? s_runtime.list_buttons.front()
-                                                                           : (s_runtime.filter == PackageFilter::Installed ? s_runtime.installed_filter_btn : s_runtime.uninstalled_filter_btn));
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (pager_language_list())
+    {
+        pager_pack_bar(lv_label_get_text(s_runtime.status_label));
+        if (!restored) restored = s_runtime.list_buttons.front();
+        sync_focus_group(restored);
+        lv_obj_scroll_to_view(restored, LV_ANIM_OFF);
+        return;
+    }
+#endif
+    sync_focus_group(restored);
 }
 
 void render_detail_view(std::size_t package_index)
@@ -1447,30 +1523,36 @@ void render_detail_view(std::size_t package_index)
         create_wrapped_label(hero, custom ? package.version : state_text(package), state_color(package));
     create_wrapped_label(hero, package.summary, lv_color_hex(::ui::theme::widgets::kTextMuted));
 
-    lv_obj_t* actions = lv_obj_create(s_runtime.body_panel);
-    style_detail_card(actions);
-    s_runtime.detail_back_btn =
-        create_action_button(actions, "Back to list", on_detail_back_clicked, nullptr, true);
+    bool docked = false;
+    lv_obj_t* actions = nullptr;
+#if defined(ARDUINO_T_LORA_PAGER)
+    docked = pager_language_detail();
+    if (docked) actions = pager_pack_actions();
+#endif
+    if (!actions)
+    {
+        actions = lv_obj_create(s_runtime.body_panel);
+        style_detail_card(actions);
+    }
+    const auto action = [&](const char* label, lv_event_cb_t handler, bool enabled)
+    {
+        if (!docked) return create_action_button(actions, label, handler, nullptr, enabled);
+        auto* button = ::ui::components::bottom_bar::add_button(actions, label, handler);
+        if (!enabled) lv_obj_add_state(button, LV_STATE_DISABLED);
+        return button;
+    };
+    if (!docked) s_runtime.detail_back_btn = action("Back to list", on_detail_back_clicked, true);
 
     if (can_install_or_update(package) || !package.compatible_firmware ||
         !package.compatible_memory_profile)
     {
-        s_runtime.primary_action_btn =
-            create_action_button(actions,
-                                 primary_action_label(package),
-                                 on_primary_action_clicked,
-                                 nullptr,
-                                 s_runtime.install_timer && !s_runtime.install_was_busy && can_install_or_update(package));
+        s_runtime.primary_action_btn = action(primary_action_label(package), on_primary_action_clicked,
+                                              s_runtime.install_timer && !s_runtime.install_was_busy && can_install_or_update(package));
     }
 
     if (package.installed)
     {
-        s_runtime.uninstall_btn =
-            create_action_button(actions,
-                                 "Uninstall",
-                                 on_uninstall_clicked,
-                                 nullptr,
-                                 !s_runtime.install_was_busy);
+        s_runtime.uninstall_btn = action("Uninstall", on_uninstall_clicked, !s_runtime.install_was_busy);
     }
 
     if (!package.description.empty())
@@ -1519,6 +1601,12 @@ void render_detail_view(std::size_t package_index)
         return;
     }
 
+    if (docked)
+    {
+        sync_focus_group(s_runtime.detail_back_btn);
+        lv_obj_scroll_to_y(s_runtime.body_host, 0, LV_ANIM_OFF);
+        return;
+    }
     lv_obj_t* preferred = s_runtime.primary_action_btn ? s_runtime.primary_action_btn
                                                        : (s_runtime.uninstall_btn ? s_runtime.uninstall_btn
                                                                                   : s_runtime.detail_back_btn);
@@ -1528,7 +1616,6 @@ void render_detail_view(std::size_t package_index)
 void render_current_view()
 {
     update_top_bar_status();
-    update_filter_button_states();
     rebuild_filtered_indices();
 
     if (s_runtime.filtered_indices.empty())
@@ -1541,7 +1628,8 @@ void render_current_view()
     if (s_runtime.view == MainView::Detail)
     {
         const std::size_t selected_index = find_package_index(s_runtime.selected_package_id);
-        if (selected_index != kInvalidIndex && is_extension_package(s_runtime.packages[selected_index]))
+        const auto& indices = s_runtime.filtered_indices;
+        if (std::find(indices.begin(), indices.end(), selected_index) != indices.end())
         {
             render_detail_view(selected_index);
             return;
@@ -1573,9 +1661,10 @@ void refresh_catalog_and_render()
     std::string error;
     if (!load_catalog(error))
     {
+        s_runtime.view = MainView::List;
         set_status_text(error);
         show_message_body(error.c_str());
-        sync_focus_group(s_runtime.installed_filter_btn);
+        sync_focus_group();
         return;
     }
 
@@ -1623,6 +1712,10 @@ void on_theme_cancel(lv_event_t* event)
     show_theme(nullptr);
 }
 
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "pager_theme_preview.inc"
+#endif
+
 void show_theme(const char* result)
 {
     s_runtime.view = MainView::Theme;
@@ -1630,6 +1723,15 @@ void show_theme(const char* result)
     auto* body = s_runtime.body_panel;
     if (const auto* item = ::ui::skin::preview())
     {
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (item->valid && item->scope != ::ui::skin::ThemeScope::All &&
+            ::ui::skin::layout(::ui::skin::Route::ThemeActivate).native() &&
+            ::ui::skin::layout(item->selected ? ::ui::skin::Route::Restore : ::ui::skin::Route::Preview).native())
+        {
+            show_pager_theme(*item, result, false);
+            return;
+        }
+#endif
         // Release identifiers and versions are user data. Translate only
         // the surrounding labels and the built-in fallback name.
         const auto identity = [](const char* value)
@@ -1716,68 +1818,164 @@ void on_theme_open(lv_event_t* event)
 #include "theme_chooser.inc"
 #endif
 
-void create_filter_panel(lv_obj_t* parent)
+#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
+void create_theme_actions(lv_obj_t* bar)
 {
     const auto& profile = ::ui::page_profile::current();
-    page_layout::MenuPanelSpec panel_spec{};
-    panel_spec.width = profile.filter_panel_width;
-    panel_spec.pad_row = profile.filter_panel_pad_row;
+    page_layout::MenuPanelSpec spec{};
+    spec.width = profile.filter_panel_width;
+    spec.pad_row = profile.filter_panel_pad_row;
+    auto* panel = page_layout::create_menu_panel(s_runtime.content, spec);
+    widget_styles::apply_menu_panel(panel);
 
-    s_runtime.filter_panel = page_layout::create_menu_panel(parent, panel_spec);
-    widget_styles::apply_menu_panel(s_runtime.filter_panel);
-
-    auto create_filter_button = [&](const char* label_text,
-                                    PackageFilter filter,
-                                    bool active) -> lv_obj_t*
+    const auto step = [](lv_event_t* event)
     {
-        lv_obj_t* button = lv_btn_create(s_runtime.filter_panel);
-        lv_obj_set_size(button, LV_PCT(100), profile.filter_button_height);
-        lv_obj_add_flag(button, LV_OBJ_FLAG_CHECKABLE);
-        if (active)
-        {
-            lv_obj_add_state(button, LV_STATE_CHECKED);
-        }
-        page_layout::make_non_scrollable(button);
-        widget_styles::apply_btn_filter(button);
-        lv_obj_add_event_cb(button,
-                            on_filter_clicked,
-                            LV_EVENT_CLICKED,
-                            reinterpret_cast<void*>(
-                                static_cast<uintptr_t>(filter == PackageFilter::Uninstalled ? 1U : 0U)));
-        lv_obj_add_event_cb(button, on_focus_scroll, LV_EVENT_FOCUSED, nullptr);
-
-        lv_obj_t* label = lv_label_create(button);
-        ::ui::i18n::set_label_text(label, label_text);
-        widget_styles::apply_label_primary(label);
-        lv_obj_center(label);
+        const auto* item = ::ui::skin::preview();
+        if (s_runtime.view != MainView::Theme || !s_runtime.menu.is_open() || !item || !item->multiple) return;
+        const int index = lv_obj_get_index(lv_event_get_target_obj(event));
+        s_runtime.menu.close();
+        ::ui::skin::browse(index == 0 ? -1 : 1);
+        show_theme(nullptr);
+    };
+    const auto action = [&](const char* label, lv_event_cb_t cb)
+    {
+        auto* button = create_action_button(panel, label, cb, nullptr, true);
+        lv_obj_set_height(button, profile.filter_button_height);
+        ::ui::components::bottom_bar::style_item(button);
         return button;
     };
-
-    s_runtime.installed_filter_btn =
-        create_filter_button("Installed", PackageFilter::Installed, true);
-    s_runtime.uninstalled_filter_btn =
-        create_filter_button("Uninstalled", PackageFilter::Uninstalled, false);
-#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
-    // The Watch S3 has no removable volume. It boots from factory FFat.
-    s_runtime.theme_btn = create_filter_button("Theme", PackageFilter::Installed, false);
-    lv_obj_remove_event_cb(s_runtime.theme_btn, on_filter_clicked);
-    lv_obj_remove_flag(s_runtime.theme_btn, LV_OBJ_FLAG_CHECKABLE);
-    lv_obj_add_event_cb(s_runtime.theme_btn, theme_chooser_menu, LV_EVENT_CLICKED, nullptr);
+    action("Previous", step);
+    action("Next", step);
+    s_runtime.theme_btn = action("Theme", theme_chooser_menu);
+    auto* button = ::ui::components::bottom_bar::add_button(bar, "Menu");
+    s_runtime.menu.init(s_runtime.root, button, panel, [](void*, bool)
+                        { sync_focus_group(); });
+}
 #endif
-#if defined(TRAIL_MATE_LINUX_APRS)
-    if (::platform::ui::aprs::available())
+
+void open_creator()
+{
+    if (s_runtime.view == MainView::Creator || !::platform::ui::tmap_creation::supported()) return;
+    s_runtime.menu.close();
+    s_runtime.view = MainView::Creator;
+    ::extensions::ui::tmap_creator::open(
+        s_runtime.root, [](void*)
+        { show_directory(MainView::Sections); },
+        nullptr);
+}
+
+#if defined(TRAIL_MATE_THEME_RUNTIME) && defined(ARDUINO_T_LORA_PAGER)
+#include "pager_theme_directory.inc"
+#endif
+
+void open_group(lv_event_t* event)
+{
+    const bool installed = !lv_event_get_user_data(event);
+    if (s_runtime.view == MainView::Languages)
     {
-        s_runtime.radio_btn = create_filter_button("Radio adapters", PackageFilter::Installed, false);
-        lv_obj_remove_event_cb(s_runtime.radio_btn, on_filter_clicked);
-        lv_obj_remove_flag(s_runtime.radio_btn, LV_OBJ_FLAG_CHECKABLE);
-        lv_obj_add_event_cb(
-            s_runtime.radio_btn, [](lv_event_t*)
-            {
-                               s_runtime.menu.close();
-                               lv_async_call([](void*) { ::ui::aprs_runtime::openRadio(s_runtime.root); }, nullptr); },
-            LV_EVENT_CLICKED, nullptr);
+        s_runtime.view = MainView::List;
+        s_runtime.filter = installed ? PackageFilter::Installed : PackageFilter::Uninstalled;
+        s_runtime.selected_package_id.clear();
+        package_pin(kInvalidIndex);
+        if (!installed || platform::ui::network::status().connected) packs::request_catalog_refresh();
+        s_runtime.catalog_revision = packs::catalog_status().revision;
+        refresh_catalog_and_render();
+    }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    else if (s_runtime.view == MainView::Themes)
+    {
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (show_theme_directory(installed, false)) return;
+#endif
+        using ::ui::skin::ThemeScope;
+        ::ui::skin::browse(0, installed ? ThemeScope::Installed : ThemeScope::Uninstalled);
+        if (!installed && !::ui::skin::preview())
+        {
+            // Legacy builds can toggle the bundled theme but have no library.
+            s_runtime.view = MainView::Theme;
+            set_status_text(::ui::i18n::tr("Uninstalled"));
+            show_message_body(::ui::i18n::tr("No compatible themes"));
+            sync_focus_group();
+            return;
+        }
+        show_theme(nullptr);
     }
 #endif
+}
+
+void show_directory(MainView page)
+{
+    const auto previous = s_runtime.view;
+    bool uninstalled = previous == MainView::List && s_runtime.filter == PackageFilter::Uninstalled;
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+#if defined(ARDUINO_T_LORA_PAGER)
+    if (previous == MainView::ThemeDirectory) uninstalled = s_runtime.filter == PackageFilter::Uninstalled;
+#endif
+    if (previous == MainView::Theme)
+    {
+        const auto* item = ::ui::skin::preview();
+        uninstalled = item ? item->scope == ::ui::skin::ThemeScope::Uninstalled
+                           : !s_runtime.primary_action_btn;
+    }
+#endif
+    s_runtime.view = page;
+    clear_body();
+    package_pin(kInvalidIndex);
+    // Packages can hold fonts, locale descriptions and input metadata. Do
+    // not retain that catalog while reviewing themes or creating maps.
+    std::vector<packs::PackageRecord>().swap(s_runtime.packages);
+    std::vector<std::size_t>().swap(s_runtime.filtered_indices);
+    update_top_bar_status();
+    lv_obj_t* focus = nullptr;
+    const auto row = [&](const char* text, lv_event_cb_t action, bool selected, void* data = nullptr)
+    {
+        auto* button = create_action_button(s_runtime.body_panel, text, action, data, true);
+        apply_list_item_style(button);
+        auto* label = ::ui::support::item_caption(button);
+        lv_obj_set_width(label, LV_PCT(90));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+        lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
+        auto* arrow = lv_label_create(button);
+        lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
+        lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, 0, 0);
+        s_runtime.list_buttons.push_back(button);
+        if (selected) focus = button;
+    };
+    if (page == MainView::Sections)
+    {
+        row(
+            "Language packs", [](lv_event_t*)
+            { show_directory(MainView::Languages); },
+            previous == MainView::Languages);
+        if (::platform::ui::tmap_creation::supported())
+            row(
+                "Make TMAP", [](lv_event_t*)
+                { open_creator(); },
+                previous == MainView::Creator);
+#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
+        row(
+            "Theme", [](lv_event_t*)
+            { show_directory(MainView::Themes); },
+            previous == MainView::Themes);
+#endif
+#if defined(TRAIL_MATE_LINUX_APRS)
+        if (::platform::ui::aprs::available())
+            row(
+                "Radio adapters", [](lv_event_t*)
+                { lv_async_call([](void*)
+                                { ::ui::aprs_runtime::openRadio(s_runtime.root); },
+                                nullptr); },
+                false);
+#endif
+    }
+    else
+    {
+        row("Installed", open_group, !uninstalled);
+        row("Uninstalled", open_group, uninstalled, reinterpret_cast<void*>(1U));
+    }
+    sync_focus_group(focus);
+    lv_obj_scroll_to_y(s_runtime.body_host, 0, LV_ANIM_OFF);
+    if (focus) lv_obj_scroll_to_view(focus, LV_ANIM_OFF);
 }
 
 void create_main_panel(lv_obj_t* parent)
@@ -1862,26 +2060,13 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     content_spec.pad_bottom = profile.content_pad_bottom;
     s_runtime.content = page_layout::create_content_row(s_runtime.root, content_spec);
 
-    create_filter_panel(s_runtime.content);
     create_main_panel(s_runtime.content);
-    auto* bar = ::ui::components::bottom_bar::create(s_runtime.root);
-    auto* menu_button = ::ui::components::bottom_bar::add_button(bar, "Menu");
-    s_runtime.menu.init(s_runtime.root, menu_button, s_runtime.filter_panel,
-                        [](void*, bool)
-                        { sync_focus_group(); });
-    if (::platform::ui::tmap_creation::supported())
-    {
-        s_runtime.creator_btn = ::ui::components::bottom_bar::add_button(bar, "T Make TMAP");
-        lv_obj_add_event_cb(
-            s_runtime.creator_btn, [](lv_event_t*)
-            {
-                s_runtime.menu.close();
-                s_runtime.view = MainView::Creator;
-                ::extensions::ui::tmap_creator::open(s_runtime.root, [](void*) { show_list_view(); sync_focus_group(s_runtime.creator_btn); }, nullptr); },
-            LV_EVENT_CLICKED, nullptr);
-    }
-    packs::request_catalog_refresh();
-    refresh_catalog_and_render();
+#if defined(TRAIL_MATE_THEME_RUNTIME) && !defined(ARDUINO_T_WATCH_S3)
+    create_theme_actions(::ui::components::bottom_bar::create(s_runtime.root));
+#elif defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
+    ::ui::components::bottom_bar::create(s_runtime.root);
+#endif
+    show_directory(MainView::Sections);
     s_runtime.install_timer = lv_timer_create(install_timer_cb, 250, nullptr);
     if (s_runtime.install_timer != nullptr)
     {

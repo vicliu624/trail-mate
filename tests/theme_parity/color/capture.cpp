@@ -105,6 +105,170 @@ static void overlay_fixture(int route)
 }
 #endif
 
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "platform/ui/pack_repository_runtime.h"
+namespace ui::runtime::packs
+{
+void set_preview_packages(const std::vector<PackageRecord>&);
+}
+
+static void settle();
+static void chooser_input(int code);
+static void write_png(const std::string& path, const uint16_t* frame);
+
+static void pager_package_bar(const char* title, const char* action)
+{
+    auto* header = owner(lv_screen_active(), title);
+    auto* back = owner(lv_screen_active(), action);
+    assert(header && back && lv_obj_is_visible(header) && lv_obj_is_visible(back));
+    lv_area_t bar{};
+    lv_obj_get_coords(lv_obj_get_parent(back), &bar);
+    std::printf("Pager %s bar=%d,%d..%d,%d\n", title, bar.x1, bar.y1, bar.x2, bar.y2);
+    assert(bar.x1 == 0 && bar.x2 == 479 && bar.y2 == 221);
+}
+
+static void pager_language_directory(bool installed)
+{
+    namespace packs = ui::runtime::packs;
+    std::vector<packs::PackageRecord> catalog;
+    std::string error;
+    assert(packs::fetch_catalog(catalog, error) && catalog.size() == 2);
+    // Verify the selected group even when the first catalog entry is hidden.
+    auto other = catalog.front();
+    other.id = other.display_name = "Other group";
+    catalog.insert(catalog.begin(), other);
+    for (auto& item : catalog)
+    {
+        item.installed = item.id == other.id ? !installed : installed;
+        if (item.installed)
+        {
+            item.installed_record.id = item.id;
+            item.installed_record.version = item.version;
+        }
+    }
+    packs::set_preview_packages(catalog);
+    const char* group = installed ? "Installed" : "Uninstalled";
+    click("Language packs");
+    click(group);
+    settle();
+    click("Back");
+    settle();
+    assert(owner(lv_screen_active(), group) == lv_group_get_focused(input_group()));
+    click(group);
+    settle();
+    pager_package_bar(group, "Back");
+    assert(!owner(lv_screen_active(), "Other group"));
+    auto* first = owner(lv_screen_active(), "Simplified Chinese");
+    auto* second = owner(lv_screen_active(), "Japanese");
+    assert(first && second && lv_group_get_focused(input_group()) == first);
+    assert(lv_obj_is_visible(first) && lv_obj_is_visible(second));
+    lv_area_t a{}, b{}, bar{};
+    lv_obj_get_coords(first, &a);
+    lv_obj_get_coords(second, &b);
+    lv_obj_get_coords(lv_obj_get_parent(owner(lv_screen_active(), "Back")), &bar);
+    assert(a.y1 >= 24 && a.y2 < b.y1 && b.y2 < bar.y1);
+    assert(lv_obj_get_height(first) <= 32 && lv_obj_get_height(second) <= 32);
+    assert(std::strstr(lv_label_get_text(lv_obj_get_child(second, 1)), "1.2.0"));
+    click("Japanese");
+    settle();
+    pager_package_bar("Package Details", "Back to list");
+    assert(owner(lv_screen_active(), installed ? "Uninstall" : "Install"));
+    write_png("detail.png", pixels);
+    const auto* hero = owner(lv_screen_active(), "Japanese  1.2.0");
+    assert(hero && lv_obj_is_visible(hero));
+    lv_area_t entry{}, moved{};
+    lv_obj_get_coords(hero, &entry);
+    for (const int key : {int('s'), int('w'), int(LV_KEY_DOWN), int(LV_KEY_UP)})
+    {
+        chooser_input(key);
+        lv_obj_get_coords(hero, &moved);
+        if (key == 's' || key == LV_KEY_DOWN) assert(moved.y1 < entry.y1);
+        else assert(moved.y1 == entry.y1);
+        pager_package_bar("Package Details", "Back to list");
+    }
+    if (installed) click("Back to list");
+    else chooser_input(LV_KEY_ESC);
+    settle();
+    pager_package_bar(group, "Back");
+    auto* restored = owner(lv_screen_active(), "Japanese");
+    assert(restored && lv_group_get_focused(input_group()) == restored);
+}
+
+static void pager_preview_bounds(const char* release)
+{
+    auto* back = owner(lv_screen_active(), "Back");
+    auto* sample = owner(lv_screen_active(), release);
+    assert(back && sample && lv_obj_is_visible(back) && lv_obj_is_visible(sample));
+    lv_area_t bar{}, row{};
+    lv_obj_get_coords(lv_obj_get_parent(back), &bar);
+    lv_obj_get_coords(sample, &row);
+    std::printf("Pager preview %s bottom=%d bar=%d,%d..%d,%d\n", release, row.y2, bar.x1, bar.y1, bar.x2, bar.y2);
+    assert(bar.x1 == 0 && bar.x2 == 479 && bar.y2 == 221);
+    assert(row.y2 < bar.y1);
+}
+
+static void pager_theme_directory(bool offered)
+{
+    const char* group = offered ? "Uninstalled" : "Installed";
+    const auto back_to = [](const char* label)
+    {
+        chooser_input(LV_KEY_ESC);
+        auto* row = owner(lv_screen_active(), label);
+        assert(row && row == lv_group_get_focused(input_group()));
+    };
+    click("Theme");
+    click(group);
+    settle();
+    auto* term = owner(lv_screen_active(), "trailmate.term");
+    assert(term && lv_obj_get_child_count(term) == 2);
+    assert(bool(owner(lv_screen_active(), "author.mirror")) == !offered);
+    const std::string version = lv_label_get_text(lv_obj_get_child(term, 1));
+    assert(!version.empty() && !owner(lv_screen_active(), "Install") && !owner(lv_screen_active(), "Use theme"));
+    click("trailmate.term");
+    settle();
+    const auto* view = ui::skin::preview();
+    assert(view && view->valid && view->offered == offered && !view->confirming);
+    assert(view->scope == (offered ? ui::skin::ThemeScope::Uninstalled : ui::skin::ThemeScope::Installed));
+    assert(std::strstr(view->release, ("trailmate.term " + version.substr(0, version.find(' '))).c_str()));
+    assert(owner(lv_screen_active(), offered ? "Install" : "Use theme"));
+    assert(!owner(lv_screen_active(), "Menu") && !owner(lv_screen_active(), "Preview failed"));
+    pager_preview_bounds("trailmate.term");
+    write_png("preview.png", pixels);
+    if (!offered)
+    {
+        const auto saved = *view;
+        const bool scheduled = ui::skin::next_alternate();
+        click("Layout B");
+        settle();
+        assert(owner(lv_screen_active(), "Layout A") && !owner(lv_screen_active(), "Preview failed"));
+        assert(!std::strcmp(saved.next, view->next) && scheduled == ui::skin::next_alternate());
+        pager_preview_bounds("trailmate.term");
+        write_png("alternate.png", pixels);
+        click("Layout A");
+        settle();
+        const auto browse = [&](int key, const char* release)
+        {
+            chooser_input(key);
+            const auto* current = ui::skin::preview();
+            assert(current && current->valid && !current->confirming && std::strstr(current->release, release));
+            assert(!std::strcmp(saved.active, current->active) && !std::strcmp(saved.next, current->next));
+            assert(!owner(lv_screen_active(), "Preview failed") && scheduled == ui::skin::next_alternate());
+            pager_preview_bounds(release);
+        };
+        browse('d', "author.mirror");
+        write_png("next.png", pixels);
+        browse('a', "trailmate.term");
+        browse(LV_KEY_LEFT, "author.mirror");
+        browse(LV_KEY_RIGHT, "trailmate.term");
+    }
+    back_to("trailmate.term");
+    back_to(group);
+    back_to("Theme");
+    click("Theme");
+    click(group);
+}
+#endif
+
 static void subpage(int route, std::string state)
 {
 #if !defined(ARDUINO_T_WATCH_S3)
@@ -117,6 +281,22 @@ static void subpage(int route, std::string state)
     }
     if (route == 80) return toast_fixture(state);
 #endif
+    if (route == 8)
+    {
+        assert(owner(lv_screen_active(), "Language packs"));
+        assert(!owner(lv_screen_active(), "Installed") && !owner(lv_screen_active(), "Uninstalled"));
+        if (state == "sections") return;
+#if defined(ARDUINO_T_LORA_PAGER)
+        if (state == "pack-installed" || state == "pack-uninstalled")
+            return pager_language_directory(state == "pack-installed");
+        if (state == "theme-installed" || state == "theme-uninstalled")
+            return pager_theme_directory(state == "theme-uninstalled");
+#endif
+        click("Language packs");
+        assert(owner(lv_screen_active(), "Installed") && owner(lv_screen_active(), "Uninstalled"));
+        if (state != "languages") click(state == "installed" ? "Installed" : "Uninstalled");
+        return;
+    }
     if (route == 41 || (route >= 58 && route <= 63) || route == 79)
         settings_fixture(route);
     else if (route == 9 || route == 10 || route == 67 || route == 68)
@@ -1063,12 +1243,28 @@ static void lifecycle(const std::string& phase, const std::string& out)
     };
     native_open_page(8);
     settle();
+    const auto back_to = [](const char* focus)
+    {
+        lv_group_send_data(input_group(), LV_KEY_ESC);
+        settle();
+        auto* button = owner(lv_screen_active(), focus);
+        assert(button && button == lv_group_get_focused(input_group()));
+    };
+    if (phase == "install")
+    {
+        tap("Language packs");
+        tap("Uninstalled");
+        back_to("Uninstalled");
+        back_to("Language packs");
+    }
     if (phase == "install") save("01-extensions");
-    tap("Menu");
-    if (phase == "install") save("02-menu");
     tap("Theme");
+    assert(!owner(lv_screen_active(), "Language packs"));
+    if (phase == "install") save("02-theme-groups");
+    tap(phase == "install" ? "Uninstalled" : "Installed");
     const auto* view = ui::skin::preview();
     assert(view && view->valid && !view->multiple && view->selected == active);
+    assert(view->scope == (phase == "install" ? ui::skin::ThemeScope::Uninstalled : ui::skin::ThemeScope::Installed));
     assert((std::strcmp(view->active, "Default") != 0) == active);
     if (phase == "install")
     {
@@ -1083,7 +1279,14 @@ static void lifecycle(const std::string& phase, const std::string& out)
         tap("Install");
         tap("Confirm");
         assert(!view->offered && !view->selected && view->removable());
+        assert(view->scope == ui::skin::ThemeScope::Installed);
         save("06-installed");
+        tap("Back");
+        assert(owner(lv_screen_active(), "Installed") == lv_group_get_focused(input_group()));
+        back_to("Theme");
+        tap("Theme");
+        tap("Installed");
+        assert(view->valid && !view->offered);
         tap("Use theme");
         assert(view->selected && ui::skin::next_console() && !std::strcmp(view->active, "Default"));
         save("07-activation-pending");
@@ -1109,7 +1312,10 @@ static void lifecycle(const std::string& phase, const std::string& out)
         tap("Uninstall");
         tap("Confirm");
         assert(view->offered && !view->confirming && !view->selected);
+        assert(view->scope == ui::skin::ThemeScope::Uninstalled);
         save("13-uninstalled");
+        back_to("Uninstalled");
+        back_to("Theme");
     }
 }
 #endif

@@ -22,6 +22,9 @@ bool fail_contacts_open_once = false;
 bool fail_repair_publish = false;
 bool fail_forensic_rename_once = false;
 std::size_t largest_read = 0;
+std::size_t requested_bytes = 0;
+unsigned key_opens = 0;
+unsigned rotated_opens = 0;
 } // namespace team_store_test
 
 namespace platform::esp::arduino_common::storage
@@ -51,6 +54,8 @@ bool SdRuntimeFile::open(const char* path, const char* mode)
     read_busy_ = false;
     impl_->update_mode = std::strcmp(mode, "r+") == 0;
     const char* basename = std::strrchr(path, '/');
+    if (!std::strcmp(basename ? basename + 1 : path, "keys.bin")) ++team_store_test::key_opens;
+    if (!std::strcmp(basename ? basename + 1 : path, "chatlog.old")) ++team_store_test::rotated_opens;
     if (team_store_test::fail_contacts_open_once && std::strcmp(mode, "r") == 0 &&
         std::strcmp(basename ? basename + 1 : path, "contacts.delta") == 0)
     {
@@ -96,6 +101,7 @@ int SdRuntimeFile::available() const { return is_open() && position() < size(); 
 int SdRuntimeFile::read(void* buffer, std::size_t count)
 {
     team_store_test::largest_read = std::max(team_store_test::largest_read, count);
+    team_store_test::requested_bytes += count;
     if (team_store_test::fail_header_read && position() == 0) return 0;
     if (team_store_test::fail_record_read && position() >= 24 && count > 0) --count;
     return static_cast<int>(std::fread(buffer, 1, count, impl_->file));

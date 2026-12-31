@@ -11,7 +11,7 @@
 #include "hostlink/sensitive_memory.h"
 #include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/esp/arduino_common/geocaching/browse_runtime.h"
-#include "platform/esp/arduino_common/hostlink/hostlink_chat_runtime.h"
+#include "platform/esp/arduino_common/hostlink/hostlink_chat_operations.h"
 #include "platform/esp/arduino_common/hostlink/hostlink_download_mode.h"
 #include "platform/esp/arduino_common/hostlink/hostlink_service.h"
 #include "platform/esp/arduino_common/hostlink/web_config_upload.h"
@@ -585,15 +585,15 @@ inline ErrorCode execute_management(PendingCommand& command)
             static constexpr uint8_t operations[] = {0, 1, 2, 3, 17, 20, 21, 32, 33, 34, 35, 36, 48, 50, 64, 65, 66, 67, 68, 70};
 #endif
             const bool bootloader = download_mode::supported();
+            const size_t chat_ops = chat_runtime::operationCount();
             geocaching::protocol::CmpWriter writer(body, sizeof(command.payload) - 41);
             bool ok = writer.array(6) && writer.unsignedInteger(1) && writer.unsignedInteger(kMaxFrameLen) &&
                       writer.unsignedInteger(320) && writer.unsignedInteger(1) &&
-                      writer.array(sizeof(operations) + (bootloader ? 1U : 0U) + (chat_runtime::supported() ? 3U : 0U));
+                      writer.array(sizeof(operations) + (bootloader ? 1U : 0U) + chat_ops);
             for (uint8_t operation : operations) ok = ok && writer.unsignedInteger(operation);
             if (bootloader) ok = ok && writer.unsignedInteger(static_cast<uint16_t>(Operation::EnterBootloader));
-            if (chat_runtime::supported())
-                for (const auto operation : {Operation::ChatCapabilities, Operation::ChatSend, Operation::ChatSendGet})
-                    ok = ok && writer.unsignedInteger(static_cast<uint16_t>(operation));
+            for (size_t i = 0; i < chat_ops; ++i)
+                ok = ok && writer.unsignedInteger(static_cast<uint16_t>(chat_runtime::kOperations[i]));
             ok = ok && writer.unsignedInteger(7);
             body_size = writer.size();
             status = ok ? Status::Ok : Status::Internal;
@@ -612,7 +612,7 @@ inline ErrorCode execute_management(PendingCommand& command)
             status = download_mode::request(request, command.sequence);
         if (status == Status::Ok) return ErrorCode::Ok; // Correlated response follows storage quiescence.
     }
-    else if (request.code >= uint16_t(Operation::ChatCapabilities) && request.code <= uint16_t(Operation::ChatSendGet))
+    else if (chat_runtime::handles(request.code))
     {
         bool deferred = false;
         status = chat_runtime::process(request, command.sequence, body, sizeof(command.payload) - 41, body_size, deferred);

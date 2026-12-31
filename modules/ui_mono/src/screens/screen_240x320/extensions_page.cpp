@@ -14,10 +14,19 @@ namespace ui::mono::screens::screen_240x320::detail
 namespace
 {
 
+enum class Catalog : unsigned char
+{
+    Empty,
+    Offline,
+    Loaded,
+};
+
 struct ExtensionsPageState
 {
     enum class Route : unsigned char
     {
+        Sections,
+        Groups,
         List,
         Detail,
         ConfirmInstall,
@@ -32,13 +41,36 @@ struct ExtensionsPageState
     ::ui::runtime::packs::PackageInstallStatus install_status{};
     std::string error;
     size_t selected_index = 0;
-    bool seeded = false;
-    bool catalog_loaded = false;
-    bool install_was_busy = false;
-    Route route = Route::List;
+    Catalog catalog = Catalog::Empty;
+    bool installed = true;
+    bool theme = false;
+    Route route = Route::Sections;
 };
 
 ExtensionsPageState s_extensions_page_state;
+using ExtensionRoute = ExtensionsPageState::Route;
+
+size_t package_count()
+{
+    const auto& state = s_extensions_page_state;
+    return std::count_if(state.packages.begin(), state.packages.end(),
+                         [&state](const auto& item)
+                         { return item.installed == state.installed; });
+}
+
+const char* package_group()
+{
+    return ::ui::i18n::tr(s_extensions_page_state.installed ? "Installed" : "Uninstalled");
+}
+
+constexpr size_t section_count()
+{
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+    return 2;
+#else
+    return 1;
+#endif
+}
 
 } // namespace
 
@@ -57,19 +89,22 @@ bool is_extension_package(const ::ui::runtime::packs::PackageRecord& package)
 {
     return package.package_type.empty() || package.package_type == "installed" ||
            package.package_type == "locale-bundle" ||
+           package.package_type == "font-bundle" ||
+           package.package_type == "ime-bundle" ||
            package.package_type == "content-bundle" ||
            package.package_type == "input-bundle";
 }
 
 void seed_installed_extensions()
 {
-    if (s_extensions_page_state.seeded)
+    if (s_extensions_page_state.catalog != Catalog::Empty)
     {
         return;
     }
 
-    s_extensions_page_state.seeded = true;
+    s_extensions_page_state.catalog = Catalog::Offline;
     s_extensions_page_state.error.clear();
+    s_extensions_page_state.packages.clear();
     s_extensions_page_state.installed_packages.clear();
     if (!::ui::runtime::packs::load_installed_packages(s_extensions_page_state.installed_packages,
                                                        s_extensions_page_state.error))
@@ -77,7 +112,6 @@ void seed_installed_extensions()
         return;
     }
 
-    s_extensions_page_state.packages.clear();
     for (const auto& installed : s_extensions_page_state.installed_packages)
     {
         s_extensions_page_state.packages.emplace_back();
@@ -96,7 +130,6 @@ void seed_installed_extensions()
 void sync_extension_install_status()
 {
     s_extensions_page_state.install_status = ::ui::runtime::packs::install_status();
-    s_extensions_page_state.install_was_busy = s_extensions_page_state.install_status.busy;
     if (s_extensions_page_state.install_status.busy)
     {
         return;
@@ -104,7 +137,6 @@ void sync_extension_install_status()
 
     const auto phase = s_extensions_page_state.install_status.phase;
     if (phase != ::ui::runtime::packs::PackageInstallPhase::Succeeded &&
-
         phase != ::ui::runtime::packs::PackageInstallPhase::Failed)
     {
         return;
@@ -123,8 +155,7 @@ void sync_extension_install_status()
         // state check is deliberately not a display timer: it is the point at
         // which the new locale/font fallback chain becomes live.
         ::ui::i18n::reload_language();
-        s_extensions_page_state.catalog_loaded = false;
-        s_extensions_page_state.seeded = false;
+        s_extensions_page_state.catalog = Catalog::Empty;
         set_notice("PACKAGE INSTALLED; FONT ACTIVE");
         return;
     }
@@ -140,7 +171,7 @@ void sync_extension_install_status()
 void load_extension_catalog()
 {
     sync_extension_install_status();
-    s_extensions_page_state.catalog_loaded = false;
+    s_extensions_page_state.catalog = Catalog::Empty;
     if (!::ui::runtime::packs::is_supported())
     {
         s_extensions_page_state.error = "PACKAGE REPOSITORY UNSUPPORTED";
@@ -152,10 +183,9 @@ void load_extension_catalog()
     s_extensions_page_state.packages.clear();
     if (!::ui::runtime::packs::fetch_catalog(s_extensions_page_state.packages, s_extensions_page_state.error))
     {
-        s_extensions_page_state.seeded = false;
-        seed_installed_extensions();
         set_notice(s_extensions_page_state.error.empty() ? "CATALOG LOAD FAILED"
                                                          : s_extensions_page_state.error.c_str());
+        seed_installed_extensions();
         return;
     }
 
@@ -165,28 +195,88 @@ void load_extension_catalog()
                        [](const ::ui::runtime::packs::PackageRecord& package)
                        { return !is_extension_package(package); }),
         s_extensions_page_state.packages.end());
-    s_extensions_page_state.catalog_loaded = true;
-    if (s_extensions_page_state.packages.empty())
-    {
-        s_extensions_page_state.selected_index = 0;
-        set_notice("NO EXTENSION PACKAGES");
-        return;
-    }
-    if (s_extensions_page_state.selected_index >= s_extensions_page_state.packages.size())
-    {
-        s_extensions_page_state.selected_index = s_extensions_page_state.packages.size() - 1U;
-    }
+    s_extensions_page_state.catalog = Catalog::Loaded;
     set_notice("CATALOG UPDATED");
 }
 
 const ::ui::runtime::packs::PackageRecord* selected_extension()
 {
-    if (s_extensions_page_state.selected_index >= s_extensions_page_state.packages.size())
-    {
-        return nullptr;
-    }
-    return &s_extensions_page_state.packages[s_extensions_page_state.selected_index];
+    const auto& state = s_extensions_page_state;
+    size_t index = 0;
+    for (const auto& item : state.packages)
+        if (item.installed == state.installed && index++ == state.selected_index) return &item;
+    return nullptr;
 }
+
+namespace
+{
+void render_extension_menu()
+{
+    const auto& state = s_extensions_page_state;
+    const bool sections = state.route == ExtensionRoute::Sections;
+    const size_t count = sections ? section_count() : 2;
+    const size_t selected = sections ? state.theme : !state.installed;
+    const char* labels[] = {sections ? "Language packs" : "Installed", sections ? "Theme" : "Uninstalled"};
+    clear_lines_from(0);
+    set_text(s_state.title, ::ui::i18n::tr(sections ? "Extensions" : state.theme ? "Theme"
+                                                                                 : "Language packs"));
+#if TRAIL_MATE_PHONE_UI
+    set_list_position(selected, count);
+    for (size_t i = 0; i < count; ++i)
+        set_list_item(i, selected == i, " %s", ::ui::i18n::tr(labels[i]));
+#else
+    set_text(s_state.subtitle, "");
+    for (size_t i = 0; i < count; ++i)
+        set_linef(i, "%c %s", selected == i ? '>' : ' ', ::ui::i18n::tr(labels[i]));
+#endif
+}
+
+void render_package_list(size_t count)
+{
+    const auto& state = s_extensions_page_state;
+#if TRAIL_MATE_PHONE_UI
+    set_list_position(state.selected_index, count);
+    set_section(0, package_group());
+    size_t line = 1;
+    constexpr size_t end = kMaxLines;
+#else
+    set_text(s_state.subtitle, "");
+    set_line(0, package_group());
+    if (count)
+        set_linef(1, "SELECT %u / %u", unsigned(state.selected_index + 1U), unsigned(count));
+    set_line(9, s_state.notice[0] ? s_state.notice : "PREV/NEXT SELECT  DETAIL OPENS PACK");
+    size_t line = 2;
+    constexpr size_t end = 9;
+#endif
+    if (!count)
+    {
+        if (!state.installed && state.catalog != Catalog::Loaded)
+            set_line(2, "Connect Wi-Fi and reload");
+        else set_line(2, ::ui::i18n::tr(state.installed ? "No installed packages" : "No uninstalled packages"));
+        return;
+    }
+    // The cursor counts only members of the open group. Walk the original
+    // catalog once, without copying package records or building another list.
+    const auto visible = end - line;
+    const size_t first = state.selected_index < visible ? 0 : state.selected_index - visible + 1;
+    size_t index = 0;
+    for (const auto& item : state.packages)
+    {
+        if (item.installed != state.installed) continue;
+        const size_t position = index++;
+        if (position < first) continue;
+        const auto* name = item.display_name.empty() ? item.id.c_str() : item.display_name.c_str();
+        const bool selected = position == state.selected_index;
+        const auto* update = item.update_available ? "  Update" : "";
+#if TRAIL_MATE_PHONE_UI
+        set_list_item(line++, selected, " %s%s", name, update);
+#else
+        set_linef(line++, "%c %s%s", selected ? '>' : ' ', name, update);
+#endif
+        if (line == end) break;
+    }
+}
+} // namespace
 
 void render_extensions()
 {
@@ -205,12 +295,18 @@ void render_extensions()
 #endif
     apply_subpage_layout(surface);
 #endif
+    auto& state = s_extensions_page_state;
+    if (state.route == ExtensionRoute::Sections || state.route == ExtensionRoute::Groups)
+    {
+        render_extension_menu();
+        return;
+    }
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
     {
         clear_lines_from(0);
-        set_text(s_state.title, "Theme");
-        set_text(s_state.subtitle, "Local");
+        set_text(s_state.title, ::ui::i18n::tr("Theme"));
+        set_text(s_state.subtitle, package_group());
         if (const auto* item = ::ui::skin::preview())
         {
             set_linef(0, "Active  %.20s", item->active);
@@ -238,6 +334,11 @@ void render_extensions()
             if (std::strlen(s_state.notice) > 28) set_line(9, s_state.notice + 28);
             return;
         }
+        if (!state.installed)
+        {
+            set_line(0, ::ui::i18n::tr("No compatible themes"));
+            return;
+        }
         set_linef(0, "Active     %s", ::ui::skin::alternate() ? "Term Grid" : ::ui::skin::console() ? "Term List"
                                                                                                     : "Default");
         set_linef(1, "Next boot  %s", ::ui::skin::next_alternate() ? "Term Grid" : ::ui::skin::next_console() ? "Term List"
@@ -251,47 +352,27 @@ void render_extensions()
         return;
     }
 #endif
-    seed_installed_extensions();
-    sync_extension_install_status();
-    // Completion invalidates the cached package records. Reload the durable
-    // installed index now, as part of this explicit render, rather than
-    // scheduling a background EPD refresh.
-    seed_installed_extensions();
-
-#if TRAIL_MATE_PHONE_UI
     clear_lines_from(0);
-    set_text(s_state.title, "Extensions");
+    set_text(s_state.title, ::ui::i18n::tr("Language packs"));
     if (!::ui::runtime::packs::is_supported())
     {
         set_text(s_state.subtitle, "Offline");
         set_line(0, "Pack storage unavailable");
         return;
     }
-
-    const auto& state = s_extensions_page_state;
-    const auto* package = selected_extension();
-    if (state.route == ExtensionsPageState::Route::List)
+    // Re-read the durable index only on an explicit visit or after a change.
+    // Never poll or schedule a background refresh on an e-paper display.
+    sync_extension_install_status();
+    seed_installed_extensions();
+    const size_t count = package_count();
+    if (state.selected_index >= count) state.selected_index = count ? count - 1 : 0;
+    if (state.route == ExtensionRoute::List)
     {
-        set_list_position(state.selected_index, state.packages.size());
-        if (!package)
-        {
-            set_section(0, "No extension packs");
-            set_multiline(2, 2, "Connect to Wi-Fi and choose Reload to get the catalog.");
-            return;
-        }
-        set_section(0, state.catalog_loaded ? "Catalog" : "Installed on this device");
-        size_t line = 1;
-        for (size_t index = list_start(state.selected_index, kMaxLines - 1);
-             index < state.packages.size() && line < kMaxLines; ++index)
-        {
-            const auto& item = state.packages[index];
-            set_list_item(line++, index == state.selected_index, " %s%s",
-                          item.display_name.empty() ? item.id.c_str() : item.display_name.c_str(),
-                          item.update_available ? "  Update" : item.installed && state.catalog_loaded ? "  Installed"
-                                                                                                      : "");
-        }
+        render_package_list(count);
         return;
     }
+    const auto* package = selected_extension();
+#if TRAIL_MATE_PHONE_UI
 
     if (!package)
     {
@@ -331,56 +412,10 @@ void render_extensions()
         set_linef(7, "Installing %d%%", state.install_status.progress_percent);
     set_multiline(8, 2, state.error.empty() ? state.install_status.message.c_str() : state.error.c_str());
 #else
-    if (!::ui::runtime::packs::is_supported())
-    {
-
-        set_line(0, "PACKAGE REPOSITORY UNSUPPORTED");
-        set_line(1, "THIS TARGET HAS NO PACK STORAGE");
-        clear_lines_from(2);
-        return;
-    }
-
-    const ::ui::runtime::packs::PackageRecord* const package = selected_extension();
-    if (s_extensions_page_state.route == ExtensionsPageState::Route::List)
-    {
-        set_text(s_state.title, "EXTENSIONS");
-        set_text(s_state.subtitle, "LIST");
-        set_linef(0,
-                  "PACKS %u  CATALOG %s",
-                  static_cast<unsigned>(s_extensions_page_state.packages.size()),
-                  s_extensions_page_state.catalog_loaded ? "LOADED" : "OFFLINE");
-        if (package == nullptr)
-        {
-            set_line(1, "NO EXTENSION PACKAGES");
-            set_line(2, "RELOAD NEEDS WI-FI");
-            set_line(3, s_state.notice[0] != '\0' ? s_state.notice : "RELOAD TO FETCH CATALOG");
-            clear_lines_from(4);
-            return;
-        }
-        set_linef(1,
-                  "SELECT %u / %u",
-                  static_cast<unsigned>(s_extensions_page_state.selected_index + 1U),
-                  static_cast<unsigned>(s_extensions_page_state.packages.size()));
-        size_t line = 2;
-        for (size_t index = 0; index < s_extensions_page_state.packages.size() && line < 9;
-             ++index)
-        {
-            const auto& item = s_extensions_page_state.packages[index];
-            set_linef(line++,
-                      "%c %s %s",
-                      index == s_extensions_page_state.selected_index ? '>' : ' ',
-                      item.display_name.empty() ? item.id.c_str() : item.display_name.c_str(),
-                      item.installed ? "INSTALLED" : "AVAILABLE");
-        }
-        clear_lines_from(line);
-        set_line(9, s_state.notice[0] != '\0' ? s_state.notice : "PREV/NEXT SELECT  DETAIL OPENS PACK");
-        return;
-    }
 
     if (s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmInstall ||
         s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmRemove)
     {
-        set_text(s_state.title, "EXTENSIONS");
         set_text(s_state.subtitle, "CONFIRM");
         const bool remove = s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmRemove;
         set_line(0, remove ? "REMOVE THIS PACKAGE?" : "INSTALL THIS PACKAGE?");
@@ -392,7 +427,6 @@ void render_extensions()
         return;
     }
 
-    set_text(s_state.title, "EXTENSIONS");
     set_text(s_state.subtitle, "DETAIL");
     if (package == nullptr)
     {
@@ -409,7 +443,7 @@ void render_extensions()
     set_linef(1,
               "SELECT %u / %u",
               static_cast<unsigned>(s_extensions_page_state.selected_index + 1U),
-              static_cast<unsigned>(s_extensions_page_state.packages.size()));
+              static_cast<unsigned>(count));
     set_linef(2, "NAME %s", package->display_name.empty() ? package->id.c_str() : package->display_name.c_str());
     set_linef(3, "ID %s", package->id.c_str());
     set_linef(4, "VERSION %s", package->version.empty() ? "--" : package->version.c_str());
@@ -462,12 +496,56 @@ void add_extensions_actions()
     add_action("DETAIL", Action::ExtensionsDetails, 176, kActionTop, 56);
     add_action("BACK", Action::Back, kMargin, kActionTop + 22, 48);
 #if defined(TRAIL_MATE_THEME_RUNTIME)
-    add_action("Theme", Action::ExtensionsTheme, 62, kActionTop + 22, 64);
+    add_action("Uninstall", Action::ExtensionsRemove, 62, kActionTop + 22, 64);
 #endif
 }
 
 bool handle_extensions_action(Action action)
 {
+    auto& state = s_extensions_page_state;
+    if (state.route == ExtensionRoute::Sections || state.route == ExtensionRoute::Groups)
+    {
+        const bool sections = state.route == ExtensionRoute::Sections;
+        if (action == Action::Back)
+        {
+            if (sections) return false;
+            state.route = ExtensionRoute::Sections;
+            return true;
+        }
+        if (action == Action::ExtensionsPrevious || action == Action::ExtensionsNext)
+        {
+            if (!sections) state.installed = !state.installed;
+            else if (section_count() > 1) state.theme = !state.theme;
+            return true;
+        }
+        if (action != Action::ExtensionsDetails) return false;
+        set_notice("");
+        if (sections)
+        {
+            state.installed = true;
+            state.route = ExtensionRoute::Groups;
+            return true;
+        }
+#if defined(TRAIL_MATE_THEME_RUNTIME)
+        if (state.theme)
+        {
+            state.route = ExtensionRoute::Theme;
+            using ::ui::skin::ThemeScope;
+            ::ui::skin::browse(0, state.installed ? ThemeScope::Installed : ThemeScope::Uninstalled);
+            return true;
+        }
+#endif
+        state.route = ExtensionRoute::List;
+        state.selected_index = 0;
+        if (!state.installed && state.catalog != Catalog::Loaded) load_extension_catalog();
+        return true;
+    }
+    if (state.route == ExtensionRoute::List && action == Action::Back)
+    {
+        state.route = ExtensionRoute::Groups;
+        set_notice("");
+        return true;
+    }
 #if defined(TRAIL_MATE_THEME_RUNTIME)
     if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
     {
@@ -475,13 +553,29 @@ bool handle_extensions_action(Action action)
         if (action == Action::Back || action == Action::ExtensionsCancel)
         {
             if (view && view->confirming) ::ui::skin::browse(2);
-            else s_extensions_page_state.route = ExtensionsPageState::Route::List;
+            else state.route = ExtensionRoute::Groups;
             set_notice("");
+        }
+        else if (!view && !state.installed)
+        {
+            // Built-in Term can only be applied from Installed.
+            return true;
         }
         else if (action == Action::ExtensionsConfirm)
         {
             const bool manage = view && (view->confirming || (view->valid && view->offered));
-            set_notice(manage ? ::ui::skin::manage() : ::ui::skin::toggle());
+            if (manage)
+            {
+                set_notice(::ui::skin::manage());
+                if (const auto* updated = ::ui::skin::preview())
+                    state.installed = updated->scope != ::ui::skin::ThemeScope::Uninstalled;
+            }
+            else if (view && !view->valid && !view->selected)
+            {
+                ::ui::skin::browse(2);
+                set_notice("");
+            }
+            else set_notice(::ui::skin::toggle());
         }
         else if (action == Action::ExtensionsRemove && view && view->removable() && !view->confirming)
         {
@@ -498,14 +592,9 @@ bool handle_extensions_action(Action action)
         }
         return true;
     }
-    if (action == Action::ExtensionsTheme && s_extensions_page_state.route == ExtensionsPageState::Route::List)
-    {
-        s_extensions_page_state.route = ExtensionsPageState::Route::Theme;
-        ::ui::skin::browse(0);
-        set_notice("");
-        return true;
-    }
 #endif
+    if (state.route == ExtensionRoute::List && (action == Action::ExtensionsApply || action == Action::ExtensionsRemove))
+        return false;
     if (s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmInstall ||
         s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmRemove)
     {
@@ -536,7 +625,10 @@ bool handle_extensions_action(Action action)
 #endif
             return true;
         }
-        if (action == Action::ExtensionsApply)
+        const auto* package = selected_extension();
+        if (!package || state.install_status.busy) return false;
+        if (action == Action::ExtensionsApply && package->compatible_firmware && package->compatible_memory_profile &&
+            (!package->installed || package->update_available))
         {
             s_extensions_page_state.route = ExtensionsPageState::Route::ConfirmInstall;
 #if TRAIL_MATE_PHONE_UI
@@ -546,7 +638,7 @@ bool handle_extensions_action(Action action)
 #endif
             return true;
         }
-        if (action == Action::ExtensionsRemove)
+        if (action == Action::ExtensionsRemove && package->installed)
         {
             s_extensions_page_state.route = ExtensionsPageState::Route::ConfirmRemove;
 #if TRAIL_MATE_PHONE_UI
@@ -556,30 +648,31 @@ bool handle_extensions_action(Action action)
 #endif
             return true;
         }
+        return false;
     }
 
     switch (action)
     {
     case Action::ExtensionsPrevious:
     case Action::ExtensionsNext:
-        if (s_extensions_page_state.packages.empty())
+    {
+        const auto count = package_count();
+        if (!count)
         {
             set_notice("NO PACKAGE SELECTED");
             return true;
         }
         if (action == Action::ExtensionsPrevious)
         {
-            s_extensions_page_state.selected_index = s_extensions_page_state.selected_index == 0
-                                                         ? s_extensions_page_state.packages.size() - 1U
-                                                         : s_extensions_page_state.selected_index - 1U;
+            state.selected_index = state.selected_index ? state.selected_index - 1U : count - 1U;
         }
         else
         {
-            s_extensions_page_state.selected_index =
-                (s_extensions_page_state.selected_index + 1U) % s_extensions_page_state.packages.size();
+            state.selected_index = (state.selected_index + 1U) % count;
         }
         set_notice("");
         return true;
+    }
     case Action::ExtensionsRefresh:
         load_extension_catalog();
         return true;
@@ -621,7 +714,6 @@ bool handle_extensions_action(Action action)
                                                              : s_extensions_page_state.error.c_str());
             return true;
         }
-        s_extensions_page_state.install_was_busy = true;
         s_last_handled_extension_install_id.clear();
         s_last_handled_extension_install_phase = ::ui::runtime::packs::PackageInstallPhase::Idle;
         s_extensions_page_state.install_status = ::ui::runtime::packs::install_status();
@@ -643,8 +735,7 @@ bool handle_extensions_action(Action action)
                                                              : s_extensions_page_state.error.c_str());
             return true;
         }
-        s_extensions_page_state.catalog_loaded = false;
-        s_extensions_page_state.seeded = false;
+        s_extensions_page_state.catalog = Catalog::Empty;
         s_extensions_page_state.route = ExtensionsPageState::Route::List;
         set_notice("PACKAGE REMOVED; FONT FALLBACK UPDATED");
         return true;
@@ -663,14 +754,41 @@ void configure_extensions_actions()
         return;
     }
 
+    const auto& state = s_extensions_page_state;
+    const bool sections = state.route == ExtensionRoute::Sections;
+    const bool list = state.route == ExtensionRoute::List;
+    if (sections || state.route == ExtensionRoute::Groups || list)
+    {
+        const size_t count = sections ? section_count() : list ? package_count()
+                                                               : 2;
+        set_action(0, "PREV", Action::ExtensionsPrevious);
+        set_action(1, "NEXT", Action::ExtensionsNext);
+        set_action(2, "RELOAD", Action::ExtensionsRefresh);
+        set_action(3, list ? "DETAIL" : "Open", Action::ExtensionsDetails);
+        set_action(4, "BACK", Action::Back);
+        set_action_visible(0, count > 1);
+        set_action_visible(1, count > 1);
+        const bool reload = list && ::ui::runtime::packs::is_supported();
+        set_action_visible(2, reload);
+        set_action_visible(3, count > 0);
+        set_action_visible(4, true);
+        if (s_state.action_count > 5) set_action_visible(5, false);
+#if !TRAIL_MATE_PHONE_UI
+        focus_action(count ? 3 : reload ? 2
+                                        : 4);
+#endif
+        return;
+    }
 #if defined(TRAIL_MATE_THEME_RUNTIME)
-    if (s_extensions_page_state.route == ExtensionsPageState::Route::Theme)
+    if (state.route == ExtensionRoute::Theme)
     {
         const auto* view = ::ui::skin::preview();
         const bool confirm = view && view->confirming;
+        const bool available = view || state.installed;
         set_action(0, confirm ? "Cancel" : "Back", Action::ExtensionsCancel);
-        set_action(1, confirm ? "OK" : view && view->valid && view->offered ? "Install"
-                                                                            : "Apply",
+        set_action(1, confirm ? "OK" : view && !view->valid && !view->selected ? "Recheck"
+                                   : view && view->valid && view->offered      ? "Install"
+                                                                               : "Apply",
                    Action::ExtensionsConfirm);
         set_action(2, ::ui::skin::layout_label(), Action::ExtensionsTheme);
         const bool multiple = view && view->multiple && !confirm;
@@ -678,7 +796,8 @@ void configure_extensions_actions()
         set_action(4, "Prev", Action::ExtensionsPrevious);
         if (s_state.action_count > 5) set_action(5, "Uninstall", Action::ExtensionsRemove);
         for (size_t index = 0; index < s_state.action_count; ++index)
-            set_action_visible(index, index < 2 || (index == 2 && (!view || view->can_change_layout())) ||
+            set_action_visible(index, index == 0 || (index == 1 && available) ||
+                                          (index == 2 && available && (!view || view->can_change_layout())) ||
                                           (index < 5 && index > 2 && multiple) ||
                                           (index == 5 && view && view->removable() && !confirm));
 #if !TRAIL_MATE_PHONE_UI
@@ -687,12 +806,6 @@ void configure_extensions_actions()
         return;
     }
 #endif
-    const ::ui::runtime::packs::PackageRecord* const package = selected_extension();
-    const bool can_apply = package != nullptr && package->compatible_firmware &&
-                           package->compatible_memory_profile &&
-
-                           (!package->installed || package->update_available) &&
-                           !s_extensions_page_state.install_status.busy;
     if (s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmInstall ||
         s_extensions_page_state.route == ExtensionsPageState::Route::ConfirmRemove)
     {
@@ -706,33 +819,20 @@ void configure_extensions_actions()
         {
             set_action_visible(index, false);
         }
+#if !TRAIL_MATE_PHONE_UI
+        focus_action(0);
+#endif
         return;
     }
 
-    if (s_extensions_page_state.route == ExtensionsPageState::Route::Detail)
-    {
-        set_action(0, package != nullptr && package->installed && !package->update_available ? "REMOVE" : "INSTALL", package != nullptr && package->installed && !package->update_available ? Action::ExtensionsRemove : Action::ExtensionsApply);
-        set_action(1, "BACK", Action::Back);
-        for (size_t index = 0; index < 2; ++index)
-        {
-            set_action_visible(index, true);
-        }
-        for (size_t index = 2; index < s_state.action_count; ++index)
-        {
-            set_action_visible(index, false);
-        }
-        return;
-    }
-
-    set_action(0, "PREV", Action::ExtensionsPrevious);
-    set_action(1, "NEXT", Action::ExtensionsNext);
-    set_action(2, "RELOAD", Action::ExtensionsRefresh);
-    (void)can_apply;
-    set_action(3, "DETAIL", Action::ExtensionsDetails);
-    set_action(4, "BACK", Action::Back);
-    for (size_t index = 0; index < s_state.action_count; ++index)
-    {
-        set_action_visible(index, true);
-    }
+    const auto* package = selected_extension();
+    const bool can_apply = package && package->compatible_firmware && package->compatible_memory_profile &&
+                           (!package->installed || package->update_available);
+    const bool remove = package && package->installed && !can_apply;
+    set_action(0, remove ? "REMOVE" : "INSTALL", remove ? Action::ExtensionsRemove : Action::ExtensionsApply);
+    set_action(1, "BACK", Action::Back);
+    set_action_visible(0, (can_apply || remove) && !state.install_status.busy);
+    set_action_visible(1, true);
+    for (size_t index = 2; index < s_state.action_count; ++index) set_action_visible(index, false);
 }
 } // namespace ui::mono::screens::screen_240x320::detail

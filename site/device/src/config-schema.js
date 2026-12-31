@@ -27,7 +27,7 @@ export function configurationField(record,presentation,document,{firmwareCapabil
  const lookup=(map,key)=>map&&Object.hasOwn(map,key)?map[key]:undefined;
  const prefix=parts.slice(0,-1).map(part=>/^\d+$/.test(part)?(presentation?.index?.(Number(part)+1)??String(Number(part)+1)):lookup(presentation?.names,part)??lookup(names,part)??part).join(' / ');
  const label=lookup(presentation?.fields,last)??lookup(fields,last)??last;
- const result={label:prefix?`${prefix} · ${label}`:label,type:record.type,secret:/(password|passphrase|psk|private|secret|\.key$|_pin$|\.pin$)/i.test(record.key),readOnly:['schema.version','document.kind','rt.net.version'].includes(record.key),range:ranges[record.type]};
+ const result={label:prefix?`${prefix} · ${label}`:label,type:record.type,secret:/(password|passphrase|psk|private|secret|\.key$|_pin$|\.pin$)/i.test(record.key),readOnly:['schema.version','document.kind','rt.net.version','rt.net.stamps.version'].includes(record.key),range:ranges[record.type]};
  const settingRanges={'ui.display.brightness':[0,255],'ui.audio.speaker_volume':[0,100],'ui.timezone.offset_minutes':[-720,840],'chat.alerts.message':[0,1],'chat.alerts.contact':[0,2],'power.gauge.design_mah':[1,10000],'power.gauge.full_mah':[1,10000]};
  if(Object.hasOwn(settingRanges,record.key))result.range=settingRanges[record.key];
  if(record.key==='ui.timezone.profile'){result.options=presentation?.timezoneProfiles??configTimezoneText('zh-Hans').timezoneProfiles;result.help=presentation?.timezoneProfileHelp;}

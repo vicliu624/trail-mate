@@ -1,5 +1,9 @@
 #include "gps/gpx/track_writer.h"
 #include "platform/esp/arduino_common/gps/sd_gpx_output.h"
+#if (defined(ESP_PLATFORM) && !defined(ARDUINO)) || defined(TRAIL_MATE_USB_HOSTLINK_AUTOSTART)
+#define TRAILMATE_TEAM_HISTORY_EXPORT 1
+#include <atomic>
+#endif
 /**
  * @file team_ui_store.cpp
  * @brief ESP/SD-backed Team UI snapshot store (kept outside ui_shared)
@@ -62,6 +66,26 @@ constexpr uint8_t kChatlogVersionV1 = 1;
 constexpr uint8_t kChatlogVersionV2 = 2;
 constexpr uint8_t kChatlogVersionV3 = 3;
 constexpr size_t kReceiptHeaderBytes = 28;
+
+bool chatRecordBoundary(const uint8_t* header, size_t available, size_t remaining,
+                        size_t& bytes, size_t& payload)
+{
+    if (available < 4 || header[0] != 'C' || header[1] != 'H') return false;
+    if (header[2] == kChatlogVersionV1) bytes = 16;
+    else if (header[2] == kChatlogVersionV2) bytes = 20;
+    else if (header[2] == kChatlogVersionV3) bytes = kReceiptHeaderBytes;
+    else return false;
+    if (available < bytes || remaining < bytes) return false;
+    const auto at = header[2] == kChatlogVersionV1 ? 12 : 16;
+    payload = header[at] | (static_cast<size_t>(header[at + 1]) << 8);
+    return payload <= remaining - bytes;
+}
+
+uint32_t chatReceiptSerial(const uint8_t* header)
+{
+    return static_cast<uint32_t>(header[13]) | (static_cast<uint32_t>(header[14]) << 8) |
+           (static_cast<uint32_t>(header[15]) << 16) | (static_cast<uint32_t>(header[18]) << 24);
+}
 
 constexpr uint8_t kRoleNone = 0;
 constexpr uint8_t kRoleMember = 1;
@@ -935,9 +959,64 @@ bool write_posring_header(SdRuntimeFile& f, uint32_t write_offset)
 TeamUiSnapshot s_cached_snapshot{};
 bool s_has_cached_snapshot = false;
 
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+// The Team owner publishes scalar facts after an ordinary restore or edit.
+// A management worker never materializes a snapshot or reads the key file.
+// An odd revision denotes an in-progress change. Readers never wait for it.
+struct HistoryChange
+{
+    std::atomic<uint32_t>& revision;
+    explicit HistoryChange(std::atomic<uint32_t>& value) : revision(value) { ++revision; }
+    ~HistoryChange() { ++revision; }
+};
+
+class ActiveChatAccess
+{
+  public:
+    void publish(const TeamUiSnapshot* snapshot, uint32_t session)
+    {
+        TeamChatAccess scope;
+        if (snapshot) (void)projectTeamChatAccess(*snapshot, scope);
+        const auto id = team_id_to_u64(scope.team_id);
+        const auto low = static_cast<uint32_t>(id);
+        const auto high = static_cast<uint32_t>(id >> 32);
+        if (low_ == low && high_ == high && round_ == scope.security_round && media_ == session) return;
+        HistoryChange change(revision_);
+        low_ = low;
+        high_ = high;
+        round_ = scope.security_round;
+        media_ = session;
+    }
+
+    bool read(TeamChatAccess& out) const
+    {
+        out = {};
+        const auto before = revision();
+        if (before & 1U) return false;
+        const auto id = (static_cast<uint64_t>(high_.load()) << 32) | low_.load();
+        const uint32_t round = round_.load();
+        if (!id || !round || media_ != sd_media_session() || before != revision()) return false;
+        out = {team_id_from_u64(id), round};
+        return true;
+    }
+
+    uint32_t revision() const { return revision_.load(); }
+
+  private:
+    std::atomic<uint32_t> revision_{0}, low_{0}, high_{0}, round_{0}, media_{0};
+};
+ActiveChatAccess active_chat;
+#endif
+
 class TeamUiSnapshotStorePersisted : public ITeamUiSnapshotStore
 {
   public:
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+    bool chatAccess(TeamChatAccess& out) const override
+    {
+        return active_chat.read(out);
+    }
+#endif
     bool load(TeamUiSnapshot& out) override
     {
         const auto session = sd_media_session();
@@ -1003,6 +1082,9 @@ class TeamUiSnapshotStorePersisted : public ITeamUiSnapshotStore
         s_cached_snapshot = snap;
         cached_session_ = session;
         s_has_cached_snapshot = true;
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+        active_chat.publish(&snap, cached_session_);
+#endif
         out = snap;
         reconcileTeamChat(out, team_ui_chat_log_store());
         return true;
@@ -1013,6 +1095,9 @@ class TeamUiSnapshotStorePersisted : public ITeamUiSnapshotStore
         s_cached_snapshot = in;
         cached_session_ = sd_media_session();
         s_has_cached_snapshot = true;
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+        active_chat.publish(&in, cached_session_);
+#endif
         (void)persistSnapshot(in, false);
     }
 
@@ -1022,6 +1107,9 @@ class TeamUiSnapshotStorePersisted : public ITeamUiSnapshotStore
         s_cached_snapshot = in;
         cached_session_ = sd_media_session();
         s_has_cached_snapshot = true;
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+        active_chat.publish(&in, cached_session_);
+#endif
         return true;
     }
 
@@ -1087,6 +1175,9 @@ class TeamUiSnapshotStorePersisted : public ITeamUiSnapshotStore
 
     void clear() override
     {
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+        active_chat.publish(nullptr, 0);
+#endif
         s_has_cached_snapshot = false;
         clear_current_dir();
     }
@@ -1137,6 +1228,15 @@ ITeamUiSnapshotStore* s_snapshot_store = &s_persisted_snapshot_store;
 class TeamUiSdChatLogStore final : public ITeamUiChatLogStore
 {
   public:
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+    bool supportsHistoryChunks() const override
+    {
+        return s_snapshot_store == &s_persisted_snapshot_store;
+    }
+    TeamHistoryStatus readHistoryChunk(const TeamId& id, uint32_t round, uint32_t offset,
+                                       uint32_t& total, uint32_t& media, uint8_t* buffer,
+                                       size_t capacity, size_t& count) const override;
+#endif
     TeamChatWrite recordIncoming(const TeamId& id, uint32_t peer, uint32_t ts, team::proto::TeamChatType type,
                                  const std::vector<uint8_t>& payload, const TeamChatSource& source, uint32_t accounted) override
     {
@@ -1228,9 +1328,200 @@ class TeamUiSdChatLogStore final : public ITeamUiChatLogStore
     uint8_t recent_count_ = 0;
     bool abbreviated_ = false;
     bool complete_ = false;
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+    struct HistoryCursor
+    {
+        uint32_t token = 0, session = 0, membership = 0, revision = 0;
+        uint32_t length = 0, offset = 0, next = 0, next_header = 0, serial = 0;
+        bool legacy = false;
+    };
+    mutable HistoryCursor history_{};
+    mutable std::atomic_flag history_busy_ = ATOMIC_FLAG_INIT;
+    std::atomic<uint32_t> history_revision_{0};
+#endif
 };
 
 TeamUiSdChatLogStore s_chat_log_store;
+
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+using ::platform::esp::arduino_common::storage::sd_external_block_owner_active;
+using ::platform::esp::arduino_common::storage::sd_read_file;
+using ::platform::esp::arduino_common::storage::SdFileReadStatus;
+
+TeamHistoryStatus historyIoFailure(const SdRuntimeFile& file, uint32_t session)
+{
+    if (session != sd_media_session()) return TeamHistoryStatus::Conflict;
+    return file.read_busy() || sd_external_block_owner_active() ? TeamHistoryStatus::Busy
+                                                                : TeamHistoryStatus::StorageUnavailable;
+}
+
+TeamHistoryStatus historyPath(const TeamId& id, uint32_t round, uint32_t session,
+                              std::string& path, bool& legacy)
+{
+    // Do not use the normal restore path on the management worker. It may
+    // open key material, replay membership events or rebuild the UI index.
+    uint8_t header[44]; // Fixed TMS1 prefix, independent of member count.
+    SdRuntimeFile file;
+    if (!file.open(kCurrentPath, "r", session)) return historyIoFailure(file, session);
+    const auto length = file.size();
+    if (file.read_busy()) return TeamHistoryStatus::Busy;
+    if (!length || length > kFullTeamDirectoryLength + 2) return TeamHistoryStatus::StaleIdentity;
+    if (file.read(header, length) != static_cast<int>(length)) return historyIoFailure(file, session);
+    file.close();
+    auto end = static_cast<size_t>(length);
+    while (end && (header[end - 1] == '\n' || header[end - 1] == '\r')) --end;
+    const auto full = "T_" + base32_from_u64(team_id_to_u64(id));
+    const std::string selected(reinterpret_cast<const char*>(header), end);
+    legacy = selected != full;
+    if (legacy && selected != legacy_team_dir(id)) return TeamHistoryStatus::StaleIdentity;
+    const auto base = std::string(kBaseDir) + "/";
+    const auto verify = [&](const std::string& folder, bool check_round)
+    {
+        const auto snapshot = base + folder + "/" + kSnapshotName;
+        if (!file.open(snapshot.c_str(), "r", session))
+        {
+            if (file.read_busy() || sd_exists(snapshot.c_str()) ||
+                !file.open((snapshot + ".bak").c_str(), "r", session)) return historyIoFailure(file, session);
+        }
+        const auto bytes = file.size();
+        if (file.read_busy()) return TeamHistoryStatus::Busy;
+        if (bytes < sizeof(header) || bytes > 65536) return TeamHistoryStatus::StorageUnavailable;
+        if (file.read(header, sizeof(header)) != static_cast<int>(sizeof(header))) return historyIoFailure(file, session);
+        file.close();
+        using namespace ::ui::team_persistence;
+        if (std::memcmp(header, "TMS1", 4) ||
+            (header[4] != kTeamUiSnapshotVersionV1 && header[4] != kTeamUiSnapshotVersionV2) ||
+            !(header[5] & 1U) || std::memcmp(header + 12, id.data(), id.size())) return TeamHistoryStatus::StaleIdentity;
+        if (check_round)
+            for (unsigned i = 0; i < 4; ++i)
+                if (header[20 + i] != static_cast<uint8_t>(round >> (8 * i))) return TeamHistoryStatus::StaleIdentity;
+        const auto members = static_cast<uint32_t>(header[40]) | (static_cast<uint32_t>(header[41]) << 8);
+        if (sizeof(header) + members * (header[4] == kTeamUiSnapshotVersionV1 ? 8U : 12U) > bytes)
+            return TeamHistoryStatus::StorageUnavailable;
+        return TeamHistoryStatus::Ok;
+    };
+    if (legacy && sd_exists((base + full).c_str()))
+    {
+        // A short pointer can also belong to a different Team with the
+        // same low 50 bits. Match its full owner before preferring the
+        // canonical directory, exactly as in the regular restore path.
+        const auto proof = verify(selected, false);
+        if (proof != TeamHistoryStatus::Ok) return proof;
+        legacy = false;
+    }
+    const auto& folder = legacy ? selected : full;
+    path = base + folder + "/" + kChatlogName;
+    return verify(folder, true);
+}
+
+TeamHistoryStatus TeamUiSdChatLogStore::readHistoryChunk(const TeamId& id, uint32_t round, uint32_t offset,
+                                                         uint32_t& total, uint32_t& media, uint8_t* buffer,
+                                                         size_t capacity, size_t& count) const
+{
+    using Result = TeamHistoryStatus;
+    count = 0;
+    if (!supportsHistoryChunks()) return Result::Unsupported;
+    if (!buffer || !capacity || (!offset && (total || media)) || offset > total) return Result::InvalidField;
+    if (total > kChatlogMaxBytes) return Result::LimitExceeded;
+    if (sd_external_block_owner_active()) return Result::Busy;
+    if (!sd_card_ready()) return Result::StorageUnavailable;
+    if (history_busy_.test_and_set()) return Result::Busy;
+    struct Release
+    {
+        std::atomic_flag& flag;
+        ~Release() { flag.clear(); }
+    } release{history_busy_};
+
+    HistoryCursor page{};
+    page.membership = active_chat.revision();
+    page.revision = history_revision_.load();
+    page.session = sd_media_session();
+    if ((page.membership | page.revision) & 1U) return Result::Busy;
+    TeamChatAccess access;
+    if (!active_chat.read(access)) return Result::Unauthorized;
+    if (access.team_id != id || access.security_round != round) return Result::StaleIdentity;
+    if (offset)
+    {
+        if (!media || media != history_.token || page.session != history_.session ||
+            page.membership != history_.membership || page.revision != history_.revision ||
+            total != history_.length || offset >= total ||
+            (offset != history_.next && offset != history_.offset)) return Result::Conflict;
+        page = history_;
+    }
+    else
+    {
+        page.token = history_.token + 1U;
+        if (!page.token) ++page.token;
+    }
+
+    std::string path;
+    bool legacy = false;
+    const auto owner = historyPath(id, round, page.session, path, legacy);
+    if (owner != Result::Ok) return owner;
+    if (offset && page.legacy != legacy) return Result::Conflict;
+    page.legacy = legacy;
+    SdRuntimeFile file;
+    if (!file.open(path.c_str(), "r", page.session))
+    {
+        if (file.read_busy() || sd_media_session() != page.session) return historyIoFailure(file, page.session);
+        if (offset) return Result::Conflict;
+        // A missing log is empty. A failed or contended open is not.
+        uint8_t probe{};
+        const auto status = sd_read_file(path.c_str(), &probe, 1).status;
+        if (status == SdFileReadStatus::Busy) return Result::Busy;
+        if (status != SdFileReadStatus::Missing) return Result::StorageUnavailable;
+    }
+    const auto length = file.is_open() ? file.size() : 0U;
+    if (file.read_busy()) return Result::Busy;
+    if (length > kChatlogMaxBytes) return Result::LimitExceeded;
+    if (offset && length != page.length) return Result::Conflict;
+    page.length = static_cast<uint32_t>(length);
+    const auto n = std::min<size_t>(std::min<size_t>(capacity, 300), page.length - offset);
+    if (offset && offset == page.offset && offset + n != page.next) return Result::Conflict;
+    if (n && (!file.seek(offset) || file.read(buffer, n) != static_cast<int>(n)))
+        return historyIoFailure(file, page.session);
+    page.offset = offset;
+    page.next = offset + n;
+
+    // Carry the next boundary across pages. Even a one-byte page may
+    // split a header or payload. At most one short lookahead is needed.
+    while (page.next_header < page.next)
+    {
+        const auto at = page.next_header;
+        if (at < offset) return Result::Conflict;
+        const auto remaining = page.length - at;
+        const auto need = std::min<size_t>(remaining, kReceiptHeaderBytes);
+        const uint8_t* header = buffer + (at - offset);
+        uint8_t extra[kReceiptHeaderBytes];
+        if (need > page.next - at)
+        {
+            if (!file.seek(at) || file.read(extra, need) != static_cast<int>(need))
+                return historyIoFailure(file, page.session);
+            header = extra;
+        }
+        size_t bytes = 0, payload = 0;
+        if (!chatRecordBoundary(header, need, remaining, bytes, payload)) return Result::Conflict;
+        if (header[2] == kChatlogVersionV3)
+        {
+            const auto serial = chatReceiptSerial(header);
+            if (serial <= page.serial) return Result::Conflict;
+            page.serial = serial;
+        }
+        page.next_header += static_cast<uint32_t>(bytes + payload);
+    }
+    if (sd_external_block_owner_active()) return Result::Busy;
+    const auto final_length = file.is_open() ? file.size() : 0U;
+    if (file.read_busy()) return Result::Busy;
+    if (sd_media_session() != page.session || history_revision_.load() != page.revision ||
+        final_length != length) return Result::Conflict;
+    if (active_chat.revision() != page.membership || !supportsHistoryChunks()) return Result::StaleIdentity;
+    history_ = page;
+    media = page.token;
+    total = page.length;
+    count = n;
+    return Result::Ok;
+}
+#endif
 } // namespace
 
 ITeamUiSnapshotStore& team_ui_snapshot_store()
@@ -1540,6 +1831,9 @@ bool TeamUiSdChatLogStore::appendRecord(const TeamId& team_id, uint32_t peer_id,
         header[15] = static_cast<uint8_t>(serial >> 16);
         header[18] = static_cast<uint8_t>(serial >> 24);
     }
+#if defined(TRAILMATE_TEAM_HISTORY_EXPORT)
+    HistoryChange change(history_revision_);
+#endif
     if (rotate)
     {
         const auto old = dir_path + "/" + kChatlogOldName;
@@ -1643,16 +1937,7 @@ bool TeamUiSdChatLogStore::scan(const TeamId& id, std::size_t skip, std::size_t 
             end = offset + n;
         }
         const auto* h = block.data() + (offset - start);
-        if (h[0] != 'C' || h[1] != 'H') return nullptr;
-        if (h[2] == kChatlogVersionV1) bytes = 16;
-        else if (h[2] == kChatlogVersionV2) bytes = 20;
-        else if (h[2] == kChatlogVersionV3) bytes = kReceiptHeaderBytes;
-        else return nullptr;
-        if (offset + bytes > end) return nullptr;
-        const auto len_pos = h[2] == kChatlogVersionV1 ? 12 : 16;
-        payload = h[len_pos] | (static_cast<std::size_t>(h[len_pos + 1]) << 8);
-        if (offset + bytes + payload > size_) return nullptr;
-        return h;
+        return chatRecordBoundary(h, end - offset, size_ - offset, bytes, payload) ? h : nullptr;
     };
     auto localId = [this](std::size_t offset)
     { return (static_cast<uint64_t>(generation_) << 32) | (offset + 1); };
@@ -1668,8 +1953,7 @@ bool TeamUiSdChatLogStore::scan(const TeamId& id, std::size_t skip, std::size_t 
     {
         if (h[2] == kChatlogVersionV3)
         {
-            const auto serial = static_cast<uint32_t>(h[13]) | (static_cast<uint32_t>(h[14]) << 8) |
-                                (static_cast<uint32_t>(h[15]) << 16) | (static_cast<uint32_t>(h[18]) << 24);
+            const auto serial = chatReceiptSerial(h);
             if (!serial || serial <= received_) return false;
             received_ = serial;
             if (h[3] & 1) remember(static_cast<uint32_t>(offset));

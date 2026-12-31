@@ -4,6 +4,11 @@
 // come from the board build. No SD path or SD digest is compiled into it.
 #include "chat/infra/meshcore/crypto/ed25519/ed_25519.h"
 #include "theme_io.h"
+#include "ui/theme/selection.h"
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "platform/memory/psram_ptr.h"
+#include "ui/theme/pager_directory.h"
+#endif
 #include <memory>
 #include <new>
 
@@ -245,6 +250,9 @@ class Session
     Entry selected{};
     unsigned count = 0;
     unsigned position = 0;
+#if defined(ARDUINO_T_LORA_PAGER)
+    PagerThemeDirectory* directory = nullptr;
+#endif
 
     bool recover()
     {
@@ -265,11 +273,23 @@ class Session
 
     // Load one selected record while validating every fixed slot. Ignore
     // torn inactive snapshots. Never enumerate directories to guess a version.
-    bool find(const Digest* wanted, unsigned ordinal = 0, bool browsing = false, CatalogSource* source = nullptr)
+    bool find(const Digest* wanted, unsigned ordinal = 0, bool browsing = false, CatalogSource* source = nullptr,
+              ThemeScope scope = ThemeScope::All)
     {
         count = position = 0;
         unsigned latest = 0, checksum = 0;
         bool found = false;
+#if defined(ARDUINO_T_LORA_PAGER)
+        // Never publish a torn newer slot over the last complete directory.
+        // The scratch copy only exists during an explicit directory read.
+        static_assert(capacity == PagerThemeDirectory::capacity);
+        platform::memory::PsramPtr<PagerThemeDirectory> candidate;
+        if (directory)
+        {
+            candidate.reset(platform::memory::createPsram<PagerThemeDirectory>());
+            if (!candidate || !browsing) return false;
+        }
+#endif
         for (unsigned slot = 0; slot < 2; ++slot)
         {
             media::File file;
@@ -303,10 +323,24 @@ class Session
                 // A foreign row is never a page, even if it was copied into
                 // our namespace. Verify its signed target before exposing any
                 // metadata. Boot verifies only the exact saved selection.
-                if (!entry_.valid(browsing) || (browsing && !read_receipt(entry_))) continue;
+                if (!entry_.valid(browsing)) continue;
+                if (browsing && scope != ThemeScope::All && entry_.offered() != (scope == ThemeScope::Uninstalled)) continue;
+                if (browsing && !read_receipt(entry_)) continue;
                 ++visible;
                 Digest key;
+#if defined(ARDUINO_T_LORA_PAGER)
+                if ((candidate || wanted) && !entry_.reference(key)) return false;
+                if (candidate)
+                {
+                    auto& row = candidate->rows[visible - 1];
+                    std::memcpy(row.id, entry_.id, sizeof(row.id));
+                    std::memcpy(row.version, entry_.version, sizeof(row.version));
+                    std::memcpy(row.reference, key.bytes, sizeof(row.reference));
+                    row.selected = state.mode && same(key, state.current);
+                }
+#else
                 if (wanted && !entry_.reference(key)) return false;
+#endif
                 if (wanted ? same(key, *wanted) : visible - 1 == ordinal)
                 {
                     if (match)
@@ -323,6 +357,13 @@ class Session
             latest = gen;
             checksum = load(header.sum);
             if (source) *source = {header, slot};
+#if defined(ARDUINO_T_LORA_PAGER)
+            if (candidate)
+            {
+                directory->count = visible;
+                std::memcpy(directory->rows, candidate->rows, sizeof(candidate->rows[0]) * visible);
+            }
+#endif
             count = visible;
             position = match ? match - 1 : 0;
             found = match != 0;

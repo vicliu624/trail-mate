@@ -8,6 +8,7 @@ void set_preview_packages(const std::vector<PackageRecord>&);
 
 void populate_extensions(int route)
 {
+    s_runtime.view = MainView::List;
     std::string error;
     assert(load_catalog(error));
     assert(s_runtime.packages.size() == 2);

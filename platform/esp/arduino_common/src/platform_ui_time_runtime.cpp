@@ -4,6 +4,9 @@
 #include "platform/esp/arduino_common/app_config_sd_tms_runtime.h"
 #include "platform/ui/timezone_profile.h"
 #include "ui/ui_common.h"
+#if defined(ARDUINO_T_LORA_PAGER)
+#include "platform/esp/boards/board_runtime.h"
+#endif
 
 #include <sys/time.h>
 
@@ -104,6 +107,9 @@ bool localtime_now(struct tm* out_tm)
 
 bool set_utc_time(::time_t utc_seconds)
 {
+#if defined(ARDUINO_T_LORA_PAGER)
+    return platform::esp::boards::applySystemTimeAndSyncBoardRtc(utc_seconds, "manual", sys::EpochSource::Manual);
+#else
     if (!is_valid_epoch(utc_seconds))
     {
         return false;
@@ -115,6 +121,7 @@ bool set_utc_time(::time_t utc_seconds)
     if (static_cast<uint64_t>(utc_seconds) <= UINT32_MAX)
         (void)sys::observe_system_epoch(sys::EpochSource::Manual, static_cast<uint32_t>(utc_seconds));
     return true;
+#endif
 }
 
 } // namespace platform::ui::time

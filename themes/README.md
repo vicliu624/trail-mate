@@ -16,7 +16,7 @@ Each community directory contains its own profiles, editable PNGs, preview and b
 
 After exporting the SDK, look up the exact `profile` in `targets.json`. Its `interaction_routes` object lists only valid page choices for that board. For example, Tab5 supports `node_info.summary` but omits the calculator, player and geocaching list. A missing choice cannot be enabled by borrowing a page from another profile.
 
-**Author a third-party extension** using the [command-line workflow](#create-a-theme-with-an-ai-assistant), [field reference](DESIGN.md) or [Chinese author guide](../docs/locales/zh-Hans/ui-theme-extension/21-AI-制作第三方主题扩展.md). Use a checkout with the same capabilities as the target firmware. A theme is managed under **Extensions → Menu → Theme**.
+**Author a third-party extension** using the [command-line workflow](#create-a-theme-with-an-ai-assistant), [field reference](DESIGN.md) or [Chinese author guide](../docs/locales/zh-Hans/ui-theme-extension/21-AI-制作第三方主题扩展.md). Use a checkout with the same capabilities as the target firmware. Open **Extensions → Theme** and select **Installed** or **Uninstalled**. Language packs use the same two groups in their own section. Map creation opens directly on supported devices.
 
 ## Create a theme with an AI assistant
 
@@ -105,7 +105,7 @@ Stop device access and use an exclusively mounted SD card. Verify the card root 
 python -B scripts/theme_bundle.py offer --profile tdeck_full --public-key $PublicPem --archive $archive --sd $CardRoot
 ```
 
-The host verifies and expands the archive. Copying a raw archive alone is insufficient. On color devices open **Extensions → Menu → Theme**. On Pro open **Extensions → Theme**. Browse to the available release, choose **Install** and confirm. Installation leaves the active choice unchanged. Choose **Use theme** or **Apply** to schedule a restart selection. To uninstall a protected release, select **Use Default** on the selected release and restart. Return to the release and confirm **Uninstall**. The device retains the payload as available offline, with activation blocked until installation. Use the host uninstall command to reclaim storage.
+The host verifies and expands the archive. Copying a raw archive alone is insufficient. Open **Extensions → Theme → Uninstalled**. Browse to the available release, choose **Install** and confirm. Installation leaves the active choice unchanged. Choose **Use theme** or **Apply** to schedule a restart selection. To uninstall a protected release, select **Use Default** on the selected release and restart. Return to the release and confirm **Uninstall**. The device retains the payload as available offline, with activation blocked until installation. Use the host uninstall command to reclaim storage.
 
 For direct host installation without the available step, use the following alternative.
 
@@ -113,7 +113,12 @@ For direct host installation without the available step, use the following alter
 python -B scripts/theme_bundle.py install --profile tdeck_full --public-key $PublicPem --archive $archive --sd $CardRoot
 ```
 
-Installation preserves the current selection. Run `python -B scripts/theme_bundle.py list --profile tdeck_full --sd $CardRoot` to inspect this device's library. On color devices open **Extensions → Menu → Theme**. Use **Menu → Previous / Next**, then **Use theme**. On Pro use **Theme**, **Prev / Next** and **Apply**. Check the active and next choices before restarting. For API 3.1 and 3.2 select **Layout A** for primary or **Layout B** for alternate. Console retains **Use List** and **Use Grid**. **Use Default** selects the factory tree. A single installed theme can still offer two layouts.
+Installation preserves the current selection. Run `python -B scripts/theme_bundle.py list --profile tdeck_full --sd $CardRoot` to inspect the T-Deck library. On color devices open **Extensions → Theme → Installed**.
+
+- On a Pager with the signed library, open a row by ID and version. In the native review screen, **A / D**, the left and right arrows and the bottom bar move between releases in the same group. **Layout A** and **Layout B** preview the two dashboard arrangements of an installed release. The miniature samples the package's palette and icons. **Back** returns to the last row. Browsing and previewing leave **Next** unchanged. Choose **Use theme** to save the displayed layout for restart. A theme that supplies its own review screen retains its authored controls.
+- On other color devices use **Menu → Previous / Next**, then **Use theme**. API 3.1 and 3.2 offer **Layout A** and **Layout B**. Console uses **Use List** and **Use Grid**. On Pro use **Theme → Installed**, **Prev / Next** and **Apply**.
+
+Check **Active** and **Next** before restarting. **Use Default** selects the factory tree. A single installed theme can still offer two layouts.
 
 Use `update` for a strictly newer release of an installed ID. It remains inactive. The same arguments as `install` work with `activate`, `activate-grid`, `rollback` (supply the previous archive), `repair` and `uninstall`. The previous committed release is retained while a new choice awaits verification. Use `restore --profile tdeck_full --sd $CardRoot` for a local factory selection. Confirm that a backup exists before servicing a card. Repair refuses unrelated entries or modified payloads and can restore missing files whose ownership is verifiable.
 
