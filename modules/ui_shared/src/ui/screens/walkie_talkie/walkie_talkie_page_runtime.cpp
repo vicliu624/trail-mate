@@ -555,6 +555,7 @@ void enter(const shell::Host* host, lv_obj_t* parent)
 
     lv_obj_t* stack = lv_obj_create(content);
     lv_obj_set_size(stack, LV_PCT(100), short_screen ? LV_SIZE_CONTENT : LV_PCT(100));
+
     if (short_screen)
     {
         lv_obj_add_flag(content, LV_OBJ_FLAG_SCROLLABLE);
@@ -707,11 +708,12 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     }
 
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
+    lv_obj_t* talk_hint = nullptr;
     if (short_screen)
     {
-        auto* hint = lv_label_create(stack);
-        ::ui::i18n::set_label_text(hint, "T: Talk / listen");
-        lv_obj_set_style_text_font(hint, ::ui::page_profile::resolve_caption_font(), 0);
+        talk_hint = lv_label_create(stack);
+        ::ui::i18n::set_label_text(talk_hint, "T: Talk / listen");
+        lv_obj_set_style_text_font(talk_hint, ::ui::page_profile::resolve_caption_font(), 0);
     }
 #endif
     lv_obj_t* level_row = lv_obj_create(stack);
@@ -832,7 +834,7 @@ void enter(const shell::Host* host, lv_obj_t* parent)
         {
             lv_obj_set_height(stack, 180);
 #if defined(TRAIL_MATE_CARDPUTER_ZERO_LINUX)
-            lv_obj_align(lv_obj_get_child(stack, 3), LV_ALIGN_BOTTOM_MID, 0, 0);
+            if (talk_hint) lv_obj_align(talk_hint, LV_ALIGN_BOTTOM_MID, 0, 0);
             lv_obj_set_height(content, 200);
 #endif
         }

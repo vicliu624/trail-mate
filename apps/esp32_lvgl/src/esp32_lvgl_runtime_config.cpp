@@ -42,6 +42,16 @@ const Esp32LvglRuntimeConfig& esp32LvglRuntimeConfig()
         12288,
         5,
     };
+#elif defined(ARDUINO_HELTEC_V4_R8)
+    static const Esp32LvglRuntimeConfig kConfig = {
+        "heltec_v4_r8_tft",
+        "trail-mate-heltec-v4-r8-tft",
+        "Heltec V4 R8 TFT",
+        "heltec_v4_r8_app_loop",
+        10,
+        12288,
+        5,
+    };
 #elif defined(TRAIL_MATE_ESP_BOARD_TAB5)
     static const Esp32LvglRuntimeConfig kConfig = {
         "tab5",

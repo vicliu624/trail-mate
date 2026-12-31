@@ -166,8 +166,10 @@ int main(int argc, char** argv)
         "} // namespace gps::ui::runtime");
     require_before(gps_exit,
                    "::ui::widgets::map::destroy(s_map_runtime);",
-                   "lv_obj_del(s_root);");
-    require_before(gps_exit, "lv_obj_del(s_root);", "s_top_bar = {};");
+                   "auto* closing = s_root;");
+    require_before(gps_exit, "auto* closing = s_root;", "s_root = nullptr;");
+    require_before(gps_exit, "s_root = nullptr;", "lv_obj_del(closing);");
+    require_before(gps_exit, "lv_obj_del(closing);", "s_top_bar = {};");
 
     return EXIT_SUCCESS;
 }

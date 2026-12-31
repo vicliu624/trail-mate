@@ -161,7 +161,9 @@ bool LilyGoDispArduinoSPI::init(int sck,
                       sent ? 1 : 0);
         if (_init_list[i].len & 0x80)
         {
-            delay(120);
+            const auto* timings = _transfer_config.init_delays_ms;
+            const auto index = (_init_list[i].len >> 5U) & 0x03U;
+            delay(timings ? (*timings)[index] : 120U);
         }
     }
     if (!init_commands_ok)

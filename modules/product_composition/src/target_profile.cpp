@@ -33,6 +33,32 @@ constexpr TargetProfile kWioTrackerL2Target = {
     DisplayOrientationPolicy::LandscapeLocked,
 };
 
+constexpr TargetProfile kHeltecV4R8Target = {
+    "heltec_v4_r8_tft",
+    "heltec_v4_r8_tft",
+    "platformio.ini",
+    "apps/esp32_lvgl",
+    "deck_touch",
+    "deck_touch_ui",
+    "deck_full_manifest",
+    "touch_portrait",
+    TargetPlatform::PlatformIo,
+    TargetRenderer::Lvgl,
+    TargetSupportStatus::PendingHardwareValidation,
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+    false,
+    false,
+    false,
+    BleBackend::Local,
+    WirelessCompanionKind::None,
+    DisplayOrientationPolicy::PortraitLocked,
+};
+
 constexpr TargetProfile kTargetProfiles[] = {
     {
         "tab5",
@@ -310,6 +336,7 @@ constexpr TargetProfile kTargetProfiles[] = {
         DisplayOrientationPolicy::LandscapeLocked,
     },
     kWioTrackerL2Target,
+    kHeltecV4R8Target,
     {
         "t_display_cm0",
         "t_display_cm0",
@@ -375,6 +402,7 @@ const TargetProfile* esp32LvglTargetProfiles(std::size_t* count)
         kTargetProfiles[4],
         kTargetProfiles[5],
         kWioTrackerL2Target,
+        kHeltecV4R8Target,
     };
 
     if (count != nullptr)

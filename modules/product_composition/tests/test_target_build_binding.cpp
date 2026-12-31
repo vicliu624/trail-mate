@@ -8,12 +8,13 @@ int main()
     std::size_t count = 0;
     const auto* all = product_composition::allTargetBuildBindings(&count);
     assert(all != nullptr);
-    assert(count == 13);
+    assert(count == 14);
     assert(product_composition::findTargetBuildBinding("t_display_cm0") != nullptr);
+    assert(product_composition::findTargetBuildBinding("heltec_v4_r8_tft") != nullptr);
 
     const auto* bindings = product_composition::esp32LvglTargetBuildBindings(&count);
     assert(bindings != nullptr);
-    assert(count == 7);
+    assert(count == 8);
 
     const auto* tab5 = product_composition::findTargetBuildBinding("tab5");
     assert(tab5 != nullptr);

@@ -85,11 +85,14 @@ bool interaction_key(lv_obj_t* target, uint32_t key)
                                                                                                           : 'o';
         if (key == shortcut || key == shortcut - ('a' - 'A'))
         {
-            auto* actions = lv_obj_get_child(lv_obj_get_parent(body), 1);
-            if (actions && !lv_obj_has_flag(actions, LV_OBJ_FLAG_HIDDEN) && lv_obj_get_child_count(actions) == 1)
+            auto* actions = static_cast<lv_obj_t*>(lv_obj_get_user_data(body));
+            if (actions && !lv_obj_has_flag(actions, LV_OBJ_FLAG_HIDDEN))
             {
-                auto* button = lv_obj_get_child(actions, 0);
-                if (!lv_obj_has_state(button, LV_STATE_DISABLED)) lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
+                auto* button = static_cast<lv_obj_t*>(lv_obj_get_user_data(actions));
+                if (button && !lv_obj_has_state(button, LV_STATE_DISABLED))
+                {
+                    lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
+                }
             }
             return true;
         }
@@ -98,7 +101,7 @@ bool interaction_key(lv_obj_t* target, uint32_t key)
     {
         if (mode == TeamInteraction::Preview && (left || right))
         {
-            auto* preview = lv_obj_get_child(target, 1);
+            auto* preview = lv_obj_get_child_by_type(target, -1, &lv_label_class);
             const auto* font = lv_obj_get_style_text_font(preview, LV_PART_MAIN);
             lv_obj_set_height(preview, left ? lv_font_get_line_height(font) : LV_SIZE_CONTENT);
             fit_roster(target, mode);
@@ -127,7 +130,7 @@ bool interaction_key(lv_obj_t* target, uint32_t key)
     auto* control = s_context.default_focus ? *s_context.default_focus : nullptr;
     if (mode == TeamInteraction::Commands && control)
     {
-        auto* actions = lv_obj_get_child(lv_obj_get_parent(body), 1);
+        auto* actions = static_cast<lv_obj_t*>(lv_obj_get_user_data(body));
         if (left || right)
         {
             lv_group_focus_obj(control);
@@ -146,7 +149,7 @@ bool interaction_key(lv_obj_t* target, uint32_t key)
     {
         // Number keys only move focus. Disabled actions and confirmations
         // keep the original button callbacks and permission checks.
-        auto* actions = lv_obj_get_child(lv_obj_get_parent(body), 1);
+        auto* actions = static_cast<lv_obj_t*>(lv_obj_get_user_data(body));
         const auto index = key - '1';
         if (actions && index < lv_obj_get_child_count(actions))
         {
@@ -222,7 +225,7 @@ void body_focus_event_cb(lv_event_t* e)
             {
                 auto* row = lv_obj_get_child(body, i);
                 if (lv_obj_get_child_count(row) < 2) continue;
-                auto* info = lv_obj_get_child(row, 1);
+                auto* info = lv_obj_get_child_by_type(row, -1, &lv_label_class);
                 if (row == target)
                 {
                     const auto* font = lv_obj_get_style_text_font(info, LV_PART_MAIN);

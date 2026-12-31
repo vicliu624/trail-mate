@@ -15,6 +15,14 @@ constexpr TargetBuildBinding kWioTrackerL2Build = {
     "platformio",
 };
 
+constexpr TargetBuildBinding kHeltecV4R8Build = {
+    "heltec_v4_r8_tft",
+    "platformio.ini",
+    "apps/esp32_lvgl",
+    nullptr,
+    "platformio",
+};
+
 constexpr TargetBuildBinding kTargetBuildBindings[] = {
     {
         "tab5",
@@ -94,6 +102,7 @@ constexpr TargetBuildBinding kTargetBuildBindings[] = {
         "platformio",
     },
     kWioTrackerL2Build,
+    kHeltecV4R8Build,
     {"t_display_cm0", "builds/linux_cmake", "apps/linux_lvgl",
      "boards/t_display_cm0/device.conf", "linux_desktop"},
 };
@@ -136,6 +145,7 @@ const TargetBuildBinding* esp32LvglTargetBuildBindings(std::size_t* count)
         kTargetBuildBindings[4],
         kTargetBuildBindings[5],
         kWioTrackerL2Build,
+        kHeltecV4R8Build,
     };
 
     if (count != nullptr)

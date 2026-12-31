@@ -62,8 +62,12 @@ int main(int argc, char** argv)
         position_of(registry, "bool catalog_external_locale_pack(const std::string& pack_dir)");
     const std::size_t locale_activation =
         position_of(registry, "bool activate_locale_internal(LocalePackRecord* locale");
-    const std::size_t catalog_translation_release = position_of_after(
-        registry, "decltype(pack.translations){}.swap(pack.translations);", locale_catalog);
+    // Catalog validation streams rows without allocating a translation table.
+    const auto catalog = registry.substr(locale_catalog, registry.find("\n}", locale_catalog) - locale_catalog);
+    assert(contains(catalog, "count_translation_rows("));
+    assert(not_contains(catalog, "parse_locale_strings("));
+    assert(not_contains(catalog, "load_translation_table("));
+    assert(not_contains(catalog, "ensure_locale_translations_loaded("));
     const std::size_t catalog_translation_path =
         position_of_after(registry, "pack.translations_path = strings_path;", locale_catalog);
     const std::size_t activation_previous_release = position_of_after(
@@ -74,8 +78,8 @@ int main(int argc, char** argv)
         registry, "release_inactive_locale_translations();", locale_activation);
     assert(lazy_translation_loader < lazy_translation_release);
     assert(lazy_translation_release < locale_catalog);
-    assert(locale_catalog < catalog_translation_release);
-    assert(catalog_translation_release < catalog_translation_path);
+    assert(catalog.find("count_translation_rows(") < catalog_translation_path - locale_catalog);
+    assert(catalog_translation_path - locale_catalog < catalog.size());
     assert(locale_activation < activation_translation_load);
     assert(activation_previous_release < activation_translation_load);
     assert(activation_translation_load < activation_inactive_release);

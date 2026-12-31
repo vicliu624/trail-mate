@@ -22,6 +22,52 @@ constexpr uint32_t kSelection = 0xE8C98A;
 
 bool valid(lv_obj_t* object) { return object && lv_obj_is_valid(object); }
 
+bool use_horizontal_button_scroll(lv_obj_t* parent)
+{
+    lv_display_t* display = parent ? lv_obj_get_display(parent) : nullptr;
+    return display != nullptr &&
+           lv_display_get_vertical_resolution(display) >
+               lv_display_get_horizontal_resolution(display);
+}
+
+// Remember only an alignment changed here. Pages can supply their own start alignment.
+void update_bar_overflow(lv_event_t* event)
+{
+    auto* bar = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    const int gap = lv_obj_get_style_pad_column(bar, LV_PART_MAIN);
+    int used = 0;
+    const auto count = lv_obj_get_child_count(bar);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        auto* child = lv_obj_get_child(bar, i);
+        if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN) &&
+            !lv_obj_has_flag(child, LV_OBJ_FLAG_IGNORE_LAYOUT))
+        {
+            used += (used ? gap : 0) + lv_obj_get_width(child);
+        }
+    }
+    const bool overflow = used > lv_obj_get_content_width(bar);
+    if (overflow == lv_obj_has_flag(bar, LV_OBJ_FLAG_SCROLLABLE))
+    {
+        return;
+    }
+    if (overflow && lv_obj_get_style_flex_main_place(bar, LV_PART_MAIN) == LV_FLEX_ALIGN_END)
+    {
+        lv_obj_add_flag(bar, LV_OBJ_FLAG_USER_1);
+        lv_obj_set_style_flex_main_place(bar, LV_FLEX_ALIGN_START, 0);
+    }
+    if (!overflow)
+    {
+        lv_obj_scroll_to_x(bar, 0, LV_ANIM_OFF);
+        if (lv_obj_has_flag(bar, LV_OBJ_FLAG_USER_1))
+        {
+            lv_obj_clear_flag(bar, LV_OBJ_FLAG_USER_1);
+            lv_obj_set_style_flex_main_place(bar, LV_FLEX_ALIGN_END, 0);
+        }
+    }
+    lv_obj_set_flag(bar, LV_OBJ_FLAG_SCROLLABLE, overflow);
+}
+
 void plain(lv_obj_t* object)
 {
     lv_obj_set_style_border_width(object, 0, LV_PART_MAIN);
@@ -59,6 +105,12 @@ lv_obj_t* create(lv_obj_t* parent)
     lv_obj_set_style_pad_column(bar, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    if (use_horizontal_button_scroll(bar))
+    {
+        lv_obj_set_scroll_dir(bar, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(bar, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_add_event_cb(bar, update_bar_overflow, LV_EVENT_LAYOUT_CHANGED, nullptr);
+    }
     ::ui::input::cardputer::softkeys::install_row(bar);
 #if defined(TRAIL_MATE_DISABLE_DASHBOARD_WIDGETS)
     add_help(bar, parent);

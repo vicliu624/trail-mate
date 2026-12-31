@@ -8,7 +8,7 @@ int main()
     std::size_t count = 0;
     const auto* all = product_composition::allTargetProfiles(&count);
     assert(all != nullptr);
-    assert(count == 13);
+    assert(count == 14);
     const auto* cm0 = product_composition::findTargetProfile("t_display_cm0");
     assert(cm0 != nullptr);
     assert(cm0->platform == product_composition::TargetPlatform::Linux);
@@ -18,7 +18,7 @@ int main()
 
     const auto* profiles = product_composition::esp32LvglTargetProfiles(&count);
     assert(profiles != nullptr);
-    assert(count == 7);
+    assert(count == 8);
 
     const auto* tab5 = product_composition::findTargetProfile("tab5");
     assert(tab5 != nullptr);
@@ -88,6 +88,13 @@ int main()
     assert(std::strcmp(wio->page_manifest_id, deck->page_manifest_id) == 0);
     assert(std::strcmp(wio->ui_profile_id, "deck_touch_ui") == 0);
     assert(std::strcmp(wio->ux_pack_id, "deck_touch") == 0);
+
+    const auto* heltec = product_composition::findTargetProfile("heltec_v4_r8_tft");
+    assert(heltec != nullptr && heltec->has_display && heltec->has_touch);
+    assert(!heltec->has_keyboard && heltec->has_lora && heltec->has_gps);
+    assert(heltec->display_orientation_policy ==
+           product_composition::DisplayOrientationPolicy::PortraitLocked);
+    assert(std::strcmp(heltec->ux_pack_id, "deck_touch") == 0);
 
     const auto* watch = product_composition::findTargetProfile("twatch");
     assert(watch != nullptr);

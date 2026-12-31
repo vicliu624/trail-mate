@@ -1156,6 +1156,15 @@ void createAppButtonsFromCatalog(lv_obj_t* panel)
     }
 }
 
+/** @brief Use the adaptive footer on portrait displays only. */
+bool isPortraitDisplay(lv_obj_t* parent)
+{
+    lv_display_t* display = parent ? lv_obj_get_display(parent) : nullptr;
+    return display != nullptr &&
+           lv_display_get_vertical_resolution(display) >
+               lv_display_get_horizontal_resolution(display);
+}
+
 BottomBarChipUi createBottomBarChip(lv_obj_t* parent,
                                     const ui::menu_profile::MenuLayoutProfile& profile,
                                     lv_color_t bg_color,
@@ -1170,8 +1179,10 @@ BottomBarChipUi createBottomBarChip(lv_obj_t* parent,
     lv_obj_set_style_border_width(chip.container, 0, 0);
     lv_obj_set_style_radius(chip.container, 10, 0);
     lv_obj_set_style_shadow_width(chip.container, 0, 0);
-    lv_obj_set_style_pad_left(chip.container, 8, 0);
-    lv_obj_set_style_pad_right(chip.container, 8, 0);
+    const bool portrait = isPortraitDisplay(parent);
+    const lv_coord_t horizontal_padding = portrait ? 0 : 8;
+    lv_obj_set_style_pad_left(chip.container, horizontal_padding, 0);
+    lv_obj_set_style_pad_right(chip.container, horizontal_padding, 0);
     lv_obj_set_style_pad_top(chip.container, 3, 0);
     lv_obj_set_style_pad_bottom(chip.container, 3, 0);
     lv_obj_set_style_min_height(chip.container, profile.top_bar_height - 6, 0);
@@ -1185,12 +1196,31 @@ BottomBarChipUi createBottomBarChip(lv_obj_t* parent,
     lv_obj_set_style_bg_opa(chip.label, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(chip.label, 0, 0);
     lv_obj_set_style_text_font(chip.label, ::ui::fonts::localized_font(text, profile.node_id_font), 0);
-    lv_label_set_long_mode(chip.label, LV_LABEL_LONG_CLIP);
+    if (portrait)
+    {
+        lv_label_set_long_mode(chip.label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_anim_duration(chip.label, 12000, 0);
+    }
+    else
+    {
+        lv_label_set_long_mode(chip.label, LV_LABEL_LONG_CLIP);
+    }
     lv_label_set_recolor(chip.label, recolor);
     lv_label_set_text(chip.label, text ? text : "");
     ::ui::i18n::log_direct_text_route("menu_bottom_chip", chip.label, text ? text : "");
     lv_obj_center(chip.label);
     return chip;
+}
+
+void sizeAdaptiveBottomBarChip(const BottomBarChipUi& chip, lv_coord_t width)
+{
+    if (!isPortraitDisplay(chip.container))
+    {
+        return;
+    }
+
+    lv_obj_set_width(chip.container, width);
+    lv_obj_set_width(chip.label, LV_PCT(100));
 }
 
 lv_obj_t* createBottomBarGroup(lv_obj_t* parent)
@@ -1668,11 +1698,23 @@ void createAppGrid()
     }
     if (profile.show_memory_stats)
     {
-        createBottomBarSpacer(s_bottom_bar);
+        lv_obj_t* spacer = createBottomBarSpacer(s_bottom_bar);
         s_bottom_bar_right = createBottomBarGroup(s_bottom_bar);
+        if (isPortraitDisplay(s_bottom_bar))
+        {
+            lv_obj_add_flag(spacer, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_width(s_bottom_bar_left, 0);
+            lv_obj_set_flex_grow(s_bottom_bar_left, 1);
+            lv_obj_set_width(s_bottom_bar_right, 0);
+            lv_obj_set_flex_grow(s_bottom_bar_right, 2);
+            lv_obj_set_style_pad_column(s_bottom_bar_right, 0, 0);
+        }
         s_bottom_ram_chip = createBottomBarChip(s_bottom_bar_right, profile, lv_color_hex(0xCFE4FF), "--/--");
         s_bottom_psram_chip = createBottomBarChip(s_bottom_bar_right, profile, lv_color_hex(0xD4F0D2), "--/--");
+        sizeAdaptiveBottomBarChip(s_bottom_ram_chip, LV_PCT(50));
+        sizeAdaptiveBottomBarChip(s_bottom_psram_chip, LV_PCT(50));
     }
+    sizeAdaptiveBottomBarChip(s_bottom_node_chip, LV_PCT(100));
 
     char node_id_buf[24];
     const uint32_t self_id = s_init_options.messaging ? s_init_options.messaging->getSelfNodeId() : 0;

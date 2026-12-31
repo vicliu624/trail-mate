@@ -173,7 +173,8 @@ target_compile_features(geocaching_paging_test PRIVATE cxx_std_17)
 add_test(NAME geocaching_paging COMMAND geocaching_paging_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/capabilities-response-v1.bin ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/query-page1.bin ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/query-page2.bin)
 add_executable(geocaching_router_regression
     ../../core_chat/tests/test_mesh_adapter_router_core.cpp
-    ../../core_chat/src/infra/mesh_adapter_router_core.cpp)
+    ../../core_chat/src/infra/mesh_adapter_router_core.cpp
+    ../../core_chat/src/infra/mesh_protocol_utils.cpp)
 target_include_directories(geocaching_router_regression PRIVATE ../../core_chat/include ../../core_sys/include)
 target_compile_features(geocaching_router_regression PRIVATE cxx_std_17)
 add_test(NAME geocaching_router_regression COMMAND geocaching_router_regression)

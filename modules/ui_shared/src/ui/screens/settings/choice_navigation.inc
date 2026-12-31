@@ -145,7 +145,7 @@ static void configure_choices(lv_obj_t* list, lv_obj_t* back, ::ui::skin::Layout
         {
             auto* row = lv_obj_get_child(list, i);
             if (!lv_obj_has_state(row, LV_STATE_CHECKED)) continue;
-            auto* label = lv_obj_get_child(row, 0);
+            auto* label = lv_obj_get_child_by_type(row, 0, &lv_label_class);
             lv_label_set_text_fmt(header, "%s\n%s  %s", name, mode == 1 ? "[S]" : "*", lv_label_get_text(label));
             lv_obj_set_style_text_font(header, lv_obj_get_style_text_font(label, LV_PART_MAIN), 0);
             lv_obj_add_flag(header, LV_OBJ_FLAG_CLICKABLE);
@@ -176,7 +176,7 @@ static void configure_choices(lv_obj_t* list, lv_obj_t* back, ::ui::skin::Layout
     for (size_t i = 0; i < s_option_click_count; ++i)
     {
         auto* row = lv_obj_get_child(list, i);
-        auto* label = lv_obj_get_child(row, 0);
+        auto* label = lv_obj_get_child_by_type(row, 0, &lv_label_class);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
         // Only explicitly selected Wi-Fi tiles start the signal on its own
         // line. Keep the suffix intact even if the SSID contains parentheses.
@@ -217,7 +217,7 @@ static void configure_choices(lv_obj_t* list, lv_obj_t* back, ::ui::skin::Layout
     {
         int minimum = view == 1 ? dock : std::max(25, dock - 5);
         for (size_t i = 0; i < s_option_click_count; ++i)
-            minimum = std::max<int>(minimum, lv_obj_get_height(lv_obj_get_child(lv_obj_get_child(list, i), 0)) + 8);
+            minimum = std::max<int>(minimum, lv_obj_get_height(lv_obj_get_child_by_type(lv_obj_get_child(list, i), 0, &lv_label_class)) + 8);
         int rows = std::max(1, (h + pitch_gap) / (minimum + pitch_gap));
         if (view == 1) rows = std::min(rows, 3);
         const int base = (h + pitch_gap) / rows - pitch_gap;
@@ -227,6 +227,6 @@ static void configure_choices(lv_obj_t* list, lv_obj_t* back, ::ui::skin::Layout
         lv_obj_update_layout(list);
     }
     // The first item may already have received group focus during creation.
-    auto* first = lv_obj_get_child(list, 0);
-    if (lv_group_get_focused(g_state.modal_group) == first) choice_focus(first, binding);
+    auto* first = lv_group_get_focused(g_state.modal_group);
+    if (first && lv_obj_get_parent(first) == list) choice_focus(first, binding);
 }

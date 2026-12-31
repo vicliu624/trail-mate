@@ -1509,6 +1509,7 @@ void render_detail_view(std::size_t package_index)
     auto* reader = custom ? lv_obj_create(s_runtime.body_panel) : s_runtime.body_panel;
     if (custom)
     {
+        lv_obj_set_user_data(s_runtime.body_panel, reader);
         style_detail_card(reader);
         set_status_text(package.display_name + "   /   " + state_text(package));
     }

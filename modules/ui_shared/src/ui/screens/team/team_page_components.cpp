@@ -1643,7 +1643,7 @@ void handle_member_clicked(lv_event_t* e)
         // A roster notification can land between pointer-down and release.
         // Never dispatch the action to a replacement at the same position.
         const auto& members = team_page_state().members;
-        const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child(item, 0)));
+        const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child_by_type(item, 0, &lv_label_class)));
         if (index < 0 || static_cast<size_t>(index) >= members.size() || members[index].node_id != id)
         {
             render_page();
@@ -1844,7 +1844,7 @@ void render_page()
         for (auto* item : view.list_items)
         {
             if (!lv_obj_has_state(item, LV_STATE_FOCUSED) || lv_obj_get_child_count(item) < 2) continue;
-            const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child(item, 0)));
+            const auto id = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_obj_get_child_by_type(item, 0, &lv_label_class)));
             input.read_model.selected_member_index = -1;
             for (size_t i = 0; i < input.read_model.members.size(); ++i)
                 if (input.read_model.members[i].node_id == id)

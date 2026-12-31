@@ -534,6 +534,38 @@ SkyPlotLayout resolve_layout(lv_coord_t parent_w, lv_coord_t parent_h, lv_coord_
         return make_large_touch_layout(parent_w, parent_h, top_bar_h);
     }
 
+    if (parent_w > 0 && parent_h > parent_w)
+    {
+        auto layout = make_classic_layout(true, parent_w, parent_h);
+        // Stack the plot and two legend columns above the existing status toggle.
+        constexpr lv_coord_t margin = 4;
+        layout.sky_panel_x = margin;
+        layout.sky_panel_y = top_bar_h + margin;
+        layout.sky_panel_w = parent_w - 2 * margin;
+        layout.sky_panel_h = parent_h - layout.sky_panel_y - layout.status_toggle_btn_h -
+                             layout.status_toggle_btn_bottom_margin - margin;
+        const lv_coord_t inner_w = layout.sky_panel_w - 2 * layout.panel_border_width;
+        const lv_coord_t inner_h = layout.sky_panel_h - 2 * layout.panel_border_width;
+        layout.legend_sys_x = margin;
+        layout.legend_snr_x = inner_w / 2 + margin;
+        layout.legend_sys_y = inner_h - 4 * layout.legend_sys_row - margin;
+        layout.legend_snr_y = layout.legend_sys_y;
+
+        // Leave room for compass labels and satellite tags at the horizon.
+        const lv_coord_t available = std::min(inner_w / 2 - 24, (layout.legend_sys_y - 36) / 2);
+        layout.sky_center = std::max<lv_coord_t>(layout.dot_radius + 3, available);
+        layout.sky_area_size = 2 * layout.sky_center;
+        layout.sky_area_x = inner_w / 2 - layout.sky_center;
+        layout.sky_area_y = 8;
+        layout.sky_radius = layout.sky_center - 3;
+        layout.sky_radius60 = layout.sky_radius * 2 / 3;
+        layout.sky_radius30 = layout.sky_radius / 3;
+        layout.status_panel_x = margin;
+        layout.status_panel_y = layout.sky_panel_y;
+        layout.status_panel_w = layout.sky_panel_w;
+        return layout;
+    }
+
     if (::ui::page_profile::is_dense() && parent_w > 0 && parent_w <= kCompactMaxWidth)
     {
         return make_dense_compact_layout(parent_w, parent_h, top_bar_h);

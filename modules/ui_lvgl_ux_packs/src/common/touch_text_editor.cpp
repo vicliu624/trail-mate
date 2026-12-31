@@ -102,6 +102,11 @@ void open_editor(lv_obj_t* source, ImeWidget* owner)
     add_action(actions, "OK", true);
     s_draft = lv_textarea_create(s_root);
     lv_obj_set_size(s_draft, LV_PCT(100), 40);
+    auto* display = lv_obj_get_display(s_root);
+    if (lv_display_get_vertical_resolution(display) > lv_display_get_horizontal_resolution(display))
+    {
+        lv_obj_set_flex_grow(s_draft, 1);
+    }
     lv_obj_set_style_pad_all(s_draft, 3, 0);
     lv_textarea_set_one_line(s_draft, lv_textarea_get_one_line(source));
     lv_textarea_set_password_mode(s_draft, lv_textarea_get_password_mode(source));

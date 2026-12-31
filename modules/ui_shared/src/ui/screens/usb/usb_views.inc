@@ -42,7 +42,7 @@ void usb_view(bool active, const char* message)
     if (active != lv_obj_has_state(s_content, LV_STATE_USER_1))
     {
         lv_obj_set_state(s_content, LV_STATE_USER_1, active);
-        usb_select_view(lv_obj_get_child(s_content, 1), mode);
+        usb_select_view(static_cast<lv_obj_t*>(lv_obj_get_user_data(s_content)), mode);
     }
 }
 
@@ -57,7 +57,7 @@ void usb_view_event(lv_event_t* e)
         return;
     }
     if (code != LV_EVENT_FOCUSED && code != LV_EVENT_KEY) return;
-    auto* guide = lv_obj_get_child(s_content, 1);
+    auto* guide = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_content));
     const auto mode = ::ui::skin::layout(::ui::skin::Route::Usb).interaction();
     if (code == LV_EVENT_FOCUSED)
     {

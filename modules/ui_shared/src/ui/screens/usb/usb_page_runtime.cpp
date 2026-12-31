@@ -299,6 +299,7 @@ void enter(const shell::Host* host, lv_obj_t* parent)
     lv_obj_center(s_status_label);
 
     lv_obj_t* info_label = lv_label_create(s_content);
+    lv_obj_set_user_data(s_content, info_label);
     lv_obj_set_style_text_font(info_label, &lv_font_montserrat_14, LV_PART_MAIN);
     lv_obj_set_style_text_color(info_label, lv_color_hex(0x6A5646), LV_PART_MAIN);
     lv_obj_set_style_text_opa(info_label, LV_OPA_80, LV_PART_MAIN);

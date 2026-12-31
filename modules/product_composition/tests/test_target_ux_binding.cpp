@@ -8,7 +8,7 @@ int main()
     std::size_t count = 0;
     const auto* bindings = product_composition::allTargetUxBindings(&count);
     assert(bindings != nullptr);
-    assert(count == 13);
+    assert(count == 14);
     assert(product_composition::findTargetUxBinding("t_display_cm0") != nullptr);
 
     const auto* tab5 = product_composition::findTargetUxBinding("tab5");
@@ -23,6 +23,9 @@ int main()
     assert(std::strcmp(wio->desired_ux_pack_id, "deck_touch") == 0);
     assert(std::strcmp(wio->active_ux_pack_id, "deck_touch") == 0);
     assert(wio->final_ux_pack_available && wio->fallback_ux_pack_id == nullptr);
+    const auto* heltec = product_composition::findTargetUxBinding("heltec_v4_r8_tft");
+    assert(heltec && std::strcmp(heltec->active_ux_pack_id, "deck_touch") == 0);
+    assert(heltec->final_ux_pack_available && heltec->fallback_ux_pack_id == nullptr);
     assert(std::strcmp(deck->active_ux_pack_id, "deck_full") == 0);
     assert(!deck->final_ux_pack_available); // Manifest-backed compatibility renderer.
     const auto* pager = product_composition::findTargetUxBinding("tlora_pager");

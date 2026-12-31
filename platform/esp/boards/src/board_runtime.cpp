@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <sys/time.h>
 
-#if defined(TRAIL_MATE_ESP_BOARD_TAB5)
+#if defined(ARDUINO_HELTEC_V4_R8)
+#include "boards/heltec_v4_r8/platform_esp_board_runtime.h"
+#elif defined(TRAIL_MATE_ESP_BOARD_TAB5)
 #include "boards/tab5/platform_esp_board_runtime.h"
 #elif defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
 #include "boards/t_display_p4/platform_esp_board_runtime.h"
@@ -20,7 +22,7 @@
 #include "boards/tlora_pager/platform_esp_board_runtime.h"
 #endif
 
-#if defined(ARDUINO_T_DECK_PRO) || defined(ARDUINO_T_DECK) || \
+#if defined(ARDUINO_HELTEC_V4_R8) || defined(ARDUINO_T_DECK_PRO) || defined(ARDUINO_T_DECK) || \
     defined(ARDUINO_T_LORA_PAGER)
 #include "platform/esp/common/shared_spi_coordinator.h"
 #endif
@@ -120,7 +122,9 @@ bool applySystemTimeAndSyncBoardRtc(std::time_t epoch_seconds, const char* sourc
 
 BoardIdentity defaultIdentity()
 {
-#if defined(TRAIL_MATE_ESP_BOARD_TAB5) || defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
+#if defined(ARDUINO_HELTEC_V4_R8)
+    return {"Heltec V4 R8 TFT", "V4R8", "trail-mate-v4r8"};
+#elif defined(TRAIL_MATE_ESP_BOARD_TAB5) || defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4)
     return detail::defaultIdentity();
 #else
     return {};
@@ -129,7 +133,9 @@ BoardIdentity defaultIdentity()
 
 BoardStorageCapabilities storageCapabilities()
 {
-#if defined(TRAIL_MATE_ESP_BOARD_TAB5) || \
+#if defined(ARDUINO_HELTEC_V4_R8)
+    return {StorageBusTopology::SharedDisplaySpi};
+#elif defined(TRAIL_MATE_ESP_BOARD_TAB5) || \
     defined(TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4) || defined(ARDUINO_WIO_TRACKER_L2)
     return {StorageBusTopology::Sdmmc};
 #elif defined(ARDUINO_T_DECK_PRO) || defined(ARDUINO_T_DECK) || \
@@ -146,7 +152,7 @@ bool storageStartupGateSatisfied()
     {
         return true;
     }
-#if defined(ARDUINO_T_DECK_PRO) || defined(ARDUINO_T_DECK) || \
+#if defined(ARDUINO_HELTEC_V4_R8) || defined(ARDUINO_T_DECK_PRO) || defined(ARDUINO_T_DECK) || \
     defined(ARDUINO_T_LORA_PAGER)
     return platform::esp::common::shared_spi_coordinator()
                .displayFrameCompletions() > 0U;

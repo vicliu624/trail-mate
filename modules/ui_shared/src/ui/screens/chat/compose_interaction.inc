@@ -64,6 +64,7 @@ void ChatComposeScreen::prepare_editor()
                                                                                             : "2");
         lv_obj_align(digit, LV_ALIGN_LEFT_MID, 0, 0);
         auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
+        lv_obj_set_user_data(label, digit);
         lv_obj_set_width(label, LV_PCT(84));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
@@ -132,7 +133,8 @@ void ChatComposeScreen::on_editor_control(lv_event_t* event)
         // Digits type into the field until focus enters the command column.
         for (auto* button : {w.send_btn, w.position_btn, w.cancel_btn})
         {
-            auto* digit = lv_obj_get_child(button, -1);
+            auto* label = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
+            auto* digit = static_cast<lv_obj_t*>(lv_obj_get_user_data(label));
             if (lv_event_get_code(event) == LV_EVENT_FOCUSED) lv_obj_remove_flag(digit, LV_OBJ_FLAG_HIDDEN);
             else lv_obj_add_flag(digit, LV_OBJ_FLAG_HIDDEN);
         }

@@ -3,6 +3,7 @@
 #include "app/tms_config_codec.h"
 #include "chat/domain/reticulum_network_validation.h"
 #include "platform/ui/reticulum_network_config_runtime.h"
+#include "platform/ui/wifi_profile_catalog.h"
 #include "platform/ui/wifi_runtime.h"
 #include <cstdio>
 #include <cstring>

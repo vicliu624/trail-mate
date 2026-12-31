@@ -1434,6 +1434,12 @@ void refresh_rows()
     }
 }
 
+bool use_short_probe_labels()
+{
+    return s_layout.screen_h > s_layout.screen_w ||
+           (s_layout.screen_w <= 320 && s_layout.screen_h <= 200);
+}
+
 void refresh_status()
 {
     if (!s_ui.state_label)
@@ -1529,7 +1535,7 @@ void refresh_status()
 
     if (s_ui.stop_label)
     {
-        const bool short_screen = s_layout.screen_w <= 320 && s_layout.screen_h <= 200;
+        const bool short_screen = use_short_probe_labels();
         ::ui::i18n::set_label_text(s_ui.stop_label, short_screen ? (s_state.scanning ? "Stop" : "Start")
                                                                  : (s_state.scanning ? "S  STOP" : "S  START"));
     }
@@ -1698,6 +1704,14 @@ void on_confirm_apply_clicked(lv_event_t*)
     refresh_all_ui();
 }
 
+// LVGL starts the marquee only when the single line exceeds its own column.
+void fit_probe_line(lv_obj_t* label, lv_coord_t width)
+{
+    lv_obj_set_style_max_width(label, std::max<lv_coord_t>(1, width), 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_anim_duration(label, 12000U, 0);
+}
+
 void open_confirmation()
 {
     if (s_state.confirmation_open || s_state.observation_count <= 0 || !s_ui.root)
@@ -1735,8 +1749,6 @@ void open_confirmation()
     const lv_coord_t summary_y = native ? 30 : first_y + (plan.reverse() ? button_h + gap : 0);
     const lv_coord_t button_y = native ? panel_h - (s_layout.compact ? 32 : 46)
                                        : first_y + (plan.reverse() ? 0 : summary_h + gap);
-    const lv_coord_t inner_w = native ? panel_w : panel_w - 4;
-    const lv_coord_t button_w = (inner_w - 24) / 2;
     lv_obj_t* panel = lv_obj_create(s_ui.confirmation);
     lv_obj_set_size(panel, panel_w, panel_h);
     lv_obj_center(panel);
@@ -1745,9 +1757,19 @@ void open_confirmation()
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_border_color(panel, lv_color_hex(kColorAmberDark), 0);
     lv_obj_set_style_radius(panel, 8, 0);
-    lv_obj_set_style_pad_all(panel, native ? (s_layout.compact ? 8 : 14) : 0, 0);
+    const lv_coord_t padding = native ? (s_layout.compact ? 8 : 14) : 0;
+    lv_obj_set_style_pad_all(panel, padding, 0);
+    // The action row is positioned from the panel edge, not the padded origin.
+    if (button_y + button_h > panel_h - 4 - 2 * padding)
+    {
+        lv_obj_set_style_pad_ver(panel, 0, 0);
+    }
     if (interactive_probe()) ::ui::skin::mark_card(panel);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_update_layout(panel);
+    const lv_coord_t inner_w = lv_obj_get_content_width(panel);
+    const lv_coord_t text_w = inner_w - 16;
+    const lv_coord_t button_w = (inner_w - 24) / 2;
 
     lv_obj_t* title = lv_label_create(panel);
     ::ui::i18n::set_label_text(title, "APPLY PROTOCOL PROFILE?");
@@ -1790,6 +1812,10 @@ void open_confirmation()
                                                  : kColorInfo),
                                 0);
     lv_obj_set_pos(evidence, 8, summary_y + 39);
+    for (auto* line : {title, detail, detail_params, evidence})
+    {
+        fit_probe_line(line, text_w);
+    }
 
     s_ui.confirm_cancel = lv_btn_create(panel);
     lv_obj_set_pos(s_ui.confirm_cancel, 8, button_y);
@@ -1825,6 +1851,18 @@ void open_confirmation()
     lv_obj_set_style_text_font(apply_label, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(apply_label, lv_color_hex(kColorText), 0);
     lv_obj_center(apply_label);
+    lv_obj_update_layout(panel);
+    for (auto* button : {s_ui.confirm_cancel, s_ui.confirm_apply})
+    {
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
+        if (lv_obj_get_width(label) > lv_obj_get_content_width(button) ||
+            lv_obj_get_height(label) > lv_obj_get_content_height(button))
+        {
+            lv_obj_set_style_pad_all(button, 0, 0);
+            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+            fit_probe_line(label, button_w - 4);
+        }
+    }
     lv_obj_add_event_cb(s_ui.confirm_apply,
                         on_confirm_apply_clicked,
                         LV_EVENT_CLICKED,
@@ -2076,6 +2114,12 @@ void build_topbar(lv_obj_t* root)
     config.height = s_layout.topbar_h;
     ::ui::widgets::top_bar_init(s_ui.top_bar, root, config);
     ::ui::widgets::top_bar_set_title(s_ui.top_bar, ::ui::i18n::tr("PROTOCOL PROBE"));
+    if (s_ui.top_bar.title_label)
+    {
+        // Keep the title on one line and scroll only when it exceeds the available width.
+        lv_label_set_long_mode(s_ui.top_bar.title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_set_style_anim_duration(s_ui.top_bar.title_label, 12000U, 0);
+    }
     ::ui::widgets::top_bar_set_back_callback(s_ui.top_bar, top_bar_back_requested, nullptr);
     if (s_ui.top_bar.container)
     {
@@ -2173,6 +2217,33 @@ void build_work_area(lv_obj_t* root)
                                                s_layout.content_w -
                                                    (s_layout.pager ? 31 : (s_layout.compact ? 28 : 45)),
                                                s_layout.pager ? 4 : (s_layout.compact ? 5 : 22));
+        // The row already has explicit coordinates. Remove only padding that clips the text.
+        const lv_coord_t line_h = lv_font_get_line_height(&lv_font_montserrat_12);
+        const lv_coord_t bottom = s_layout.pager ? 4 : (s_layout.compact ? 15 : 22);
+        if (bottom + line_h + lv_obj_get_style_pad_top(row, LV_PART_MAIN) > row_h - 1)
+        {
+            lv_obj_set_style_pad_ver(row, 0, 0);
+        }
+        if (!s_layout.pager && 2 * line_h > row_h - 2)
+        {
+            // Borrow the missing pixels from the gap without moving subsequent rows.
+            lv_obj_set_height(row, 2 * line_h + 2);
+            lv_obj_set_y(s_ui.result_primary[index], 0);
+            lv_obj_set_y(s_ui.result_state[index], 0);
+            lv_obj_set_y(s_ui.result_count[index], 0);
+            lv_obj_set_y(s_ui.result_secondary[index], line_h);
+        }
+        const lv_coord_t state_x = lv_obj_get_style_x(s_ui.result_state[index], LV_PART_MAIN);
+        const lv_coord_t count_x = lv_obj_get_style_x(s_ui.result_count[index], LV_PART_MAIN);
+        const lv_coord_t right = s_layout.content_w - 2;
+        const lv_coord_t secondary_x = s_layout.pager ? 90 : 6;
+        const lv_coord_t secondary_end = s_layout.pager ? state_x : (s_layout.compact ? right : count_x);
+        const lv_coord_t primary_end = s_layout.pager ? secondary_x : state_x;
+        lv_obj_set_style_pad_hor(row, 0, 0);
+        fit_probe_line(s_ui.result_primary[index], primary_end - 6 - 2);
+        fit_probe_line(s_ui.result_secondary[index], secondary_end - secondary_x - 2);
+        fit_probe_line(s_ui.result_state[index], (s_layout.compact ? count_x : right) - state_x - 2);
+        fit_probe_line(s_ui.result_count[index], right - count_x);
         lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
     }
 
@@ -2188,6 +2259,10 @@ void build_work_area(lv_obj_t* root)
                                       kColorTextDim,
                                       0,
                                       work_height - (s_layout.compact ? 18 : 26));
+    for (auto* line : {s_ui.state_label, s_ui.empty_label, s_ui.progress_label})
+    {
+        fit_probe_line(line, s_layout.content_w);
+    }
     s_ui.iq_area = lv_obj_create(s_ui.content_area);
     lv_obj_set_pos(s_ui.iq_area, 0, row_y);
     lv_obj_set_size(s_ui.iq_area, s_layout.content_w, std::max<lv_coord_t>(16, work_height - row_y - (s_layout.compact ? 22 : 30)));
@@ -2202,6 +2277,65 @@ void build_work_area(lv_obj_t* root)
     lv_obj_add_flag(s_ui.iq_area, LV_OBJ_FLAG_HIDDEN);
 }
 
+// Keep the original slots when they fit. Recheck after translation or a status change.
+void fit_probe_controls(lv_event_t* event)
+{
+    auto* bar = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
+    const int count = lv_obj_get_child_count(bar);
+    lv_coord_t gap = s_layout.compact ? 4 : 8;
+    const lv_coord_t available = lv_obj_get_content_width(bar);
+    if (count == 0 || available <= 0)
+    {
+        return;
+    }
+
+    lv_coord_t required = 0;
+    // Allow a one-pixel border and one pixel of clearance on each side.
+    constexpr lv_coord_t kClearance = 4;
+    lv_coord_t reserved = 0;
+    bool fits = true;
+    for (int i = 0; i < count; ++i)
+    {
+        auto* button = lv_obj_get_child(bar, i);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
+        const lv_coord_t width = lv_obj_get_width(label) + kClearance;
+        required += width;
+        const lv_coord_t slot = lv_obj_get_style_width(button, LV_PART_MAIN);
+        reserved += slot == LV_SIZE_CONTENT ? width + 12 : slot;
+        fits = fits && (slot == LV_SIZE_CONTENT || width <= slot);
+    }
+
+    fits = fits && reserved + count * gap <= available;
+    if (!fits)
+    {
+        gap = std::clamp<lv_coord_t>((available - required) / (count + 1), 2, gap);
+    }
+    const lv_coord_t spare = available - required - (count + 1) * gap;
+    const bool overflow = !fits && spare < 0;
+    if (!overflow && lv_obj_get_scroll_x(bar) != 0)
+    {
+        lv_obj_scroll_to_x(bar, 0, LV_ANIM_OFF);
+    }
+    lv_obj_set_flag(bar, LV_OBJ_FLAG_SCROLLABLE, overflow);
+    const lv_coord_t extra = overflow ? 6 : std::max<lv_coord_t>(0, spare) / count;
+    lv_coord_t x = gap;
+    for (int i = 0; i < count; ++i)
+    {
+        auto* button = lv_obj_get_child(bar, i);
+        const lv_coord_t nominal = lv_obj_get_style_width(button, LV_PART_MAIN);
+        const lv_coord_t natural = lv_obj_get_width(lv_obj_get_child_by_type(button, 0, &lv_label_class)) + kClearance;
+        const lv_coord_t width = fits && nominal != LV_SIZE_CONTENT ? nominal : natural + extra;
+        if (nominal == LV_SIZE_CONTENT)
+        {
+            lv_obj_set_align(button, fits ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID);
+        }
+        lv_obj_set_style_min_width(button, fits ? 0 : width, 0);
+        lv_obj_set_style_max_width(button, fits ? LV_COORD_MAX : width, 0);
+        lv_obj_set_x(button, fits && nominal == LV_SIZE_CONTENT ? -gap : x);
+        x += width + gap;
+    }
+}
+
 lv_obj_t* create_bottom_control(lv_obj_t* parent,
                                 lv_coord_t x,
                                 lv_coord_t width,
@@ -2210,6 +2344,8 @@ lv_obj_t* create_bottom_control(lv_obj_t* parent,
                                 lv_obj_t** out_label)
 {
     lv_obj_t* button = lv_btn_create(parent);
+    lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_all(button, 0, 0);
     lv_obj_set_pos(button, x, 2);
     lv_obj_set_size(button, width, s_layout.bottom_bar_h - 4);
     lv_obj_set_style_bg_color(button, lv_color_hex(kColorPanelBg), 0);
@@ -2238,7 +2374,7 @@ lv_obj_t* create_bottom_control(lv_obj_t* parent,
 
 void build_bottom_bar(lv_obj_t* root)
 {
-    const bool short_screen = s_layout.screen_w <= 320 && s_layout.screen_h <= 200;
+    const bool short_screen = use_short_probe_labels();
     s_ui.bottom_bar = lv_obj_create(root);
     const auto detail = ::ui::skin::layout(::ui::skin::Route::ProbeDetail);
     lv_obj_set_pos(s_ui.bottom_bar, 0, detail.reverse() ? s_layout.work_top - detail.gap() - s_layout.bottom_bar_h : s_layout.work_bottom + detail.gap());
@@ -2296,6 +2432,16 @@ void build_bottom_bar(lv_obj_t* root)
     auto* help = ::ui::components::bottom_bar::add_help(s_ui.bottom_bar, root);
     lv_obj_align(help, LV_ALIGN_RIGHT_MID, -gap, 0);
 #endif
+    lv_obj_set_scroll_dir(s_ui.bottom_bar, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(s_ui.bottom_bar, LV_SCROLLBAR_MODE_OFF);
+    const int count = lv_obj_get_child_count(s_ui.bottom_bar);
+    for (int i = 0; i < count; ++i)
+    {
+        auto* button = lv_obj_get_child(s_ui.bottom_bar, i);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
+        lv_obj_add_event_cb(label, fit_probe_controls, LV_EVENT_SIZE_CHANGED, s_ui.bottom_bar);
+    }
+    lv_obj_add_event_cb(s_ui.bottom_bar, fit_probe_controls, LV_EVENT_SIZE_CHANGED, s_ui.bottom_bar);
 }
 
 void reset_ui_state()

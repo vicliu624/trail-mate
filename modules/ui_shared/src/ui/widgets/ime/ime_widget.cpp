@@ -493,6 +493,94 @@ void ImeWidget::init_compact_ui(lv_obj_t* parent)
 }
 
 #if UI_SHARED_TOUCH_IME_ENABLED
+// Match the width units used by LVGL's button matrix.
+static uint32_t key_units(const char* key, bool expand)
+{
+    return std::strcmp(key, "Shift") == 0 || std::strcmp(key, "Bksp") == 0 ||
+                   (expand && (std::strcmp(key, "Space") == 0 || std::strcmp(key, "Enter") == 0))
+               ? 2U
+               : 1U;
+}
+
+// Measure each row including key borders and the gaps between adjacent keys.
+static bool keys_fit(lv_obj_t* matrix, const char* const* map, const lv_font_t* font,
+                     bool expand)
+{
+    const int width = lv_obj_get_content_width(matrix);
+    const int gap = lv_obj_get_style_pad_column(matrix, LV_PART_MAIN);
+    const int border = lv_obj_get_style_border_width(matrix, LV_PART_ITEMS);
+    const int spacing = lv_obj_get_style_text_letter_space(matrix, LV_PART_ITEMS);
+    int units = 0;
+    int count = 0;
+    int unit_width = 0;
+    for (size_t i = 0;; ++i)
+    {
+        const char* key = map[i];
+        if (!key[0] || std::strcmp(key, "\n") == 0)
+        {
+            if (units * unit_width + (count - 1) * gap > width)
+            {
+                return false;
+            }
+            if (!key[0])
+            {
+                return true;
+            }
+            units = count = unit_width = 0;
+            continue;
+        }
+        lv_point_t size{};
+        lv_text_get_size(&size, key, font, spacing, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        const int weight = key_units(key, expand);
+        unit_width = std::max(unit_width, (size.x + 2 * border + weight - 1) / weight);
+        units += weight;
+        ++count;
+    }
+}
+
+// Start with the theme and original key weights on each map or size change.
+static void fit_compact_keys(lv_obj_t* matrix)
+{
+    const auto* map = lv_buttonmatrix_get_map(matrix);
+    if (!map)
+    {
+        return;
+    }
+    lv_obj_remove_local_style_prop(matrix, LV_STYLE_PAD_COLUMN, LV_PART_MAIN);
+    lv_obj_remove_local_style_prop(matrix, LV_STYLE_PAD_ROW, LV_PART_MAIN);
+    bool expand = false;
+    if (map == kCompactTouchEnMap || map == kCompactTouchUpperMap ||
+        map == kCompactTouchNumMap || map == kCompactTouchSymbolMap)
+    {
+        const lv_font_t* font = ::ui::fonts::localized_font(::ui::fonts::ui_chrome_font());
+        if (!keys_fit(matrix, map, font, false))
+        {
+            lv_obj_set_style_pad_column(matrix, 2, LV_PART_MAIN);
+            lv_obj_set_style_pad_row(matrix, 2, LV_PART_MAIN);
+            expand = !keys_fit(matrix, map, font, false);
+            if (expand && !keys_fit(matrix, map, font, true))
+            {
+                font = &lv_font_montserrat_14;
+#if LV_FONT_MONTSERRAT_12
+                if (!keys_fit(matrix, map, font, true))
+                {
+                    font = &lv_font_montserrat_12;
+                }
+#endif
+            }
+        }
+        lv_obj_set_style_text_font(matrix, font, LV_PART_ITEMS);
+    }
+    uint32_t button = 0;
+    for (size_t i = 0; map[i][0]; ++i)
+    {
+        if (std::strcmp(map[i], "\n") != 0)
+        {
+            lv_buttonmatrix_set_button_width(matrix, button++, key_units(map[i], expand));
+        }
+    }
+}
+
 void ImeWidget::init_touch_ui(lv_obj_t* parent)
 {
     const auto& profile = ::ui::page_profile::current();
@@ -618,6 +706,14 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
     lv_obj_set_style_radius(keyboard_matrix_, 8, LV_PART_ITEMS);
     lv_obj_clear_flag(keyboard_matrix_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(keyboard_matrix_, on_touch_key_event, LV_EVENT_VALUE_CHANGED, this);
+    if (compact)
+    {
+
+        lv_obj_add_event_cb(
+            keyboard_matrix_, [](lv_event_t* event)
+            { fit_compact_keys(static_cast<lv_obj_t*>(lv_event_get_target(event))); },
+            LV_EVENT_SIZE_CHANGED, nullptr);
+    }
 
     refresh_touch_keyboard();
     refresh_touch_candidates();
@@ -1052,14 +1148,7 @@ void ImeWidget::refresh_touch_keyboard()
     lv_btnmatrix_set_map(keyboard_matrix_, map);
     if (compact)
     {
-        uint32_t button = 0;
-        for (size_t index = 0; map[index][0]; ++index)
-        {
-            if (std::strcmp(map[index], "\n") == 0) continue;
-            const bool wide = std::strcmp(map[index], "Shift") == 0 ||
-                              std::strcmp(map[index], "Bksp") == 0;
-            lv_buttonmatrix_set_button_width(keyboard_matrix_, button++, wide ? 2 : 1);
-        }
+        fit_compact_keys(keyboard_matrix_);
     }
 }
 

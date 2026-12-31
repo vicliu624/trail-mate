@@ -2860,7 +2860,7 @@ void update_start_stop_button()
         if (recording) lv_obj_add_state(button, LV_STATE_USER_2);
         else lv_obj_remove_state(button, LV_STATE_USER_2);
         const auto caption = std::string("R   ") + ::ui::i18n::tr(recording ? "Stop" : "Start");
-        ::ui::i18n::set_label_text_raw(lv_obj_get_child(button, 0), caption.c_str());
+        ::ui::i18n::set_label_text_raw(lv_obj_get_child_by_type(button, 0, &lv_label_class), caption.c_str());
         if (state.item_card) lv_obj_invalidate(state.item_card);
         return;
     }

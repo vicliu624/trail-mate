@@ -41,6 +41,13 @@ static void field_review_click(lv_event_t* event)
     field_jump(g_state.modal_textarea, point.x > (area.x1 + area.x2) / 2);
 }
 
+struct FieldControls
+{
+    lv_obj_t* title;
+    lv_obj_t* save_label;
+    lv_obj_t* cancel_label;
+};
+
 // Bind navigation to the existing controls. The theme never receives the
 // contents, changes the save callback, or turns a shortcut into a submission.
 static void field_controls_key(lv_event_t* event)
@@ -49,8 +56,11 @@ static void field_controls_key(lv_event_t* event)
     if (code != LV_EVENT_KEY && code != LV_EVENT_FOCUSED) return;
     auto* field = g_state.modal_textarea;
     auto* target = lv_event_get_current_target_obj(event);
-    auto* actions = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
-    if (!field || lv_obj_get_group(target) != g_state.modal_group) return;
+    auto* controls = static_cast<const FieldControls*>(lv_event_get_user_data(event));
+    if (!field || !controls || lv_obj_get_group(target) != g_state.modal_group) return;
+    auto* save = lv_obj_get_parent(controls->save_label);
+    auto* cancel = lv_obj_get_parent(controls->cancel_label);
+    auto* actions = lv_obj_get_parent(save);
     const auto mode = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(actions));
     if (code == LV_EVENT_FOCUSED)
     {
@@ -59,19 +69,15 @@ static void field_controls_key(lv_event_t* event)
         const bool numbered = target != field;
         if (mode != 3 || !g_state.editing_item || lv_obj_has_state(actions, LV_STATE_USER_1) == numbered) return;
         lv_obj_set_state(actions, LV_STATE_USER_1, numbered);
-        auto* title = lv_obj_get_child(lv_obj_get_parent(actions), 0);
+        auto* title = controls->title;
         lv_label_set_text_fmt(title, "%s%s", numbered ? "0   " : "", ::ui::i18n::tr(g_state.editing_item->label));
-        lv_label_set_text_fmt(lv_obj_get_child(lv_obj_get_child(actions, 0), 0), "%s%s", numbered ? "1   " : "",
-                              ::ui::i18n::tr("Save"));
-        lv_label_set_text_fmt(lv_obj_get_child(lv_obj_get_child(actions, 1), 0), "%s%s", numbered ? "2   " : "",
-                              ::ui::i18n::tr("Cancel"));
+        lv_label_set_text_fmt(controls->save_label, "%s%s", numbered ? "1   " : "", ::ui::i18n::tr("Save"));
+        lv_label_set_text_fmt(controls->cancel_label, "%s%s", numbered ? "2   " : "", ::ui::i18n::tr("Cancel"));
         return;
     }
     const auto key = lv_event_get_key(event);
     const bool up = key == LV_KEY_UP;
     const bool down = key == LV_KEY_DOWN;
-    auto* save = lv_obj_get_child(actions, 0);
-    auto* cancel = lv_obj_get_child(actions, 1);
     lv_obj_t* next = nullptr;
     if (target == field)
     {
@@ -105,21 +111,26 @@ static void field_controls_key(lv_event_t* event)
     if (next) lv_group_focus_obj(next);
 }
 
-static void install_field_controls(uint8_t mode, lv_obj_t* title, lv_obj_t* entry, lv_obj_t* actions,
+static void install_field_controls(uint8_t mode, FieldControls buttons, lv_obj_t* entry,
                                    lv_coord_t height, lv_coord_t ime_height, const char* name)
 {
+    // Only one text modal is active. Callbacks must outlive this stack frame.
+    static FieldControls s_controls{};
+    s_controls = buttons;
+    auto* title = buttons.title;
     auto* panel = lv_obj_get_parent(title);
     auto* field = g_state.modal_textarea;
-    auto* save = lv_obj_get_child(actions, 0);
-    auto* cancel = lv_obj_get_child(actions, 1);
+    auto* save = lv_obj_get_parent(buttons.save_label);
+    auto* cancel = lv_obj_get_parent(buttons.cancel_label);
+    auto* actions = lv_obj_get_parent(save);
     // A one-line editor pans with the caret. Hide the redundant scrollbar
     // without disabling LVGL's horizontal scrolling.
     lv_obj_set_scrollbar_mode(field, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_user_data(actions, reinterpret_cast<void*>(static_cast<uintptr_t>(mode)));
     const auto keys = static_cast<lv_event_code_t>((mode == 3 ? LV_EVENT_ALL : LV_EVENT_KEY) | LV_EVENT_PREPROCESS);
-    lv_obj_add_event_cb(field, field_controls_key, keys, actions);
-    lv_obj_add_event_cb(save, field_controls_key, keys, actions);
-    lv_obj_add_event_cb(cancel, field_controls_key, keys, actions);
+    lv_obj_add_event_cb(field, field_controls_key, keys, &s_controls);
+    lv_obj_add_event_cb(save, field_controls_key, keys, &s_controls);
+    lv_obj_add_event_cb(cancel, field_controls_key, keys, &s_controls);
 
     const auto gap = lv_obj_get_style_pad_row(panel, LV_PART_MAIN);
     // The overlay already excludes the header. Size to content within it so

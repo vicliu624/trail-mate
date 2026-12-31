@@ -10,6 +10,8 @@ function(trailmate_enable_lvgl_themes shell)
     target_compile_definitions(${shell} PUBLIC $<$<COMPILE_LANGUAGE:CXX>:TRAIL_MATE_THEME_RUNTIME=1>)
     foreach(binding IN ITEMS lv_image_set_src lv_obj_init_draw_rect_dsc lv_obj_init_draw_label_dsc
             lv_obj_init_draw_line_dsc lv_obj_init_draw_arc_dsc)
-        target_link_options(${shell} INTERFACE "LINKER:--wrap=${binding}")
+        # Pull the wrapper out of the shell archive even when LVGL is linked later.
+        target_link_options(${shell} INTERFACE "LINKER:--wrap=${binding}"
+            "LINKER:--undefined=__wrap_${binding}")
     endforeach()
 endfunction()

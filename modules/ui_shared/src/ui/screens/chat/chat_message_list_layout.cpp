@@ -274,7 +274,9 @@ void settle_tile_page(lv_event_t* event)
 
     // Align a drag with the nearest two-row page, including a short last page.
     // LV_SCROLL_SNAP_START snaps every focused row and splits a keyboard page.
-    const auto height = lv_obj_get_height(lv_obj_get_child(panel, 0)) * 2;
+    auto* tile = lv_obj_get_child_by_type(panel, 0, &lv_obj_class);
+    if (!tile) return;
+    const auto height = lv_obj_get_height(tile) * 2;
     const auto current = lv_obj_get_scroll_y(panel);
     const auto remaining = lv_obj_get_scroll_bottom(panel);
     if (height <= 0 || current <= 0 || remaining <= 0) return;
