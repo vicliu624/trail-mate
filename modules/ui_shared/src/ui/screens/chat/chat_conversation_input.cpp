@@ -58,7 +58,7 @@ static lv_coord_t log_step(lv_obj_t* list, bool forward)
         lv_obj_get_coords(row, &box);
         if (!forward && box.y1 >= viewport.y1) break;
         if (forward && box.y2 <= viewport.y1) continue;
-        auto* bubble = lv_obj_get_child(row, 0);
+        auto* bubble = static_cast<lv_obj_t*>(lv_obj_get_user_data(row));
         if (!bubble) continue;
         const auto parts = lv_obj_get_child_count(bubble);
         for (uint32_t j = 0; j < parts; ++j)

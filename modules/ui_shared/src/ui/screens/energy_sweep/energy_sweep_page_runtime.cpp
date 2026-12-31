@@ -1854,7 +1854,7 @@ void open_confirmation()
     lv_obj_update_layout(panel);
     for (auto* button : {s_ui.confirm_cancel, s_ui.confirm_apply})
     {
-        auto* label = lv_obj_get_child(button, 0);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
         if (lv_obj_get_width(label) > lv_obj_get_content_width(button) ||
             lv_obj_get_height(label) > lv_obj_get_content_height(button))
         {
@@ -2237,8 +2237,7 @@ void build_work_area(lv_obj_t* root)
         const lv_coord_t count_x = lv_obj_get_style_x(s_ui.result_count[index], LV_PART_MAIN);
         const lv_coord_t right = s_layout.content_w - 2;
         const lv_coord_t secondary_x = s_layout.pager ? 90 : 6;
-        const lv_coord_t secondary_end = s_layout.pager ? state_x :
-                                          (s_layout.compact ? right : count_x);
+        const lv_coord_t secondary_end = s_layout.pager ? state_x : (s_layout.compact ? right : count_x);
         const lv_coord_t primary_end = s_layout.pager ? secondary_x : state_x;
         lv_obj_set_style_pad_hor(row, 0, 0);
         fit_probe_line(s_ui.result_primary[index], primary_end - 6 - 2);
@@ -2298,7 +2297,7 @@ void fit_probe_controls(lv_event_t* event)
     for (int i = 0; i < count; ++i)
     {
         auto* button = lv_obj_get_child(bar, i);
-        auto* label = lv_obj_get_child(button, 0);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
         const lv_coord_t width = lv_obj_get_width(label) + kClearance;
         required += width;
         const lv_coord_t slot = lv_obj_get_style_width(button, LV_PART_MAIN);
@@ -2324,7 +2323,7 @@ void fit_probe_controls(lv_event_t* event)
     {
         auto* button = lv_obj_get_child(bar, i);
         const lv_coord_t nominal = lv_obj_get_style_width(button, LV_PART_MAIN);
-        const lv_coord_t natural = lv_obj_get_width(lv_obj_get_child(button, 0)) + kClearance;
+        const lv_coord_t natural = lv_obj_get_width(lv_obj_get_child_by_type(button, 0, &lv_label_class)) + kClearance;
         const lv_coord_t width = fits && nominal != LV_SIZE_CONTENT ? nominal : natural + extra;
         if (nominal == LV_SIZE_CONTENT)
         {
@@ -2439,7 +2438,7 @@ void build_bottom_bar(lv_obj_t* root)
     for (int i = 0; i < count; ++i)
     {
         auto* button = lv_obj_get_child(s_ui.bottom_bar, i);
-        auto* label = lv_obj_get_child(button, 0);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
         lv_obj_add_event_cb(label, fit_probe_controls, LV_EVENT_SIZE_CHANGED, s_ui.bottom_bar);
     }
     lv_obj_add_event_cb(s_ui.bottom_bar, fit_probe_controls, LV_EVENT_SIZE_CHANGED, s_ui.bottom_bar);

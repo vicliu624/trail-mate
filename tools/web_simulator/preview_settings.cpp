@@ -37,6 +37,49 @@ bool get_string(const char* ns, const char* key, std::string& out)
     out = i->second;
     return true;
 }
+/** Store binary settings in the preview map, preserving embedded zero bytes. */
+bool put_blob(const char* ns, const char* key, const void* data, std::size_t len)
+{
+    if (!ns || !key || (!data && len))
+    {
+        return false;
+    }
+    values[key_for(ns, key)] = std::string(data ? static_cast<const char*>(data) : "", len);
+    return true;
+}
+
+/** Copy a complete preview value, leaving the output untouched on failure. */
+BlobReadResult read_blob_into(const char* ns, const char* key, void* out,
+                              std::size_t capacity, std::size_t* out_len)
+{
+    if (out_len)
+    {
+        *out_len = 0;
+    }
+    if (!ns || !key || (!out && capacity != 0))
+    {
+        return BlobReadResult::Invalid;
+    }
+    const auto it = values.find(key_for(ns, key));
+    if (it == values.end())
+    {
+        return BlobReadResult::Missing;
+    }
+    const auto& bytes = it->second;
+    if (bytes.size() > capacity)
+    {
+        return BlobReadResult::Invalid;
+    }
+    if (!bytes.empty())
+    {
+        std::memcpy(out, bytes.data(), bytes.size());
+    }
+    if (out_len)
+    {
+        *out_len = bytes.size();
+    }
+    return BlobReadResult::Ok;
+}
 void remove_keys(const char* ns, const char* const* keys, std::size_t count)
 {
     for (size_t i = 0; i < count; ++i) values.erase(key_for(ns, keys[i]));
@@ -80,6 +123,11 @@ void set_external_nmea_config(uint8_t, uint8_t) {}
 } // namespace platform::ui::gps
 namespace platform::ui::wifi
 {
+/** The preview keeps user settings in the same in-memory runtime. */
+bool set_user_enabled(bool enabled)
+{
+    return apply_enabled(enabled);
+}
 bool find_saved_config(const char*, Config& out) { return load_config(out); }
 bool scan(ScanResult* out, std::size_t capacity, std::size_t& count)
 {

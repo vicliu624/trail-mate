@@ -350,7 +350,8 @@ int main(int argc, char** argv)
     assert(contains(idf_app_facade,
                     "TRAIL_MATE_ESP_BOARD_T_DISPLAY_P4) ||"));
     assert(contains(idf_app_facade,
-                    "void queueDeferredRadioApply(uint8_t flags)"));
+                    "bool queueDeferredRadioApply(uint8_t flags, "
+                    "const chat::MeshProtocol* selection = nullptr)"));
     assert(contains(idf_app_facade,
                     "void flushDeferredRadioApplies()"));
     assert(contains(idf_app_facade,

@@ -67,6 +67,10 @@ struct Identity
 };
 struct LxmfAdapter
 {
+    struct NetworkLink
+    {
+        bool live = false;
+    } network_link_;
     Ledger delivery_attempt_ledger_;
     PageClient network_page_client_;
     Propagation propagation_client_;
@@ -94,6 +98,11 @@ int main()
         if (condition >= 5) adapter.link_manager_.sessions.push_back({static_cast<LinkState>(condition - 5)});
         assert(adapter.restoreDeviceIdentity(request, work.data(), work.size()) == Result::Unavailable && adapter.identity_.calls == 0);
     }
+    // A live network link alone must block identity replacement.
+    LxmfAdapter active;
+    active.network_link_.live = true;
+    assert(active.restoreDeviceIdentity(request, work.data(), work.size()) == Result::Unavailable);
+    assert(active.identity_.calls == 0);
     LxmfAdapter idle;
     idle.link_manager_.sessions.push_back({LinkState::Closed});
     assert(idle.restoreDeviceIdentity(request, work.data(), work.size()) == Result::CommittedRebootRequired && idle.identity_.calls == 1);

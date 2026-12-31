@@ -206,7 +206,7 @@ static void set_category_backdrop(lv_obj_t* panel, const lv_area_t& content, int
     ::ui::skin::mark_header(caption);
 #endif
     lv_label_set_text_fmt(caption, LV_SYMBOL_SETTINGS "  %s\n%s\n\n1-%d  %s\nEsc  %s",
-                          lv_label_get_text(lv_obj_get_child(category, 0)), ::ui::i18n::tr(option->label), count,
+                          lv_label_get_text(lv_obj_get_child_by_type(category, 0, &lv_label_class)), ::ui::i18n::tr(option->label), count,
                           ::ui::i18n::tr("Select"), ::ui::i18n::tr("Back"));
     lv_obj_update_layout(caption);
     const int height = lv_area_get_height(&content);
@@ -301,7 +301,7 @@ static void category_changed(void*, bool open)
         lv_obj_set_size(item, (width - 2) / columns - 2, height);
         lv_obj_set_style_pad_left(item, strip || tiles ? 4 : 24, 0);
         lv_obj_set_style_pad_right(item, 4, 0);
-        auto* label = lv_obj_get_child(item, 0);
+        auto* label = lv_obj_get_child_by_type(item, 0, &lv_label_class);
         lv_obj_set_style_text_align(label, strip || tiles ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
         const bool current = g_state.current_category >= 0 && item == g_state.filter_buttons[g_state.current_category];
         lv_obj_set_style_text_decor(label, current && !strip ? LV_TEXT_DECOR_UNDERLINE : LV_TEXT_DECOR_NONE, 0);
@@ -371,7 +371,7 @@ void refresh_option_status(lv_obj_t* row)
             lv_obj_set_user_data(category, const_cast<SettingItem*>(widget.def));
         auto* status = static_cast<lv_obj_t*>(lv_obj_get_user_data(g_state.list_panel));
         if (!status) return;
-        const auto* name = lv_label_get_text(lv_obj_get_child(category, 0));
+        const auto* name = lv_label_get_text(lv_obj_get_child_by_type(category, 0, &lv_label_class));
         const unsigned position = static_cast<unsigned>(i + 1);
         const unsigned count = static_cast<unsigned>(g_state.item_count);
         if (s_controller.menu().is_open())

@@ -65,7 +65,7 @@ void roster_jump(lv_event_t* event)
             for (unsigned i = 1; i <= count; ++i)
             {
                 auto* item = lv_obj_get_child(body, (start + i) % count);
-                if (lv_obj_get_user_data(lv_obj_get_child(item, 1)))
+                if (lv_obj_get_user_data(lv_obj_get_child_by_type(item, -1, &lv_label_class)))
                 {
                     target = item;
                     break;
@@ -139,8 +139,13 @@ void TeamPageLvglRenderer::render(
         handlers.kicked_join = nullptr;
     }
     clearContent(context);
+    context.roster = nullptr;
+    context.pairing_notice = nullptr;
+    // A previous roster shortcut is no longer valid after clearContent().
+    if (context.actions) lv_obj_set_user_data(context.actions, nullptr);
     if (context.body)
     {
+        lv_obj_set_user_data(context.body, context.actions);
         lv_obj_set_style_translate_y(context.body, 0, 0);
         const lv_coord_t pad = ::ui::page_profile::is_dense() ? 3 : 6;
         const lv_coord_t row = ::ui::page_profile::is_dense() ? 2 : 6;
@@ -185,7 +190,7 @@ void TeamPageLvglRenderer::render(
         (input.page == TeamPage::TeamHome || input.page == TeamPage::JoinPending ||
          input.page == TeamPage::KickedOut))
     {
-        addLabel(context.body, ::ui::i18n::tr("Team pairing is unavailable on this device"), false, true);
+        context.pairing_notice = addLabel(context.body, ::ui::i18n::tr("Team pairing is unavailable on this device"), false, true);
     }
 }
 
@@ -443,7 +448,7 @@ lv_obj_t* TeamPageLvglRenderer::createMemberListItem(
                 btn, [](lv_event_t* event)
                 {
                 auto* button = lv_event_get_current_target_obj(event);
-                auto* preview = lv_obj_get_child(button, 1);
+                auto* preview = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
                 const auto* device = lv_indev_active();
                 if (device && lv_indev_get_type(device) == LV_INDEV_TYPE_POINTER &&
                     lv_obj_has_flag(preview, LV_OBJ_FLAG_HIDDEN))
@@ -453,7 +458,7 @@ lv_obj_t* TeamPageLvglRenderer::createMemberListItem(
                     lv_obj_scroll_to_view(button, LV_ANIM_OFF);
                     lv_event_stop_processing(event);
                 } },
-                LV_EVENT_CLICKED, nullptr);
+                LV_EVENT_CLICKED, info);
         }
         if (context.list_items) context.list_items->push_back(btn);
         return btn;
@@ -519,6 +524,7 @@ void TeamPageLvglRenderer::renderMemberChipRow(
                           ? ::ui::skin::layout(::ui::skin::Route::Team).interaction()
                           : 0;
     lv_obj_t* row = lv_obj_create(context.body);
+    context.roster = row;
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
@@ -573,7 +579,7 @@ void TeamPageLvglRenderer::renderMemberChipsOrEmpty(
     const auto rows = TeamPageReadModel(now_s_).buildMemberRows(input.members);
     if (rows.empty())
     {
-        addLabel(context.body, ::ui::i18n::tr("No members yet"), false, true);
+        context.roster = addLabel(context.body, ::ui::i18n::tr("No members yet"), false, true);
         return;
     }
     renderMemberChipRow(context, rows);
@@ -800,9 +806,9 @@ void TeamPageLvglRenderer::renderMembers(
         {
             ++recent;
             if (!target) target = item;
-            auto* info = lv_obj_get_child(item, 1);
+            auto* info = lv_obj_get_child_by_type(item, -1, &lv_label_class);
             lv_obj_set_user_data(info, item);
-            auto* name = lv_obj_get_child(item, 0);
+            auto* name = lv_obj_get_child_by_type(item, 0, &lv_label_class);
             lv_obj_set_style_text_decor(name, LV_TEXT_DECOR_UNDERLINE, 0);
         }
         if (mode == 3)
@@ -839,6 +845,7 @@ void TeamPageLvglRenderer::renderMembers(
         }
         lv_obj_remove_flag(context.actions, LV_OBJ_FLAG_HIDDEN);
         auto* button = createFittedButton(context.actions, label, target ? roster_jump : nullptr);
+        lv_obj_set_user_data(context.actions, button);
         ::ui::skin::mark_card(button);
         lv_obj_set_width(button, LV_PCT(100));
         lv_obj_set_style_pad_all(button, 1, 0);

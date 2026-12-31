@@ -513,7 +513,7 @@ static bool keys_fit(lv_obj_t* matrix, const char* const* map, const lv_font_t* 
     int units = 0;
     int count = 0;
     int unit_width = 0;
-    for (size_t i = 0; ; ++i)
+    for (size_t i = 0;; ++i)
     {
         const char* key = map[i];
         if (!key[0] || std::strcmp(key, "\n") == 0)
@@ -709,10 +709,10 @@ void ImeWidget::init_touch_ui(lv_obj_t* parent)
     if (compact)
     {
 
-        lv_obj_add_event_cb(keyboard_matrix_, [](lv_event_t* event)
-        {
-            fit_compact_keys(static_cast<lv_obj_t*>(lv_event_get_target(event)));
-        }, LV_EVENT_SIZE_CHANGED, nullptr);
+        lv_obj_add_event_cb(
+            keyboard_matrix_, [](lv_event_t* event)
+            { fit_compact_keys(static_cast<lv_obj_t*>(lv_event_get_target(event))); },
+            LV_EVENT_SIZE_CHANGED, nullptr);
     }
 
     refresh_touch_keyboard();

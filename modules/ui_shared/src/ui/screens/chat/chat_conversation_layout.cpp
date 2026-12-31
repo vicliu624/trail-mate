@@ -110,8 +110,8 @@ static void style_help_chip(lv_obj_t* chip,
 static void fit_log_viewport(lv_event_t* event)
 {
     auto* column = lv_event_get_current_target_obj(event);
-    auto* list = lv_obj_get_child(column, 0);
-    auto* bar = lv_obj_get_child(column, 1);
+    auto* list = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
+    auto* bar = static_cast<lv_obj_t*>(lv_obj_get_user_data(column));
     if (!list || !bar) return;
     const auto line = lv_font_get_line_height(::ui::fonts::ui_chrome_font());
     const auto available = lv_obj_get_content_height(column) - lv_obj_get_height(bar) -
@@ -221,7 +221,10 @@ ConversationWidgets create_conversation_base(lv_obj_t* parent)
                           LV_FLEX_ALIGN_CENTER);
     make_non_scrollable(w.action_bar);
     if (interaction::conversation() == interaction::Conversation::Log)
-        lv_obj_add_event_cb(w.right_column, fit_log_viewport, LV_EVENT_LAYOUT_CHANGED, nullptr);
+    {
+        lv_obj_set_user_data(w.right_column, w.action_bar);
+        lv_obj_add_event_cb(w.right_column, fit_log_viewport, LV_EVENT_LAYOUT_CHANGED, w.msg_list);
+    }
 
     w.help_chip = lv_obj_create(w.action_bar);
     style_help_chip(w.help_chip, profile);
@@ -311,6 +314,7 @@ lv_obj_t* create_message_row(lv_obj_t* msg_list_parent)
 lv_obj_t* create_bubble(lv_obj_t* row_parent)
 {
     lv_obj_t* bubble = lv_obj_create(row_parent);
+    lv_obj_set_user_data(row_parent, bubble);
     lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
     lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_width(bubble, LV_SIZE_CONTENT);

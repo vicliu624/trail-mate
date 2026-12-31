@@ -13,6 +13,6 @@ namespace boards::heltec_v4_r8
 {
 /** @brief Bind physical shortcuts after LVGL initialization on the UI thread. */
 void install_button_bindings();
-}
+} // namespace boards::heltec_v4_r8
 
 #endif

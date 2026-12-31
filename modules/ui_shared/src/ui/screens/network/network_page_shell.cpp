@@ -253,11 +253,13 @@ struct NetworkPageState
 {
     ::ui::components::bottom_bar::Menu menu{};
     lv_obj_t* bottom_bar = nullptr;
+    lv_obj_t* browser_tools = nullptr;
     lv_obj_t* root = nullptr;
     lv_obj_t* header = nullptr;
     lv_obj_t* content = nullptr;
     lv_obj_t* directory_panel = nullptr;
     lv_obj_t* directory_tabs = nullptr;
+    lv_obj_t* directory_task_btn = nullptr;
     lv_obj_t* favourites_tab = nullptr;
     lv_obj_t* announces_tab = nullptr;
     lv_obj_t* directory_search_btn = nullptr;
@@ -1466,6 +1468,8 @@ void reset_state_after_destroy()
     g_state.content = nullptr;
     g_state.directory_panel = nullptr;
     g_state.directory_tabs = nullptr;
+    g_state.directory_task_btn = nullptr;
+    g_state.browser_tools = nullptr;
     g_state.favourites_tab = nullptr;
     g_state.announces_tab = nullptr;
     g_state.directory_search_btn = nullptr;
@@ -1711,7 +1715,7 @@ void rebuild_focus_group(lv_obj_t* preferred)
     add_browser_focusables();
     add_visible_to_group(g_state.menu.button());
     if (browser_view() != BrowserView::Original && g_state.bottom_bar)
-        add_visible_to_group(lv_obj_get_child(g_state.bottom_bar, -1));
+        add_visible_to_group(g_state.browser_tools);
     set_default_group(app_g);
     (void)focus_preferred_or_fallback(preferred, previous);
 }
@@ -4367,7 +4371,7 @@ const char* directory_bucket(const DirectoryRowContext& row)
 
 lv_obj_t* directory_task_button()
 {
-    return lv_obj_get_child(g_state.directory_tabs, 3);
+    return g_state.directory_task_btn;
 }
 
 void directory_task_label(DirectoryView mode, bool active)
@@ -4378,7 +4382,7 @@ void directory_task_label(DirectoryView mode, bool active)
     const char* text = mode == DirectoryView::Preview ? (active ? "W  Return" : "W  Web")
                        : mode == DirectoryView::Tiles ? (active ? "G  All" : "G  Group")
                                                       : (active ? "X  Names" : "X  Address");
-    lv_label_set_text_static(lv_obj_get_child(button, 0), text);
+    lv_label_set_text_static(lv_obj_get_child_by_type(button, 0, &lv_label_class), text);
 }
 
 // Show the actual destination, not the identity hash or a guessed link.
@@ -4406,8 +4410,8 @@ void directory_destination(lv_obj_t* row, const DirectoryRowContext& context, bo
         if (reset) destination[8] = '\0';
         title = announce_display_label(announce, destination);
     }
-    auto* name = lv_obj_get_child(row, 0);
-    auto* details = lv_obj_get_child(row, 1);
+    auto* name = lv_obj_get_child_by_type(row, 0, &lv_label_class);
+    auto* details = lv_obj_get_child_by_type(row, -1, &lv_label_class);
     if (reset) lv_obj_remove_flag(details, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_long_mode(name, reset ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_WRAP);
@@ -4544,7 +4548,7 @@ void directory_row_event_cb(lv_event_t* event)
             const auto mode = directory_view();
             if (mode == DirectoryView::Preview && lv_obj_get_child_count(target) == 2)
             {
-                auto* details = lv_obj_get_child(target, 1);
+                auto* details = lv_obj_get_child_by_type(target, -1, &lv_label_class);
                 if (focus) lv_obj_clear_flag(details, LV_OBJ_FLAG_HIDDEN);
                 else lv_obj_add_flag(details, LV_OBJ_FLAG_HIDDEN);
             }
@@ -5791,6 +5795,7 @@ void create_directory_panel(lv_obj_t* parent)
         lv_obj_set_width(g_state.favourites_tab, 0);
         lv_obj_set_width(g_state.announces_tab, 0);
         auto* task = lv_btn_create(g_state.directory_tabs);
+        g_state.directory_task_btn = task;
         lv_obj_set_size(task, 0, LV_PCT(100));
         lv_obj_set_flex_grow(task, 2);
         lv_obj_remove_flag(task, LV_OBJ_FLAG_CLICK_FOCUSABLE);
@@ -6001,7 +6006,7 @@ void create_browser_panel(lv_obj_t* parent)
             lv_obj_set_flex_grow(button, 1);
             if (commands)
             {
-                auto* label = lv_obj_get_child(button, 0);
+                auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
                 set_label(label, labels[i], kText, tiny_font());
                 lv_obj_set_style_pad_hor(button, 2, 0);
             }
@@ -6064,6 +6069,7 @@ void enter(void* /*user_data*/, lv_obj_t* parent)
     if (browser_view() != BrowserView::Original)
     {
         auto* tools = ::ui::components::bottom_bar::add_button(g_state.bottom_bar, "Tools", toggle_browser_tools);
+        g_state.browser_tools = tools;
         lv_obj_add_event_cb(tools, page_shortcut_event_cb, LV_EVENT_KEY, nullptr);
     }
     lv_obj_set_style_min_width(g_state.directory_panel, 180, LV_PART_MAIN);

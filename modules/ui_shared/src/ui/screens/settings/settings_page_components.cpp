@@ -2269,8 +2269,9 @@ static void open_text_modal(const settings::ui::SettingItem& item, settings::ui:
 
     modal_layout::arrange(win, btn_row, route);
     if (mode)
-        install_field_controls(mode, title, input_row ? input_row : g_state.modal_textarea,
-                               btn_row, button_height, ime_host_height, item.label);
+        install_field_controls(mode, {title, save_label, cancel_label},
+                               input_row ? input_row : g_state.modal_textarea,
+                               button_height, ime_host_height, item.label);
     g_state.editing_item = &item;
     g_state.editing_widget = &widget;
 

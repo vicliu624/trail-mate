@@ -9,8 +9,6 @@
 
 #pragma once
 
-#include <Arduino.h>
-#include <RadioLib.h>
 #include "board/BoardBase.h"
 #include "board/GpsBoard.h"
 #include "board/LoraBoard.h"
@@ -20,6 +18,8 @@
 #include "pins_arduino.h"
 #include "platform/esp/arduino_common/gps/GPS.h"
 #include "sys/bus_access_scope.h"
+#include <Arduino.h>
+#include <RadioLib.h>
 
 namespace boards::heltec_v4_r8
 {

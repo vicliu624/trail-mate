@@ -57,6 +57,9 @@ struct TeamPageLvglRendererContext
     std::vector<lv_obj_t*>* list_items = nullptr;
     std::vector<lv_obj_t*>* focusables = nullptr;
     lv_obj_t** default_focus = nullptr;
+    // Borrowed only during this render pass, before the theme lays out the page.
+    lv_obj_t* roster = nullptr;
+    lv_obj_t* pairing_notice = nullptr;
 };
 
 struct TeamPageLvglRendererInput

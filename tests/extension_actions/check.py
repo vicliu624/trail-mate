@@ -118,9 +118,12 @@ with tempfile.TemporaryDirectory() as tmp:
         header[header.index("enum class Action :"):header.index("};", header.index("enum class Action :")) + 2],
         encoding="utf8")
     (out / "mono.inc").write_text(mono.replace('#include "screen_app_internal.h"', ''), encoding="utf8")
+    # The color callbacks contain nested Cardputer layout conditionals.
+    start = source.index("void on_theme_apply(")
+    end = source.index("\n}", source.index("void on_theme_open(", start)) + 2
     (out / "color.inc").write_text(
         "void show_theme(const char*);\n" +
-        source[source.index("void on_theme_apply("):source.index("#endif", source.index("void on_theme_apply("))],
+        source[start:end] + "\n",
         encoding="utf8")
     for phone in (0, 1):
         exe = out / f"theme{phone}.exe"

@@ -9,8 +9,8 @@
 
 #pragma once
 
-#include "boards/heltec_v4_r8/heltec_v4_r8_board.h"
 #include "boards/heltec_v4_r8/button_bindings.h"
+#include "boards/heltec_v4_r8/heltec_v4_r8_board.h"
 #include "platform/esp/boards/board_runtime.h"
 #include "ui/LV_Helper.h"
 

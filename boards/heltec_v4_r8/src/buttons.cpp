@@ -8,11 +8,11 @@
  */
 #include "boards/heltec_v4_r8/buttons.h"
 
+#include "pins_arduino.h"
 #include <Arduino.h>
 #include <driver/gpio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
-#include "pins_arduino.h"
 
 namespace boards::heltec_v4_r8::buttons
 {
@@ -46,9 +46,9 @@ struct Edge
 };
 
 static Button s_buttons[] =
-{
-    {Key::User, static_cast<gpio_num_t>(USER_BUTTON_PIN), USER_BUTTON_ACTIVE},
-    {Key::Aux, static_cast<gpio_num_t>(AUX_BUTTON_PIN), AUX_BUTTON_ACTIVE},
+    {
+        {Key::User, static_cast<gpio_num_t>(USER_BUTTON_PIN), USER_BUTTON_ACTIVE},
+        {Key::Aux, static_cast<gpio_num_t>(AUX_BUTTON_PIN), AUX_BUTTON_ACTIVE},
 };
 static StaticQueue_t s_queue_storage{};
 static uint8_t s_edges[kQueueDepth * sizeof(Edge)]{};

@@ -113,7 +113,7 @@ void package_apply(DirectoryMode mode, std::size_t index, bool reset)
         const auto ref = base.archive_size_bytes;
         for (std::size_t i = 0; i < rows.size(); ++i)
         {
-            auto* size = lv_obj_get_child(rows[i], 0);
+            auto* size = static_cast<lv_obj_t*>(lv_obj_get_user_data(rows[i]));
             const auto bytes = s_runtime.packages[indices[i]].archive_size_bytes;
             if (!bytes) lv_label_set_text(size, "--");
             else if (reset) lv_label_set_text(size, format_size(bytes).c_str());
@@ -182,8 +182,14 @@ void package_tracks(lv_obj_t* focused)
     if (lv_obj_get_parent(focused) != panel || rows.empty()) return;
     lv_obj_update_layout(host);
     const int gap = lv_obj_get_style_pad_row(panel, LV_PART_MAIN);
-    const int extra = lv_obj_get_height(lv_obj_get_child(focused, -1)) + lv_obj_get_style_pad_row(focused, LV_PART_MAIN);
-    const int title = std::max(lv_obj_get_height(lv_obj_get_child(focused, 0)), lv_obj_get_height(lv_obj_get_child(focused, 1)));
+    auto* summary = static_cast<lv_obj_t*>(lv_obj_get_user_data(focused));
+    const int extra = lv_obj_get_height(summary) + lv_obj_get_style_pad_row(focused, LV_PART_MAIN);
+    int title = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(focused); ++i)
+    {
+        auto* part = lv_obj_get_child(focused, i);
+        if (part != summary) title = std::max<int>(title, lv_obj_get_height(part));
+    }
     const int minimum = title + lv_obj_get_style_pad_top(focused, LV_PART_MAIN) + lv_obj_get_style_pad_bottom(focused, LV_PART_MAIN) +
                         2 * lv_obj_get_style_border_width(focused, LV_PART_MAIN);
     const int available = lv_obj_get_content_height(host) + gap - extra;
@@ -215,7 +221,7 @@ void package_row_focus(lv_event_t* event)
         lv_obj_set_style_text_color(warning, active ? lv_color_hex(::ui::theme::widgets::kTextPrimary) : ::ui::theme::error(), 0);
     if (directory_mode() == DirectoryMode::Preview)
     {
-        auto* summary = lv_obj_get_child(row, -1);
+        auto* summary = static_cast<lv_obj_t*>(lv_obj_get_user_data(row));
         if (active) lv_obj_remove_flag(summary, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(summary, LV_OBJ_FLAG_HIDDEN);
         if (active) package_tracks(row);
@@ -255,7 +261,7 @@ void directory_item(lv_obj_t* item, const packs::PackageRecord& package, Directo
     const auto ink = lv_color_hex(::ui::theme::widgets::kTextPrimary);
     const auto muted = lv_color_hex(::ui::theme::widgets::kTextMuted);
     const auto size = package.archive_size_bytes ? format_size(package.archive_size_bytes) : "--";
-    if (ledger) text(size, muted, 25);
+    if (ledger) lv_obj_set_user_data(item, text(size, muted, 25));
     text(ledger ? package.version + "  " + package.display_name : package.display_name, ink,
          tiles ? 100 : ledger ? 45
                               : 65);
@@ -270,6 +276,7 @@ void directory_item(lv_obj_t* item, const packs::PackageRecord& package, Directo
     else if (!ledger)
     {
         auto* summary = text(package.version + "   " + size + "\n" + package.summary, muted, 100);
+        lv_obj_set_user_data(item, summary);
         lv_obj_set_height(summary, 2 * lv_obj_get_style_text_font(summary, LV_PART_MAIN)->line_height + 3);
         lv_obj_add_flag(summary, LV_OBJ_FLAG_HIDDEN);
     }
@@ -291,8 +298,8 @@ void select_section(lv_obj_t* reader, int delta)
     const int selected = delta ? (current + delta + count) % count : 0;
     auto* section = lv_obj_get_child(reader, selected + 1);
     lv_obj_remove_flag(section, LV_OBJ_FLAG_HIDDEN);
-    auto* title = lv_obj_get_child(section, 0);
-    auto* caption = lv_obj_get_child(lv_obj_get_child(reader, 0), 0);
+    auto* title = lv_obj_get_child_by_type(section, 0, &lv_label_class);
+    auto* caption = static_cast<lv_obj_t*>(lv_obj_get_user_data(reader));
     lv_label_set_text_fmt(caption, LV_SYMBOL_LEFT "  %d/%d   %s  " LV_SYMBOL_RIGHT,
                           selected + 1, count, lv_label_get_text(title));
     lv_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
@@ -329,7 +336,7 @@ void reader_geometry(lv_obj_t* reader, lv_obj_t* actions, DetailMode mode)
             lv_obj_set_flex_grow(button, 1);
         }
         lv_obj_set_style_pad_hor(button, 2, 0);
-        auto* label = lv_obj_get_child(button, 0);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
         lv_obj_set_width(label, LV_PCT(100));
         lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
@@ -354,6 +361,7 @@ void reader_geometry(lv_obj_t* reader, lv_obj_t* actions, DetailMode mode)
         widget_styles::apply_btn_basic(turn);
         lv_obj_set_size(turn, LV_PCT(100), ::ui::page_profile::resolve_control_button_height());
         auto* caption = lv_label_create(turn);
+        lv_obj_set_user_data(reader, caption);
         lv_obj_center(caption);
         lv_obj_move_to_index(turn, 0);
         const auto flip = [](lv_event_t* event)
@@ -412,7 +420,8 @@ bool package_key(lv_obj_t* target, uint32_t key)
     if (!arrow || s_runtime.view != MainView::Detail || detail_mode() == DetailMode::Original ||
         !s_runtime.detail_back_btn || (target != s_runtime.detail_back_btn && target != s_runtime.primary_action_btn && target != s_runtime.uninstall_btn)) return false;
     const auto mode = detail_mode();
-    auto* reader = lv_obj_get_child(s_runtime.body_panel, 0);
+    auto* reader = static_cast<lv_obj_t*>(lv_obj_get_user_data(s_runtime.body_panel));
+    if (!reader) return false;
     if (mode == DetailMode::Pages && horizontal)
         select_section(reader, delta);
     else if ((mode == DetailMode::Commands && horizontal) ||

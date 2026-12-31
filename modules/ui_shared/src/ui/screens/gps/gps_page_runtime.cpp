@@ -1651,7 +1651,7 @@ void toggle_map_route_image_strip();
 void route_switch_clicked(lv_event_t* event)
 {
     if (s_map_menu || s_location_request || s_route_image_strip.fullscreen_visible) return;
-    if (lv_obj_get_index(static_cast<lv_obj_t*>(lv_event_get_current_target(event))) == 0)
+    if (!lv_event_get_user_data(event))
         toggle_route_elevation_profile();
     else toggle_map_route_image_strip();
 }
@@ -1699,7 +1699,9 @@ void sync_route_switch(RouteView mode)
             lv_obj_clear_flag(button, LV_OBJ_FLAG_CLICK_FOCUSABLE);
             lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
             ::ui::skin::mark_card(button);
-            lv_obj_add_event_cb(button, route_switch_clicked, LV_EVENT_CLICKED, nullptr);
+            // The image toggle owns a non-null tag even if the bar is reordered.
+            lv_obj_set_user_data(button, i ? bar : nullptr);
+            lv_obj_add_event_cb(button, route_switch_clicked, LV_EVENT_CLICKED, i ? bar : nullptr);
             auto* label = lv_label_create(button);
             const char* text = i ? "P Images" : "V Elev";
             if (mode == RouteView::Atlas) text = i ? "2/2 Pics " LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT " 1/2 Elev";
@@ -1715,8 +1717,13 @@ void sync_route_switch(RouteView mode)
     lv_obj_set_size(bar, std::min<lv_coord_t>(200, width), kDetailBar - 3);
     if (mode == RouteView::Atlas) lv_obj_align(bar, LV_ALIGN_TOP_LEFT, 4, kDetailTop);
     else lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 4, -detail_bottom());
-    lv_obj_set_state(lv_obj_get_child(bar, 0), LV_STATE_CHECKED, s_route_elevation_profile_visible);
-    lv_obj_set_state(lv_obj_get_child(bar, 1), LV_STATE_CHECKED, s_route_image_strip_visible);
+    for (uint32_t index = 0; index < lv_obj_get_child_count(bar); ++index)
+    {
+        auto* toggle = lv_obj_get_child(bar, index);
+        const bool checked = lv_obj_get_user_data(toggle) ? s_route_image_strip_visible
+                                                          : s_route_elevation_profile_visible;
+        lv_obj_set_state(toggle, LV_STATE_CHECKED, checked);
+    }
     set_hidden(bar, false);
 }
 
@@ -4801,7 +4808,7 @@ void create_map_control_bar(lv_obj_t* viewport)
     {
         // Reuse the spacer's object budget for an interactive zoom readout.
         zoom = create_map_control_button(s_map_control_bar, wide, "", MapControlAction::Tools);
-        s_map_zoom_label = lv_obj_get_child(zoom, 0);
+        s_map_zoom_label = static_cast<lv_obj_t*>(lv_obj_get_user_data(zoom));
     }
     else
     {
@@ -5009,7 +5016,7 @@ unsigned gps_selection()
 void gps_instrument(lv_obj_t* value, bool expand, bool centered)
 {
     auto* row = lv_obj_get_parent(value);
-    auto* key = lv_obj_get_child(row, 0);
+    auto* key = lv_obj_get_child_by_type(row, 0, &lv_label_class);
     lv_obj_set_height(row, expand ? (centered ? 60 : 44) : 21);
     lv_obj_set_flex_flow(row, expand ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_row(row, 0, 0);
@@ -5046,9 +5053,9 @@ void select_gps_instrument(unsigned selected)
     const bool inspect = mode == GpsView::Inspect;
     if (inspect)
     {
-        lv_label_set_text_static(lv_obj_get_child(coord, 0),
+        lv_label_set_text_static(lv_obj_get_child_by_type(coord, 0, &lv_label_class),
                                  selected == 1 ? LV_SYMBOL_DOWN " Coord" : LV_SYMBOL_RIGHT " Coord");
-        lv_label_set_text_static(lv_obj_get_child(sat, 0),
+        lv_label_set_text_static(lv_obj_get_child_by_type(sat, 0, &lv_label_class),
                                  selected == 2 ? LV_SYMBOL_DOWN " Sat" : LV_SYMBOL_RIGHT " Sat");
     }
     set_hidden(coord, !inspect && selected != 1);
@@ -5150,7 +5157,7 @@ void configure_gps_instruments(lv_obj_t* panel, const ::ui::skin::Layout& plan)
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, gps_instrument_clicked, LV_EVENT_CLICKED,
                             reinterpret_cast<void*>(static_cast<uintptr_t>(index)));
-        auto* title = lv_obj_get_child(row, 0);
+        auto* title = lv_obj_get_child_by_type(row, 0, &lv_label_class);
         // Static titles must never be modified in place by LV_LABEL_LONG_DOT.
         lv_label_set_long_mode(title, LV_LABEL_LONG_CLIP);
         if (mode == GpsView::Instruments)

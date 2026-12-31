@@ -30,7 +30,7 @@ static void diagnostic_fields(lv_obj_t* display, const char* start, const char* 
 {
     // A page contains up to five key/value pairs. Keep both columns from
     // the same snapshot and fall back to raw text for an unknown pattern.
-    auto* values = lv_obj_get_child(display, 0);
+    auto* values = lv_obj_get_child_by_type(display, 0, &lv_label_class);
     const char* original = start;
     const char* keys[5]{};
     const char* data[5]{};

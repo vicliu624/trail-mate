@@ -38,7 +38,9 @@ inline void settle_tiles(lv_event_t* event)
     if (lv_event_get_target_obj(event) != body || lv_obj_get_child_count(body) < 5) return;
     auto* device = lv_indev_active();
     if (device && lv_indev_get_type(device) != LV_INDEV_TYPE_POINTER) return;
-    const int page = lv_obj_get_height(lv_obj_get_child(body, 0)) * 2;
+    auto* tile = lv_obj_get_child_by_type(body, 0, &lv_button_class);
+    if (!tile) return;
+    const int page = lv_obj_get_height(tile) * 2;
     const int current = lv_obj_get_scroll_y(body);
     const int remaining = lv_obj_get_scroll_bottom(body);
     if (page <= 0 || current <= 0 || remaining <= 0) return;
@@ -97,8 +99,13 @@ inline void show_section(lv_obj_t* button, bool second)
         if (visible) lv_obj_remove_flag(child, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(child, LV_OBJ_FLAG_HIDDEN);
     }
-    lv_obj_add_flag(lv_obj_get_child(button, second ? 0 : 1), LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(lv_obj_get_child(button, second ? 1 : 0), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_state(button, LV_STATE_USER_1, second);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(button); ++i)
+    {
+        auto* label = lv_obj_get_child(button, i);
+        if (bool(lv_obj_get_user_data(label)) == second) lv_obj_remove_flag(label, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_obj_update_layout(body);
     lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
     lv_obj_scroll_to_view(button, LV_ANIM_OFF);
@@ -109,7 +116,7 @@ inline void change_section(lv_event_t* event)
     auto* button = lv_event_get_current_target_obj(event);
     const bool next = lv_event_get_code(event) == LV_EVENT_VALUE_CHANGED && lv_event_get_param(event)
                           ? *static_cast<bool*>(lv_event_get_param(event))
-                          : !lv_obj_has_flag(lv_obj_get_child(button, 0), LV_OBJ_FLAG_HIDDEN);
+                          : !lv_obj_has_state(button, LV_STATE_USER_1);
     show_section(button, next);
 }
 
@@ -117,7 +124,7 @@ inline void change_commands(lv_event_t* event)
 {
     auto* button = lv_event_get_current_target_obj(event);
     auto* body = lv_obj_get_parent(button);
-    auto* actions = lv_obj_get_child(lv_obj_get_parent(body), 1);
+    auto* actions = static_cast<lv_obj_t*>(lv_event_get_user_data(event));
     auto* roster = static_cast<lv_obj_t*>(lv_obj_get_user_data(button));
     const bool open = lv_event_get_code(event) == LV_EVENT_VALUE_CHANGED && lv_event_get_param(event)
                           ? *static_cast<bool*>(lv_event_get_param(event))
@@ -132,8 +139,12 @@ inline void change_commands(lv_event_t* event)
         if (roster) lv_obj_remove_flag(roster, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(actions, LV_OBJ_FLAG_HIDDEN);
     }
-    lv_obj_add_flag(lv_obj_get_child(button, open ? 0 : 1), LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(lv_obj_get_child(button, open ? 1 : 0), LV_OBJ_FLAG_HIDDEN);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(button); ++i)
+    {
+        auto* label = lv_obj_get_child(button, i);
+        if (bool(lv_obj_get_user_data(label)) == open) lv_obj_remove_flag(label, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_obj_update_layout(body);
     lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
 }
@@ -142,7 +153,7 @@ inline void add_command_drawer(TeamPageLvglRendererContext& view, TeamPage page)
 {
     // Keep destructive commands out of the initial focus path, including
     // after cancelling a confirmation. The button also works without keys.
-    auto* roster = page == TeamPage::TeamHome ? lv_obj_get_child(view.body, 2) : nullptr;
+    auto* roster = page == TeamPage::TeamHome ? view.roster : nullptr;
     auto* button = lv_btn_create(view.body);
     style::apply_button_secondary(button);
     ::ui::skin::mark_card(button);
@@ -150,16 +161,19 @@ inline void add_command_drawer(TeamPageLvglRendererContext& view, TeamPage page)
     lv_obj_set_style_pad_all(button, 2, 0);
     lv_obj_move_to_index(button, 0);
     lv_obj_set_user_data(button, roster);
-    for (const auto* symbol : {LV_SYMBOL_RIGHT, LV_SYMBOL_LEFT})
+    for (bool open : {false, true})
     {
         auto* label = lv_label_create(button);
+        const char* symbol = open ? LV_SYMBOL_LEFT : LV_SYMBOL_RIGHT;
+        lv_obj_set_user_data(label, open ? button : nullptr);
+        if (open) lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
         const auto text = std::string(symbol) + "  " + ::ui::i18n::tr("Actions");
         ::ui::i18n::set_label_text_raw(label, text.c_str());
         lv_obj_align(label, LV_ALIGN_LEFT_MID, 4, 0);
     }
-    lv_obj_add_event_cb(button, change_commands, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(button, change_commands, LV_EVENT_VALUE_CHANGED, nullptr);
-    lv_obj_add_flag(lv_obj_get_child(button, 1), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(button, change_commands, LV_EVENT_CLICKED, view.actions);
+    lv_obj_add_event_cb(button, change_commands, LV_EVENT_VALUE_CHANGED, view.actions);
+
     lv_obj_add_flag(view.actions, LV_OBJ_FLAG_HIDDEN);
     view.focusables->insert(view.focusables->begin(), button);
     *view.default_focus = button;
@@ -171,8 +185,8 @@ inline void add_section(TeamPageLvglRendererContext& view, TeamPage page, bool p
     const bool detail = page == TeamPage::MemberDetail;
     auto split = detail ? 3u : 2u;
     // Pairing availability belongs with the overview, not inside the roster.
-    if (page == TeamPage::TeamHome && lv_obj_get_child_count(body) > 3)
-        lv_obj_move_to_index(lv_obj_get_child(body, 3), split++);
+    if (page == TeamPage::TeamHome && view.pairing_notice)
+        lv_obj_move_to_index(view.pairing_notice, split++);
     if (lv_obj_get_child_count(body) <= split) return;
     const char* summary = ::ui::i18n::tr(detail ? "Member" : "Team Status");
     const char* more = ::ui::i18n::tr(page == TeamPage::TeamHome ? "Preview" : "Info");
@@ -180,7 +194,10 @@ inline void add_section(TeamPageLvglRendererContext& view, TeamPage page, bool p
     if (pages && detail)
     {
         for (uint32_t i = 0; i < lv_obj_get_child_count(body); ++i)
-            lv_obj_set_style_text_align(lv_obj_get_child(body, i), LV_TEXT_ALIGN_CENTER, 0);
+        {
+            auto* child = lv_obj_get_child(body, i);
+            lv_obj_set_style_text_align(child, LV_TEXT_ALIGN_CENTER, 0);
+        }
     }
     auto* button = lv_btn_create(body);
     style::apply_button_secondary(button);
@@ -193,6 +210,7 @@ inline void add_section(TeamPageLvglRendererContext& view, TeamPage page, bool p
     for (bool second : {false, true})
     {
         auto* label = lv_label_create(button);
+        lv_obj_set_user_data(label, second ? button : nullptr);
         std::string text;
         if (pages)
             text = std::string(LV_SYMBOL_LEFT "  ") + (second ? "2/2  " : "1/2  ") +
@@ -231,7 +249,7 @@ inline void finish(TeamPageLvglRendererContext& view, TeamPage page, Mode mode)
 #endif
         lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
         if (mode != Mode::Commands) continue;
-        auto* label = lv_obj_get_child(button, 0);
+        auto* label = lv_obj_get_child_by_type(button, 0, &lv_label_class);
         std::string text(1, static_cast<char>('1' + i));
         text += "  ";
         text += lv_label_get_text(label);

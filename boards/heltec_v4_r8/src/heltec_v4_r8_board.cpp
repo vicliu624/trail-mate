@@ -10,9 +10,9 @@
 #include "boards/heltec_v4_r8/heltec_v4_r8_board.h"
 #include "boards/heltec_v4_r8/buttons.h"
 
-#include "platform/esp/boards/board_runtime.h"
 #include "platform/esp/arduino_common/power/battery_adc.h"
 #include "platform/esp/arduino_common/storage/sd_card_runtime.h"
+#include "platform/esp/boards/board_runtime.h"
 #include "platform/esp/common/shared_spi_coordinator.h"
 #include "platform/radio/radio_power.h"
 #include "platform/ui/screen_runtime.h"
@@ -20,11 +20,11 @@
 #include "sys/clock.h"
 #include "sys/epoch_observation.h"
 #include "sys/gnss_epoch.h"
+#include <Wire.h>
 #include <cmath>
 #include <ctime>
 #include <esp_sleep.h>
 #include <sys/time.h>
-#include <Wire.h>
 
 namespace boards::heltec_v4_r8
 {
@@ -127,11 +127,11 @@ uint16_t scaleTouchAxis(uint16_t value, uint16_t lower, uint16_t upper,
 
 // V4 R8 MADCTL settings for 0, 90, 180 and 270 degrees, with no panel offsets.
 constexpr DispRotationConfig_t kPanelRotations[] =
-{
-    {0x00, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0},
-    {0x60, SCREEN_HEIGHT, SCREEN_WIDTH, 0, 0},
-    {0xC0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0},
-    {0xA0, SCREEN_HEIGHT, SCREEN_WIDTH, 0, 0},
+    {
+        {0x00, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0},
+        {0x60, SCREEN_HEIGHT, SCREEN_WIDTH, 0, 0},
+        {0xC0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0},
+        {0xA0, SCREEN_HEIGHT, SCREEN_WIDTH, 0, 0},
 };
 
 // Display on, sleep in, software reset and sleep out, respectively.
@@ -150,10 +150,8 @@ const CommandTable_t kHeltecV4R8DisplayInit[] = {
     {0xC3, {0x13}, 1},
     {0xD0, {0xA4, 0xA1}, 2},
     {0xB0, {0x00, 0xC0}, 2},
-    {0xE0, {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x32, 0x44,
-            0x42, 0x06, 0x0E, 0x12, 0x14, 0x17}, 14},
-    {0xE1, {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x31, 0x54,
-            0x47, 0x0E, 0x1C, 0x17, 0x1B, 0x1E}, 14},
+    {0xE0, {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x32, 0x44, 0x42, 0x06, 0x0E, 0x12, 0x14, 0x17}, 14},
+    {0xE1, {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x31, 0x54, 0x47, 0x0E, 0x1C, 0x17, 0x1B, 0x1E}, 14},
     {0x26, {0x01}, 1},
     {0x21, {0}, 0},
     {0x29, {0}, 0x80},
@@ -174,8 +172,8 @@ class RadioGuard
   public:
     explicit RadioGuard(SPIClass& spi)
         : spi_(&spi), bus_token_(
-                           ::platform::esp::common::shared_spi_coordinator(),
-                           makeRequest())
+                          ::platform::esp::common::shared_spi_coordinator(),
+                          makeRequest())
     {
         if (bus_token_.acquired())
         {
@@ -348,7 +346,7 @@ void HeltecV4R8Board::wakeUp()
 void HeltecV4R8Board::handlePowerButton()
 {
     buttons::poll([]() -> bool
-    {
+                  {
         if (::platform::ui::screen::is_sleeping() ||
             ::platform::ui::screen::is_saver_active())
         {
@@ -356,8 +354,7 @@ void HeltecV4R8Board::handlePowerButton()
             return true;
         }
         ::platform::ui::screen::record_activity();
-        return false;
-    });
+        return false; });
 }
 
 void HeltecV4R8Board::softwareShutdown()

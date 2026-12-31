@@ -100,7 +100,7 @@ void theme_chooser_layout(ChoiceMode mode, lv_obj_t* label)
         lv_obj_set_width(child, split ? LV_PCT(46) : pair && !stack ? LV_PCT(47)
                                                                     : LV_PCT(100));
         if (pair || child == s_runtime.uninstall_btn)
-            lv_obj_align(lv_obj_get_child(child, 0), commands ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER, commands ? 4 : 0, 0);
+            lv_obj_align(lv_obj_get_child_by_type(child, 0, &lv_label_class), commands ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER, commands ? 4 : 0, 0);
     }
 }
 
@@ -128,7 +128,7 @@ void theme_chooser_paint()
     theme_chooser_layout(mode, label);
     const auto caption = [mode](lv_obj_t* button, unsigned number, const char* key)
     {
-        auto* text = lv_obj_get_child(button, 0);
+        auto* text = lv_obj_get_child_by_type(button, 0, &lv_label_class);
         if (mode == ChoiceMode::Numbered)
             lv_label_set_text_fmt(text, "%u  %s", number, ::ui::i18n::tr(key));
         else if (mode == ChoiceMode::Inspect && number == 2)
@@ -331,7 +331,7 @@ void theme_chooser_bind()
     auto* body = s_runtime.body_panel;
     // Store the summary before commit_body_transaction applies the author's
     // child ordering. No extra widgets, static pointers or global draft state.
-    auto* label = lv_obj_get_child(body, 0);
+    auto* label = lv_obj_get_child_by_type(body, 0, &lv_label_class);
     lv_obj_set_user_data(body, label);
     lv_obj_add_flag(label, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(label, theme_chooser_label, LV_EVENT_CLICKED, nullptr);

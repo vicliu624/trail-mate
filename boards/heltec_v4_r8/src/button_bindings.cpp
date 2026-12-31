@@ -164,7 +164,8 @@ static void drain_overlay_input(lv_timer_t*)
 {
     if (ui_is_overlay_active())
     {
-        buttons::poll([]() { return true; });
+        buttons::poll([]()
+                      { return true; });
     }
 }
 } // namespace

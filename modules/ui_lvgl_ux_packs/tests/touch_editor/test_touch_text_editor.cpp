@@ -1,9 +1,9 @@
+#include "src/widgets/buttonmatrix/lv_buttonmatrix_private.h"
 #include "ui/page/page_profile.h"
 #include "ui/widgets/ime/ime_widget.h"
 #include "ui_lvgl_ux_packs/common/input_layout.h"
 #include "ui_lvgl_ux_packs/common/touch_text_editor.h"
 #include "ui_lvgl_ux_packs/packs/deck_touch_ux_pack.h"
-#include "src/widgets/buttonmatrix/lv_buttonmatrix_private.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
