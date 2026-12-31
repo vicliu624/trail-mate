@@ -3,6 +3,7 @@
 #include "app/tms_config_codec.h"
 #include "chat/domain/reticulum_network_validation.h"
 #include "platform/ui/reticulum_network_config_runtime.h"
+#include "platform/ui/wifi_profile_catalog.h"
 #include "platform/ui/wifi_runtime.h"
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include "platform/esp/common/settings_store_impl.h"
 #undef vprintf
 #include "platform/esp/common/wifi_profile_snapshot.h"
+#include "platform/esp/common/wifi_profile_store.h"
 
 namespace platform::ui::screen
 {
